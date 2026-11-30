@@ -1866,9 +1866,10 @@ body.gallery .builder-tile.in-deck::after { content:"\2713"; position:absolute; 
 /* ---- Analyze modal: wide, two-column panels under a commander banner ---- */
 #analyze-modal .modal-box { max-width:min(1240px, 96vw); max-height:92vh; }
 #analyze-modal .modal-body { padding:16px 20px 20px; }
-.an-hero { position:relative; overflow:hidden; border-radius:12px; border:1px solid var(--card-border); min-height:96px; margin-bottom:12px; background:var(--bg) var(--hero-art, none) center 22% / cover; }
+/* The art is drawn at a fixed zoom (about a third of the picture tall, like the builder's own banner) on the right, not stretched across the whole width, so a wide modal does not magnify a thin strip of it. */
+.an-hero { position:relative; overflow:hidden; border-radius:12px; border:1px solid var(--card-border); min-height:96px; margin-bottom:12px; background:var(--bg) var(--hero-art, none) no-repeat right 22% / auto 310%; }
 .an-hero:empty { display:none; }
-.an-hero::before { content:""; position:absolute; inset:0; background:linear-gradient(90deg, color-mix(in srgb, var(--bg) 94%, transparent) 28%, color-mix(in srgb, var(--bg) 25%, transparent)); }
+.an-hero::before { content:""; position:absolute; inset:0; background:linear-gradient(90deg, color-mix(in srgb, var(--bg) 94%, transparent) calc(100% - 560px), color-mix(in srgb, var(--bg) 25%, transparent)); }
 .an-hero > * { position:relative; }
 .an-hero-text { padding:16px 18px; }
 .an-hero-label { font-size:0.66rem; text-transform:uppercase; letter-spacing:0.12em; color:var(--accent); }

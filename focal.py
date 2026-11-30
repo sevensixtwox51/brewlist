@@ -97,12 +97,16 @@ window.bwFocal = (function () {
     const w = el.clientWidth, h = el.clientHeight;
     if (!pr || !w || !h) return;
     const imgRatio = pr.c.length / pr.r.length;            // width / height of the art
-    const scale = Math.max(w / imgRatio, h);               // `cover`: the picture's height, in px, once it fills the box
-    const shownH = Math.min(1, h / scale), shownW = Math.min(1, w / (scale * imgRatio));
+    // `cover` fills the box (the picture's height in px is then the larger of the two fits); a box drawn at a set zoom
+    // ("auto 310%": the picture is 3.1 box-heights tall) shows a fixed share of the height instead, and sits on the right.
+    const zoom = /auto\s+([\d.]+)%/.exec(getComputedStyle(el).backgroundSize || '');
+    const artH = zoom ? h * Number(zoom[1]) / 100 : Math.max(w / imgRatio, h);
+    const artW = artH * imgRatio;
+    const shownH = Math.min(1, h / artH), shownW = Math.min(1, w / artW);
     // Every box, whatever its shape, centers on the same point of the art: the middle of the best banner-sized strip. (Picking the
     // best window of each box's own size would frame the same card differently in the builder and in Analyze.)
     const pick = (profile, shown) => {
-      if (shown >= 0.999) return 0.5;
+      if (shown >= 0.999) return zoom ? 1 : 0.5;
       const ref = Math.min(shown, 0.2);
       const center = bestStart(profile, ref) + ref / 2;
       return Math.min(1 - shown, Math.max(0, center - shown / 2)) / (1 - shown);

@@ -3706,8 +3706,8 @@ footer {{
 
 /* ---- Report restyle: hero + stat tiles, richer card tiles, gallery view, colour pips, analysis panels ---- */
 .hero {{ max-width: 1100px; margin: 0 auto; padding: 18px 24px 0; }}
-.hero-banner {{ position: relative; overflow: hidden; border-radius: 14px; border: 1px solid var(--card-border); min-height: 104px; margin-bottom: 14px; background: var(--bg-elevated) var(--hero-art, none) center 22% / cover; }}
-.hero-banner::before {{ content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 94%, transparent) 28%, color-mix(in srgb, var(--bg) 22%, transparent)); }}
+.hero-banner {{ position: relative; overflow: hidden; border-radius: 14px; border: 1px solid var(--card-border); min-height: 104px; margin-bottom: 14px; background: var(--bg-elevated) var(--hero-art, none) no-repeat right 22% / auto 310%; }}
+.hero-banner::before {{ content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 94%, transparent) calc(100% - 560px), color-mix(in srgb, var(--bg) 22%, transparent)); }}
 .hero-banner > * {{ position: relative; }}
 .hero-text {{ padding: 16px 20px; }}
 .hero-label {{ font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--accent); }}
