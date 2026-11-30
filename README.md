@@ -141,7 +141,7 @@ tile). A saved brew can be run through the same report a compared deck gets.
 
 ![Matchups: what a Teysa Karlov build is weak to, with the cards that punish it and the ones to answer them (shown on the Commander research page, where the same panel runs on a typical list)](screenshots/matchups.png)
 
-![Analyze Deck: mana simulation, curve, sample hand](screenshots/analyze.png)
+![Analyze Deck: deck shape, synergy packages, and the tokens the deck can make with store prices](screenshots/analyze.png)
 
 - **Save** keeps it on the Decks page. **View full report** runs it through the
   compare report. **Copy Decklist** (your exact printings) pastes into Moxfield

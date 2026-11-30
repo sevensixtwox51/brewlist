@@ -5665,7 +5665,7 @@ function renderSynergy(data) {{
     return `<div class="shape-row" title="${{escapeHtml(tip)}}"><span class="shape-label" style="min-width:150px;">${{escapeHtml(p.name)}}</span>`
       + `<div class="shape-bar-track" style="display:flex;overflow:hidden;"><div class="shape-bar ${{verdictClass(p.verdict)}}" style="width:${{share}}%;border-radius:0;"></div>`
       + `<div class="shape-bar near" style="width:${{100 - share}}%;border-radius:0;opacity:0.55;"></div></div>`
-      + `<span class="shape-count" style="white-space:nowrap;min-width:200px;">${{p.enablers}} enabler${{p.enablers === 1 ? '' : 's'}} &middot; ${{p.payoffs}} payoff${{p.payoffs === 1 ? '' : 's'}}${{p.verdict === 'balanced' ? '' : ' &middot; ' + p.verdict}}</span></div>`;
+      + `<span class="shape-count" style="min-width:120px;max-width:46%;line-height:1.25;">${{p.enablers}} enabler${{p.enablers === 1 ? '' : 's'}} &middot; ${{p.payoffs}} payoff${{p.payoffs === 1 ? '' : 's'}}${{p.verdict === 'balanced' ? '' : ' &middot; ' + p.verdict}}</span></div>`;
   }}).join('');
   const thin = syn.thin.length
     ? `<p class="hint" style="margin:8px 0 0;"><b>Payoffs with little to enable them:</b> ` + syn.thin.map(p =>

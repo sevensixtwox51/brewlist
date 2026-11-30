@@ -147,7 +147,7 @@ SEARCH_SYNTAX_JS = r"""
 
 SEARCH_SYNTAX_CSS = """
 input.srch-warn { outline: 2px solid #d9a441; outline-offset: -1px; }
-.clr-wrap.has-help > input { padding-right: 56px; }
+.clr-wrap.has-help > input { padding-right: 56px !important; }   /* !important: a page's own #id rule for its box would otherwise let the text run under the ? */
 .clr-wrap.has-help > .clr-x { right: 5px; }
 .srch-q { position: absolute; right: 29px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; padding: 0; margin: 0; border-radius: 50%;
   border: 1px solid var(--card-border, #555); background: transparent; color: var(--muted, #9aa0a6); font-size: 12px; font-weight: 700; line-height: 18px; cursor: pointer; }
