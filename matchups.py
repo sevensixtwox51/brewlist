@@ -15,6 +15,7 @@ How it works, in three steps:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import urllib.error
@@ -176,7 +177,8 @@ def _fetch_default_prints(names: list[str]) -> dict[str, str]:
         try:
             with urllib.request.urlopen(req, timeout=8) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+            logging.getLogger("brewlist").warning("Scryfall printing lookup failed: %s", e.__class__.__name__)
             break
         for card in data.get("data") or []:
             if card.get("id") and card.get("name"):

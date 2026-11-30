@@ -105,6 +105,7 @@ from searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
 from matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
 from tokens_ui import TOKENS_CSS, TOKENS_JS
 from focal import FOCAL_JS
+import applog
 import tokens as deck_token_data
 from research import archetypes as research_archetypes, commander_summary, search_commanders, typical_deck
 from research_page import render_research_page
@@ -7360,6 +7361,7 @@ def refresh_price_index():
 # ---- card images: served from a local cache so cards you've already looked at still show with no internet ----
 # Every page asks for /img/<size>/<face>/<a>/<b>/<id>.jpg (the same path Scryfall's image host uses). A hit is read
 # from data/image_cache; a miss is fetched from Scryfall once, saved, and served. Offline, only the misses are blank.
+applog.init(app, DATA_DIR)   # data/app.log: errors, slow requests, what the browser saw (see applog.py)
 IMAGE_CACHE_DIR = os.path.join(DATA_DIR, "image_cache")
 _IMG_SIZES = {"small", "normal", "large", "art_crop", "border_crop", "png"}
 _IMG_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")

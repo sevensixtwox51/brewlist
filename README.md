@@ -508,6 +508,19 @@ Spellbook can't be reached. The image cache grows as you browse (roughly
 15 KB per small card image, 100 KB per full-size one); delete the
 `data/image_cache/` folder any time to clear it.
 
+## The log
+
+Brewlist keeps a small log at `data/app.log` (about 1 MB, the last three
+files kept) so a problem can be looked at after the fact instead of lost
+when the terminal window closes. It records server errors with their full
+traceback, one line per page or data request with how long it took (slow
+ones, over 3 seconds, are marked `SLOW`), failed requests, start and stop
+with the version, the card database rebuild, and errors the browser itself
+saw (a script that threw, a request that failed or took over 8 seconds).
+It never records card names, deck names, your collection, search text or
+anything in a web address after the `?`, and it is never sent anywhere;
+the `data/` folder is not part of the repository. Delete the file any time.
+
 ## Uninstalling
 
 **Non-Docker:** stop the app (the **Shut Down** button, or close the
@@ -555,6 +568,7 @@ appreciated!
 | `searchsyntax.py` | The Scryfall-style search language (`t:`, `o:`, `mv`, `c:`, `id:`, `s:`, `is:`, `-`, `or`) and the **?** examples popover shared by the builder and Browse. |
 | `clearable.py` | The × inside the search boxes (builder, Browse, Research) that clears what was typed. |
 | `analysis_ui.py` | The full analysis in the compare report: draws the builder's Analyze checks (from the same `/builder/*` endpoints) for the compared deck. |
+| `applog.py` | The local log (`data/app.log`): server errors, request timings, and errors the browser reports. |
 | `focal.py` | Centers commander art in banners and deck tiles on its busiest, most contrasting part (worked out in the browser from the picture, saved per card). |
 | `tokens.py`, `tokens_ui.py` | The Tokens You May Need panel: which tokens a deck's cards make (Scryfall, saved per card) and the panel shared by Analyze and the report. |
 | `matchups_ui.py` | The Matchups panel's look and HTML, shared by Analyze and Commander research. |

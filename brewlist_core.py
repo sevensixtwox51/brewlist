@@ -14,6 +14,7 @@ import glob
 import gzip
 import html
 import json
+import logging
 import math
 import os
 import re
@@ -2017,6 +2018,18 @@ def sets_data_in_index(path: str = PRICE_INDEX_PATH) -> dict[str, dict]:
 def rebuild_price_index_isolated(path: str = PRICE_INDEX_PATH, on_progress=None, history_only: bool = False) -> None:
     """rebuild_price_index in a separate process (see index_worker.py), so the parsing it does cannot stall the web server's
     other requests. Same progress callback; raises ValueError with the worker's message when the rebuild fails."""
+    log = logging.getLogger("brewlist")
+    started = time.time()
+    log.info("DATABASE rebuild started%s", " (price history only)" if history_only else "")
+    try:
+        _rebuild_price_index_isolated(path, on_progress, history_only)
+    except Exception as e:  # noqa: BLE001 -- logged, then raised as before
+        log.error("DATABASE rebuild failed after %.0fs: %s", time.time() - started, e)
+        raise
+    log.info("DATABASE rebuild finished in %.0fs", time.time() - started)
+
+
+def _rebuild_price_index_isolated(path: str, on_progress, history_only: bool) -> None:
     worker = os.environ.get("BREWLIST_INDEX_WORKER") or os.path.join(_CORE_DIR, "index_worker.py")
     proc = subprocess.Popen(
         [sys.executable, worker] + (["--history", os.path.dirname(os.path.abspath(path))] if history_only else [path]), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
@@ -2109,7 +2122,8 @@ def _commander_spellbook_post(endpoint: str, payload: dict) -> dict | None:
         )
         with urllib.request.urlopen(req, timeout=15) as resp:
             return json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, json.JSONDecodeError, ValueError, OSError):
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, json.JSONDecodeError, ValueError, OSError) as e:
+        logging.getLogger("brewlist").warning("Commander Spellbook %s failed: %s", endpoint, e.__class__.__name__ + (f" {e.code}" if isinstance(e, urllib.error.HTTPError) else ""))
         return None
 
 

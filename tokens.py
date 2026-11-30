@@ -16,6 +16,7 @@ Soldier), so tokens are grouped on all of those, and several printings of the sa
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import threading
@@ -71,7 +72,8 @@ def _ask(identifiers: list[dict]) -> dict | None:
         with urllib.request.urlopen(req, timeout=12) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         return data if isinstance(data, dict) else None
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+        logging.getLogger("brewlist").warning("Scryfall token lookup failed: %s", e.__class__.__name__)
         return None
 
 
