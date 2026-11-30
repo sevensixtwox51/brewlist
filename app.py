@@ -100,6 +100,7 @@ from collection_insights import browse_cards, get_insights, cards_for, missing_f
 from matchups import analyze_matchups
 from landscape import LANDSCAPE_CSS, LANDSCAPE_JS
 from tilt import TILT_CSS, TILT_JS
+from clearable import CLEARABLE_CSS, CLEARABLE_JS
 from matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
 from research import archetypes as research_archetypes, commander_summary, search_commanders, typical_deck
 from research_page import render_research_page
@@ -2058,7 +2059,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
 <title>Brewlist -- Deck Builder</title>
-<style>{PAGE_STYLE}{BUILDER_STYLE}{MATCHUPS_CSS}{LANDSCAPE_CSS}{TILT_CSS}</style>
+<style>{PAGE_STYLE}{BUILDER_STYLE}{MATCHUPS_CSS}{LANDSCAPE_CSS}{TILT_CSS}{CLEARABLE_CSS}</style>
 </head>
 <body>
 <img id="hover-preview" alt="">
@@ -2737,6 +2738,8 @@ document.getElementById('collection-grid').addEventListener('mousemove', (e) => 
 const hoverPreview = document.getElementById('hover-preview');
 bwUpright(hoverPreview); bwUpright(document.getElementById('lightbox-img'));
 {TILT_JS}
+{CLEARABLE_JS}
+['search', 'tag-input'].forEach(id => bwClearable(document.getElementById(id)));
 const bwLb = bwTiltArt(document.getElementById('lightbox-img'));
 // On a slow connection the full-size image takes a while, and sweeping the mouse over
 // tiles used to start a download for every tile passed -- the one you stopped on waited

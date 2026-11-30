@@ -5,8 +5,9 @@ scripts) so this module doesn't import it; the page fetches /collection/data onc
 """
 
 from landscape import LANDSCAPE_CSS, LANDSCAPE_JS
+from clearable import CLEARABLE_CSS, CLEARABLE_JS
 
-COLLECTION_STYLE = LANDSCAPE_CSS + """
+COLLECTION_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + """
 .stat-tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin:0 0 18px; }
 .stat-tile { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:10px; padding:12px 14px 13px; min-width:0; }
 .stat-value { font-family:var(--serif); font-size:2rem; font-weight:600; line-height:1.05; color:var(--accent); font-variant-numeric:tabular-nums; }
@@ -304,7 +305,9 @@ COLLECTION_BODY = """
   </div>
 """
 
-COLLECTION_SCRIPT = LANDSCAPE_JS + r"""
+COLLECTION_SCRIPT = LANDSCAPE_JS + CLEARABLE_JS + r"""
+['br-q', 'ins-modal-filter'].forEach(id => bwClearable(document.getElementById(id)));
+
 const MANA_HEX = { W: '#e8dfb8', U: '#4a90c8', B: '#8d7aa0', R: '#d1553a', G: '#4f9a5a', M: '#e9c46a', C: '#9b9689' };
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Number(n || 0).toLocaleString();

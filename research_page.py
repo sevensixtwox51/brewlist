@@ -7,8 +7,9 @@ the routes the page calls; the Matchups panel is drawn with the code shared with
 from matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
 
 from landscape import LANDSCAPE_CSS, LANDSCAPE_JS
+from clearable import CLEARABLE_CSS, CLEARABLE_JS
 
-RESEARCH_STYLE = LANDSCAPE_CSS + """
+RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + """
 .stat-tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin:0 0 16px; }
 .stat-tile { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:10px; padding:12px 14px 13px; min-width:0; }
 .stat-value { font-family:var(--serif); font-size:1.9rem; font-weight:600; line-height:1.05; color:var(--accent); font-variant-numeric:tabular-nums; }
@@ -85,7 +86,9 @@ RESEARCH_BODY = """
   <div id="rs-zoom"><img alt=""></div>
 """
 
-RESEARCH_SCRIPT = LANDSCAPE_JS + r"""
+RESEARCH_SCRIPT = LANDSCAPE_JS + CLEARABLE_JS + r"""
+bwClearable(document.getElementById('rs-search'));
+
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const escapeHtml = esc;
 const fmt = (n) => Number(n).toLocaleString();
