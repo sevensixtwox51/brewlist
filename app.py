@@ -106,6 +106,7 @@ from matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
 from tokens_ui import TOKENS_CSS, TOKENS_JS
 from focal import FOCAL_JS
 import applog
+import logging
 import tokens as deck_token_data
 from research import archetypes as research_archetypes, commander_summary, search_commanders, typical_deck
 from research_page import render_research_page
@@ -1700,6 +1701,7 @@ body.compact .deck-row .card-thumb { display:none; }
 .theme-dropdown-item { display:flex; justify-content:space-between; gap:8px; padding:7px 12px; font-size:0.82rem; cursor:pointer; }
 .theme-dropdown-item:hover, .theme-dropdown-item.active { background:var(--bg); }
 .theme-dropdown-item .count { color:var(--text-dim); font-size:0.72rem; flex-shrink:0; }
+.theme-dropdown-clear { color:var(--text-dim); border-bottom:1px solid var(--card-border); }
 .theme-dropdown-empty { padding:8px 12px; font-size:0.78rem; color:var(--text-dim); }
 .mix-targets-field { border:1px solid var(--card-border); border-radius:8px; padding:2px 12px; }
 .mix-targets-field summary { cursor:pointer; padding:6px 10px; font-size:0.85rem; color:var(--text-dim); white-space:nowrap; }
@@ -3251,16 +3253,18 @@ const themeDropdown = document.getElementById('theme-dropdown');
 function renderThemeDropdown() {{
   const filter = themeInput.value.trim().toLowerCase();
   const matches = filter ? themeOptionsList.filter(t => t.label.toLowerCase().includes(filter)) : themeOptionsList;
+  const noTheme = brew.preferred_theme_label ? '<div class="theme-dropdown-item theme-dropdown-clear" data-clear="1"><span>&#10005; No theme</span></div>' : '';
   if (!matches.length) {{
-    themeDropdown.innerHTML = '<div class="theme-dropdown-empty">No matching themes among your owned cards</div>';
+    themeDropdown.innerHTML = noTheme + '<div class="theme-dropdown-empty">No matching themes among your owned cards</div>';
   }} else {{
-    themeDropdown.innerHTML = matches.map(t =>
+    themeDropdown.innerHTML = noTheme + matches.map(t =>
       `<div class="theme-dropdown-item" data-label="${{t.label.replace(/"/g, '&quot;')}}"><span>${{t.label}}</span><span class="count">${{t.count}} owned</span></div>`
     ).join('');
   }}
   themeDropdown.classList.add('show');
 }}
 themeInput.addEventListener('focus', renderThemeDropdown);
+bwClearable(themeInput);   // the x: clears the theme (the input event below resets what Suggest uses)
 themeInput.addEventListener('input', (e) => {{
   const label = e.target.value.trim();
   if (label in themeLabelToIds) {{
@@ -3275,6 +3279,14 @@ themeInput.addEventListener('input', (e) => {{
 themeDropdown.addEventListener('mousedown', (e) => {{
   // mousedown (not click) fires before the input's blur, so the
   // dropdown is still in the DOM to read from when this runs.
+  const clearItem = e.target.closest('.theme-dropdown-item[data-clear]');
+  if (clearItem) {{
+    themeInput.value = '';
+    brew.preferred_theme_tag_ids = [];
+    brew.preferred_theme_label = '';
+    themeDropdown.classList.remove('show');
+    return;
+  }}
   const item = e.target.closest('.theme-dropdown-item[data-label]');
   if (!item) return;
   const label = item.dataset.label;
@@ -7748,6 +7760,7 @@ def shutdown():
     import threading
 
     def _die():
+        logging.getLogger("brewlist").info("STOP pid=%s (Shut Down button)", os.getpid())
         os._exit(0)
 
     threading.Timer(0.2, _die).start()

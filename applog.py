@@ -27,7 +27,7 @@ import time
 
 SLOW_SECONDS = 3.0
 LOG_NAME = "brewlist"
-_QUIET_PREFIXES = ("/static/", "/img/", "/health", "/log/client")   # not logged while they succeed: far too many to be useful
+_QUIET_PREFIXES = ("/static/", "/img/", "/health", "/log/client", "/compare/progress/", "/collection/progress")   # not logged while they succeed: far too many to be useful
 _CLIENT_KINDS = {"js": logging.WARNING, "promise": logging.WARNING, "fetch": logging.WARNING, "fetch-failed": logging.WARNING, "slow-fetch": logging.INFO}
 _client_times: list[float] = []
 _client_lock = threading.Lock()
