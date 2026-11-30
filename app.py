@@ -104,6 +104,7 @@ from clearable import CLEARABLE_CSS, CLEARABLE_JS
 from searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
 from matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
 from tokens_ui import TOKENS_CSS, TOKENS_JS
+from focal import FOCAL_JS
 import tokens as deck_token_data
 from research import archetypes as research_archetypes, commander_summary, search_commanders, typical_deck
 from research_page import render_research_page
@@ -1105,6 +1106,7 @@ async function fillMissingArt() {{
       const HEX = {{ W: '#e8dfb8', U: '#4a90c8', B: '#6b5a7a', R: '#d1553a', G: '#4f9a5a', C: '#9b9689' }};
       const art = tile.querySelector('.deck-art');
       art.style.backgroundImage = `url('https://cards.scryfall.io/art_crop/front/${{id[0]}}/${{id[1]}}/${{id}}.jpg')`;
+      bwFocal.apply(art, id);
       art.querySelectorAll('.no-art').forEach(n => n.remove());
       tile.querySelector('.deck-stripe').innerHTML = used.map(x => `<span style="background:${{HEX[x]}}"></span>`).join('');
       tile.querySelector('.pips').innerHTML = used.map(x => `<img src="/static/mana/${{x}}.svg" alt="${{x}}">`).join('');
@@ -1114,6 +1116,8 @@ async function fillMissingArt() {{
   }}
   artFillRunning = false;
 }}
+{FOCAL_JS}
+bwFocal.auto('.deck-art');
 fillMissingArt();
 
 function revealAllDecks() {{
@@ -2746,6 +2750,7 @@ const hoverPreview = document.getElementById('hover-preview');
 bwUpright(hoverPreview); bwUpright(document.getElementById('lightbox-img'));
 {TILT_JS}
 {CLEARABLE_JS}
+{FOCAL_JS}
 {SEARCH_SYNTAX_JS}
 ['search', 'tag-input'].forEach(id => bwClearable(document.getElementById(id)));
 bwSearch.help(document.getElementById('search'));
@@ -3580,6 +3585,7 @@ function renderCommanderSlot() {{
     type: 'button', className: 'btn ghost small', textContent: 'Clear',
     onclick: clearCommander,
   }}));
+  if (art && window.bwFocal) bwFocal.apply(wrap.querySelector('.commander-slot'), brew.commander.scryfall_id);
 }}
 
 function renderDeckList() {{
@@ -5449,6 +5455,7 @@ analyzeBtn.addEventListener('click', () => {{
     hero.style.setProperty('--hero-art', art ? `url('${{art}}')` : 'none');
     hero.innerHTML = `<div class="an-hero-text"><div class="an-hero-label">Commander</div><div class="an-hero-name">${{escapeHtml(brew.commander.name)}}</div>${{colorIconsHtml(brew.commander.color_identity)}}</div>`
       + `<div class="an-hero-stripe">${{identityColors(brew.commander.color_identity).map(c => `<span style="background:${{MANA_HEX[c]}}"></span>`).join('')}}</div>`;
+    if (art && window.bwFocal) bwFocal.apply(hero, brew.commander.scryfall_id);
   }} else {{
     hero.innerHTML = '';
   }}

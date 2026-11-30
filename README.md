@@ -555,6 +555,7 @@ appreciated!
 | `searchsyntax.py` | The Scryfall-style search language (`t:`, `o:`, `mv`, `c:`, `id:`, `s:`, `is:`, `-`, `or`) and the **?** examples popover shared by the builder and Browse. |
 | `clearable.py` | The × inside the search boxes (builder, Browse, Research) that clears what was typed. |
 | `analysis_ui.py` | The full analysis in the compare report: draws the builder's Analyze checks (from the same `/builder/*` endpoints) for the compared deck. |
+| `focal.py` | Centers commander art in banners and deck tiles on its busiest, most contrasting part (worked out in the browser from the picture, saved per card). |
 | `tokens.py`, `tokens_ui.py` | The Tokens You May Need panel: which tokens a deck's cards make (Scryfall, saved per card) and the panel shared by Analyze and the report. |
 | `matchups_ui.py` | The Matchups panel's look and HTML, shared by Analyze and Commander research. |
 | `app.py` | Flask web app, including the Deck Builder (`/builder`). Its `static/` folder holds the mana-symbol SVGs. |

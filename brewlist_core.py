@@ -4911,6 +4911,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
     from analysis_ui import ANALYSIS_CSS, ANALYSIS_JS, ANALYSIS_STATUS_HTML, panel as analysis_panel
     from landscape import LANDSCAPE_CSS, LANDSCAPE_JS
     from tilt import TILT_CSS, TILT_JS
+    from focal import FOCAL_JS
     cmd_entry = next((r.entry for r in all_results if r.entry.section == "commander"), None)
 
     def _analysis_card(e):
@@ -5380,7 +5381,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         combos_html=combos_html,
         deck_analysis_html=deck_analysis_html,
         analysis_css=ANALYSIS_CSS + LANDSCAPE_CSS + TILT_CSS,
-        analysis_js=LANDSCAPE_JS + TILT_JS + "\nbwUpright(document.getElementById('hover-preview')); bwUpright(document.getElementById('lightbox-img'));\nconst bwLb = bwTiltArt(document.getElementById('lightbox-img'));\n" + (ANALYSIS_JS if analysis_deck else ""),
+        analysis_js=LANDSCAPE_JS + TILT_JS + "\nbwUpright(document.getElementById('hover-preview')); bwUpright(document.getElementById('lightbox-img'));\nconst bwLb = bwTiltArt(document.getElementById('lightbox-img'));\n" + FOCAL_JS + "\nbwFocal.auto('.hero-banner');\n" + (ANALYSIS_JS if analysis_deck else ""),
         analysis_deck_json=analysis_deck_json,
         sample_hand_json=sample_hand_json,
         pct=pct,
