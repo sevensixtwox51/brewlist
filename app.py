@@ -1855,6 +1855,9 @@ body.gallery .builder-tile.in-deck::after { content:"\2713"; position:absolute; 
 .color-pip:hover { opacity:0.85; transform:translateY(-1px); }
 .color-pip.on { opacity:1; border-color:var(--accent); box-shadow:0 0 10px -2px var(--accent); }
 .btn.busy { pointer-events:none; opacity:.85; }
+#save-btn.dirty::before { content:''; display:inline-block; width:8px; height:8px; margin-right:8px; border-radius:50%; background:currentColor; vertical-align:1px; animation:save-pulse 1.6s ease-in-out infinite; }
+@keyframes save-pulse { 0%, 100% { opacity:1; } 50% { opacity:.3; } }
+@media (prefers-reduced-motion: reduce) { #save-btn.dirty::before { animation:none; } }
 .btn.busy::before { content:''; display:inline-block; width:0.8em; height:0.8em; margin-right:7px; vertical-align:-1px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:btn-spin .7s linear infinite; }
 @keyframes btn-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .btn.busy::before { animation-duration:2s; } }
@@ -4044,7 +4047,6 @@ document.getElementById('edhrec-refresh-btn').addEventListener('click', () => {{
 }});
 
 const saveBtn = document.getElementById('save-btn');
-const saveLabel = document.getElementById('save-label');
 saveBtn.addEventListener('click', () => {{
   saveBtn.disabled = true;
   fetch('/builder/save', {{
@@ -4057,13 +4059,28 @@ saveBtn.addEventListener('click', () => {{
       deckId = data.deck_id;
       lastSavedJson = JSON.stringify(brew);
       window.history.replaceState(null, '', '/builder?id=' + encodeURIComponent(deckId));
-      saveLabel.textContent = 'Saved.';
-      saveLabel.style.display = 'block';
-      setTimeout(() => {{ saveLabel.style.display = 'none'; }}, 2000);
+      updateSaveState();
     }})
     .catch(() => showError('Could not reach the server.'))
     .finally(() => {{ saveBtn.disabled = false; }});
 }});
+
+// The Save button says whether what is on screen is what is on disk: a pulsing dot and "Save changes" when it differs, a quiet
+// "Saved ✓" once it matches. Checked on a short timer rather than from every place that edits the brew (cards, name, mix,
+// theme, bracket, exclusions...), so nothing can be forgotten. The tab title gets a dot too, for when the tab is in the background.
+const baseTitle = document.title;
+function updateSaveState() {{
+  const dirty = JSON.stringify(brew) !== lastSavedJson;
+  const saved = !dirty && !!deckId;
+  saveBtn.classList.toggle('dirty', dirty);
+  saveBtn.classList.toggle('ghost', saved);
+  const text = dirty ? 'Save changes' : (saved ? 'Saved \u2713' : 'Save');
+  if (saveBtn.textContent !== text) saveBtn.textContent = text;
+  const title = (dirty ? '\u2022 ' : '') + baseTitle;
+  if (document.title !== title) document.title = title;
+}}
+setInterval(updateSaveState, 400);
+updateSaveState();
 
 // ===== Guided Suggest ("pick your own cards") =====
 // The autopicker's choices come back pre-selected, grouped by deck role,
