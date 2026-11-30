@@ -138,12 +138,35 @@ def _fetch_page_data(path: str) -> dict | None:
         return None
 
 
+# The parsed cache, kept in memory and re-read only when the file changed. It is tens of megabytes, and a single commander
+# lookup reads it several times -- parsing it every time cost more than everything else a commander rating does.
+_mem_lock = threading.Lock()
+_mem: dict = {"sig": None, "data": None}
+
+
+def _file_sig() -> tuple | None:
+    try:
+        st = os.stat(CACHE_PATH)
+    except OSError:
+        return None
+    return (CACHE_PATH, st.st_mtime_ns, st.st_size)
+
+
 def _load_cache() -> dict:
+    sig = _file_sig()
+    if sig is None:
+        return {}
+    with _mem_lock:
+        if _mem["sig"] == sig:
+            return _mem["data"]
     try:
         with open(CACHE_PATH, encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
     except (OSError, ValueError):
         return {}
+    with _mem_lock:
+        _mem.update(sig=sig, data=data)
+    return data
 
 
 # Serializes cache writes. Several deck-type pages are fetched in parallel
@@ -160,6 +183,8 @@ def _save_cache(cache: dict) -> None:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(cache, f)
         os.replace(tmp, CACHE_PATH)
+        with _mem_lock:   # what was just written is what is on disk: keep it, so the next read does not parse it again
+            _mem.update(sig=_file_sig(), data=cache)
 
 
 def _store_cache_entry(section: str, key: str, entry: dict) -> None:

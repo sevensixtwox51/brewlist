@@ -82,10 +82,10 @@ tile). A saved brew can be run through the same report a compared deck gets.
 
 ![Dragging a card over the deck panel](screenshots/drag-to-add.png)
 
-- **Rate my commanders** scores every commander you own by how much of its
+- **Score completeness** scores every commander you own by how much of its
   EDHREC deck your collection can fill (slot filler and signature cards show on
   hover), for its most common EDHREC deck type. Sort by **Most complete first**
-  to see what you can build best today. Nothing is rated until you click it
+  to see what you can build best today. Nothing is scored until you click it
 
 ![Commanders sorted by completeness](screenshots/commander-ratings.png)
 
@@ -365,8 +365,8 @@ Settings** link) to replace it.
 **To build a deck**
 
 1. On the **Decks** page, click **Brew something new**
-2. Pick a commander: a new deck starts on the commanders you own (**Rate my
-   commanders** shows which you can build best); hit **★** on one
+2. Pick a commander: a new deck starts on the commanders you own (**Score
+   completeness** shows which you can build best); hit **★** on one
 3. Hit **Suggest cards** and review the picks (or **Quick suggest**), then add or
    swap cards by hand
 4. **Analyze Deck**, then **Save**, **Copy Decklist** or **View full report**

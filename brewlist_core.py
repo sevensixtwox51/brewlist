@@ -17,6 +17,7 @@ import json
 import math
 import os
 import re
+from functools import lru_cache
 import subprocess
 import sys
 import threading
@@ -517,6 +518,7 @@ def _extract_archidekt_entries(deck: dict, include_sideboard: bool, include_mayb
 # Collection loading
 # --------------------------------------------------------------------------
 
+@lru_cache(maxsize=200_000)
 def normalize_name(name: str) -> str:
     name = unicodedata.normalize("NFKD", name)
     name = "".join(c for c in name if not unicodedata.combining(c))

@@ -2198,7 +2198,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
             <option value="month">Popularity: past month</option>
             <option value="week">Popularity: past week</option>
           </select>
-          <button type="button" class="btn ghost small" id="rate-commanders-btn" title="Builds each commander you own from your collection in the background and scores how much of the deck is real cards instead of slot filler. Takes a few minutes the first time; saved until your collection changes.">&#9878; Rate my commanders</button>
+          <button type="button" class="btn ghost small" id="rate-commanders-btn" title="Scores each commander you own by how much of its EDHREC deck your collection can fill, instead of slot filler. Takes a minute or two the first time (a bit longer if EDHREC data has to be fetched); saved until your collection changes.">&#9878; Score completeness</button>
           <span class="hint" id="rate-status" style="margin:0;"></span>
           <button type="button" class="btn ghost small" id="edhrec-refresh-btn" title="EDHREC data only updates when you click this -- it never refetches on its own">&#8635; Refresh rankings</button>
           <span class="hint" id="edhrec-status" style="margin:0;"></span>
@@ -3875,7 +3875,7 @@ function completenessChipHtml(card, category) {{
   if (category !== 'Commander' || !isCommanderEligible(card)) return '';
   const sc = commanderScores[normalizeName(card.name)];
   if (!sc) return '';
-  if (sc.pct === undefined) return '<span class="pct-chip none" title="EDHREC has no deck data for this commander, so it can not be rated.">n/a</span>';
+  if (sc.pct === undefined) return '<span class="pct-chip none" title="EDHREC has no deck data for this commander, so it can not be scored.">n/a</span>';
   const cls = sc.pct >= 85 ? 'good' : (sc.pct >= 70 ? 'ok' : 'bad');
   const tip = sc.pct + '% complete: ' + sc.backed + ' of the deck\u2019s ' + sc.nonland + ' non-land slots can be filled from your collection with cards EDHREC lists for '
     + card.name + ' decks. ' + sc.filler + ' would be slot filler' + (sc.empty ? ' and ' + sc.empty + ' would stay empty' : '') + '.'
@@ -3902,16 +3902,16 @@ function loadCommanderScores() {{
     const status = document.getElementById('rate-status'), btn = document.getElementById('rate-commanders-btn');
     const rated = Object.values(commanderScores).filter(s => s.pct !== undefined).length;
     if (data.running) {{
-      status.textContent = 'Rating ' + data.done + ' / ' + data.total + (data.current ? ' (' + data.current.split(',')[0] + ')' : '') + '\u2026';
+      status.textContent = 'Scoring ' + data.done + ' / ' + data.total + (data.current ? ' (' + data.current.split(',')[0] + ')' : '') + '\u2026';
       btn.disabled = true;
       if (!scoresPolling) {{ scoresPolling = true; setTimeout(() => {{ scoresPolling = false; loadCommanderScores(); }}, 4000); }}
     }} else {{
       // Nothing is rated on its own: the button is the only way to start it, and it only re-rates what a collection change could touch.
       btn.disabled = !!rated && !data.pending;
-      btn.textContent = !rated ? '\u2696 Rate my commanders' : (data.pending ? '\u2696 Re-check ' + data.pending + ' commander' + (data.pending === 1 ? '' : 's') : '\u2713 Ratings up to date');
-      btn.title = !rated ? 'Builds each commander you own from your collection in the background and scores how complete it is. Takes a few minutes the first time.'
-        : (data.pending ? 'Your collection changed since these were rated. This re-rates only the ' + data.pending + ' commanders whose colors the change touches, plus any new ones.' : 'Nothing has changed since these were rated.');
-      status.textContent = rated ? rated + ' rated' : '';
+      btn.textContent = !rated ? '\u2696 Score completeness' : (data.pending ? '\u2696 Re-score ' + data.pending + ' commander' + (data.pending === 1 ? '' : 's') : '\u2713 Scores up to date');
+      btn.title = !rated ? 'Scores each commander you own by how much of its EDHREC deck your collection can fill. Takes a minute or two the first time.'
+        : (data.pending ? 'Your collection changed since these were scored. This re-scores only the ' + data.pending + ' commanders whose colors the change touches, plus any new ones.' : 'Nothing has changed since these were rated.');
+      status.textContent = rated ? rated + ' scored' : '';
     }}
     renderGrid();
   }}).catch(() => {{}});
@@ -6394,6 +6394,7 @@ COMMANDER_SCORES_PATH = os.path.join(DATA_DIR, "commander_scores.json")
 _SCORES_LOCK = threading.Lock()
 _SCORES_JOB: dict = {"running": False, "done": 0, "total": 0, "current": None}
 _BACKED_BASES = ("combo", "synergy", "theme", "edhrec")
+_SCORE_WORKERS = 4
 
 
 def _mtime_str(path: str) -> str:
@@ -6475,6 +6476,7 @@ def _score_commander(row: dict, owned_view: list[dict], gameplay: dict, theme: s
     sug = suggest_builder_cards(
         wip, owned_view, "commander", None, target_size=100, commander_color_identity=row.get("color_identity"),
         max_suggestions=100, mix_targets=mix, gameplay=gameplay, meta_out=meta, edhrec_theme=theme,
+        use_combos=False,   # the rating is about EDHREC's deck for the commander; no Commander Spellbook round trip per commander
     )
     nonland_slots = max(1, 99 - mix["Lands"])
     owned_nonland = [s for s in sug if s["role"] != "Lands" and s.get("owned", True)]
@@ -6524,17 +6526,26 @@ def _commander_scores_worker() -> None:
         keep_names = old_names if old_names is not None else names   # an interrupted run stays resumable
         with _SCORES_LOCK:
             _SCORES_JOB.update(running=True, done=0, total=len(todo), current=None)
-        for r in todo:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        def rate(r: dict) -> dict:
             with _SCORES_LOCK:
                 _SCORES_JOB["current"] = r["name"]
             try:
-                scores[normalize_name(r["name"])] = _score_commander(r, owned_view, gameplay)
+                return _score_commander(r, owned_view, gameplay)
             except Exception as e:  # noqa: BLE001 -- one odd commander never stops the rest
-                scores[normalize_name(r["name"])] = {"status": "error", "error": str(e)[:120]}
-            with _SCORES_LOCK:
-                _SCORES_JOB["done"] += 1
-            if _SCORES_JOB["done"] % 5 == 0:
-                _save_cache(scores, keep_names)
+                return {"status": "error", "error": str(e)[:120]}
+        # Most of a rating is waiting on Commander Spellbook, so a few run side by side. Results are stored (and the file saved)
+        # only here, on this one thread.
+        with ThreadPoolExecutor(max_workers=_SCORE_WORKERS) as pool:
+            futures = {pool.submit(rate, r): r for r in todo}
+            for fut in as_completed(futures):
+                scores[normalize_name(futures[fut]["name"])] = fut.result()
+                with _SCORES_LOCK:
+                    _SCORES_JOB["done"] += 1
+                    done = _SCORES_JOB["done"]
+                if done % 10 == 0:
+                    _save_cache(scores, keep_names)
         _save_cache(scores, names)
     finally:
         with _SCORES_LOCK:

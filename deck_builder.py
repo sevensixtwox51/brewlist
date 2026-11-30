@@ -2278,6 +2278,7 @@ def suggest_builder_cards(
     unowned_alternates_extra: int = 8,
     edhrec_theme: str | None = None,
     meta_out: dict | None = None,
+    use_combos: bool = True,
 ) -> list[dict]:
     """Fill-the-gaps auto-suggest: proposes owned, legal, color-correct
     cards to fill the remaining slots in a work-in-progress deck. This is
@@ -2382,7 +2383,7 @@ def suggest_builder_cards(
         running_gc_count = sum(e.quantity for e in wip_entries if normalize_name(e.name) in game_changers)
 
     reason_by_name: dict[str, str] = {}
-    if deck_format == "commander" and wip_entries:
+    if deck_format == "commander" and wip_entries and use_combos:   # use_combos=False skips the Commander Spellbook lookup
         combos = find_deck_combos(wip_entries)
         if combos:
             for combo in combos.get("almost_included") or []:
