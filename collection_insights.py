@@ -457,7 +457,7 @@ def _browse_payload(owned: dict, owned_rows: list[dict], prices: dict, sets: dic
         al = _aliases(r["name"])
         cards.append({
             "name": r["name"], "id": r.get("scryfall_id"), "layout": r.get("layout"), "type_line": r.get("type_line"),
-            "category": r.get("category"), "mana_cost": r.get("mana_cost"), "cmc": r.get("cmc") or 0,
+            "category": r.get("category"), "mana_cost": r.get("mana_cost"), "cmc": r.get("cmc") or 0, "o": r.get("oracle_text") or "",
             "ci": r.get("color_identity") or [], "qty": r.get("quantity") or 1, "foil": (oc.foil if oc else 0),
             "value": round(value, 2) if copies_priced else None,
             # the priciest and cheapest single copy: a card held in two printings is not worth their average

@@ -101,6 +101,7 @@ from matchups import analyze_matchups
 from landscape import LANDSCAPE_CSS, LANDSCAPE_JS
 from tilt import TILT_CSS, TILT_JS
 from clearable import CLEARABLE_CSS, CLEARABLE_JS
+from searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
 from matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
 from research import archetypes as research_archetypes, commander_summary, search_commanders, typical_deck
 from research_page import render_research_page
@@ -2059,7 +2060,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
 <title>Brewlist -- Deck Builder</title>
-<style>{PAGE_STYLE}{BUILDER_STYLE}{MATCHUPS_CSS}{LANDSCAPE_CSS}{TILT_CSS}{CLEARABLE_CSS}</style>
+<style>{PAGE_STYLE}{BUILDER_STYLE}{MATCHUPS_CSS}{LANDSCAPE_CSS}{TILT_CSS}{CLEARABLE_CSS}{SEARCH_SYNTAX_CSS}</style>
 </head>
 <body>
 <img id="hover-preview" alt="">
@@ -2158,7 +2159,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
     <div>
       <div class="builder-filters">
         <div class="filter-row">
-          <input type="text" id="search" placeholder="Search your collection...">
+          <input type="text" id="search" placeholder="Search name, t:elf, o:&quot;draw a card&quot;...">
           <select id="filter-category"><option value="">All types</option><option value="Commander">Commander</option>{category_options}</select>
           <select id="filter-color"><option value="">Any color</option><option value="C">Colorless</option><optgroup label="One-Color">{color_options}</optgroup>{color_family_optgroups}</select>
           <div class="theme-picker tag-search"><input type="text" id="tag-input" placeholder="Search by tag (sacrifice outlet, landfall...)" autocomplete="off" title="Scryfall's Oracle Tags: what a card does. Pick one or more to show only the cards you own that have them."><div class="theme-dropdown" id="tag-dropdown"></div></div>
@@ -2739,7 +2740,9 @@ const hoverPreview = document.getElementById('hover-preview');
 bwUpright(hoverPreview); bwUpright(document.getElementById('lightbox-img'));
 {TILT_JS}
 {CLEARABLE_JS}
+{SEARCH_SYNTAX_JS}
 ['search', 'tag-input'].forEach(id => bwClearable(document.getElementById(id)));
+bwSearch.help(document.getElementById('search'));
 const bwLb = bwTiltArt(document.getElementById('lightbox-img'));
 // On a slow connection the full-size image takes a while, and sweeping the mouse over
 // tiles used to start a download for every tile passed -- the one you stopped on waited
@@ -3401,8 +3404,13 @@ function commanderPopularityFor(card) {{
   return commanderPopularity[normalizeName(card.name)] || null;
 }}
 
+const BUILDER_SEARCH = {{ name: c => c.name, type: c => c.type_line, oracle: c => c.oracle_text, cost: c => c.mana_cost, cmc: c => c.cmc,
+  identity: c => c.color_identity || [], sets: c => [c.set_code], commander: c => isCommanderEligible(c),
+  bare: c => (c.name + ' ' + (c.flavor_name || '')).toLowerCase() }};
 function renderGrid() {{
-  const search = document.getElementById('search').value.trim().toLowerCase();
+  const searchEl = document.getElementById('search');
+  const sq = bwSearch.compile(searchEl.value, BUILDER_SEARCH);
+  bwSearch.hint(searchEl, sq);
   const category = document.getElementById('filter-category').value;
   const color = document.getElementById('filter-color').value;
   const exactColor = document.getElementById('filter-color-exact').checked;
@@ -3414,7 +3422,7 @@ function renderGrid() {{
   const frag = document.createDocumentFragment();
 
   const cards = collection.filter(card => {{
-    if (search && !card.name.toLowerCase().includes(search) && !(card.flavor_name || '').toLowerCase().includes(search)) return false;
+    if (!sq.empty && !sq.match(card)) return false;
     if (category === 'Commander' && !isCommanderEligible(card)) return false;
     if (category && category !== 'Commander' && card.category !== category) return false;
     if (colorRule) {{

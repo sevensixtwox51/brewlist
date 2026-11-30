@@ -238,6 +238,10 @@ card database and Scryfall's Oracle Tags.
   price paid, a flag on the day you added it, and a "vs. what you paid" figure.
   (ManaBox often fills the purchase price in with that day's market price unless
   you edited it, so it is only as real as what you entered there.)
+- **Search like Scryfall** in the builder's card search and in Browse: plain words match the name, and
+  `t:elf` (type or creature type), `o:"draw a card"` (rules text), `mv<=2` (mana value), `c:rg` (colors),
+  `id:wub` (color identity), `s:mh3` (set), `is:commander`, `-t:land` (not) and `t:elf or t:goblin` all work and
+  combine. The **?** in the box lists examples and types one in when you click it
 - **Browse cards:** a second tab on the page lists every card you own (lands
   included) and lets you filter it by name or type, card type, color (click a
   color to allow it, again to require it, with an exact-colors toggle like the
@@ -536,6 +540,7 @@ appreciated!
 | `research.py`, `research_page.py` | The Commander research page: the calculations (read-only, built on EDHREC's saved data and the Matchups analysis) and its page. |
 | `price_history.py` | Keeps the daily price history of the printings you own (from MTGJSON) and works out the value-over-time series and card price changes. |
 | `tilt.py` | The held-in-hand tilt, glare and foil band shared by the builder and compare-report lightboxes. |
+| `searchsyntax.py` | The Scryfall-style search language (`t:`, `o:`, `mv`, `c:`, `id:`, `s:`, `is:`, `-`, `or`) and the **?** examples popover shared by the builder and Browse. |
 | `clearable.py` | The × inside the search boxes (builder, Browse, Research) that clears what was typed. |
 | `analysis_ui.py` | The full analysis in the compare report: draws the builder's Analyze checks (from the same `/builder/*` endpoints) for the compared deck. |
 | `matchups_ui.py` | The Matchups panel's look and HTML, shared by Analyze and Commander research. |

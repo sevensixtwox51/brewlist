@@ -6,8 +6,9 @@ scripts) so this module doesn't import it; the page fetches /collection/data onc
 
 from landscape import LANDSCAPE_CSS, LANDSCAPE_JS
 from clearable import CLEARABLE_CSS, CLEARABLE_JS
+from searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
 
-COLLECTION_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + """
+COLLECTION_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + """
 .stat-tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin:0 0 18px; }
 .stat-tile { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:10px; padding:12px 14px 13px; min-width:0; }
 .stat-value { font-family:var(--serif); font-size:2rem; font-weight:600; line-height:1.05; color:var(--accent); font-variant-numeric:tabular-nums; }
@@ -253,7 +254,7 @@ COLLECTION_BODY = """
       <h2>Browse your cards</h2>
       <p class="ins-sub">Every card you own. Filter it any way you like and the totals follow.</p>
       <div class="br-filters">
-        <input type="text" id="br-q" placeholder="Search name or type&hellip;" autocomplete="off">
+        <input type="text" id="br-q" placeholder="Search name, t:elf, o:&quot;draw a card&quot;&hellip;" autocomplete="off">
         <select id="br-cat"><option value="">All types</option></select>
         <span class="br-pips" id="br-pips" title="Click a color to allow it, click again to require it (every card shown has it), a third time to clear"></span>
         <label class="br-check" title="Only cards whose color identity is exactly the selected colors, not also smaller ones that fit inside them"><input type="checkbox" id="br-exact" checked> Exact colors</label>
@@ -305,8 +306,9 @@ COLLECTION_BODY = """
   </div>
 """
 
-COLLECTION_SCRIPT = LANDSCAPE_JS + CLEARABLE_JS + r"""
+COLLECTION_SCRIPT = LANDSCAPE_JS + CLEARABLE_JS + SEARCH_SYNTAX_JS + r"""
 ['br-q', 'ins-modal-filter'].forEach(id => bwClearable(document.getElementById(id)));
+bwSearch.help(document.getElementById('br-q'));
 
 const MANA_HEX = { W: '#e8dfb8', U: '#4a90c8', B: '#8d7aa0', R: '#d1553a', G: '#4f9a5a', M: '#e9c46a', C: '#9b9689' };
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -667,12 +669,15 @@ function brMatchesColor(ci) {
   }
   return BR.colorless ? ci.length === 0 : true;
 }
+const BR_SEARCH = { name: (c) => c.name, type: (c) => c.type_line, oracle: (c) => c.o, cost: (c) => c.mana_cost, cmc: (c) => c.cmc, identity: (c) => c.ci || [],
+  sets: (c) => c.sets || [], commander: (c) => c.cmdr, bare: (c) => (c.name + ' ' + (c.type_line || '')).toLowerCase() };
 function brFiltered() {
-  const q = BR.q.trim().toLowerCase();
+  const sq = bwSearch.compile(BR.q, BR_SEARCH);
+  bwSearch.hint(brEl('br-q'), sq);
   const role = BR.role === '' ? -1 : Number(BR.role), theme = BR.theme === '' ? -1 : Number(BR.theme);
   const priceOn = BR.pmin != null || BR.pmax != null;
   const rows = BR.data.cards.filter((c) => {
-    if (q && !(c.name + ' ' + (c.type_line || '')).toLowerCase().includes(q)) return false;
+    if (!sq.empty && !sq.match(c)) return false;
     if (BR.cat && c.category !== BR.cat) return false;
     if (!brMatchesColor(c.ci || [])) return false;
     if (role >= 0 && !c.roles.includes(role)) return false;
