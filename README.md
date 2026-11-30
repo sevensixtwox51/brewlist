@@ -121,7 +121,10 @@ tile). A saved brew can be run through the same report a compared deck gets.
   every token, emblem and game card (the Monarch, the Initiative) the deck's
   cards can make, as pictures with the cards that make each, so you can set
   them out before the game. Scryfall says which cards make which tokens; each
-  card is looked up once and saved in `data/token_cache.json`
+  card is looked up once and saved in `data/token_cache.json`. Each token
+  links to the stores you picked: ManaPool goes to the exact card, TCGplayer
+  does when Scryfall knows its product, and otherwise (and for Card Kingdom)
+  the link is a search for the token
 - **Matchups** (in Analyze) says what the deck is weak to and strong against.
   It reads what the deck and its commander depend on (death triggers, enter
   triggers, tokens, the graveyard, artifacts and so on), names the cards that

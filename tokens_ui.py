@@ -13,6 +13,9 @@ TOKENS_CSS = r"""
 .tk-img { display: block; width: 100%; aspect-ratio: 488 / 680; border-radius: 4.75% / 3.5%; background: var(--bg-elevated); border: 1px solid var(--card-border); object-fit: cover; }
 .tk-name { margin-top: 5px; font-size: 0.82rem; font-weight: 700; line-height: 1.2; }
 .tk-name i { font-style: normal; font-weight: 400; color: var(--text-dim); margin-left: 4px; }
+.tk-buy { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 0.72rem; }
+.tk-buy a { color: var(--accent); text-decoration: none; }
+.tk-buy a:hover { text-decoration: underline; }
 .tk-by { margin-top: 2px; font-size: 0.72rem; color: var(--text-dim); line-height: 1.3; }
 """
 
@@ -26,7 +29,9 @@ function tokensHtml(res) {
       const tip = [t.type_line, t.text].filter(Boolean).join('\n') + '\nMade by: ' + t.makers.join(', ');
       return '<div class="tk-card" title="' + escapeHtml(tip) + '"><img class="tk-img" loading="lazy" alt="' + escapeHtml(t.name) + '" src="' + muImg(t.id) + '">'
         + '<div class="tk-name">' + escapeHtml(t.name.split(' // ')[0]) + (t.pt ? '<i>' + escapeHtml(t.pt) + '</i>' : '') + '</div>'
-        + '<div class="tk-by">' + escapeHtml(by) + '</div></div>';
+        + '<div class="tk-by">' + escapeHtml(by) + '</div>'
+        + ((t.links || []).length ? '<div class="tk-buy">' + t.links.map((l) => '<a href="' + escapeHtml(l.url) + '" target="_blank" rel="noopener" title="' + (l.exact ? 'This card at ' : 'Search ') + escapeHtml(l.label) + (l.exact ? '' : ' for it') + '">' + escapeHtml(l.label) + (l.exact ? '' : ' <span aria-hidden="true">&#128269;</span>') + '</a>').join('') + '</div>' : '')
+        + '</div>';
     }).join('') + '</div></div>';
   };
   const total = res.tokens.length + res.emblems.length + res.markers.length;

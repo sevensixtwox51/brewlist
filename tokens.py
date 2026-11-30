@@ -17,12 +17,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
-from brewlist_core import normalize_name
+from brewlist_core import load_store_prefs, normalize_name
 
 _DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 CACHE_PATH = os.path.join(_DATA_DIR, "token_cache.json")
@@ -42,11 +44,12 @@ def _load() -> dict:
     try:
         with open(CACHE_PATH, encoding="utf-8") as f:
             data = json.load(f)
-        if isinstance(data, dict) and isinstance(data.get("cards"), dict) and isinstance(data.get("things"), dict):
+        # v2 added each token's set, number and TCGplayer id (for the store links); an older file is simply asked for again
+        if isinstance(data, dict) and data.get("v") == 2 and isinstance(data.get("cards"), dict) and isinstance(data.get("things"), dict):
             return data
     except (OSError, ValueError):
         pass
-    return {"cards": {}, "things": {}}
+    return {"v": 2, "cards": {}, "things": {}}
 
 
 def _save(data: dict) -> None:
@@ -84,7 +87,38 @@ def _thing(card: dict, kind: str) -> dict:
         "pt": f"{power}/{tough}" if power is not None and tough is not None else "",
         "colors": card.get("colors") if card.get("colors") is not None else (face.get("colors") or []),
         "text": (text or "").strip(),
+        "set": card.get("set") or "", "cn": card.get("collector_number") or "", "tcg": card.get("tcgplayer_id"),
     }
+
+
+def _plain(t: dict) -> bool:
+    """An ordinary printing of a token: Scryfall's token sets are "t" plus the set code (tmh3, tsoc)."""
+    return len(t.get("set") or "") >= 4 and t["set"].startswith("t")
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower().replace("'", "").replace("\u2019", "")).strip("-")
+
+
+def store_links(t: dict, stores: list[str]) -> list[dict]:
+    """Where to buy one token, for the stores picked in the store preferences: [{"label", "url", "exact"}].
+    exact = the link goes to that very card; otherwise it is a search for it (Card Kingdom and Cardmarket cannot be linked
+    any closer, and TCGplayer only when Scryfall knows its product id)."""
+    q = urllib.parse.quote_plus(t["name"] + (" token" if t["kind"] == "token" else ""))
+    out = []
+    for label in stores:
+        if label == "MP" and t.get("set") and t.get("cn"):
+            out.append({"label": "ManaPool", "url": f"https://manapool.com/card/{t['set']}/{t['cn']}/{_slug(t['name'])}", "exact": True})
+        elif label == "TCGP":
+            if t.get("tcg"):
+                out.append({"label": "TCGplayer", "url": f"https://www.tcgplayer.com/product/{t['tcg']}", "exact": True})
+            else:
+                out.append({"label": "TCGplayer", "url": f"https://www.tcgplayer.com/search/magic/product?productLineName=magic&q={q}&view=grid", "exact": False})
+        elif label == "CK":
+            out.append({"label": "Card Kingdom", "url": f"https://www.cardkingdom.com/catalog/search?search=header&filter%5Bname%5D={q}", "exact": False})
+        elif label == "CM":
+            out.append({"label": "Cardmarket", "url": f"https://www.cardmarket.com/en/Magic/Products/Search?searchString={q}", "exact": False})
+    return out
 
 
 def _kind_of(part: dict) -> str | None:
@@ -157,10 +191,17 @@ def deck_tokens(cards: list[dict], commander: dict | None = None) -> dict:
                 continue
             ident = (t["kind"], t["name"], t["type_line"], t["pt"], tuple(t["colors"]), t["text"])
             g = groups.setdefault(ident, dict(t, makers=[]))
+            if not _plain(g) and _plain(t):   # show and link an ordinary token printing, not a Secret Lair or promo one
+                g.update({k: t[k] for k in ("id", "set", "cn", "tcg")})
             if name not in g["makers"]:
                 g["makers"].append(name)
     out: dict = {"tokens": [], "emblems": [], "markers": []}
+    try:
+        stores = load_store_prefs()
+    except Exception:  # noqa: BLE001 -- links are a convenience
+        stores = []
     for g in groups.values():
+        g["links"] = store_links(g, stores) if g["kind"] != "marker" else []
         g["name"] = _MARKERS.get(normalize_name(g["name"]), g["name"]) if g["kind"] == "marker" else g["name"]
         out[{"token": "tokens", "emblem": "emblems", "marker": "markers"}[g["kind"]]].append(g)
     for k in out:
