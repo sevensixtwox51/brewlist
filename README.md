@@ -117,6 +117,11 @@ tile). A saved brew can be run through the same report a compared deck gets.
   Clock** (how fast the deck kills an opponent who does nothing), a
   **Resilience** check, and **Synergy Packages**. **Print Battle Card** makes a
   one-page summary for the table
+- **Tokens You May Need** (in Analyze, and in the report's deck analysis) lists
+  every token, emblem and game card (the Monarch, the Initiative) the deck's
+  cards can make, as pictures with the cards that make each, so you can set
+  them out before the game. Scryfall says which cards make which tokens; each
+  card is looked up once and saved in `data/token_cache.json`
 - **Matchups** (in Analyze) says what the deck is weak to and strong against.
   It reads what the deck and its commander depend on (death triggers, enter
   triggers, tokens, the graveyard, artifacts and so on), names the cards that
@@ -175,7 +180,7 @@ Paste a Moxfield or Archidekt link on the Decks page:
   a Rule 0 summary and bracket across the top, then two columns of panels: deck
   shape against typical targets with Karsten's land formula and colored sources,
   synergy packages, a mana simulation with a land-count table, the Turn Clock,
-  Resilience, Matchups, the mana curve and colors, and a sample opening hand. It
+  Resilience, Matchups, Tokens, the mana curve and colors, and a sample opening hand. It
   uses the same checks as the builder, so the numbers match. It runs in the app,
   so a report saved as a plain file shows the curve, colors and sample hand and
   says to open it from the app for the rest
@@ -490,7 +495,9 @@ time you were online. Card images are saved under `data/image_cache/` the
 first time you see them, so cards you've already looked at still show;
 ones you haven't are blank until you're back online. Things that need the
 internet say so instead of failing quietly: pasting a Moxfield or Archidekt
-link, Check for Updates, and refreshing the card database. Analyze shows
+link, Check for Updates, and refreshing the card database. The tokens list needs
+the internet the first time it sees a card (offline it says which cards it
+could not check). Analyze shows
 "combo lookup unavailable" rather than "0 combos" when Commander
 Spellbook can't be reached. The image cache grows as you browse (roughly
 15 KB per small card image, 100 KB per full-size one); delete the
@@ -543,6 +550,7 @@ appreciated!
 | `searchsyntax.py` | The Scryfall-style search language (`t:`, `o:`, `mv`, `c:`, `id:`, `s:`, `is:`, `-`, `or`) and the **?** examples popover shared by the builder and Browse. |
 | `clearable.py` | The × inside the search boxes (builder, Browse, Research) that clears what was typed. |
 | `analysis_ui.py` | The full analysis in the compare report: draws the builder's Analyze checks (from the same `/builder/*` endpoints) for the compared deck. |
+| `tokens.py`, `tokens_ui.py` | The Tokens You May Need panel: which tokens a deck's cards make (Scryfall, saved per card) and the panel shared by Analyze and the report. |
 | `matchups_ui.py` | The Matchups panel's look and HTML, shared by Analyze and Commander research. |
 | `app.py` | Flask web app, including the Deck Builder (`/builder`). Its `static/` folder holds the mana-symbol SVGs. |
 | `brewlist_cli.py` | Terminal CLI (interactive menu or scriptable flags). |

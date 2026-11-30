@@ -7,8 +7,9 @@ report page is served by the web app, so the endpoints are there. (A report save
 says so instead of failing quietly.)
 """
 from matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
+from tokens_ui import TOKENS_CSS, TOKENS_JS
 
-ANALYSIS_CSS = MATCHUPS_CSS + """
+ANALYSIS_CSS = MATCHUPS_CSS + TOKENS_CSS + """
 /* ---- Deck Analysis: laid out like the Deck Builder's Analyze (full-width Rule 0 panel, then two columns of titled panels) ---- */
 .deck-analysis-body { display: block; padding: 4px 16px 16px; }
 .deck-analysis-body > .ai-summary-note { margin: 0 0 14px; }
@@ -80,7 +81,7 @@ ANALYSIS_JS = r"""
 // ---- Full analysis (analysis_ui.py): the builder's Analyze checks on the compared deck ----
 function escapeHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[0] + '/' + id[1] + '/' + id + '.jpg' : ''; }
-""" + MATCHUPS_JS + r"""
+""" + MATCHUPS_JS + TOKENS_JS + r"""
 (function () {
   const deck = window.ANALYSIS_DECK;
   if (!deck) return;
@@ -266,10 +267,10 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
   const statusBox = $('fa-status'), statusText = $('fa-status-text'), note = $('fa-note');
   if (!/^https?:$/.test(location.protocol)) {
     // a report saved as a plain file has no app to ask
-    note.hidden = false; note.textContent = 'The deeper checks (Rule 0 summary, mana simulation, Turn Clock, Resilience, Matchups) run when this report is opened from the Brewlist app.';
+    note.hidden = false; note.textContent = 'The deeper checks (Rule 0 summary, mana simulation, Turn Clock, Resilience, Matchups, Tokens) run when this report is opened from the Brewlist app.';
     return;
   }
-  const stages = { stats: 'deck stats and combos', mana: 'mana simulation', clock: 'Turn Clock', resilience: 'resilience', matchups: 'matchups' };
+  const stages = { stats: 'deck stats and combos', mana: 'mana simulation', clock: 'Turn Clock', resilience: 'resilience', matchups: 'matchups', tokens: 'tokens' };
   const pending = new Set(Object.keys(stages));
   const progress = () => {
     const left = pending.size, total = Object.keys(stages).length;
@@ -305,6 +306,7 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
         } else done('resilience');
         done('clock');
       }).catch(() => { done('clock'); done('resilience'); });
+      post('/builder/tokens', { cards: deck.cards, commander: deck.commander }).then((res) => { if (res && !res.error) fill('fa-tokens', tokensHtml(res)); done('tokens'); }).catch(() => done('tokens'));
       post('/builder/matchups', { cards: deck.cards, commander: deck.commander }).then((res) => { if (res && !res.error) fill('fa-matchups', muRender(res, { intro: 'Cards an opponent could use against this deck.' })); done('matchups'); }).catch(() => done('matchups'));
     }).catch(() => fail('Could not reach the Brewlist app, so the deeper checks were skipped.'));
   };

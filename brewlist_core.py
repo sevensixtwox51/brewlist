@@ -4912,6 +4912,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         + analysis_panel("fa-clock", "&#9201;&#65039;", "Turn Clock")
         + analysis_panel("fa-resilience", "&#128737;&#65039;", "Resilience")
         + analysis_panel("fa-matchups", "&#9876;&#65039;", "Matchups")
+        + analysis_panel("fa-tokens", "&#129689;", "Tokens You May Need")
     ) if analysis_deck else ""
 
     swap_pairs = totals.get("swap_pairs") or []

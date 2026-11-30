@@ -103,6 +103,8 @@ from tilt import TILT_CSS, TILT_JS
 from clearable import CLEARABLE_CSS, CLEARABLE_JS
 from searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
 from matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
+from tokens_ui import TOKENS_CSS, TOKENS_JS
+import tokens as deck_token_data
 from research import archetypes as research_archetypes, commander_summary, search_commanders, typical_deck
 from research_page import render_research_page
 from collection_page import render_collection_page
@@ -2060,7 +2062,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
 <title>Brewlist -- Deck Builder</title>
-<style>{PAGE_STYLE}{BUILDER_STYLE}{MATCHUPS_CSS}{LANDSCAPE_CSS}{TILT_CSS}{CLEARABLE_CSS}{SEARCH_SYNTAX_CSS}</style>
+<style>{PAGE_STYLE}{BUILDER_STYLE}{MATCHUPS_CSS}{TOKENS_CSS}{LANDSCAPE_CSS}{TILT_CSS}{CLEARABLE_CSS}{SEARCH_SYNTAX_CSS}</style>
 </head>
 <body>
 <img id="hover-preview" alt="">
@@ -2293,6 +2295,10 @@ def render_builder_page(deck_id: str | None = None) -> str:
       <section class="an-panel">
       <h4 class="analysis-heading" id="matchups-heading" style="display:none;">&#9876;&#65039; Matchups</h4>
       <div id="matchups"></div>
+      </section>
+      <section class="an-panel">
+      <h4 class="analysis-heading" id="tokens-heading" style="display:none;">&#129689; Tokens You May Need</h4>
+      <div id="tokens"></div>
       </section>
       <section class="an-panel">
       <h4 class="analysis-heading">&#128202; Mana Curve &amp; Colors</h4>
@@ -5395,7 +5401,7 @@ let lastAnalyzeData = null;
 let analyzeRequestSeq = 0;
 // Which of Analyze's loading stages are still running. Every stage is registered up front so the status line can
 // say "2 of 5 done"; a stage that won't run (constructed decks) or fails is simply marked finished.
-const ANALYZE_STAGES = {{ stats: 'deck stats and combos', mana: 'mana simulation', land: 'land-count table', clock: 'Turn Clock', resilience: 'resilience', matchups: 'matchups' }};
+const ANALYZE_STAGES = {{ stats: 'deck stats and combos', mana: 'mana simulation', land: 'land-count table', clock: 'Turn Clock', resilience: 'resilience', matchups: 'matchups', tokens: 'tokens' }};
 const analyzeBusy = {{ pending: new Set() }};
 function renderAnalyzeBusy() {{
   const body = document.querySelector('#analyze-modal .modal-body');
@@ -5474,6 +5480,8 @@ analyzeBtn.addEventListener('click', () => {{
   document.getElementById('resilience-heading').style.display = 'none';
   document.getElementById('matchups').innerHTML = '';
   document.getElementById('matchups-heading').style.display = 'none';
+  document.getElementById('tokens').innerHTML = '';
+  document.getElementById('tokens-heading').style.display = 'none';
   document.getElementById('turn-clock-heading').style.display = 'none';
   document.getElementById('mana-sim-heading').style.display = 'none';
   printBattleCardBtn.disabled = true;
@@ -5487,7 +5495,7 @@ analyzeBtn.addEventListener('click', () => {{
     .then(data => {{
       if (requestSeq !== analyzeRequestSeq) return; // a newer analyze request has since started -- discard this stale response
       analyzeStage(requestSeq, 'stats', false);
-      if (data.error) {{ showError(data.error); ['mana', 'land', 'clock', 'resilience', 'matchups'].forEach(k => analyzeStage(requestSeq, k, false)); return; }}
+      if (data.error) {{ showError(data.error); ['mana', 'land', 'clock', 'resilience', 'matchups', 'tokens'].forEach(k => analyzeStage(requestSeq, k, false)); return; }}
       lastAnalyzeData = data;
       document.getElementById('analyze-badges').innerHTML = statBadges(data).map(b =>
         `<span class="bv-badge ${{b.cls || ''}}">${{b.label}}<span class="tooltip-popup">${{b.tip}}</span></span>`
@@ -5500,6 +5508,7 @@ analyzeBtn.addEventListener('click', () => {{
       runManaSim(requestSeq);
       runTurnClock(requestSeq);
       loadMatchups(requestSeq);
+      loadTokens(requestSeq);
       printBattleCardBtn.disabled = false;
     }})
     .catch(() => {{
@@ -5678,6 +5687,22 @@ function loadMatchups(requestSeq) {{
 }}
 function muImg(id) {{ return scryfallImg(id, 'normal'); }}
 {MATCHUPS_JS}
+{TOKENS_JS}
+function loadTokens(requestSeq) {{
+  fetch('/builder/tokens', {{
+    method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
+    body: JSON.stringify({{ cards: brew.cards, commander: brew.commander }}),
+  }})
+    .then(r => r.json())
+    .then(res => {{
+      if (requestSeq !== analyzeRequestSeq) return;
+      analyzeStage(requestSeq, 'tokens', false);
+      if (!res || res.error) return;
+      document.getElementById('tokens-heading').style.display = '';
+      document.getElementById('tokens').innerHTML = tokensHtml(res);
+    }})
+    .catch(() => analyzeStage(requestSeq, 'tokens', false));
+}}
 // The builder's own wrapper: draw the panel into the Analyze modal.
 function renderMatchups(res) {{
   document.getElementById('matchups-heading').style.display = '';
@@ -7221,6 +7246,19 @@ def builder_matchups():
         return jsonify(analyze_matchups(cards, body.get("commander"), _owned_print_ids()))
     except Exception:  # noqa: BLE001 -- a nicety panel; never break Analyze over it
         return jsonify(error="Could not work out matchups for this deck.")
+
+
+@app.route("/builder/tokens", methods=["POST"])
+def builder_tokens():
+    """The tokens, emblems and game cards the deck's cards can make (see tokens.py). Asks Scryfall once per new card, then local."""
+    body = request.get_json(silent=True) or {}
+    cards = body.get("cards") or []
+    if not cards and not body.get("commander"):
+        return jsonify(error="Add some cards first.")
+    try:
+        return jsonify(deck_token_data.deck_tokens(cards, body.get("commander")))
+    except Exception:  # noqa: BLE001 -- a nicety panel; never break Analyze over it
+        return jsonify(error="Could not work out the tokens for this deck.")
 
 
 @app.route("/builder/turn-clock", methods=["POST"])
