@@ -2363,7 +2363,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
       <p style="margin:0;">This deck has changes that have not been saved. Leaving now loses them.</p>
       <p class="hint" id="leave-error" style="margin:8px 0 0;color:var(--missing);display:none;"></p>
     </div>
-    <div class="modal-footer" style="gap:8px;flex-wrap:wrap;">
+    <div class="modal-footer" style="gap:8px;flex-wrap:wrap;justify-content:center;">
       <button type="button" class="btn ghost small" id="leave-stay">Stay</button>
       <button type="button" class="btn danger small" id="leave-discard">Leave without saving</button>
       <button type="button" class="btn small" id="leave-save">Save and leave</button>
