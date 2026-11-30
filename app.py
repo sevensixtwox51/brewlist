@@ -2223,8 +2223,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
     <div class="card deck-panel">
       <div class="deck-stats" id="deck-stats"></div>
       <button type="button" class="btn ghost small" id="analyze-btn" style="margin-bottom:10px;">&#128269; Analyze Deck</button>
-      <button type="button" class="btn ghost small" id="optimize-btn" style="margin-bottom:10px;" title="Looks for real, owned combos you're exactly one card away from completing, and proposes swaps to add them -- useful after Suggest cards has already filled the deck, since a full batch can't always see a combo piece it's about to add in that same batch">&#9889; Optimize Deck</button>
-      <button type="button" class="btn ghost small" id="new-cards-btn" style="margin-bottom:10px;" title="Looks at the cards you have added to your collection since this brew was last saved (you can pick another date) and proposes swaps where a new card clearly beats a card already in the deck">&#10024; New cards</button>
+      <button type="button" class="btn ghost small" id="optimize-btn" style="margin-bottom:10px;" title="Proposes swaps for a deck that is already built: real, owned combos you are exactly one card away from completing, and (for a saved brew) cards added to your collection since it was last saved that clearly beat a card in the deck">&#9889; Optimize Deck</button>
       <div id="commander-slot-wrap"></div>
       <div id="suggestions-panel"></div>
       <button type="button" class="btn danger small" id="clear-cards-btn" style="display:none;margin-top:14px;margin-bottom:6px;">Clear All Cards</button>
@@ -4809,28 +4808,23 @@ function renderSwapProposals(panel, data) {{
   }});
 }}
 
-// Cards added to the collection since the brew was saved: swaps where a new card beats one already in the deck.
-const newCardsBtn = document.getElementById('new-cards-btn');
-function checkNewCards(since) {{
-  const panel = document.getElementById('suggestions-panel');
-  panel.innerHTML = '';
+// Cards added to the collection since the brew was saved: swaps where a new card beats one already in the deck. Renders into
+// `box` (a section of the Optimize results); resolves when done.
+function checkNewCards(since, box) {{
+  box.innerHTML = '<h4 style="font-size:0.8rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.03em;">New cards</h4>';
   const head = document.createElement('div');
   head.className = 'hint';
   head.style.cssText = 'margin:0 0 8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;';
   const dateIn = Object.assign(document.createElement('input'), {{ type: 'date', value: since || '' }});
   dateIn.style.cssText = 'padding:3px 6px;font-size:0.8rem;';
-  const go = Object.assign(document.createElement('button'), {{ className: 'btn ghost small', textContent: 'Check', onclick: () => checkNewCards(dateIn.value) }});
+  const go = Object.assign(document.createElement('button'), {{ className: 'btn ghost small', textContent: 'Check', onclick: () => checkNewCards(dateIn.value, box) }});
   head.append('Cards added to your collection since', dateIn, go);
-  panel.appendChild(head);
-  if (!since) {{
-    head.append(' -- pick a date (this brew has not been saved yet).');
-    return;
-  }}
+  box.appendChild(head);
+  if (!since) {{ head.append(' -- pick a date.'); return Promise.resolve(); }}
   const status = document.createElement('div');
   status.innerHTML = brewingHtml('Comparing new cards with the deck&hellip;');
-  panel.appendChild(status);
-  newCardsBtn.disabled = true;
-  fetch('/builder/new-cards', {{
+  box.appendChild(status);
+  return fetch('/builder/new-cards', {{
     method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
     body: JSON.stringify({{
       since, cards: brew.cards, commander: brew.commander, target_format: brew.target_format,
@@ -4842,35 +4836,45 @@ function checkNewCards(since) {{
     .then(data => {{
       status.remove();
       if (data.error) {{ showError(data.error); return; }}
-      const note = (html) => {{ const d = document.createElement('div'); d.className = 'hint'; d.style.margin = '0 0 8px'; d.innerHTML = html; panel.appendChild(d); }};
+      const note = (html) => {{ const d = document.createElement('div'); d.className = 'hint'; d.style.margin = '0 0 8px'; d.innerHTML = html; box.appendChild(d); }};
       const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
       if (!data.new) {{ note('No cards were added to your collection on or after ' + escapeHtml(data.since) + '.'); return; }}
       note(plural(data.new, 'card') + ' added since ' + escapeHtml(data.since) + '; ' + data.fit + ' could go in this deck (legal, in its colors, not already in it); ' + plural(data.proposals.length, 'swap') + ' would clearly improve it.');
       if (data.problem) {{ note(escapeHtml(data.problem)); return; }}
-      renderSwapProposals(panel, data);
+      renderSwapProposals(box, data);
       if (data.others && data.others.length) {{
         const d = document.createElement('details');
         d.style.cssText = 'margin:6px 0 10px;font-size:0.82rem;color:var(--text-dim);';
         d.innerHTML = '<summary style="cursor:pointer;">' + (data.proposals.length ? 'Other new cards that fit' : 'New cards that fit') + ' but beat nothing in the deck (' + data.others.length + ')</summary><div style="margin-top:6px;">' + data.others.map(c => escapeHtml(c.name)).join(', ') + '</div>';
-        panel.appendChild(d);
+        box.appendChild(d);
       }}
     }})
-    .catch(() => {{ status.remove(); showError('Could not reach the server.'); }})
-    .finally(() => {{ newCardsBtn.disabled = false; }});
+    .catch(() => {{ status.remove(); showError('Could not reach the server.'); }});
 }}
-newCardsBtn.addEventListener('click', () => checkNewCards(savedOn));
 
+// Optimize Deck: one-card-away combos (live Commander Spellbook call) and, for a saved brew, upgrades from cards added to the
+// collection since it was last saved. The two run side by side and each fills its own section.
 const optimizeBtn = document.getElementById('optimize-btn');
 optimizeBtn.addEventListener('click', () => {{
   optimizeBtn.disabled = true;
+  const panel = document.getElementById('suggestions-panel');
+  panel.innerHTML = '';
+  const comboBox = document.createElement('div');
+  panel.appendChild(comboBox);
+  const runs = [];
+  if (savedOn) {{
+    const newBox = document.createElement('div');
+    newBox.style.marginTop = '12px';
+    panel.appendChild(newBox);
+    runs.push(checkNewCards(savedOn, newBox));
+  }}
   // Real, user-reported gap: this makes a live Commander Spellbook API
   // call (genuinely a couple of seconds, not instant) with zero visual
-  // feedback otherwise -- the panel was left however "Add All"/a prior
-  // click had cleared it (usually blank), so a slow-but-working request
-  // looked indistinguishable from "nothing happened." Same loading-hint
-  // pattern the Analyze modal's own live Commander Spellbook call uses.
-  document.getElementById('suggestions-panel').innerHTML = brewingHtml('Checking Commander Spellbook for combos&hellip; <span style="opacity:.75">(live API call, may take a few seconds)</span>');
-  fetch('/builder/optimize', {{
+  // feedback otherwise, so a slow-but-working request looked like "nothing
+  // happened." Same loading-hint pattern the Analyze modal's own live
+  // Commander Spellbook call uses.
+  comboBox.innerHTML = brewingHtml('Checking Commander Spellbook for combos&hellip; <span style="opacity:.75">(live API call, may take a few seconds)</span>');
+  runs.push(fetch('/builder/optimize', {{
     method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
     body: JSON.stringify({{
       cards: brew.cards, commander: brew.commander, format: brew.format, target_format: brew.target_format,
@@ -4880,17 +4884,16 @@ optimizeBtn.addEventListener('click', () => {{
   }})
     .then(r => r.json())
     .then(data => {{
-      if (data.error) {{ showError(data.error); return; }}
-      const panel = document.getElementById('suggestions-panel');
-      panel.innerHTML = '<h4 style="font-size:0.8rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.03em;">Combo Optimizations</h4>';
+      if (data.error) {{ comboBox.innerHTML = ''; showError(data.error); return; }}
+      comboBox.innerHTML = '<h4 style="font-size:0.8rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.03em;">Combo Optimizations</h4>';
       if (!data.proposals.length) {{
-        panel.innerHTML += '<div class="hint" style="margin:0;">No one-card-away combos found with a safe card to swap out -- your deck may already have every completable combo, or nothing left fits without bumping something already earning its slot.</div>';
+        comboBox.innerHTML += '<div class="hint" style="margin:0;">No one-card-away combos found with a safe card to swap out -- your deck may already have every completable combo, or nothing left fits without bumping something already earning its slot.</div>';
         return;
       }}
-      renderSwapProposals(panel, data);
+      renderSwapProposals(comboBox, data);
     }})
-    .catch(() => showError('Could not reach the server.'))
-    .finally(() => {{ optimizeBtn.disabled = false; }});
+    .catch(() => {{ comboBox.innerHTML = ''; showError('Could not reach the server.'); }}));
+  Promise.all(runs).finally(() => {{ optimizeBtn.disabled = false; }});
 }});
 
 // Unlike every other "reason" string in this page (all template-generated
