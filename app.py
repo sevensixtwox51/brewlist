@@ -2353,6 +2353,24 @@ def render_builder_page(deck_id: str | None = None) -> str:
   </div>
 </div>
 
+<div class="modal-overlay" id="leave-modal">
+  <div class="modal-box" style="max-width:460px;">
+    <div class="modal-header">
+      <h3>Unsaved changes</h3>
+      <button type="button" class="modal-close" id="leave-close" aria-label="Stay on this page">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p style="margin:0;">This deck has changes that have not been saved. Leaving now loses them.</p>
+      <p class="hint" id="leave-error" style="margin:8px 0 0;color:var(--missing);display:none;"></p>
+    </div>
+    <div class="modal-footer" style="gap:8px;flex-wrap:wrap;">
+      <button type="button" class="btn ghost small" id="leave-stay">Stay</button>
+      <button type="button" class="btn danger small" id="leave-discard">Leave without saving</button>
+      <button type="button" class="btn small" id="leave-save">Save and leave</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="import-modal">
   <div class="modal-box" style="max-width:640px;">
     <div class="modal-header">
@@ -4047,23 +4065,26 @@ document.getElementById('edhrec-refresh-btn').addEventListener('click', () => {{
 }});
 
 const saveBtn = document.getElementById('save-btn');
-saveBtn.addEventListener('click', () => {{
+// Saves the brew; resolves true once it is on disk.
+function doSave() {{
   saveBtn.disabled = true;
-  fetch('/builder/save', {{
+  return fetch('/builder/save', {{
     method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
     body: JSON.stringify({{ deck_id: deckId, ...brew }}),
   }})
     .then(r => r.json())
     .then(data => {{
-      if (data.error) {{ showError(data.error); return; }}
+      if (data.error) {{ showError(data.error); return false; }}
       deckId = data.deck_id;
       lastSavedJson = JSON.stringify(brew);
       window.history.replaceState(null, '', '/builder?id=' + encodeURIComponent(deckId));
       updateSaveState();
+      return true;
     }})
-    .catch(() => showError('Could not reach the server.'))
+    .catch(() => {{ showError('Could not reach the server.'); return false; }})
     .finally(() => {{ saveBtn.disabled = false; }});
-}});
+}}
+saveBtn.addEventListener('click', doSave);
 
 // The Save button says whether what is on screen is what is on disk: a pulsing dot and "Save changes" when it differs, a quiet
 // "Saved ✓" once it matches. Checked on a short timer rather than from every place that edits the brew (cards, name, mix,
@@ -4084,11 +4105,45 @@ updateSaveState();
 
 // Leaving with unsaved changes (the Decks link, Back, closing the tab, reloading) asks first; the browser words the prompt itself.
 // Saving first (Save, View full report) clears it.
+let leavingOnPurpose = false;
 window.addEventListener('beforeunload', (e) => {{
-  if (JSON.stringify(brew) === lastSavedJson) return;
+  if (leavingOnPurpose || JSON.stringify(brew) === lastSavedJson) return;
   e.preventDefault();
   e.returnValue = '';
 }});
+
+// A browser prompt cannot offer a third choice, so clicks on the app's own links (the Decks link) get a dialog of ours with
+// Save and leave; Back, reload and closing the tab still get the browser's prompt above.
+const leaveModal = document.getElementById('leave-modal');
+const leaveError = document.getElementById('leave-error');
+let leaveTo = '';
+function closeLeave() {{ leaveModal.classList.remove('show'); leaveTo = ''; }}
+function leaveNow(href) {{ leavingOnPurpose = true; window.location.href = href; }}
+document.addEventListener('click', (e) => {{
+  const a = e.target.closest && e.target.closest('a[href]');
+  if (!a || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  if ((a.target && a.target !== '_self') || a.hasAttribute('download')) return;
+  let u;
+  try {{ u = new URL(a.href, window.location.href); }} catch (err) {{ return; }}
+  if (u.origin !== window.location.origin || (u.pathname === window.location.pathname && u.search === window.location.search)) return;
+  if (JSON.stringify(brew) === lastSavedJson) return;
+  e.preventDefault();
+  leaveTo = u.href;
+  leaveError.style.display = 'none';
+  leaveModal.classList.add('show');
+  document.getElementById('leave-save').focus();
+}}, true);
+document.getElementById('leave-stay').addEventListener('click', closeLeave);
+document.getElementById('leave-close').addEventListener('click', closeLeave);
+document.getElementById('leave-discard').addEventListener('click', () => leaveNow(leaveTo));
+document.getElementById('leave-save').addEventListener('click', () => {{
+  const target = leaveTo;
+  doSave().then(ok => {{
+    if (ok) leaveNow(target);
+    else {{ leaveError.textContent = 'Could not save, so you are still here. Try again, or leave without saving.'; leaveError.style.display = 'block'; }}
+  }});
+}});
+document.addEventListener('keydown', (e) => {{ if (e.key === 'Escape' && leaveModal.classList.contains('show')) closeLeave(); }});
 
 // ===== Guided Suggest ("pick your own cards") =====
 // The autopicker's choices come back pre-selected, grouped by deck role,
