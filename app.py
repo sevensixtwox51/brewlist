@@ -4082,6 +4082,14 @@ function updateSaveState() {{
 setInterval(updateSaveState, 400);
 updateSaveState();
 
+// Leaving with unsaved changes (the Decks link, Back, closing the tab, reloading) asks first; the browser words the prompt itself.
+// Saving first (Save, View full report) clears it.
+window.addEventListener('beforeunload', (e) => {{
+  if (JSON.stringify(brew) === lastSavedJson) return;
+  e.preventDefault();
+  e.returnValue = '';
+}});
+
 // ===== Guided Suggest ("pick your own cards") =====
 // The autopicker's choices come back pre-selected, grouped by deck role,
 // along with the next-best alternates for each role -- the user reviews one
