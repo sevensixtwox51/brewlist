@@ -1301,7 +1301,7 @@ body::after {
    refresh) so nothing sits higher or lower than its neighbours. */
 .builder-filters input[type=text], .builder-filters select, .builder-filters .btn,
 .builder-filters .segmented, .builder-filters .seg-btn { height:38px; box-sizing:border-box; }
-.builder-filters .btn.small, .builder-filters .seg-btn { padding-top:0; padding-bottom:0; display:inline-flex; align-items:center; }
+.builder-filters .btn.small, .builder-filters .seg-btn { padding-top:0; padding-bottom:0; display:inline-flex; align-items:center; justify-content:center; text-align:center; }
 .builder-filters .icon-btn { width:38px; padding:0; justify-content:center; }
 .builder-filters .set-selection-field, .builder-filters .exact-color-toggle { display:flex; align-items:center; }
 .builder-filters input[type=text] { flex:1 1 240px; min-width:200px; margin:0; }

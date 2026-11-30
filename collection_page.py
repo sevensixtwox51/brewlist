@@ -141,14 +141,15 @@ table.ins-grid { border-collapse: separate; border-spacing: 4px; width: 100%; mi
 .br-check { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--text-dim); cursor: pointer; }
 .br-check input { margin: 0; }
 .br-setwrap { position: relative; }
-.br-setpop { display: none; position: absolute; z-index: 60; top: calc(100% + 6px); left: 0; width: 330px; max-height: 380px; background: var(--bg-elevated); border: 1px solid var(--card-border); border-radius: 10px; box-shadow: var(--shadow); padding: 10px; }
+.br-setpop { display: none; position: absolute; z-index: 60; top: calc(100% + 6px); left: 0; width: 330px; max-width: calc(100vw - 24px); max-height: 380px; background: var(--bg-elevated); border: 1px solid var(--card-border); border-radius: 10px; box-shadow: var(--shadow); padding: 10px; }
 .br-setpop.show { display: block; }
 .br-setpop input[type=text] { width: 100%; margin: 0 0 8px; box-sizing: border-box; }
 .br-setlist { overflow-y: auto; max-height: 280px; }
 .br-setlist label { display: flex; align-items: center; gap: 8px; padding: 3px 2px; font-size: 0.84rem; cursor: pointer; }
 .br-setlist label small { margin-left: auto; color: var(--text-dim); white-space: nowrap; }
 .br-setlist input { margin: 0; }
-.br-setactions { display: flex; justify-content: space-between; margin-top: 8px; font-size: 0.82rem; }
+.br-setactions { display: flex; gap: 8px; margin-top: 8px; }
+.br-setactions .btn { flex: 1; margin: 0; text-align: center; justify-content: center; }
 .br-summary { margin: 4px 0 14px; }
 .br-note { color: var(--text-dim); font-size: 0.78rem; margin: 0 0 14px; max-width: 90ch; }
 .br-more { text-align: center; padding: 6px 0 24px; }
@@ -260,7 +261,7 @@ COLLECTION_BODY = """
         <label class="br-check" title="Only cards whose color identity is exactly the selected colors, not also smaller ones that fit inside them"><input type="checkbox" id="br-exact" checked> Exact colors</label>
         <div class="br-setwrap"><button type="button" class="btn ghost small" id="br-setbtn">Sets</button>
           <div class="br-setpop" id="br-setpop"><input type="text" id="br-setq" placeholder="Find a set&hellip;" autocomplete="off"><div class="br-setlist" id="br-setlist"></div>
-            <div class="br-setactions"><a href="#" id="br-setclear">Clear</a><a href="#" id="br-setdone">Done</a></div></div></div>
+            <div class="br-setactions"><button type="button" class="btn ghost small" id="br-setclear">Clear</button><button type="button" class="btn small" id="br-setdone">Done</button></div></div></div>
       </div>
       <div class="br-filters">
         <select id="br-role"><option value="">Any role</option></select>
@@ -825,7 +826,14 @@ brEl('br-pips').addEventListener('click', (e) => {
   else { BR.pips[c] = (BR.pips[c] + 1) % 3; if (BR.pips[c] === 2) BR.colorless = false; }
   brSyncPips(); brChanged();
 });
-brEl('br-setbtn').addEventListener('click', (e) => { e.stopPropagation(); brEl('br-setpop').classList.toggle('show'); if (brEl('br-setpop').classList.contains('show')) brEl('br-setq').focus(); });
+brEl('br-setbtn').addEventListener('click', (e) => {
+  e.stopPropagation(); const pop = brEl('br-setpop'); pop.classList.toggle('show');
+  if (pop.classList.contains('show')) {
+    pop.style.left = '0'; pop.style.right = 'auto';   // open to the left of the button instead when it would run off the right edge of the window
+    if (pop.getBoundingClientRect().right > window.innerWidth - 8) { pop.style.left = 'auto'; pop.style.right = '0'; }
+    brEl('br-setq').focus();
+  }
+});
 brEl('br-setpop').addEventListener('click', (e) => e.stopPropagation());
 document.addEventListener('click', () => brEl('br-setpop').classList.remove('show'));
 brEl('br-setq').addEventListener('input', brRenderSets);
