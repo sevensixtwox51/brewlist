@@ -91,6 +91,7 @@ from deck_builder import (
     role_counts_for_entries,
     suggest_builder_cards,
     suggest_replacements,
+    new_card_upgrades,
 )
 import tag_synergy
 import price_history
@@ -2054,6 +2055,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
         "house_rules": brew.get("house_rules") or "",
     }
 
+    saved_on = (brew.get("updated") or "")[:10] if deck_id else ""   # day the brew was last saved: where "New cards" starts looking
     category_options = "".join(f'<option value="{_esc(b)}">{_esc(b)}</option>' for b in BUCKET_ORDER)
     color_options = "".join(f'<option value="{code}">{_esc(label)}</option>' for code, label in COLOR_LABELS.items())
     color_family_optgroups = "".join(
@@ -2222,6 +2224,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
       <div class="deck-stats" id="deck-stats"></div>
       <button type="button" class="btn ghost small" id="analyze-btn" style="margin-bottom:10px;">&#128269; Analyze Deck</button>
       <button type="button" class="btn ghost small" id="optimize-btn" style="margin-bottom:10px;" title="Looks for real, owned combos you're exactly one card away from completing, and proposes swaps to add them -- useful after Suggest cards has already filled the deck, since a full batch can't always see a combo piece it's about to add in that same batch">&#9889; Optimize Deck</button>
+      <button type="button" class="btn ghost small" id="new-cards-btn" style="margin-bottom:10px;" title="Looks at the cards you have added to your collection since this brew was last saved (you can pick another date) and proposes swaps where a new card clearly beats a card already in the deck">&#10024; New cards</button>
       <div id="commander-slot-wrap"></div>
       <div id="suggestions-panel"></div>
       <button type="button" class="btn danger small" id="clear-cards-btn" style="display:none;margin-top:14px;margin-bottom:6px;">Clear All Cards</button>
@@ -2391,6 +2394,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
 <script>
 let deckId = {json.dumps(deck_id)};
 let brew = {json.dumps(brew_state)};
+const savedOn = {json.dumps(saved_on)};
 const DECK_TEMPLATES = {json.dumps(deck_templates(100))};
 // What's on disk right now (the deck as loaded, or as last saved), so Shut Down
 // can warn before throwing away unsaved work.
@@ -4742,6 +4746,120 @@ suggestBtn.addEventListener('click', () => {{
     .finally(() => {{ suggestBtn.disabled = false; }});
 }});
 
+// Swap proposals (an add and a cut each) with Apply / Apply All / Dismiss All; shared by Optimize Deck and New cards.
+function renderSwapProposals(panel, data) {{
+  if (!data.proposals.length) return;
+  // Same "remaining reflects reality" pattern as Suggest's Add All --
+  // applying one swap can change what a *later* swap in this same
+  // batch would cut (two proposals could target the same filler
+  // card), so re-fetching after Apply All is the honest way to
+  // confirm the deck's actual state rather than trusting this batch.
+  let remaining = data.proposals.slice();
+  function applySwap(p) {{
+    removeCard(p.remove.name);
+    addCard(p.add);
+    // Recorded onto the brew (not just applied) so Analyze Deck and
+    // the full report can show an "Optimizations applied" log of the
+    // swaps made. Labelled as already-done on purpose: it used to be
+    // headed "Further Optimizations", which reads as still pending
+    // (real, repeated user report: Terror of the Peaks listed after it
+    // had been added).
+    brew.further_optimizations.push(`+ ${{p.add.name}} (${{p.reason}}) — cut ${{p.remove.name}}`);
+  }}
+  const applyAllBtn = Object.assign(document.createElement('button'), {{
+    className: 'btn ghost small', style: 'margin-bottom:8px;margin-right:8px;',
+    onclick: () => {{ remaining.forEach(applySwap); panel.innerHTML = ''; }},
+  }});
+  const dismissAllBtn = Object.assign(document.createElement('button'), {{
+    className: 'btn ghost small', textContent: 'Dismiss All', style: 'margin-bottom:8px;',
+    title: 'Discard these swap proposals without applying any of them',
+    onclick: () => {{ panel.innerHTML = ''; }},
+  }});
+  function refreshApplyAllBtn() {{
+    applyAllBtn.textContent = `Apply All (${{remaining.length}})`;
+    applyAllBtn.style.display = remaining.length ? '' : 'none';
+    dismissAllBtn.style.display = remaining.length ? '' : 'none';
+  }}
+  refreshApplyAllBtn();
+  panel.append(applyAllBtn, dismissAllBtn);
+  data.proposals.forEach(p => {{
+    const row = document.createElement('div');
+    row.className = 'suggestion-row';
+    row.dataset.full = scryfallImg(p.add.scryfall_id, 'normal') || '';
+    // Shows what the combo actually DOES (produces), not just which
+    // cards are involved -- a real user question this answers
+    // directly: "i dont understand this combo" for a proposal that
+    // previously only named the two cards with no payoff or
+    // explanation. Same details-link convention the Analyze modal's
+    // own Combo Reference section already uses.
+    const producesText = (p.produces && p.produces.length) ? ` &rarr; ${{p.produces.join(', ')}}` : '';
+    const detailsLink = p.url ? ` <a href="${{p.url}}" target="_blank" rel="noopener">(details)</a>` : '';
+    row.innerHTML = `<span class="row-name">${{thumbHtml(p.add.scryfall_id, 'card-thumb small', p.add.layout)}}<span>+ ${{p.add.name}} ${{colorIconsHtml(p.add.color_identity)}}<div class="reason">${{p.reason}}${{producesText}} &mdash; cuts ${{p.remove.name}}${{detailsLink}}</div></span></span>`;
+    const applyBtn = Object.assign(document.createElement('button'), {{
+      className: 'btn ghost small', textContent: 'Apply',
+      onclick: () => {{
+        applySwap(p);
+        row.remove();
+        remaining = remaining.filter(x => x !== p);
+        refreshApplyAllBtn();
+      }},
+    }});
+    row.appendChild(applyBtn);
+    panel.appendChild(row);
+  }});
+}}
+
+// Cards added to the collection since the brew was saved: swaps where a new card beats one already in the deck.
+const newCardsBtn = document.getElementById('new-cards-btn');
+function checkNewCards(since) {{
+  const panel = document.getElementById('suggestions-panel');
+  panel.innerHTML = '';
+  const head = document.createElement('div');
+  head.className = 'hint';
+  head.style.cssText = 'margin:0 0 8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;';
+  const dateIn = Object.assign(document.createElement('input'), {{ type: 'date', value: since || '' }});
+  dateIn.style.cssText = 'padding:3px 6px;font-size:0.8rem;';
+  const go = Object.assign(document.createElement('button'), {{ className: 'btn ghost small', textContent: 'Check', onclick: () => checkNewCards(dateIn.value) }});
+  head.append('Cards added to your collection since', dateIn, go);
+  panel.appendChild(head);
+  if (!since) {{
+    head.append(' -- pick a date (this brew has not been saved yet).');
+    return;
+  }}
+  const status = document.createElement('div');
+  status.innerHTML = brewingHtml('Comparing new cards with the deck&hellip;');
+  panel.appendChild(status);
+  newCardsBtn.disabled = true;
+  fetch('/builder/new-cards', {{
+    method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
+    body: JSON.stringify({{
+      since, cards: brew.cards, commander: brew.commander, target_format: brew.target_format,
+      intended_bracket: brew.intended_bracket, edhrec_theme: brew.edhrec_theme, excluded_set_codes: brew.excluded_set_codes,
+      excluded_card_names: brew.excluded_card_names, further_optimizations: brew.further_optimizations,
+    }}),
+  }})
+    .then(r => r.json())
+    .then(data => {{
+      status.remove();
+      if (data.error) {{ showError(data.error); return; }}
+      const note = (html) => {{ const d = document.createElement('div'); d.className = 'hint'; d.style.margin = '0 0 8px'; d.innerHTML = html; panel.appendChild(d); }};
+      const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+      if (!data.new) {{ note('No cards were added to your collection on or after ' + escapeHtml(data.since) + '.'); return; }}
+      note(plural(data.new, 'card') + ' added since ' + escapeHtml(data.since) + '; ' + data.fit + ' could go in this deck (legal, in its colors, not already in it); ' + plural(data.proposals.length, 'swap') + ' would clearly improve it.');
+      if (data.problem) {{ note(escapeHtml(data.problem)); return; }}
+      renderSwapProposals(panel, data);
+      if (data.others && data.others.length) {{
+        const d = document.createElement('details');
+        d.style.cssText = 'margin:6px 0 10px;font-size:0.82rem;color:var(--text-dim);';
+        d.innerHTML = '<summary style="cursor:pointer;">' + (data.proposals.length ? 'Other new cards that fit' : 'New cards that fit') + ' but beat nothing in the deck (' + data.others.length + ')</summary><div style="margin-top:6px;">' + data.others.map(c => escapeHtml(c.name)).join(', ') + '</div>';
+        panel.appendChild(d);
+      }}
+    }})
+    .catch(() => {{ status.remove(); showError('Could not reach the server.'); }})
+    .finally(() => {{ newCardsBtn.disabled = false; }});
+}}
+newCardsBtn.addEventListener('click', () => checkNewCards(savedOn));
+
 const optimizeBtn = document.getElementById('optimize-btn');
 optimizeBtn.addEventListener('click', () => {{
   optimizeBtn.disabled = true;
@@ -4769,64 +4887,7 @@ optimizeBtn.addEventListener('click', () => {{
         panel.innerHTML += '<div class="hint" style="margin:0;">No one-card-away combos found with a safe card to swap out -- your deck may already have every completable combo, or nothing left fits without bumping something already earning its slot.</div>';
         return;
       }}
-      // Same "remaining reflects reality" pattern as Suggest's Add All --
-      // applying one swap can change what a *later* swap in this same
-      // batch would cut (two proposals could target the same filler
-      // card), so re-fetching after Apply All is the honest way to
-      // confirm the deck's actual state rather than trusting this batch.
-      let remaining = data.proposals.slice();
-      function applySwap(p) {{
-        removeCard(p.remove.name);
-        addCard(p.add);
-        // Recorded onto the brew (not just applied) so Analyze Deck and
-        // the full report can show an "Optimizations applied" log of the
-        // swaps made. Labelled as already-done on purpose: it used to be
-        // headed "Further Optimizations", which reads as still pending
-        // (real, repeated user report: Terror of the Peaks listed after it
-        // had been added).
-        brew.further_optimizations.push(`+ ${{p.add.name}} (${{p.reason}}) — cut ${{p.remove.name}}`);
-      }}
-      const applyAllBtn = Object.assign(document.createElement('button'), {{
-        className: 'btn ghost small', style: 'margin-bottom:8px;margin-right:8px;',
-        onclick: () => {{ remaining.forEach(applySwap); panel.innerHTML = ''; }},
-      }});
-      const dismissAllBtn = Object.assign(document.createElement('button'), {{
-        className: 'btn ghost small', textContent: 'Dismiss All', style: 'margin-bottom:8px;',
-        title: 'Discard these swap proposals without applying any of them',
-        onclick: () => {{ panel.innerHTML = ''; }},
-      }});
-      function refreshApplyAllBtn() {{
-        applyAllBtn.textContent = `Apply All (${{remaining.length}})`;
-        applyAllBtn.style.display = remaining.length ? '' : 'none';
-        dismissAllBtn.style.display = remaining.length ? '' : 'none';
-      }}
-      refreshApplyAllBtn();
-      panel.append(applyAllBtn, dismissAllBtn);
-      data.proposals.forEach(p => {{
-        const row = document.createElement('div');
-        row.className = 'suggestion-row';
-        row.dataset.full = scryfallImg(p.add.scryfall_id, 'normal') || '';
-        // Shows what the combo actually DOES (produces), not just which
-        // cards are involved -- a real user question this answers
-        // directly: "i dont understand this combo" for a proposal that
-        // previously only named the two cards with no payoff or
-        // explanation. Same details-link convention the Analyze modal's
-        // own Combo Reference section already uses.
-        const producesText = (p.produces && p.produces.length) ? ` &rarr; ${{p.produces.join(', ')}}` : '';
-        const detailsLink = p.url ? ` <a href="${{p.url}}" target="_blank" rel="noopener">(details)</a>` : '';
-        row.innerHTML = `<span class="row-name">${{thumbHtml(p.add.scryfall_id, 'card-thumb small', p.add.layout)}}<span>+ ${{p.add.name}} ${{colorIconsHtml(p.add.color_identity)}}<div class="reason">${{p.reason}}${{producesText}} &mdash; cuts ${{p.remove.name}}${{detailsLink}}</div></span></span>`;
-        const applyBtn = Object.assign(document.createElement('button'), {{
-          className: 'btn ghost small', textContent: 'Apply',
-          onclick: () => {{
-            applySwap(p);
-            row.remove();
-            remaining = remaining.filter(x => x !== p);
-            refreshApplyAllBtn();
-          }},
-        }});
-        row.appendChild(applyBtn);
-        panel.appendChild(row);
-      }});
+      renderSwapProposals(panel, data);
     }})
     .catch(() => showError('Could not reach the server.'))
     .finally(() => {{ optimizeBtn.disabled = false; }});
@@ -7059,6 +7120,44 @@ def builder_optimize():
     )
     return jsonify(proposals=proposals)
 
+
+
+@app.route("/builder/new-cards", methods=["POST"])
+def builder_new_cards():
+    """Cards added to the collection since a date (the brew's last save, unless the player picks another) that would improve this
+    brew -- see new_card_upgrades. Same request shape as /builder/optimize plus `since` (YYYY-MM-DD). Nothing is applied."""
+    body = request.get_json(silent=True) or {}
+    since = str(body.get("since") or "")[:10]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", since):
+        return jsonify(error="Pick the date to look back from."), 400
+    if not os.path.isfile(COLLECTION_PATH):
+        return jsonify(error="No ManaBox collection on file yet -- upload one from the home page first."), 400
+    try:
+        owned = load_collection(COLLECTION_PATH)
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    # New = every copy was added on or after that day. A card with an older copy (or one with no date) was already there when
+    # the brew was made, so Suggest has seen it.
+    new_names = set()
+    for name, card in owned.items():
+        dates = [lot[2] for p in card.printings for lot in p.lots]
+        if dates and None not in dates and min(dates) >= since:
+            new_names.add(name)
+    owned_view = owned_collection_gameplay_view(owned, gameplay_data_in_index())
+    wip_entries = brew_to_card_entries({"commander": body.get("commander"), "cards": body.get("cards") or []})
+    commander = body.get("commander") or {}
+    # Combo pieces Optimize added are named in the brew's log ("+ Name (reason) -- cut Other"): never offered as cuts.
+    kept = {m.group(1) for line in body.get("further_optimizations") or [] if (m := re.match(r"\+ (.+?) \(", str(line)))}
+    result = new_card_upgrades(
+        new_names, wip_entries, owned_view, body.get("target_format"),
+        commander.get("color_identity"),
+        intended_bracket=body.get("intended_bracket") or None,
+        excluded_set_codes=_excluded_set_codes(body),
+        excluded_card_names=_excluded_card_names(body),
+        edhrec_theme=body.get("edhrec_theme") or None,
+        protected_names=kept,
+    )
+    return jsonify(since=since, **result)
 
 
 @app.route("/builder/themes", methods=["POST"])

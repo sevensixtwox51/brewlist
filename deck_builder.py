@@ -2257,6 +2257,120 @@ def suggest_replacements(
     return results
 
 
+def new_card_upgrades(
+    new_names: set[str],
+    wip_entries: list[CardEntry],
+    owned_view: list[dict],
+    target_format: str | None,
+    commander_color_identity: list[str] | None,
+    intended_bracket: str | None = None,
+    excluded_set_codes: set[str] | None = None,
+    excluded_card_names: set[str] | None = None,
+    edhrec_theme: str | None = None,
+    protected_names: set[str] | None = None,
+    min_gain: float = 0.10,
+    limit: int = 15,
+) -> dict:
+    """Which cards added to the collection since a brew was saved would improve it.
+
+    `new_names`: normalized names with a copy added since then. Of those, the ones that could go in this deck at all (legal, in
+    the commander's colors, not excluded, not already in it) are scored the way Suggest ranks cards: how many of EDHREC's decks
+    for this commander (and chosen deck type) play the card, plus its positive synergy. Each is then set against the
+    weakest same-role card already in the deck, and a swap is proposed only where the new card clearly beats it (by `min_gain`
+    of the deck share, so 10 points: 25% against 4% counts, 30% against 24% does not). A card EDHREC does not list for this
+    commander scores 0, so the deck's own unlisted cards are the usual cuts; basics, the commander, Game Changers and
+    `protected_names` (combo pieces Optimize added) are never cut, and a land is only swapped for one that makes the same colors.
+
+    Returns {"new": count of new names, "fit": how many of them could go in, "proposals": [{add, remove, reason, gain}],
+    "others": the fitting new cards that beat nothing (up to 40),
+    "problem": text when EDHREC has nothing on the commander (then nothing can be scored)}. The caller applies nothing."""
+    out: dict = {"new": len(new_names), "fit": 0, "proposals": [], "others": [], "problem": None}
+    commander_entry = next((e for e in wip_entries if e.section == "commander"), None)
+    if not commander_entry or not new_names:
+        return out
+    candidates = [c for c in _filter_candidates(wip_entries, owned_view, "commander", target_format, commander_color_identity,
+                                                intended_bracket, excluded_set_codes, excluded_card_names)
+                  if normalize_name(c["name"]) in new_names and not _is_basic_land_card(c)]
+    out["fit"] = len(candidates)
+    if not candidates:
+        return out
+    view = edhrec_commander_view(commander_entry.name, edhrec_theme)
+    data = _alias_dfc_synergy(view["synergy_data"], (c["name"] for c in owned_view))
+    if not data:
+        out["problem"] = view.get("problem") or "EDHREC has no data for this commander, so new cards cannot be compared against the deck."
+        return out
+    total = max((info.get("num_decks") or 0) for info in data.values()) or 0
+    if not total:
+        out["problem"] = "EDHREC has no deck counts for this commander, so new cards cannot be compared against the deck."
+        return out
+
+    def share(nm: str) -> float:
+        info = data.get(nm)
+        return (info.get("num_decks") or 0) / total if info else 0.0
+
+    def score(nm: str) -> float:
+        info = data.get(nm)
+        return share(nm) + (max(info["synergy"], 0.0) if info else 0.0)
+
+    budget_alt = budget_alt_data_in_index()
+    role_members = _role_member_names(budget_alt.get("groups") or {}, budget_alt.get("tag_labels") or {})
+    game_changers = game_changers_in_index()
+    gameplay = gameplay_data_in_index()
+    protected = {normalize_name(n) for n in (protected_names or ())}
+
+    cuts: dict[str, list[CardEntry]] = {}
+    for e in wip_entries:
+        nm = normalize_name(e.name)
+        if e.section == "commander" or nm in protected or nm in game_changers or _is_basic_land(e.type_line):
+            continue
+        cuts.setdefault(_card_role(e.name, categorize(e.type_line), role_members), []).append(e)
+    for pool in cuts.values():
+        pool.sort(key=lambda e: (score(normalize_name(e.name)), e.name))
+
+    used_cuts: set[str] = set()
+    for cand in sorted(candidates, key=lambda c: (-score(normalize_name(c["name"])), c["name"])):
+        nm = normalize_name(cand["name"])
+        if not share(nm) and not (data.get(nm) or {}).get("synergy", 0) > 0:
+            continue  # EDHREC never pairs it with this commander: no evidence it improves anything
+        role = _card_role(cand["name"], cand["category"], role_members)
+        have = colors_produced(cand["type_line"], cand.get("oracle_text")) if role == "Lands" else set()
+        for e in cuts.get(role, ()):
+            en = normalize_name(e.name)
+            if en in used_cuts:
+                continue
+            if role == "Lands":
+                need = colors_produced(e.type_line, (gameplay.get(en) or {}).get("oracle_text")) & set(commander_color_identity or [])
+                if not need <= have:
+                    continue   # would lose a color the land makes
+            gain = score(nm) - score(en)
+            if gain < min_gain:
+                break   # the pool is weakest first: no later card is a bigger gain
+            used_cuts.add(en)
+            now = f"in {round(share(nm) * 100)}% of EDHREC decks for this commander"
+            then = f"{e.name} is in {round(share(en) * 100)}%" if share(en) else f"{e.name} is not listed"
+            out["proposals"].append({
+                "add": {
+                    "name": cand["name"], "scryfall_id": cand["scryfall_id"], "category": cand["category"],
+                    "type_line": cand["type_line"], "color_identity": cand["color_identity"],
+                    "cmc": cand["cmc"], "mana_cost": cand["mana_cost"],
+                    "set_code": cand["set_code"], "collector_number": cand["collector_number"],
+                    "layout": cand.get("layout") or "",
+                },
+                "remove": {"name": e.name, "scryfall_id": e.scryfall_id, "category": categorize(e.type_line)},
+                "reason": f"new in your collection, {now} ({then})",
+                "gain": round(gain, 3),
+            })
+            break
+        if len(out["proposals"]) >= limit:
+            break
+    proposed = {normalize_name(p["add"]["name"]) for p in out["proposals"]}
+    out["others"] = [
+        {"name": c["name"], "scryfall_id": c["scryfall_id"], "color_identity": c["color_identity"], "layout": c.get("layout") or ""}
+        for c in candidates if normalize_name(c["name"]) not in proposed
+    ][:40]
+    return out
+
+
 def suggest_builder_cards(
     wip_entries: list[CardEntry],
     owned_view: list[dict],

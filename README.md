@@ -108,6 +108,10 @@ tile). A saved brew can be run through the same report a compared deck gets.
   avoid too many Game Changers, and **Deck mix targets**
 - **⇄** on a deck card suggests owned replacements for the same role.
   **Optimize Deck** looks for owned one-card-away combos and proposes swaps
+  to complete them. **New cards** (in a saved brew) looks at what you have added
+  to your collection since the brew was last saved (or a date you pick) and
+  proposes swaps where a new card clearly beats one in the deck, judged by how
+  many of EDHREC's decks for that commander play each card.
 
 ### Analyze, save and export
 
