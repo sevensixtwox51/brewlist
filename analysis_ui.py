@@ -285,6 +285,16 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
     if (started) return;
     started = true;
     progress();
+    // These need nothing from the stats call (which waits on Commander Spellbook and can take 10 seconds), so they start now.
+    post('/builder/mana-sim', { cards: deck.cards, commander: deck.commander }).then((sim) => {
+      if (sim && !sim.error) {
+        fill('fa-mana', manaSimHtml(sim));
+        post('/builder/land-curve', { cards: deck.cards, commander: deck.commander }).then((c) => { if (c && !c.error) $('fa-mana').querySelector('.fa-content').insertAdjacentHTML('beforeend', landCurveHtml(c)); }).catch(() => {});
+      }
+      done('mana');
+    }).catch(() => done('mana'));
+    post('/builder/tokens', { cards: deck.cards, commander: deck.commander }).then((res) => { if (res && !res.error) fill('fa-tokens', tokensHtml(res)); done('tokens'); }).catch(() => done('tokens'));
+    post('/builder/matchups', { cards: deck.cards, commander: deck.commander }).then((res) => { if (res && !res.error) fill('fa-matchups', muRender(res, { intro: 'Cards an opponent could use against this deck.' })); done('matchups'); }).catch(() => done('matchups'));
     post('/builder/stats', base).then((d) => {
       done('stats');
       if (d.error) { fail(d.error); return; }
@@ -292,13 +302,6 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
       fill('fa-shape', shapeHtml(d));
       const syn = synergyHtml(d); if (syn) fill('fa-synergy', syn);
       const combos = d.combos_included_list || [];
-      post('/builder/mana-sim', { cards: deck.cards, commander: deck.commander }).then((sim) => {
-        if (sim && !sim.error) {
-          fill('fa-mana', manaSimHtml(sim));
-          post('/builder/land-curve', { cards: deck.cards, commander: deck.commander }).then((c) => { if (c && !c.error) $('fa-mana').querySelector('.fa-content').insertAdjacentHTML('beforeend', landCurveHtml(c)); }).catch(() => {});
-        }
-        done('mana');
-      }).catch(() => done('mana'));
       post('/builder/turn-clock', { cards: deck.cards, commander: deck.commander, combos }).then((clock) => {
         if (clock && !clock.error) {
           fill('fa-clock', turnClockHtml(clock));
@@ -306,8 +309,6 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
         } else done('resilience');
         done('clock');
       }).catch(() => { done('clock'); done('resilience'); });
-      post('/builder/tokens', { cards: deck.cards, commander: deck.commander }).then((res) => { if (res && !res.error) fill('fa-tokens', tokensHtml(res)); done('tokens'); }).catch(() => done('tokens'));
-      post('/builder/matchups', { cards: deck.cards, commander: deck.commander }).then((res) => { if (res && !res.error) fill('fa-matchups', muRender(res, { intro: 'Cards an opponent could use against this deck.' })); done('matchups'); }).catch(() => done('matchups'));
     }).catch(() => fail('Could not reach the Brewlist app, so the deeper checks were skipped.'));
   };
   const details = document.querySelector('.deck-analysis-body').closest('details');

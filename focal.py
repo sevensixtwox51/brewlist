@@ -5,8 +5,8 @@ A card's art is about 4:3 and a banner is about 10:1, so only a thin horizontal 
 sits decides whether you see a face or a patch of sky. Nothing says where the subject is, so it is worked out from the picture:
 a small copy is drawn on a canvas, and each part of it is scored by how much is going on there (edges, strong color, bright
 against dark), with a slight pull toward the middle. The score is kept as a row profile and a column profile (a few dozen
-numbers per picture, saved in localStorage), and each banner then slides a window of its own size over the profile and takes the
-best spot, so the same art can sit differently in a tall tile and a wide banner.
+numbers per picture, saved in localStorage), and every banner and tile then centers on the best spot of a banner-sized strip of
+that profile, so the same card is framed around the same part everywhere it shows.
 
     bwFocal.apply(element, scryfallId)   // sets background-position on the element; the element's CSS keeps its own default
                                          // until the art has been looked at, and when the picture cannot be read (a report saved
@@ -99,8 +99,15 @@ window.bwFocal = (function () {
     const imgRatio = pr.c.length / pr.r.length;            // width / height of the art
     const scale = Math.max(w / imgRatio, h);               // `cover`: the picture's height, in px, once it fills the box
     const shownH = Math.min(1, h / scale), shownW = Math.min(1, w / (scale * imgRatio));
-    const y = shownH < 0.999 ? bestStart(pr.r, shownH) / (1 - shownH) : 0.5;
-    const x = shownW < 0.999 ? bestStart(pr.c, shownW) / (1 - shownW) : 0.5;
+    // Every box, whatever its shape, centers on the same point of the art: the middle of the best banner-sized strip. (Picking the
+    // best window of each box's own size would frame the same card differently in the builder and in Analyze.)
+    const pick = (profile, shown) => {
+      if (shown >= 0.999) return 0.5;
+      const ref = Math.min(shown, 0.2);
+      const center = bestStart(profile, ref) + ref / 2;
+      return Math.min(1 - shown, Math.max(0, center - shown / 2)) / (1 - shown);
+    };
+    const y = pick(pr.r, shownH), x = pick(pr.c, shownW);
     el.style.backgroundPosition = (Math.min(1, Math.max(0, x)) * 100).toFixed(1) + '% ' + (Math.min(1, Math.max(0, y)) * 100).toFixed(1) + '%';
   }
 

@@ -5494,6 +5494,10 @@ analyzeBtn.addEventListener('click', () => {{
   printBattleCardBtn.disabled = true;
   const requestSeq = ++analyzeRequestSeq;
   analyzeStart(requestSeq);
+  // These need nothing from the stats call (which waits on Commander Spellbook and can take 10 seconds), so they start now.
+  runManaSim(requestSeq);
+  loadMatchups(requestSeq);
+  loadTokens(requestSeq);
   fetch('/builder/stats', {{
     method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
     body: JSON.stringify({{ cards: brew.cards, commander: brew.commander, format: brew.format, mix_targets: brew.mix_targets, deck_id: deckId }}),
@@ -5502,7 +5506,7 @@ analyzeBtn.addEventListener('click', () => {{
     .then(data => {{
       if (requestSeq !== analyzeRequestSeq) return; // a newer analyze request has since started -- discard this stale response
       analyzeStage(requestSeq, 'stats', false);
-      if (data.error) {{ showError(data.error); ['mana', 'land', 'clock', 'resilience', 'matchups', 'tokens'].forEach(k => analyzeStage(requestSeq, k, false)); return; }}
+      if (data.error) {{ showError(data.error); ['clock', 'resilience'].forEach(k => analyzeStage(requestSeq, k, false)); return; }}
       lastAnalyzeData = data;
       document.getElementById('analyze-badges').innerHTML = statBadges(data).map(b =>
         `<span class="bv-badge ${{b.cls || ''}}">${{b.label}}<span class="tooltip-popup">${{b.tip}}</span></span>`
@@ -5512,10 +5516,7 @@ analyzeBtn.addEventListener('click', () => {{
       renderDeckShape(data);
       renderSynergy(data);
       renderComboReference(data);
-      runManaSim(requestSeq);
       runTurnClock(requestSeq);
-      loadMatchups(requestSeq);
-      loadTokens(requestSeq);
       printBattleCardBtn.disabled = false;
     }})
     .catch(() => {{
