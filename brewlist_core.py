@@ -33,7 +33,7 @@ __all__ = [
     "parse_deck_ref", "deck_key", "split_deck_key", "fetch_deck", "extract_entries",
     "normalize_name", "find_collection_candidates", "load_collection", "load_overrides",
     "fetch_scryfall_prices_by_id", "price_for_printing", "select_used_printings",
-    "printing_info_fetch_running", "printing_progress", "flavor_names_in_cache", "surge_foil_ids", "ensure_printing_info", "colors_produced", "price_index_age_days", "price_index_built_at", "rebuild_price_index", "rebuild_price_index_isolated", "ensure_price_index", "game_changers_in_index",
+    "printing_info_fetch_running", "printing_progress", "flavor_names_in_cache", "surge_foil_ids", "ensure_printing_info", "colors_produced", "price_index_age_days", "price_index_built_at", "token_prices_in_index", "rebuild_price_index", "rebuild_price_index_isolated", "ensure_price_index", "game_changers_in_index",
     "load_store_prefs", "save_store_prefs", "active_price_stores", "best_offer", "STORE_LABELS", "STORE_DISPLAY_NAMES", "update_from_git",
     "EXTRA_STORE_LABELS", "PICKABLE_STORE_LABELS",
     "commander_legality_in_index", "deck_is_commander_format",
@@ -833,8 +833,10 @@ PRICE_INDEX_MAX_AGE_DAYS = 7
 # the "sets" field (set name + release date per set code) for the deck
 # builder's Set Selection filter. v16: added "card_count" (baseSetSize) to
 # each "sets" entry, for "N / M owned" in the Set filter popups. v20: added
-# "edhrec_rank" to each "gameplay" entry (Suggest's no-signal tiebreak).
-PRICE_INDEX_FORMAT_VERSION = 20
+# "edhrec_rank" to each "gameplay" entry (Suggest's no-signal tiebreak). v21:
+# added "tokens" (cheapest paper price per store for each token, keyed by
+# Scryfall oracle id) for the Tokens panel's store links.
+PRICE_INDEX_FORMAT_VERSION = 21
 
 
 # --------------------------------------------------------------------------
@@ -1249,6 +1251,7 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
         history_found: dict = {}
 
         working: dict[str, dict] = {}
+        token_prices: dict[str, dict] = {}
         # Cards on WotC's official Commander "Game Changers" list, by name --
         # tracked unconditionally for every paper card (not just ones with
         # price data), since bracket-level info shouldn't depend on whether
@@ -1474,6 +1477,21 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
                             cur = entry.get("cardmarket_foil")
                             if cur is None or p < cur[0]:
                                 entry["cardmarket_foil"] = (p, cm_url)
+        # Tokens are not cards in MTGJSON: each set carries them in its own "tokens" list, with their own prices. Only the
+        # cheapest nonfoil paper price per store is kept, for every distinct token (Scryfall's oracle id: all 100+ printings
+        # of a Treasure are one token), with the printing it came from -- the Tokens panel (tokens.py) turns that into links.
+        for set_obj in all_printings.values():
+            for tok in set_obj.get("tokens") or []:
+                ids = tok.get("identifiers") or {}
+                oracle_id, tok_sid = ids.get("scryfallOracleId"), ids.get("scryfallId")
+                paper = (prices_by_uuid.get(tok.get("uuid")) or {}).get("paper") or {}
+                if not oracle_id or not tok_sid or not paper:
+                    continue
+                best = token_prices.setdefault(oracle_id, {})
+                for label, price_key in (("TCGP", "tcgplayer"), ("CK", "cardkingdom"), ("MP", "manapool")):
+                    p = _latest_price(((paper.get(price_key) or {}).get("retail") or {}).get("normal") or {})
+                    if p and (label not in best or float(p) < best[label][0]):
+                        best[label] = [float(p), tok_sid] + ([ids.get("tcgplayerProductId")] if label == "TCGP" else [])
         if history_found:
             try:
                 _price_history.merge(history_dir, history_found)
@@ -1545,6 +1563,7 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
         "gameplay": gameplay_by_name,
         "sets": sets_by_code,
         "scryfall_prices": by_scryfall_id,
+        "tokens": token_prices,
         "budget_alt_tag_by_name": budget_alt_groups.get("tag_by_name") or {},
         "budget_alt_tag_labels": budget_alt_groups.get("tag_labels") or {},
         "budget_alt_groups": budget_alt_groups.get("groups") or {},
@@ -1575,7 +1594,7 @@ def scryfall_prices_in_index(path: str = PRICE_INDEX_PATH) -> dict[str, dict]:
 # worth holding in memory and are still read on demand.
 _HOT_INDEX_KEYS = (
     "gameplay", "sets", "commander_legality", "game_changers", "scryfall_prices",
-    "budget_alt_tag_by_name", "budget_alt_tag_labels", "budget_alt_groups",
+    "budget_alt_tag_by_name", "budget_alt_tag_labels", "budget_alt_groups", "tokens",
 )
 _hot_index_cache: dict = {"key": None, "data": {}}
 _hot_index_lock = threading.Lock()
@@ -1977,6 +1996,13 @@ def prices_data_in_index(path: str = PRICE_INDEX_PATH) -> dict[str, dict]:
             return json.load(f).get("prices") or {}
     except (OSError, ValueError):
         return {}
+
+
+def token_prices_in_index(path: str = PRICE_INDEX_PATH) -> dict[str, dict]:
+    """{Scryfall oracle id of a token: {"TCGP": [price, scryfall id of that printing, TCGplayer product id], "CK": [price,
+    scryfall id], "MP": [price, scryfall id]}}: the cheapest nonfoil paper price per store across every printing of the token
+    (see rebuild_price_index). Empty dict when the index predates v21."""
+    return _hot_index_section("tokens", path) or {}
 
 
 def sets_data_in_index(path: str = PRICE_INDEX_PATH) -> dict[str, dict]:

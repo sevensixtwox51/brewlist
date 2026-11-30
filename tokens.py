@@ -24,7 +24,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from brewlist_core import load_store_prefs, normalize_name
+from brewlist_core import load_store_prefs, normalize_name, token_prices_in_index
 
 _DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 CACHE_PATH = os.path.join(_DATA_DIR, "token_cache.json")
@@ -44,12 +44,12 @@ def _load() -> dict:
     try:
         with open(CACHE_PATH, encoding="utf-8") as f:
             data = json.load(f)
-        # v2 added each token's set, number and TCGplayer id (for the store links); an older file is simply asked for again
-        if isinstance(data, dict) and data.get("v") == 2 and isinstance(data.get("cards"), dict) and isinstance(data.get("things"), dict):
+        # v3 added each token's oracle id and where each printing sits in its set (for the store links); an older file is asked for again
+        if isinstance(data, dict) and data.get("v") == 3 and isinstance(data.get("cards"), dict) and isinstance(data.get("things"), dict) and isinstance(data.get("prints"), dict):
             return data
     except (OSError, ValueError):
         pass
-    return {"v": 2, "cards": {}, "things": {}}
+    return {"v": 3, "cards": {}, "things": {}, "prints": {}}
 
 
 def _save(data: dict) -> None:
@@ -88,6 +88,7 @@ def _thing(card: dict, kind: str) -> dict:
         "colors": card.get("colors") if card.get("colors") is not None else (face.get("colors") or []),
         "text": (text or "").strip(),
         "set": card.get("set") or "", "cn": card.get("collector_number") or "", "tcg": card.get("tcgplayer_id"),
+        "oid": card.get("oracle_id") or face.get("oracle_id") or "",
     }
 
 
@@ -100,24 +101,53 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower().replace("'", "").replace("\u2019", "")).strip("-")
 
 
-def store_links(t: dict, stores: list[str]) -> list[dict]:
-    """Where to buy one token, for the stores picked in the store preferences: [{"label", "url", "exact"}].
-    exact = the link goes to that very card; otherwise it is a search for it (Card Kingdom and Cardmarket cannot be linked
-    any closer, and TCGplayer only when Scryfall knows its product id)."""
+def _where(sid: str, data: dict) -> tuple[str, str] | None:
+    """(set code, collector number) of a token printing, as Scryfall numbers it (what ManaPool's addresses use)."""
+    t = data["things"].get(sid)
+    if t and t.get("set"):
+        return t["set"], t["cn"]
+    p = data["prints"].get(sid)
+    return (p[0], p[1]) if p else None
+
+
+def _learn_prints(sids: list[str], data: dict) -> None:
+    """Looks up where printings sit in their sets (Scryfall's set code and collector number), for the ones not known yet."""
+    todo = [x for x in dict.fromkeys(sids) if x and not _where(x, data) and x not in _missed]
+    for i in range(0, len(todo), _BATCH):
+        got = _ask([{"id": x} for x in todo[i:i + _BATCH]])
+        if got is None:
+            continue
+        for card in got.get("data") or []:
+            data["prints"][card["id"]] = [card.get("set") or "", card.get("collector_number") or ""]
+        _missed.update(x["id"] for x in got.get("not_found") or [] if x.get("id"))
+        time.sleep(0.1)
+
+
+def store_links(t: dict, stores: list[str], prices: dict, data: dict) -> list[dict]:
+    """Where to buy one token, for the stores picked in the store preferences: [{"label", "url", "exact", "price"}].
+    `prices` is the cheapest nonfoil price per store across every printing of the token (the price index). exact = the link
+    goes to that very card; otherwise it is a search for it (Card Kingdom and Cardmarket cannot be linked any closer, and
+    TCGplayer only when its product id is known). ManaPool and TCGplayer link to the cheapest printing when it is known."""
     q = urllib.parse.quote_plus(t["name"] + (" token" if t["kind"] == "token" else ""))
     out = []
     for label in stores:
-        if label == "MP" and t.get("set") and t.get("cn"):
-            out.append({"label": "ManaPool", "url": f"https://manapool.com/card/{t['set']}/{t['cn']}/{_slug(t['name'])}", "exact": True})
+        price = prices.get(label)
+        if label == "MP":
+            where = (_where(price[1], data) if price else None) or ((t.get("set"), t.get("cn")) if t.get("set") and t.get("cn") else None)
+            if where:
+                out.append({"label": "ManaPool", "url": f"https://manapool.com/card/{where[0]}/{where[1]}/{_slug(t['name'])}", "exact": True,
+                            "price": price[0] if price else None})
         elif label == "TCGP":
-            if t.get("tcg"):
-                out.append({"label": "TCGplayer", "url": f"https://www.tcgplayer.com/product/{t['tcg']}", "exact": True})
+            product = (price[2] if price and len(price) > 2 and price[2] else None) or t.get("tcg")
+            if product:
+                out.append({"label": "TCGplayer", "url": f"https://www.tcgplayer.com/product/{product}", "exact": True, "price": price[0] if price and price[2:] and price[2] else None})
             else:
-                out.append({"label": "TCGplayer", "url": f"https://www.tcgplayer.com/search/magic/product?productLineName=magic&q={q}&view=grid", "exact": False})
+                out.append({"label": "TCGplayer", "url": f"https://www.tcgplayer.com/search/magic/product?productLineName=magic&q={q}&view=grid", "exact": False, "price": None})
         elif label == "CK":
-            out.append({"label": "Card Kingdom", "url": f"https://www.cardkingdom.com/catalog/search?search=header&filter%5Bname%5D={q}", "exact": False})
+            out.append({"label": "Card Kingdom", "url": f"https://www.cardkingdom.com/catalog/search?search=header&filter%5Bname%5D={q}", "exact": False,
+                        "price": price[0] if price else None})
         elif label == "CM":
-            out.append({"label": "Cardmarket", "url": f"https://www.cardmarket.com/en/Magic/Products/Search?searchString={q}", "exact": False})
+            out.append({"label": "Cardmarket", "url": f"https://www.cardmarket.com/en/Magic/Products/Search?searchString={q}", "exact": False, "price": None})
     return out
 
 
@@ -198,10 +228,19 @@ def deck_tokens(cards: list[dict], commander: dict | None = None) -> dict:
     out: dict = {"tokens": [], "emblems": [], "markers": []}
     try:
         stores = load_store_prefs()
+        index_prices = token_prices_in_index()
     except Exception:  # noqa: BLE001 -- links are a convenience
-        stores = []
+        stores, index_prices = [], {}
     for g in groups.values():
-        g["links"] = store_links(g, stores) if g["kind"] != "marker" else []
+        g["prices"] = index_prices.get(g.get("oid") or "") or {} if g["kind"] != "marker" else {}
+    where = {"things": {}, "prints": {}}
+    if "MP" in stores:
+        with _lock:
+            where = _load()
+            _learn_prints([g["prices"]["MP"][1] for g in groups.values() if g["prices"].get("MP")], where)
+            _save(where)
+    for g in groups.values():
+        g["links"] = store_links(g, stores, g.pop("prices"), where) if g["kind"] != "marker" else []
         g["name"] = _MARKERS.get(normalize_name(g["name"]), g["name"]) if g["kind"] == "marker" else g["name"]
         out[{"token": "tokens", "emblem": "emblems", "marker": "markers"}[g["kind"]]].append(g)
     for k in out:

@@ -30,7 +30,7 @@ function tokensHtml(res) {
       return '<div class="tk-card" title="' + escapeHtml(tip) + '"><img class="tk-img" loading="lazy" alt="' + escapeHtml(t.name) + '" src="' + muImg(t.id) + '">'
         + '<div class="tk-name">' + escapeHtml(t.name.split(' // ')[0]) + (t.pt ? '<i>' + escapeHtml(t.pt) + '</i>' : '') + '</div>'
         + '<div class="tk-by">' + escapeHtml(by) + '</div>'
-        + ((t.links || []).length ? '<div class="tk-buy">' + t.links.map((l) => '<a href="' + escapeHtml(l.url) + '" target="_blank" rel="noopener" title="' + (l.exact ? 'This card at ' : 'Search ') + escapeHtml(l.label) + (l.exact ? '' : ' for it') + '">' + escapeHtml(l.label) + (l.exact ? '' : ' <span aria-hidden="true">&#128269;</span>') + '</a>').join('') + '</div>' : '')
+        + ((t.links || []).length ? '<div class="tk-buy">' + t.links.map((l) => '<a href="' + escapeHtml(l.url) + '" target="_blank" rel="noopener" title="' + (l.exact ? 'This card at ' : 'Search ') + escapeHtml(l.label) + (l.exact ? '' : ' for it') + (l.price ? '. Price is the cheapest printing' + (l.exact ? ', which this link opens' : '') + '.' : '') + '">' + escapeHtml(l.label) + (l.price ? ' $' + l.price.toFixed(2) : '') + (l.exact ? '' : ' <span aria-hidden="true">&#128269;</span>') + '</a>').join('') + '</div>' : '')
         + '</div>';
     }).join('') + '</div></div>';
   };
