@@ -595,6 +595,17 @@ building your next deck, consider [buying me a coffee on
 Ko-fi](https://ko-fi.com/imtotallymeh). Not required, but always
 appreciated!
 
+### About the store links
+
+Wherever MTGJSON supplies one, Brewlist uses **MTGJSON's own affiliate links**
+for the TCGplayer, Card Kingdom and Cardmarket buy buttons (they go through
+`mtgjson.com/links/...` and then on to the store). Those clicks support
+[MTGJSON](https://mtgjson.com), which provides the card and price data this
+whole app runs on, and it costs you nothing extra. The other links, such as
+ManaPool's, are built by Brewlist and are plain links to the store. Brewlist
+itself earns nothing from any of them; the Ko-fi button above is the only
+thing in the app that does.
+
 ## Project layout
 
 The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and `data/` sit in the project folder. Everything they share lives in the `brewlist/` package next to them.
