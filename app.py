@@ -110,7 +110,7 @@ from focal import FOCAL_JS
 import applog
 import logging
 import tokens as deck_token_data
-from research import archetypes as research_archetypes, commander_summary, search_commanders, typical_deck
+from research import archetypes as research_archetypes, commander_summary, popular_in_colors, search_commanders, typical_deck
 from research_page import render_research_page
 from collection_page import render_collection_page
 from edhrec_data import top_list_status as edhrec_top_list_status
@@ -6349,6 +6349,19 @@ def collection_health_data():
     return jsonify(health=health, running=job["running"], done=job["done"], total=job["total"],
                    current=job["current"], pending=pending, packing=packing, fixes=cheap_fixes(health.get("weakest"), missing_for),
                    fix_price={"max": CHEAP_MAX, "rank": FIX_MAX_RANK})
+
+
+@app.route("/collection/commander-ideas", methods=["GET"])
+def collection_commander_ideas():
+    """The most played commanders in one color combination (the Collection health grid), with how you stand on each you already own.
+    How much of the rest you could build is worked out one at a time by the page, through /research/buildable."""
+    ci = "".join(ch for ch in request.args.get("ci", "").upper() if ch in "WUBRG")
+    commanders = popular_in_colors(ci, _owned_print_ids(), limit=8)
+    scores, _ = _display_scores()
+    for c in commanders:
+        s = scores.get(normalize_name(c["name"])) if c.get("owned") else None
+        c["score"] = s if isinstance(s, dict) and "pct" in s else None
+    return jsonify(ci=ci, commanders=commanders)
 
 
 @app.route("/collection/browse", methods=["GET"])

@@ -221,7 +221,9 @@ card database and Scryfall's Oracle Tags.
   collection can fill, and how many of its 40 signature cards you own) and calls
   a commander *viable* at 75% of the deck and a quarter of the signature cards.
   Four parts make the score: how many viable commanders you own, how many of the
-  32 color combinations have one (shown as a grid), how many different EDHREC deck
+  32 color combinations have one (shown as a grid; click a combination for the
+  most played commanders in those colors and how much of each one's EDHREC deck
+  your collection could fill), how many different EDHREC deck
   types they play, and whether their colors have enough ramp, card draw and
   interaction. A short list says what would help most, such as the color
   combination with no viable commander and the closest one you own, and a

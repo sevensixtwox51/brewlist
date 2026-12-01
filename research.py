@@ -74,6 +74,22 @@ def search_commanders(query: str, owned_ids: dict[str, str], limit: int = 24, wi
     return [_card_for(r, owned_ids, window) for r in rows[:limit]]
 
 
+def popular_in_colors(identity: str, owned_ids: dict[str, str], window: str = "2years", limit: int = 8) -> list[dict]:
+    """The most played commanders with exactly this color identity ("" = colorless, "G" = mono green, "WU"...), most popular as a
+    commander first, in the same shape as search_commanders plus the type line. Only commanders anyone actually played in the window."""
+    want = set(c for c in identity.upper() if c in "WUBRG")
+    ranks = _ranks().get(window if window in WINDOWS else "2years", {})
+    rows = [r for r in _commander_rows()
+            if {c for c in (r.get("color_identity") or []) if c in "WUBRG"} == want and ranks.get(_front(r["name"])) is not None]
+    rows.sort(key=lambda r: ranks[_front(r["name"])])
+    out = []
+    for r in rows[:limit]:
+        card = _card_for(r, owned_ids, window)
+        card["type_line"] = r.get("type_line")
+        out.append(card)
+    return out
+
+
 def commander_summary(name: str, owned_ids: dict[str, str], window: str = "2years") -> dict | None:
     row = _lookup(gameplay_data_in_index(), name)
     if not row:
