@@ -94,9 +94,37 @@ _cache: dict = {"key": None, "data": None}
 _cache_lock = threading.Lock()  # the page asks for the insights and the card browser at once; compute them once
 
 
+_standalone_cache: dict = {"id": None, "names": frozenset()}
+
+
+def _standalone_names() -> frozenset:
+    """Names of single-faced cards. A back face that shares one of these names is a different card (Emeritus of Woe // Demonic
+    Tutor is not Demonic Tutor), so owning it does not count as owning that card."""
+    gp = gameplay_data_in_index()
+    if _standalone_cache["id"] != id(gp):
+        _standalone_cache.update(id=id(gp), names=frozenset(k for k, g in gp.items() if " // " not in k and (g.get("layout") or "normal") not in _MULTI_FACE_LAYOUTS))
+    return _standalone_cache["names"]
+
+
+_back_cache: dict = {"id": None, "names": frozenset()}
+
+
+def _back_face_names() -> frozenset:
+    """Every name that is the back face (or second half) of some "A // B" card in the database."""
+    gp = gameplay_data_in_index()
+    if _back_cache["id"] != id(gp):
+        _back_cache.update(id=id(gp), names=frozenset(p for k in gp if " // " in k for p in k.split(" // ")[1:]))
+    return _back_cache["names"]
+
+
 def _aliases(name: str) -> set[str]:
+    """Every name a card answers to: the full "A // B" name, the front face, and each back face that is not also the name of a
+    different card. Owning "Tergrid, God of Fright // Tergrid's Lantern" means owning Tergrid's Lantern too: the back of a
+    double-faced card, an adventure or a split half is the same physical card."""
     n = normalize_name(name)
-    return {n, n.split(" // ")[0]}
+    parts = n.split(" // ")
+    standalone = _standalone_names() if len(parts) > 1 else ()
+    return {n, parts[0], *(p for p in parts[1:] if p not in standalone)}
 
 
 def _color_bucket(identity: list[str]) -> str:
@@ -192,10 +220,19 @@ def _missing_card(g: dict, price_data: dict) -> dict:
             "store": best[0] if best else None, "url": best[2] if best else None}
 
 
+_MULTI_FACE_LAYOUTS = frozenset({"transform", "modal_dfc", "adventure", "split", "aftermath", "flip", "meld", "prepare", "reversible_card"})
+
+
 def _one_per_card(cards: list[dict]) -> list[dict]:
     """The card database can hold the same card more than once: a double-faced card as "A // B" and as "A", or a
     reversible printing as "Sol Ring // Sol Ring" next to "Sol Ring". Count each once, preferring the plain
-    front-face entry, so game-wide totals aren't inflated and a card isn't suggested twice."""
+    front-face entry, so game-wide totals aren't inflated and a card isn't suggested twice.
+    The database also has a separate entry for each back face ("Tergrid's Lantern" next to "Tergrid, God of Fright // Tergrid's
+    Lantern"); those are the same card, so they are dropped. A plain card that merely shares a name with some back face (Demonic
+    Tutor, the back of a newer card) is a different card and stays: only entries with a multi-face layout are dropped."""
+    back_faces = _back_face_names()  # from the whole database, not just `cards`: a land's adventure ("Ishgard // Faith & Grief") is filtered out of a nonland pool, its spell is not
+    cards = [g for g in cards if not (" // " not in normalize_name(g["name"]) and normalize_name(g["name"]) in back_faces
+                                      and (g.get("layout") or "normal") in _MULTI_FACE_LAYOUTS)]
     best: dict[str, tuple[bool, dict]] = {}
     for g in cards:
         full = normalize_name(g["name"])
