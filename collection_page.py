@@ -93,6 +93,8 @@ table.ins-grid { border-collapse: separate; border-spacing: 4px; width: 100%; mi
 .ins-card { position: relative; min-width: 0; }
 .ins-card img { width: 100%; aspect-ratio: 5 / 7; border-radius: 6.5%; background: var(--bg); display: block; box-shadow: 0 2px 10px rgba(0,0,0,0.5); }
 .ins-card .nm { font-size: 0.8rem; font-weight: 600; margin-top: 6px; line-height: 1.2; }
+.ins-card.own { cursor: pointer; }
+.ins-card.own:hover .nm { color: var(--accent); }
 .ins-card .ty { font-size: 0.7rem; color: var(--text-dim); line-height: 1.25; }
 .ins-card .pic { position: relative; }
 .ins-card .qty { position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.78); color: var(--accent); font-weight: 700; font-size: 0.75rem; padding: 1px 7px; border-radius: 999px; }
@@ -514,7 +516,7 @@ const modal = document.getElementById('ins-modal');
 const modalBody = document.getElementById('ins-modal-body');
 const modalFilter = document.getElementById('ins-modal-filter');
 let priceStores = 'your chosen stores';
-let modalCards = [], modalSeq = 0, modalKey = '', modalMode = 'owned', modalCache = {};
+let modalCards = [], modalShown = [], modalSeq = 0, modalKey = '', modalMode = 'owned', modalCache = {};
 const cardImg = (id, face) => id ? 'https://cards.scryfall.io/normal/' + (face || 'front') + '/' + id[0] + '/' + id[1] + '/' + id + '.jpg' : '';
 // only these layouts have a second image on Scryfall (adventure/split cards 404 on /back/)
 const FLIPS = ['transform', 'modal_dfc'];
@@ -525,6 +527,7 @@ function renderModalCards() {
   const q = modalFilter.value.trim().toLowerCase();
   const shown = q ? modalCards.filter((c) => (c.name + ' ' + (c.type_line || '')).toLowerCase().includes(q)) : modalCards;
   const missing = modalMode === 'missing';
+  modalShown = shown;
   const copies = shown.reduce((n, c) => n + (c.quantity || 1), 0);
   document.getElementById('ins-modal-count').textContent = shown.length + (shown.length === 1 ? ' card' : ' cards') + (!missing && copies !== shown.length ? ' · ' + copies + ' copies' : '');
   const noneOwned = modalCache.owned && modalCache.owned.length === 0;
@@ -532,7 +535,7 @@ function renderModalCards() {
   const tile = (c) => {
     const img = c.scryfall_id ? '<img loading="lazy" alt="' + esc(c.name) + '" src="' + cardImg(c.scryfall_id) + '">' : '<div style="aspect-ratio:5/7;border-radius:6%;background:var(--bg);"></div>';
     if (!missing) {
-      return '<div class="ins-card" data-id="' + esc(c.scryfall_id || '') + '"><div class="pic' + (c.foil ? ' foil' : '') + '">' + img + flipBtn(c) + ((c.quantity || 1) > 1 ? '<span class="qty">×' + c.quantity + '</span>' : '') + (c.rank ? '<span class="rank" title="EDHREC popularity rank (lower is more popular)">#' + fmt(c.rank) + '</span>' : '') + '</div>'
+      return '<div class="ins-card own" data-name="' + esc(c.name) + '" data-id="' + esc(c.scryfall_id || '') + '" title="Click for your printings, price and price history"><div class="pic' + (c.foil ? ' foil' : '') + '">' + img + flipBtn(c) + ((c.quantity || 1) > 1 ? '<span class="qty">×' + c.quantity + '</span>' : '') + (c.rank ? '<span class="rank" title="EDHREC popularity rank (lower is more popular)">#' + fmt(c.rank) + '</span>' : '') + '</div>'
         + '<div class="nm">' + esc(c.name) + (c.foil ? ' ✦' : '') + '</div><div class="ty">' + esc(c.type_line || '') + '</div></div>';
     }
     const price = c.price != null ? '<a class="price" target="_blank" rel="noopener noreferrer" href="' + esc(c.url || scryUrl(c.name)) + '" title="Cheapest nonfoil listing on ' + esc(STORES[c.store] || c.store || 'your stores') + (c.set ? ' (' + esc(c.set) + ' printing)' : '') + '">$' + Number(c.price).toFixed(2) + ' · ' + esc(c.store || '') + (c.set ? ' · ' + esc(c.set) : '') + '</a>' : '';
@@ -568,7 +571,19 @@ function openList(key, title) {
 function closeList() { modalSeq++; modal.classList.remove('show'); document.body.style.overflow = ''; }
 document.getElementById('ins-modal-close').addEventListener('click', closeList);
 modal.addEventListener('click', (e) => { if (e.target === modal) closeList(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.classList.contains('show')) closeList(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal.classList.contains('show') && !brEl('br-lb').classList.contains('show')) closeList(); });
+// Click a card you own in the list: the same window Browse opens (your printings, what each is worth, its price history). The arrows
+// step through the cards in this list (as filtered).
+modalBody.addEventListener('click', (e) => {
+  if (modalMode !== 'owned' || e.target.closest('.flip, a')) return;
+  const t = e.target.closest('.ins-card.own'); if (!t) return;
+  const wasLoaded = BR.loaded;
+  if (!wasLoaded) {  // the first click loads the Browse data (a few seconds on a big collection)
+    document.body.style.cursor = 'progress';
+    let n = 0; const w = setInterval(() => { if (BR.loaded || ++n > 300) { document.body.style.cursor = ''; clearInterval(w); } }, 200);
+  }
+  brShowCard(t.dataset.name, modalShown.map((c) => c.name));
+});
 modalFilter.addEventListener('input', renderModalCards);
 document.querySelector('.ins-modal-head .ins-tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button');
