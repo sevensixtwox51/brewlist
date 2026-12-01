@@ -292,6 +292,16 @@ table.br-list { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
 .ins-staple .lb { margin-top: 5px; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-dim); }
 .ins-staple p { margin: 8px 0 0; font-size: 0.8rem; color: var(--text-dim); line-height: 1.4; }
 .ins-staple .ins-tribes { margin-top: 10px; }
+.hl-fix { margin: 4px 0 14px; }
+.hl-fix .hd { font-size: 0.9rem; margin-bottom: 7px; }
+.hl-fix .hd span { color: var(--text-dim); font-size: 0.82rem; margin-left: 6px; }
+.hl-fixcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.hl-fc { display: block; min-width: 0; color: var(--text); text-decoration: none; }
+.hl-fc img { width: 100%; aspect-ratio: 5 / 7; border-radius: 6.5%; background: var(--bg); display: block; box-shadow: 0 2px 8px rgba(0,0,0,0.5); }
+.hl-fc:hover .nm { color: var(--accent); }
+.hl-fc .nm { font-size: 0.78rem; font-weight: 600; margin-top: 5px; line-height: 1.2; }
+.hl-fc .pr { font-size: 0.74rem; color: var(--owned); font-variant-numeric: tabular-nums; }
+.hl-fc .any { font-size: 0.66rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; }
 .hl-tips { margin: 0; padding-left: 18px; font-size: 0.88rem; line-height: 1.55; }
 .hl-job { margin-top: 12px; }
 .hl-job .ph-note { margin: 4px 0 8px; }
@@ -1113,6 +1123,20 @@ function packingHtml(pk, thr) {
     + (pk.stale ? btn('Work it out again') : '') + err + '</div>';
 }
 
+function fixesHtml(fixes, fp) {
+  if (!fixes || !fixes.length) return '';
+  const colName = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
+  const roleName = { 'Ramp': 'ramp', 'Card draw': 'card draw', 'Interaction': 'interaction' };
+  const blocks = fixes.map((f) => {
+    const tiles = f.cards.map((c) => '<a class="hl-fc" target="_blank" rel="noopener noreferrer" href="' + esc(c.url || scryUrl(c.name)) + '" title="Open the cheapest listing">'
+      + (c.scryfall_id ? '<img loading="lazy" alt="' + esc(c.name) + '" src="' + smallImg(c.scryfall_id) + '">' : '')
+      + '<div class="nm">' + esc(c.name.split(' // ')[0]) + '</div><div class="pr">$' + Number(c.price).toFixed(2) + ' · ' + esc(STORES[c.store] || c.store || '') + '</div>' + (c.any ? '<div class="any">fits any deck</div>' : '') + '</a>').join('');
+    return '<div class="hl-fix"><div class="hd"><b>' + colName[f.color] + ' ' + roleName[f.role] + '</b><span>you have ' + f.have + ', a deck wants about ' + f.target + '</span></div>'
+      + (tiles ? '<div class="hl-fixcards">' + tiles + '</div>' : '<div class="ph-note">No popular card under $' + fp.max + ' that fills this and you do not own.</div>') + '</div>';
+  }).join('');
+  return '<div class="hl-h3">Cheap fixes for thin spots</div><div class="ph-note" style="margin:0 0 10px;">Popular cards (EDHREC rank ' + fmt(fp.rank) + ' or better) under $' + fp.max + ' that you do not own, for the spots above. Prices are the cheapest nonfoil from ' + esc(priceStores) + '; click a card to open that listing.</div>' + blocks;
+}
+
 function healthHtml(r) {
   const h = r.health || {};
   const head = '<h2>Collection health ' + HEALTH_INFO + '</h2>';
@@ -1156,7 +1180,7 @@ function healthHtml(r) {
     + parts + packingHtml(r.packing || {}, h.thresholds.pct)
     + '<div class="hl-h3">Color combinations, with the number of viable commanders in each</div>' + grid
     + '<div class="hl-h3">Plans your viable commanders play</div><div class="ins-tribes">' + arch + '</div>'
-    + tips + healthJob(r, false) + stale
+    + tips + fixesHtml(r.fixes, r.fix_price || {}) + healthJob(r, false) + stale
     + '<p class="ins-note" style="margin-top:14px;">Based on ' + fmt(h.rated) + ' rated commanders' + (h.no_data ? ' (' + fmt(h.no_data) + ' more had no EDHREC data and are left out)' : '') + '. Hover any part for how it is worked out.</p></div>';
 }
 

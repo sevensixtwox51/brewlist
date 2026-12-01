@@ -246,3 +246,37 @@ def pack_decks(candidates: list[dict], rows_by_name: dict, owned_view: list[dict
         decks.append({"name": cand["name"], "id": cand.get("id"), "ci": cand["ci"], "pct": score["pct"], "core_owned": score.get("core_owned", 0),
                       "core_total": score.get("core_total", 0), "deck_type": score.get("deck_type")})
     return {"decks": decks, "tried": tried, "candidates": len(candidates), "stopped": stopped}
+
+
+# ---- cheap fixes for the thinnest role-and-color spots ----------------------------------------------------------
+CHEAP_MAX = 3.0          # dollars: what counts as cheap (the cheapest nonfoil among the stores picked on the Decks page)
+FIX_MAX_RANK = 10000     # EDHREC popularity rank: popular enough that people really play it
+FIX_COLOR_PICKS = 4      # cards of the color itself shown per spot
+FIX_ANY_PICKS = 2        # colorless cards (they fit any deck) shown per spot
+_FIX_ROLES = {"Ramp": ("Ramp",), "Card draw": ("Card draw",), "Interaction": ("Spot removal", "Board wipes", "Counterspells")}
+
+
+def cheap_fixes(weakest: list[dict], missing_for) -> list[dict]:
+    """For each thin spot (from compute_health's "weakest"), the cheapest popular cards you do not own that fill it.
+    `missing_for(key)` is collection_insights.missing_for: the most popular cards of a role and color you do not own, with prices.
+    Colored picks come first, then a couple of colorless ones; each spot shows at most FIX_COLOR_PICKS + FIX_ANY_PICKS cards."""
+    out = []
+    for w in weakest or []:
+        def pick(color: str, limit: int, any_color: bool) -> list[dict]:
+            seen, cards = set(), []
+            for role in _FIX_ROLES.get(w["role"], ()):
+                if role == "Counterspells" and color != "U":
+                    continue  # counterspells are a blue job
+                for c in missing_for(f"role:{role}:{color}") or []:
+                    rank = c.get("rank")
+                    if c.get("price") is None or c["price"] > CHEAP_MAX or rank is None or rank > FIX_MAX_RANK or c["name"] in seen:
+                        continue
+                    seen.add(c["name"])
+                    cards.append(dict(c, any=any_color))
+            cards.sort(key=lambda c: c["rank"])
+            return cards[:limit]
+        cards = pick(w["color"], FIX_COLOR_PICKS, False) + pick("C", FIX_ANY_PICKS, True)
+        cards.sort(key=lambda c: c["rank"])
+        out.append({"color": w["color"], "role": w["role"], "have": w["have"], "target": w["target"],
+                    "need": max(1, w["target"] - w["have"]), "cards": cards})
+    return out

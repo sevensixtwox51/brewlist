@@ -98,7 +98,7 @@ import price_history
 from edhrec_data import bulk_commander_popularity, commander_data_problem, commander_profile, commander_theme_page
 from edhrec_data import refresh_all as edhrec_refresh_all
 from collection_insights import browse_cards, get_insights, cards_for, missing_for, progress as insights_progress
-from collection_health import compute_health, pack_decks, viable_in_order
+from collection_health import CHEAP_MAX, FIX_MAX_RANK, cheap_fixes, compute_health, pack_decks, viable_in_order
 from matchups import analyze_matchups
 from landscape import LANDSCAPE_CSS, LANDSCAPE_JS
 from tilt import TILT_CSS, TILT_JS
@@ -6345,8 +6345,10 @@ def collection_health_data():
     packing = {"running": pack_job["running"], "done": pack_job["done"], "total": pack_job["total"], "found": pack_job["found"],
                "current": pack_job["current"], "error": pack_job["error"],
                "result": saved, "stale": bool(saved) and saved.get("key") != _packing_key()}
-    return jsonify(health=compute_health(insights, scores, gameplay), running=job["running"], done=job["done"], total=job["total"],
-                   current=job["current"], pending=pending, packing=packing)
+    health = compute_health(insights, scores, gameplay)
+    return jsonify(health=health, running=job["running"], done=job["done"], total=job["total"],
+                   current=job["current"], pending=pending, packing=packing, fixes=cheap_fixes(health.get("weakest"), missing_for),
+                   fix_price={"max": CHEAP_MAX, "rank": FIX_MAX_RANK})
 
 
 @app.route("/collection/browse", methods=["GET"])

@@ -219,7 +219,11 @@ card database and Scryfall's Oracle Tags.
   32 color combinations have one (shown as a grid), how many different EDHREC deck
   types they play, and whether their colors have enough ramp, card draw and
   interaction. A short list says what would help most, such as the color
-  combination with no viable commander and the closest one you own. If your
+  combination with no viable commander and the closest one you own, and a
+  **Cheap fixes for thin spots** block shows popular cards (EDHREC rank 10,000 or
+  better) under $3 that you don't own for each thin ramp, card draw or
+  interaction spot, with their cheapest listing from the stores picked on the
+  Decks page. If your
   commanders have not been rated yet, or your collection has changed since, the
   card offers to rate them. The score itself treats each commander on its own;
   a separate **Decks you could build at the same time** block, worked out on
