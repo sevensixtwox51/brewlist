@@ -255,16 +255,26 @@ table.br-list { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
 .hl-sum b { color: var(--text); font-weight: 600; }
 .hl-part { cursor: help; }
 .hl-h3 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-dim); margin: 20px 0 8px; font-weight: 600; }
-.hl-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0 0 6px; }
-.hl-row .lbl { width: 70px; font-size: 0.72rem; color: var(--text-dim); }
-.hl-cell { display: inline-flex; align-items: center; gap: 3px; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--card-border); background: var(--bg); font-size: 0.85rem; font-variant-numeric: tabular-nums; cursor: help; }
-.hl-cell img { width: 15px; height: 15px; display: block; }
-.hl-cell b { margin-left: 6px; font-weight: 700; }
-.hl-cell.v { background: color-mix(in srgb, var(--owned) 16%, var(--bg)); border-color: color-mix(in srgb, var(--owned) 55%, var(--card-border)); }
+.hl-group { display: grid; grid-template-columns: 92px 1fr; gap: 10px; align-items: start; padding: 9px 0; border-top: 1px solid var(--card-border); }
+.hl-group .lbl { font-size: 0.78rem; color: var(--text-dim); padding-top: 9px; }
+.hl-cells { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.hl-cell { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 66px; padding: 7px 4px; border-radius: 9px; border: 1px solid var(--card-border); background: var(--bg); font-variant-numeric: tabular-nums; cursor: help; text-align: center; }
+.hl-cell .pips { display: flex; gap: 2px; justify-content: center; }
+.hl-cell .pips img { width: 15px; height: 15px; display: block; }
+.hl-cell b { font-size: 1.1rem; line-height: 1; font-weight: 700; }
+.hl-cell .nm { font-size: 0.66rem; color: var(--text-dim); line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.hl-cell.v { background: color-mix(in srgb, var(--owned) 14%, var(--bg)); border-color: color-mix(in srgb, var(--owned) 50%, var(--card-border)); }
 .hl-cell.v b { color: var(--owned); }
 .hl-cell.o { border-color: color-mix(in srgb, var(--accent) 55%, var(--card-border)); }
 .hl-cell.o b { color: var(--accent); }
-.hl-cell.n { opacity: 0.45; }
+.hl-cell.n { background: transparent; border-style: dashed; opacity: 0.5; }
+.hl-cell.n b { color: var(--text-dim); font-weight: 400; }
+.hl-key { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 0.76rem; color: var(--text-dim); }
+.hl-key i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; border: 1px solid var(--card-border); }
+.hl-key i.v { background: color-mix(in srgb, var(--owned) 30%, var(--bg)); border-color: var(--owned); }
+.hl-key i.o { border-color: var(--accent); }
+.hl-key i.n { border-style: dashed; opacity: 0.6; }
+@media (max-width: 640px) { .hl-group { grid-template-columns: 1fr; gap: 4px; } .hl-group .lbl { padding-top: 0; } .hl-cells { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .hl-tips { margin: 0; padding-left: 18px; font-size: 0.88rem; line-height: 1.55; }
 .hl-job { margin-top: 12px; }
 .hl-job .ph-note { margin: 4px 0 8px; }
@@ -1085,15 +1095,17 @@ function healthHtml(r) {
 
   const bySize = [[], [], [], [], [], []];
   h.combos.forEach((c) => bySize[c.ci.length].push(c));
-  const sizeName = ['Colorless', 'One color', 'Two colors', 'Three colors', 'Four colors', 'Five colors'];
-  const grid = bySize.map((cs, i) => '<div class="hl-row"><span class="lbl">' + sizeName[i] + '</span>' + cs.map((c) => {
+  const sizeName = ['No color', 'One color', 'Two colors', 'Three colors', 'Four colors', 'Five colors'];
+  const cell = (c) => {
     const cls = c.viable ? 'v' : (c.owned ? 'o' : 'n');
     const lines = c.owned ? ['<b>' + c.viable + '</b> viable of the ' + c.owned + ' commander' + (c.owned === 1 ? '' : 's') + ' you own in these colors']
       : ['You do not own a commander in these colors.'];
     if (!c.viable && c.closest) lines.push('Closest: <b>' + esc(c.closest.name) + '</b>, ' + c.closest.pct + '% filled, ' + c.closest.core_owned + ' of ' + c.closest.core_total + ' signature cards owned.');
     const top = c.viable ? c.top : (c.closest ? [{ name: c.closest.name, id: c.closest.id }] : []);
-    return '<span class="hl-cell ' + cls + '"' + tipAttr(tipHtml(c.label + (c.ci ? ' (' + c.ci + ')' : ''), lines, top, '', c.viable ? 'Best' : false)) + '>' + hlPips(c.ci) + '<b>' + (c.owned ? c.viable : '–') + '</b></span>';
-  }).join('') + '</div>').join('');
+    return '<div class="hl-cell ' + cls + '"' + tipAttr(tipHtml(c.label + (c.ci ? ' (' + c.ci + ')' : ''), lines, top, '', c.viable ? 'Best' : false)) + '><span class="pips">' + hlPips(c.ci) + '</span><b>' + (c.owned ? c.viable : '\u2013') + '</b><span class="nm">' + esc(c.label) + '</span></div>';
+  };
+  const grid = bySize.map((cs, i) => '<div class="hl-group"><span class="lbl">' + sizeName[i] + '</span><div class="hl-cells">' + cs.map(cell).join('') + '</div></div>').join('')
+    + '<div class="hl-key"><span><i class="v"></i>Has a viable commander</span><span><i class="o"></i>You own commanders here, none viable yet</span><span><i class="n"></i>No commander owned</span></div>';
 
   const arch = h.archetypes.slice(0, 18).map((a) => '<span class="ins-chip">' + esc(a.name) + ' <b>' + a.count + '</b></span>').join('')
     + (h.archetypes.length > 18 ? '<span class="ins-chip" style="color:var(--text-dim);">+' + (h.archetypes.length - 18) + ' more</span>' : '');
@@ -1104,7 +1116,7 @@ function healthHtml(r) {
     + '<p class="ins-sub">Do you own enough variety to build a range of Commander decks? Each commander you own is rated by how much of its EDHREC deck your collection can fill.</p>'
     + '<div class="hl-top"><div class="hl-score">' + h.score + '<small>/ 100</small></div><div><span class="hl-grade ' + hlLevel(h.score) + '">' + esc(h.grade) + '</span><div class="hl-sum">' + sum + '</div></div></div>'
     + parts
-    + '<div class="hl-h3">Color combinations (viable commanders in each)</div>' + grid
+    + '<div class="hl-h3">Color combinations, with the number of viable commanders in each</div>' + grid
     + '<div class="hl-h3">Plans your viable commanders play</div><div class="ins-tribes">' + arch + '</div>'
     + tips + healthJob(r, false) + stale
     + '<p class="ins-note" style="margin-top:14px;">Based on ' + fmt(h.rated) + ' rated commanders' + (h.no_data ? ' (' + fmt(h.no_data) + ' more had no EDHREC data and are left out)' : '') + '. Hover any part for how it is worked out.</p></div>';
