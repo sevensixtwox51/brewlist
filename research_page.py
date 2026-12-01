@@ -205,12 +205,12 @@ function renderDeck(d) {
   // The banner already says whether you own the commander, so this tile only appears when there is something to add:
   // what it costs to get one.
   const cmdTile = c.owned ? '' : '<div class="stat-tile"><div class="stat-value">' + (c.price != null ? money(c.price) : '&mdash;') + '</div>'
-    + '<div class="stat-label">To buy the commander</div><div class="stat-sub">' + (c.price != null ? 'Cheapest copy found.' : 'No price found.') + '</div></div>';
+    + '<div class="stat-label">To buy the commander</div><div class="stat-sub">' + (c.price != null ? 'Price of the copy shown.' : 'No price found.') + '</div></div>';
   deckEl.innerHTML =
     '<div class="rs-section"><h2>What you own of it</h2><p class="rs-sub">' + esc(d.note) + '</p>'
     + '<div class="stat-tiles">'
     + '<div class="stat-tile ' + pctCls + '"><div class="stat-value">' + d.owned_pct + '%</div><div class="stat-label">of the popular cards you own</div><div class="stat-sub">You have ' + d.owned_count + ' of the ' + d.total_count + ' cards most people play in this deck.</div></div>'
-    + '<div class="stat-tile"><div class="stat-value">' + money(d.missing_cost) + '</div><div class="stat-label">to complete it</div><div class="stat-sub">' + miss.length + ' cards, cheapest copies' + (d.missing_unpriced ? ' (' + d.missing_unpriced + ' have no price)' : '') + '</div></div>'
+    + '<div class="stat-tile"><div class="stat-value">' + money(d.missing_cost) + '</div><div class="stat-label">to complete it</div><div class="stat-sub">' + miss.length + ' cards, the copies shown' + (d.missing_unpriced ? ' (' + d.missing_unpriced + ' have no price)' : '') + '</div></div>'
     + '<div class="stat-tile" id="rs-buildable-tile"><div class="stat-value">&hellip;</div><div class="stat-label">Could be built from what you own</div><div class="stat-sub">Working it out&hellip;</div></div>'
     + cmdTile + '</div>'
     + '<p class="rs-sub" style="margin:-6px 0 14px;"><b>Why two percentages?</b> The first is &ldquo;do I own the famous recipe?&rdquo; The last is &ldquo;can I still make a good deck with what I own?&rdquo; You can miss a lot of the famous cards and still build a good version, so the last one is usually higher.</p>'

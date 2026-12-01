@@ -21,7 +21,7 @@ import re
 import urllib.error
 import urllib.request
 
-from brewlist_core import PRICE_INDEX_PATH, best_offer, commander_eligible, gameplay_data_in_index, normalize_name, prices_data_in_index
+from brewlist_core import PRICE_INDEX_PATH, best_offer, commander_eligible, gameplay_data_in_index, normalize_name, pictured_offer, prices_data_in_index
 import edhrec_data
 from tag_synergy import _index as _tag_index
 from turn_clock import _PROTECT_RE, _REANIMATE_RE
@@ -187,7 +187,9 @@ def _fetch_default_prints(names: list[str]) -> dict[str, str]:
 
 
 def _use_best_printings(result: dict, owned_ids: dict[str, str]) -> None:
-    """Rewrites every {"name", "id"} card reference in the result in place to the best printing."""
+    """Rewrites every {"name", "id"} card reference in the result in place to the best printing, and prices a card you do not own
+    from that same printing. The card database carries each card's best printing with its own listings (gameplay[name]["print"]);
+    only a database built before that field falls back to Scryfall's default printing and the cheapest printing of any set."""
     refs: list[dict] = []
 
     def walk(x):
@@ -201,9 +203,15 @@ def _use_best_printings(result: dict, owned_ids: dict[str, str]) -> None:
                 walk(v)
 
     walk(result)
-    prints = _load_prints()
-    wanted = sorted({_front(r["name"]) for r in refs if normalize_name(r["name"]) not in owned_ids and _front(r["name"]) not in owned_ids}
-                    - set(prints) - _prints_missed)
+    gameplay = gameplay_data_in_index()
+
+    def pictured(name: str) -> dict | None:
+        row = gameplay.get(normalize_name(name)) or gameplay.get(_front(name))
+        return row if row and row.get("print") is not None else None
+
+    legacy = [r for r in refs if normalize_name(r["name"]) not in owned_ids and _front(r["name"]) not in owned_ids and not pictured(r["name"])]
+    prints = _load_prints() if legacy else {}
+    wanted = sorted({_front(r["name"]) for r in legacy} - set(prints) - _prints_missed)
     if wanted:
         fetched = _fetch_default_prints(wanted)
         _prints_missed.update(set(wanted) - set(fetched))
@@ -216,9 +224,16 @@ def _use_best_printings(result: dict, owned_ids: dict[str, str]) -> None:
                 os.replace(tmp, _PRINTS_PATH)
             except OSError:
                 pass
-    price_data = prices_data_in_index() if any(_front(r["name"]) not in owned_ids for r in refs) else {}
+    price_data = prices_data_in_index() if legacy else {}
     for r in refs:
         owned_id = owned_ids.get(normalize_name(r["name"])) or owned_ids.get(_front(r["name"]))
+        row = None if owned_id else pictured(r["name"])
+        if row is not None:
+            r["id"] = row.get("scryfall_id") or r.get("id")
+            r["owned"] = False
+            offer = pictured_offer(row["print"])
+            r["price"] = offer[1] if offer else None
+            continue
         r["id"] = owned_id or prints.get(_front(r["name"])) or r.get("id")
         r["owned"] = bool(owned_id)
         if not owned_id:

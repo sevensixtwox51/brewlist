@@ -36,6 +36,7 @@ from brewlist_core import (
     price_for_printing,
     active_price_stores,
     best_offer,
+    pictured_offer,
     prices_data_in_index,
     scryfall_prices_in_index,
     sets_data_in_index,
@@ -218,9 +219,7 @@ def _missing_card(g: dict, price_data: dict) -> dict:
     the cheapest printing of any set (which may not be the one in the picture)."""
     pr = g.get("print")
     if pr is not None:
-        stores = active_price_stores()
-        offers = [o for o in (pr.get("offers") or []) if o and o[0] in stores and o[1] is not None]
-        best = min(offers, key=lambda o: o[1]) if offers else None
+        best = pictured_offer(pr)
         set_code = pr.get("set") or None
     else:
         entry = (price_data.get(normalize_name(g["name"])) or price_data.get(normalize_name(g["name"]).split(" // ")[0]) or {})

@@ -4409,7 +4409,7 @@ function openBuyPopup(anchor, suggestion, getPools) {{
     body.innerHTML = options.map(c => {{
       const price = c.price != null ? '$' + c.price.toFixed(2) : '';
       const buy = c.price_url
-        ? '<a class="buy-price" href="' + escapeHtml(c.price_url) + '" target="_blank" rel="noopener" title="Buy this card">' + price + ' &rarr;</a>'
+        ? '<a class="buy-price" href="' + escapeHtml(c.price_url) + '" target="_blank" rel="noopener" title="Buy this card' + (c.price_set ? ' (' + c.price_set + ' printing)' : '') + '">' + price + ' &rarr;</a>'
         : '<span class="buy-price">' + price + '</span>';
       return '<div class="buy-item" data-full="' + (scryfallImg(c.scryfall_id, 'normal') || '') + '">'
         + thumbHtml(c.scryfall_id, 'card-thumb small', c.layout)
@@ -4451,7 +4451,7 @@ function wizardTileHtml(card) {{
   const priceText = card.price != null ? ' &middot; $' + card.price.toFixed(2) : '';
   const badge = card.owned === false
     ? (card.price_url
-        ? '<a class="unowned-badge" href="' + escapeHtml(card.price_url) + '" target="_blank" rel="noopener" title="Buy this card">Not owned' + priceText + '</a>'
+        ? '<a class="unowned-badge" href="' + escapeHtml(card.price_url) + '" target="_blank" rel="noopener" title="Buy this card' + (card.price_set ? ' (' + card.price_set + ' printing)' : '') + '">Not owned' + priceText + '</a>'
         : '<span class="unowned-badge">Not owned' + priceText + '</span>')
     : '';
   const gc = card.game_changer ? '<span class="wz-gc" title="On WotC&#39;s Game Changers list">GC</span>' : '';
@@ -4772,7 +4772,7 @@ suggestBtn.addEventListener('click', () => {{
           const priceText = s.price != null ? ` &middot; $${{s.price.toFixed(2)}}` : '';
           const priceBadge = s.owned === false
             ? (s.price_url
-                ? `<a class="unowned-badge" href="${{s.price_url}}" target="_blank" rel="noopener" title="Buy this card">Not owned${{priceText}}</a>`
+                ? `<a class="unowned-badge" href="${{s.price_url}}" target="_blank" rel="noopener" title="Buy this card${{s.price_set ? ' (' + s.price_set + ' printing)' : ''}}">Not owned${{priceText}}</a>`
                 : `<span class="unowned-badge">Not owned${{priceText}}</span>`)
             : '';
           row.innerHTML = `<span class="row-name">${{thumbHtml(s.scryfall_id, 'card-thumb small', s.layout)}}<span>${{s.name}}${{adjustableCopies(s) ? ' ' + copiesStepperHtml(s, '', 'row-copies') : (s.quantity > 1 ? ' <b>&times;' + s.quantity + '</b>' : '')}} ${{colorIconsHtml(s.color_identity)}}${{priceBadge}}${{fillerBadgeHtml(s)}}<div class="reason">${{s.reason}}</div></span></span>`;

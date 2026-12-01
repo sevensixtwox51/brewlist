@@ -32,6 +32,7 @@ from brewlist_core import (
     gameplay_data_in_index,
     normalize_name,
     best_offer,
+    pictured_offer,
     prices_data_in_index,
     scryfall_prices_in_index,
 )
@@ -1935,6 +1936,7 @@ def full_card_pool_gameplay_view(gameplay: dict[str, dict], exclude_names: set[s
             "edhrec_rank": gp.get("edhrec_rank"),
             "copy_limit": card_copy_limit(gp.get("type_line"), gp.get("oracle_text")),
             "layout": gp.get("layout") or "",
+            "print": gp.get("print"),  # the pictured printing's set, number and listings (None in a database built before this field)
         })
     return view
 
@@ -3505,12 +3507,16 @@ def suggest_builder_cards(
 
     prices = prices_data_in_index() if (unowned_picks or (pools_out is not None and unowned_by_role)) else {}
 
-    def _cheapest_price(nm: str) -> tuple[float, str] | tuple[None, None]:
+    def _cheapest_price(nm: str, card: dict | None = None) -> tuple[float, str] | tuple[None, None]:
         """(price, purchase_url) for the cheapest listed nonfoil (falling
         back to foil), cheapest-store-first per prices_data_in_index's own
         convention -- a real, user-caught gap: a bare price with no link
         to actually buy the card isn't a purchase suggestion, just a
         number."""
+        pr = (card or {}).get("print")
+        if pr is not None:  # price and link the exact printing in the picture, not the cheapest printing of any set
+            offer = pictured_offer(pr)
+            return (offer[1], offer[2]) if offer else (None, None)
         entry = prices.get(nm) or {}
         for finish in ("nonfoil", "foil"):
             offer = best_offer(entry, finish)  # cheapest among the stores picked on the Decks page
@@ -3567,10 +3573,11 @@ def suggest_builder_cards(
                 fallback_reason = f"played in EDHREC decks for this commander (no distinctive synergy); fills out {role}"
             out["reason"] = reason_by_name.get(nm) or synergy_reason or theme_reason_by_name.get(nm) or fallback_reason
         else:
-            price, price_url = _cheapest_price(nm)
+            price, price_url = _cheapest_price(nm, c)
             out["reason"] = reason_by_name.get(nm) or synergy_reason or f"not owned -- would fill out {role}"
             out["price"] = price
             out["price_url"] = price_url
+            out["price_set"] = ((c.get("print") or {}).get("set") or None) if price_url else None
             # Whether there's any real-world evidence behind this purchase
             # (EDHREC tracks it for this commander, or it completes a combo)
             # vs. it only being next in line when a role came up short. A

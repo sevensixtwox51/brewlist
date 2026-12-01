@@ -971,6 +971,15 @@ def best_offer(entry: dict | None, finish: str = "nonfoil"):
     return min(offers, key=lambda o: o[1]) if offers else None
 
 
+def pictured_offer(print_info: dict | None):
+    """The cheapest [store_label, price, url] among the stores the user picked for the printing in a card's PICTURE (the card
+    database's gameplay[name]["print"], see printing_quality), or None when none of those stores lists that printing. Unlike
+    best_offer, which takes the cheapest printing of any set, this prices and links the exact printing being shown."""
+    stores = active_price_stores()
+    offers = [o for o in ((print_info or {}).get("offers") or []) if o and o[0] in stores and o[1] is not None]
+    return min(offers, key=lambda o: o[1]) if offers else None
+
+
 def price_index_built_at(path: str = PRICE_INDEX_PATH) -> datetime.datetime | None:
     """The local price index's build timestamp (UTC), or None if it doesn't
     exist or can't be read.
