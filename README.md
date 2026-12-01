@@ -210,6 +210,19 @@ card database and Scryfall's Oracle Tags.
 
 - **Snapshot and colors:** unique cards, copies, market value, foils, sets, and
   your unique nonland cards by color identity
+- **Collection health:** a score out of 100 for whether you own enough variety
+  to build a range of Commander decks. It starts from the commander ratings the
+  Deck Builder keeps (how much of EDHREC's deck for each commander your
+  collection can fill, and how many of its 40 signature cards you own) and calls
+  a commander *viable* at 75% of the deck and a quarter of the signature cards.
+  Four parts make the score: how many viable commanders you own, how many of the
+  32 color combinations have one (shown as a grid), how many different EDHREC deck
+  types they play, and whether their colors have enough ramp, card draw and
+  interaction. A short list says what would help most, such as the color
+  combination with no viable commander and the closest one you own. If your
+  commanders have not been rated yet, or your collection has changed since, the
+  card offers to rate them. It scores each commander on its own, so it does not
+  say how many decks you could build at the same time
 - **Roles by color:** a grid of ramp, card draw, spot removal, board wipes,
   counterspells, tutors, land search (landcycling, Cultivate and the like, kept
   out of Tutors), recursion, sacrifice outlets, token makers and lifegain
@@ -566,6 +579,7 @@ appreciated!
 | `mana_sim.py`, `turn_clock.py` | Goldfish simulations behind the Analyze panel's Mana Sim and Turn Clock. |
 | `index_worker.py` | Runs Refresh Database in its own process so the web app stays responsive while it downloads and rebuilds. |
 | `collection_insights.py`, `collection_page.py` | The Collection insights page: the calculations (read-only, nothing from the builder or compare code) and its page. |
+| `collection_health.py` | The collection health score on that page: reads the saved commander ratings and the roles-by-color counts, and blends them into one number. |
 | `matchups.py` | The Matchups section of Analyze: what a deck is weak to and strong against (read-only, local data). |
 | `research.py`, `research_page.py` | The Commander research page: the calculations (read-only, built on EDHREC's saved data and the Matchups analysis) and its page. |
 | `price_history.py` | Keeps the daily price history of the printings you own (from MTGJSON) and works out the value-over-time series and card price changes. |

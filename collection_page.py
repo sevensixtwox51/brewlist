@@ -244,6 +244,30 @@ table.br-list { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
 .pic.foil:hover::before { opacity: 1; }
 .pic.foil .qty, .pic.foil .rank, .pic.foil .flip { z-index: 2; }
 @media (max-width: 800px) { .ins-two { grid-template-columns: 1fr; } .ins-theme { grid-template-columns: 1fr; gap: 4px; } .ins-pill { justify-self: start; } }
+
+.hl-top { display: flex; align-items: center; gap: 20px; margin: 2px 0 18px; flex-wrap: wrap; }
+.hl-score { font-family: var(--serif); font-size: 3.6rem; font-weight: 600; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+.hl-score small { font-size: 1.1rem; color: var(--text-dim); font-weight: 400; margin-left: 3px; }
+.hl-grade { display: inline-block; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; padding: 3px 11px; border-radius: 999px; border: 1px solid var(--card-border); color: var(--text-dim); }
+.hl-grade.deep { color: var(--owned); border-color: color-mix(in srgb, var(--owned) 55%, var(--card-border)); }
+.hl-grade.thin { color: var(--missing); border-color: color-mix(in srgb, var(--missing) 55%, var(--card-border)); }
+.hl-sum { color: var(--text-dim); font-size: 0.9rem; max-width: 64ch; margin-top: 7px; line-height: 1.45; }
+.hl-sum b { color: var(--text); font-weight: 600; }
+.hl-part { cursor: help; }
+.hl-h3 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-dim); margin: 20px 0 8px; font-weight: 600; }
+.hl-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0 0 6px; }
+.hl-row .lbl { width: 70px; font-size: 0.72rem; color: var(--text-dim); }
+.hl-cell { display: inline-flex; align-items: center; gap: 3px; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--card-border); background: var(--bg); font-size: 0.85rem; font-variant-numeric: tabular-nums; cursor: help; }
+.hl-cell img { width: 15px; height: 15px; display: block; }
+.hl-cell b { margin-left: 6px; font-weight: 700; }
+.hl-cell.v { background: color-mix(in srgb, var(--owned) 16%, var(--bg)); border-color: color-mix(in srgb, var(--owned) 55%, var(--card-border)); }
+.hl-cell.v b { color: var(--owned); }
+.hl-cell.o { border-color: color-mix(in srgb, var(--accent) 55%, var(--card-border)); }
+.hl-cell.o b { color: var(--accent); }
+.hl-cell.n { opacity: 0.45; }
+.hl-tips { margin: 0; padding-left: 18px; font-size: 0.88rem; line-height: 1.55; }
+.hl-job { margin-top: 12px; }
+.hl-job .ph-note { margin: 4px 0 8px; }
 """
 
 COLLECTION_BODY = """
@@ -317,9 +341,9 @@ const fmt = (n) => Number(n || 0).toLocaleString();
 const icon = (k) => (k === 'M' || k === 'C') ? '' : '<img src="/static/mana/' + k + '.svg" alt="' + k + '">';
 const smallImg = (id) => 'https://cards.scryfall.io/small/front/' + id[0] + '/' + id[1] + '/' + id + '.jpg';
 // The hover card used by every clickable element: one instant tooltip (the browser's own title tooltips are slow and unreliable here).
-function tipHtml(title, lines, top, foot) {
+function tipHtml(title, lines, top, foot, namesLabel) {
   const thumbs = (top || []).filter((t) => t.id).map((t) => '<img src="' + smallImg(t.id) + '" alt="' + esc(t.name) + '">').join('');
-  const names = (top || []).length ? '<div style="margin-top:6px;">Most played: ' + (top || []).map((t) => esc(t.name)).join(', ') + '</div>' : '';
+  const names = (top || []).length && namesLabel !== false ? '<div style="margin-top:6px;">' + (namesLabel || 'Most played') + ': ' + (top || []).map((t) => esc(t.name)).join(', ') + '</div>' : '';
   return '<div class="tt">' + esc(title) + '</div>' + lines.map((l) => '<div>' + l + '</div>').join('') + names + (thumbs ? '<div class="thumbs">' + thumbs + '</div>' : '') + (foot ? '<div class="foot">' + esc(foot) + '</div>' : '');
 }
 const tipAttr = (html) => ' data-tip="' + esc(html) + '"';
@@ -1019,6 +1043,87 @@ function loadHistPanel() {
   });
 }
 
+// ---- Collection health: a score for how much variety of Commander decks you could build (numbers from /collection/health) ----
+const HL_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
+const hlPips = (ci) => (ci ? ci.split('') : ['C']).map((c) => '<img src="/static/mana/' + c + '.svg" alt="' + c + '">').join('');
+const hlLevel = (n) => (n >= 70 ? 'deep' : (n < 40 ? 'thin' : ''));
+const HEALTH_INFO = '<span class="ph-info"' + tipAttr(tipHtml('About the health score', [
+  'A commander counts as <b>viable</b> when your collection fills at least 75% of its EDHREC deck with cards that deck really plays, and you own at least a quarter of its 40 strongest synergy cards.',
+  'The score blends four parts: how many viable commanders you own (30%), how many of the 32 color combinations they cover (25%), how many different deck types they play (20%), and whether their colors have enough ramp, card draw and interaction (25%).',
+  'It only looks at commanders you own, and it counts each one on its own. Two commanders that want the same cards both count, so it does not tell you how many decks you could build at the same time.'
+], null, 'Worked out on your computer from your commander ratings.')) + ' aria-label="About the health score">ⓘ</span>';
+
+function healthJob(r, none) {
+  if (r.running) {
+    const pct = r.total ? Math.max(4, Math.round(100 * r.done / r.total)) : 4;
+    return '<div class="hl-job"><div class="ph-note">Rating your commanders (' + fmt(r.done) + ' of ' + fmt(r.total) + ')' + (r.current ? ': ' + esc(r.current) : '') + '</div><div class="ph-progress"><i style="width:' + pct + '%"></i></div></div>';
+  }
+  if (!r.pending) return '';
+  const what = none ? 'Rate ' + fmt(r.pending) + ' commanders' : 'Update ' + fmt(r.pending) + ' ratings';
+  const note = none ? 'This builds each commander’s deck from your collection once and keeps the result, so it takes a few minutes. It also fills the commander scores in the Deck Builder.'
+    : fmt(r.pending) + ' commanders are new, or share colors with cards you have added or removed since they were last rated.';
+  return '<div class="hl-job"><div class="ph-note">' + note + '</div><button type="button" class="btn small" id="hl-rate">' + what + '</button></div>';
+}
+
+function healthHtml(r) {
+  const h = r.health || {};
+  const head = '<h2>Collection health ' + HEALTH_INFO + '</h2>';
+  if (!h.rated) {
+    return '<div class="card ins-section" id="hl-card">' + head + '<p class="ins-sub">Do you own enough variety to build a range of Commander decks? This scores that from how well your collection can fill each commander you own, and it needs those commanders rated first.</p>' + (healthJob(r, true) || '<p class="ins-sub">None of your commanders could be rated.</p>') + '</div>';
+  }
+  const p = h.parts;
+  const part = (name, sub, score, tip) => '<div class="ins-theme hl-part ' + hlLevel(score) + '"' + tipAttr(tip) + '><div class="nm">' + name + '<small>' + sub + '</small></div>'
+    + '<div class="ins-meter"><div class="fill" style="width:' + score + '%;"></div></div><div class="ins-pill">' + score + ' / 100</div></div>';
+  const parts = part('Commanders you can build', fmt(p.reach.viable) + ' of ' + fmt(p.reach.rated) + ' are viable', p.reach.score,
+      tipHtml('Commanders you can build', ['<b>' + fmt(p.reach.viable) + '</b> of the ' + fmt(p.reach.rated) + ' commanders you own are viable (' + h.thresholds.pct + '%+ of the deck filled, ' + h.thresholds.core + '%+ of the signature cards owned).', 'Full marks at ' + p.reach.full + ' viable commanders.'], null, 'Weight: 30%'))
+    + part('Color combinations covered', p.colors.covered + ' of ' + p.colors.total + ' have a viable commander', p.colors.score,
+      tipHtml('Color combinations covered', ['A combination counts when at least one viable commander has exactly that color identity, colorless included.', '<b>' + p.colors.covered + '</b> of the 32 are covered. The grid below shows which.'], null, 'Weight: 25%'))
+    + part('Different plans', p.spread.types + ' deck types among them', p.spread.score,
+      tipHtml('Different plans', ['Each viable commander plays one EDHREC deck type (tokens, aristocrats, spellslinger...). <b>' + p.spread.types + '</b> different ones turn up.', 'Full marks at ' + p.spread.full + '.'], null, 'Weight: 20%'))
+    + part('Ramp, draw and interaction', 'enough in the colors they play', p.roles.score,
+      tipHtml('Ramp, draw and interaction', ['For each viable commander: how much of about 10 ramp, 10 card draw and 10 removal or counterspells your colors give it, judged by its weakest of the three. This is the average.', 'Only single-color and colorless cards count, so it is a floor: multicolor cards would add to it.'], null, 'Weight: 25%'));
+
+  const bySize = [[], [], [], [], [], []];
+  h.combos.forEach((c) => bySize[c.ci.length].push(c));
+  const sizeName = ['Colorless', 'One color', 'Two colors', 'Three colors', 'Four colors', 'Five colors'];
+  const grid = bySize.map((cs, i) => '<div class="hl-row"><span class="lbl">' + sizeName[i] + '</span>' + cs.map((c) => {
+    const cls = c.viable ? 'v' : (c.owned ? 'o' : 'n');
+    const lines = c.owned ? ['<b>' + c.viable + '</b> viable of the ' + c.owned + ' commander' + (c.owned === 1 ? '' : 's') + ' you own in these colors']
+      : ['You do not own a commander in these colors.'];
+    if (!c.viable && c.closest) lines.push('Closest: <b>' + esc(c.closest.name) + '</b>, ' + c.closest.pct + '% filled, ' + c.closest.core_owned + ' of ' + c.closest.core_total + ' signature cards owned.');
+    const top = c.viable ? c.top : (c.closest ? [{ name: c.closest.name, id: c.closest.id }] : []);
+    return '<span class="hl-cell ' + cls + '"' + tipAttr(tipHtml(c.label + (c.ci ? ' (' + c.ci + ')' : ''), lines, top, '', c.viable ? 'Best' : false)) + '>' + hlPips(c.ci) + '<b>' + (c.owned ? c.viable : '–') + '</b></span>';
+  }).join('') + '</div>').join('');
+
+  const arch = h.archetypes.slice(0, 18).map((a) => '<span class="ins-chip">' + esc(a.name) + ' <b>' + a.count + '</b></span>').join('')
+    + (h.archetypes.length > 18 ? '<span class="ins-chip" style="color:var(--text-dim);">+' + (h.archetypes.length - 18) + ' more</span>' : '');
+  const tips = h.tips.length ? '<div class="hl-h3">What would help most</div><ul class="hl-tips">' + h.tips.map((t) => '<li>' + esc(t.text) + '</li>').join('') + '</ul>' : '';
+  const sum = 'You own <b>' + fmt(h.viable) + '</b> commander' + (h.viable === 1 ? '' : 's') + ' that can be built to a decent standard, covering <b>' + p.colors.covered + ' of 32</b> color combinations and <b>' + p.spread.types + '</b> different deck types.';
+  const stale = r.running ? '' : (r.pending ? '<div class="ph-note">The score uses the ratings as they are until you update them.</div>' : '');
+  return '<div class="card ins-section" id="hl-card">' + head
+    + '<p class="ins-sub">Do you own enough variety to build a range of Commander decks? Each commander you own is rated by how much of its EDHREC deck your collection can fill.</p>'
+    + '<div class="hl-top"><div class="hl-score">' + h.score + '<small>/ 100</small></div><div><span class="hl-grade ' + hlLevel(h.score) + '">' + esc(h.grade) + '</span><div class="hl-sum">' + sum + '</div></div></div>'
+    + parts
+    + '<div class="hl-h3">Color combinations (viable commanders in each)</div>' + grid
+    + '<div class="hl-h3">Plans your viable commanders play</div><div class="ins-tribes">' + arch + '</div>'
+    + tips + healthJob(r, false) + stale
+    + '<p class="ins-note" style="margin-top:14px;">Based on ' + fmt(h.rated) + ' rated commanders' + (h.no_data ? ' (' + fmt(h.no_data) + ' more had no EDHREC data and are left out)' : '') + '. Hover any part for how it is worked out.</p></div>';
+}
+
+let healthTimer = null;
+function loadHealth() {
+  clearTimeout(healthTimer);
+  fetch('/collection/health').then((r) => r.json()).then((r) => {
+    const el = document.getElementById('ins-health');
+    if (!el) return;
+    if (r.error) { el.innerHTML = ''; return; }
+    el.innerHTML = healthHtml(r);
+    const b = document.getElementById('hl-rate');
+    if (b) b.addEventListener('click', () => { b.disabled = true; fetch('/builder/commander-scores/start', { method: 'POST' }).then(() => setTimeout(loadHealth, 500)); });
+    if (r.running) healthTimer = setTimeout(loadHealth, 2500);
+  }).catch(() => {});
+}
+
 // Slow first loads (a big collection's insights; looking up foil printings on Scryfall) show what the server is doing: poll its progress
 // while `active()` says the page is still waiting, and write it into the label and bar.
 function watchProgress(labelId, barId, active) {
@@ -1040,9 +1145,9 @@ fetch('/collection/data').then((r) => r.json()).then((d) => {
   const el = document.getElementById('insights');
   if (d.error) { el.innerHTML = '<div class="card"><p>' + esc(d.error) + '</p><a class="btn small" href="/">Go to Setup</a></div>'; return; }
   if (d.price_stores && d.price_stores.length) priceStores = d.price_stores.join(', ');
-  el.innerHTML = snapshotHtml(d.snapshot) + '<div id="ins-hist"></div>' + colorsHtml(d.colors) + rolesHtml(d.roles) + themesHtml(d.themes) + typesHtml(d.types)
+  el.innerHTML = snapshotHtml(d.snapshot) + '<div id="ins-health"></div><div id="ins-hist"></div>' + colorsHtml(d.colors) + rolesHtml(d.roles) + themesHtml(d.themes) + typesHtml(d.types)
     + '<p class="ins-note">All of this is worked out on your computer from your collection and the local card database (' + fmt(d.pool_size) + ' Commander-legal nonland cards; you own ' + d.baseline_pct + '% of them). Nothing is sent anywhere.</p>';
-  paintHeat(); loadHistPanel();
+  paintHeat(); loadHistPanel(); loadHealth();
 }).catch(() => { insPolling = false; showError('Could not reach the server.'); document.getElementById('insights').innerHTML = ''; });
 """
 

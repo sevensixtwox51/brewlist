@@ -98,6 +98,7 @@ import price_history
 from edhrec_data import bulk_commander_popularity, commander_data_problem, commander_profile, commander_theme_page
 from edhrec_data import refresh_all as edhrec_refresh_all
 from collection_insights import browse_cards, get_insights, cards_for, missing_for, progress as insights_progress
+from collection_health import compute_health
 from matchups import analyze_matchups
 from landscape import LANDSCAPE_CSS, LANDSCAPE_JS
 from tilt import TILT_CSS, TILT_JS
@@ -6315,6 +6316,31 @@ def collection_insights_data():
         return jsonify(data)
     except ValueError as e:
         return jsonify(error=str(e))
+
+
+@app.route("/collection/health", methods=["GET"])
+def collection_health_data():
+    """The collection health score (see collection_health.py), worked out from the saved commander ratings and the roles-by-color
+    counts. Starts nothing: when ratings are missing or out of date it says so, and the page offers to run them."""
+    if not os.path.isfile(COLLECTION_PATH):
+        return jsonify(error="No ManaBox collection on file yet -- upload your export on the Setup page first.")
+    try:
+        insights = get_insights(COLLECTION_PATH, os.path.getmtime(COLLECTION_PATH), load_collection, owned_collection_gameplay_view)
+    except ValueError as e:
+        return jsonify(error=str(e))
+    scores, old_names = _load_cache()
+    with _SCORES_LOCK:
+        job = dict(_SCORES_JOB)
+    gameplay = gameplay_data_in_index()
+    pending = 0
+    if not job["running"]:
+        try:
+            owned_view = owned_collection_gameplay_view(load_collection(COLLECTION_PATH), gameplay)
+            pending = len(_pending_commanders(_eligible_commander_rows(owned_view), owned_view, gameplay, scores, old_names)[0])
+        except Exception:  # noqa: BLE001 -- the count is a nicety; the score itself still shows
+            pending = 0
+    return jsonify(health=compute_health(insights, scores, gameplay), running=job["running"], done=job["done"], total=job["total"],
+                   current=job["current"], pending=pending)
 
 
 @app.route("/collection/browse", methods=["GET"])
