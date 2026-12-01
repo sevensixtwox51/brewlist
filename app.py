@@ -98,7 +98,7 @@ import price_history
 from edhrec_data import bulk_commander_popularity, commander_data_problem, commander_profile, commander_theme_page
 from edhrec_data import refresh_all as edhrec_refresh_all
 from collection_insights import browse_cards, get_insights, cards_for, missing_for, progress as insights_progress
-from collection_health import compute_health
+from collection_health import compute_health, pack_decks, viable_in_order
 from matchups import analyze_matchups
 from landscape import LANDSCAPE_CSS, LANDSCAPE_JS
 from tilt import TILT_CSS, TILT_JS
@@ -6339,8 +6339,14 @@ def collection_health_data():
             pending = len(_pending_commanders(_eligible_commander_rows(owned_view), owned_view, gameplay, scores, old_names)[0])
         except Exception:  # noqa: BLE001 -- the count is a nicety; the score itself still shows
             pending = 0
+    with _PACK_LOCK:
+        pack_job = dict(_PACK_JOB)
+    saved = _load_packing()
+    packing = {"running": pack_job["running"], "done": pack_job["done"], "total": pack_job["total"], "found": pack_job["found"],
+               "current": pack_job["current"], "error": pack_job["error"],
+               "result": saved, "stale": bool(saved) and saved.get("key") != _packing_key()}
     return jsonify(health=compute_health(insights, scores, gameplay), running=job["running"], done=job["done"], total=job["total"],
-                   current=job["current"], pending=pending)
+                   current=job["current"], pending=pending, packing=packing)
 
 
 @app.route("/collection/browse", methods=["GET"])
@@ -6693,7 +6699,7 @@ def _pending_commanders(rows: list[dict], owned_view: list[dict], gameplay: dict
     return pending, names
 
 
-def _score_commander(row: dict, owned_view: list[dict], gameplay: dict, theme: str | None = None) -> dict:
+def _score_commander(row: dict, owned_view: list[dict], gameplay: dict, theme: str | None = None, used_out: list | None = None) -> dict:
     """Builds the commander's deck from your collection and reports how much of it is real: {pct, backed, filler, empty,
     nonland, deck_type} -- or {"status": "no-data"} when EDHREC has nothing on the commander."""
     cmd = {k: row.get(k) for k in ("name", "scryfall_id", "type_line", "color_identity", "cmc", "mana_cost", "category", "set_code", "collector_number")}
@@ -6706,6 +6712,8 @@ def _score_commander(row: dict, owned_view: list[dict], gameplay: dict, theme: s
         max_suggestions=100, mix_targets=mix, gameplay=gameplay, meta_out=meta, edhrec_theme=theme,
         use_combos=False,   # the rating is about EDHREC's deck for the commander; no Commander Spellbook round trip per commander
     )
+    if used_out is not None:  # the owned cards this build uses (basics are never used up), for packing several decks into one collection
+        used_out.extend(normalize_name(s["name"]) for s in sug if s.get("owned", True) and not (s.get("type_line") or "").startswith("Basic"))
     nonland_slots = max(1, 99 - mix["Lands"])
     owned_nonland = [s for s in sug if s["role"] != "Lands" and s.get("owned", True)]
     backed = sum(1 for s in owned_nonland if s["basis"] in _BACKED_BASES)
@@ -6778,6 +6786,81 @@ def _commander_scores_worker() -> None:
     finally:
         with _SCORES_LOCK:
             _SCORES_JOB.update(running=False, current=None)
+
+
+# --------------------------------------------------------------------------
+# Decks you could build at the same time (the Collection health card). Works through the viable commanders best first, building
+# each from the cards the earlier ones left (collection_health.pack_decks), and keeps the answer until the collection changes.
+# Only ever runs when asked.
+# --------------------------------------------------------------------------
+
+PACKING_PATH = os.path.join(DATA_DIR, "deck_packing.json")
+_PACK_LOCK = threading.Lock()
+_PACK_JOB: dict = {"running": False, "done": 0, "total": 0, "found": 0, "current": None, "error": None}
+
+
+def _packing_key() -> str:
+    return f"{_mtime_str(COLLECTION_PATH)}:{_index_key()}"
+
+
+def _load_packing() -> dict | None:
+    try:
+        with open(PACKING_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def _packing_worker() -> None:
+    log = logging.getLogger("brewlist")
+    try:
+        t0 = time.time()
+        owned = load_collection(COLLECTION_PATH)
+        gameplay = gameplay_data_in_index()
+        owned_view = owned_collection_gameplay_view(owned, gameplay)
+        scores, _ = _load_cache()
+        candidates = viable_in_order(scores, gameplay)
+        rows = {normalize_name(r["name"]): r for r in _eligible_commander_rows(owned_view)}
+
+        def score(row: dict, view: list[dict]):
+            used: list[str] = []
+            return _score_commander(row, view, gameplay, used_out=used), used
+
+        def progress(done: int, total: int, found: int, current: str) -> None:
+            with _PACK_LOCK:
+                _PACK_JOB.update(done=done, total=total, found=found, current=current)
+
+        key = _packing_key()
+        result = pack_decks(candidates, rows, owned_view, score, progress)
+        result.update(key=key, seconds=round(time.time() - t0))
+        tmp = f"{PACKING_PATH}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(result, f)
+        os.replace(tmp, PACKING_PATH)
+        log.info("PACKING done: %s decks from %s commanders in %ss", len(result["decks"]), result["candidates"], result["seconds"])
+    except Exception as e:  # noqa: BLE001
+        log.error("PACKING failed", exc_info=e)
+        with _PACK_LOCK:
+            _PACK_JOB["error"] = str(e)[:160]
+    finally:
+        with _PACK_LOCK:
+            _PACK_JOB.update(running=False, current=None)
+
+
+@app.route("/collection/packing/start", methods=["POST"])
+def collection_packing_start():
+    """Starts working out how many decks could be built at once. Needs the commander ratings (it only tries the viable ones)."""
+    if not os.path.isfile(COLLECTION_PATH):
+        return jsonify(error="No ManaBox collection on file yet."), 400
+    scores, _ = _load_cache()
+    if not scores:
+        return jsonify(error="Rate your commanders first."), 400
+    with _PACK_LOCK:
+        if _PACK_JOB["running"] or _SCORES_JOB["running"]:
+            return jsonify(started=False)
+        _PACK_JOB.update(running=True, done=0, total=0, found=0, current=None, error=None)
+    threading.Thread(target=_packing_worker, daemon=True).start()
+    return jsonify(started=True)
 
 
 @app.route("/builder/commander-scores", methods=["GET"])

@@ -4,7 +4,8 @@ A read-only summary on top of two things the app already has: the per-commander 
 (data/commander_scores.json: how much of EDHREC's deck for that commander your collection can fill, and how many of its
 signature cards you own) and the roles-by-color counts from collection_insights. It reads them and changes nothing.
 
-Four parts, each 0-100, blended into one headline number:
+Four parts, each 0-100, blended into one headline number (a fifth, "decks you could build at once", is worked out on request by
+pack_decks below and kept apart from the score, since it takes minutes):
 
   reach     how many of your commanders could be built to a decent standard ("viable")
   colors    how many of the 32 color combinations have at least one viable commander
@@ -18,6 +19,8 @@ what counts as "viable" is one edit away.
 from __future__ import annotations
 
 from collections import Counter
+
+from brewlist_core import normalize_name
 
 COLOR_ORDER = "WUBRG"
 
@@ -183,3 +186,63 @@ def compute_health(insights: dict, scores: dict, gameplay: dict) -> dict:
         "role_counts": role_n,
     })
     return result
+
+
+# ---- decks you could build at the same time ---------------------------------------------------------------------
+PACK_MAX_DECKS = 60         # stop counting here (the answer is then "at least")
+
+
+def viable_in_order(scores: dict, gameplay: dict) -> list[dict]:
+    """Viable commanders, best first: the order pack_decks tries them in."""
+    rated, _ = _rated_commanders(scores, gameplay)
+    return sorted((c for c in rated if _is_viable(c)), key=lambda c: (-c["pct"], -c["core_share"], c["name"]))
+
+
+def _score_is_viable(s: dict) -> bool:
+    if not isinstance(s, dict) or "pct" not in s:
+        return False
+    total = s.get("core_total") or 0
+    share = (s.get("core_owned") or 0) / total if total else 1.0
+    return s["pct"] >= VIABLE_PCT and share >= VIABLE_CORE
+
+
+def pack_decks(candidates: list[dict], rows_by_name: dict, owned_view: list[dict], score_fn, on_progress=None) -> dict:
+    """How many of the viable commanders can be built at the same time, no two decks sharing a card you own only once.
+
+    Goes through `candidates` best first. Each one is built from what is left after the decks accepted so far: score_fn(row, view)
+    -> (score, names), where `view` is the owned cards minus those already used, `score` is the commander rating for that build and
+    `names` the normalized names of the owned non-basic cards it used. A deck that still reads as viable is kept and its cards are
+    set aside (one copy each; a card you own twice can go in two decks). Basic lands are never used up. Best-first is not the
+    arrangement that fits the most decks, so the count is a floor.
+    Returns {"decks": [...], "tried": n, "candidates": n, "stopped": "all" | "cap"}."""
+    used: dict[str, int] = {}
+    decks: list[dict] = []
+    tried = 0
+    stopped = "all"
+    for i, cand in enumerate(candidates):
+        if len(decks) >= PACK_MAX_DECKS:
+            stopped = "cap"
+            break
+        if on_progress:
+            on_progress(i, len(candidates), len(decks), cand["name"])
+        key = normalize_name(cand["name"])
+        row = rows_by_name.get(key)
+        if row is None or (row.get("quantity") or 1) - used.get(key, 0) <= 0:
+            continue  # not owned as a commander, or an earlier deck already uses its only copy
+        view = []
+        for r in owned_view:
+            u = used.get(normalize_name(r["name"]), 0)
+            if not u:
+                view.append(r)
+            elif (r.get("quantity") or 1) - u > 0:
+                view.append(dict(r, quantity=(r.get("quantity") or 1) - u))
+        score, names = score_fn(row, view)
+        tried += 1
+        if not _score_is_viable(score):
+            continue
+        used[key] = used.get(key, 0) + 1
+        for n in names:
+            used[n] = used.get(n, 0) + 1
+        decks.append({"name": cand["name"], "id": cand.get("id"), "ci": cand["ci"], "pct": score["pct"], "core_owned": score.get("core_owned", 0),
+                      "core_total": score.get("core_total", 0), "deck_type": score.get("deck_type")})
+    return {"decks": decks, "tried": tried, "candidates": len(candidates), "stopped": stopped}

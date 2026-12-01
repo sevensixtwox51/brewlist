@@ -13,6 +13,8 @@ gameplay data, and Scryfall's Oracle Tags -- so it works offline and costs no ne
                compared with your other themes (every theme reads high against the game as a whole, since themed
                cards are the better-known ones).
   - types:     card types, mana curve, and your deepest creature types.
+  - staples:   the cards that decide a deck's bracket and pace: Game Changers, tutors and fast mana (the same definitions
+               Analyze uses for its Rule 0 line).
 
 Oracle Tags are crowd-made and uneven, so treat the counts as "roughly how deep", not exact numbers.
 """
@@ -24,6 +26,8 @@ import threading
 import time
 
 from brewlist_core import (
+    WOTC_BRACKET_GAME_CHANGER_MAX,
+    game_changers_in_index,
     gameplay_data_in_index,
     budget_alt_data_in_index,
     normalize_name,
@@ -36,7 +40,8 @@ from brewlist_core import (
     scryfall_prices_in_index,
     sets_data_in_index,
 )
-from deck_builder import _NON_LIBRARY_TYPE_RE, _ROLE_TAG_LABELS, _role_member_names, land_searcher_names
+from deck_builder import (_NON_LIBRARY_TYPE_RE, _ROLE_TAG_LABELS, _card_tag_index, _role_member_names, is_fast_mana_land, is_fast_mana_spell, is_speed_tutor,
+                          land_searcher_names)
 
 COLOR_ORDER = ["W", "U", "B", "R", "G"]
 COLOR_NAMES = {"W": "White", "U": "Blue", "B": "Black", "R": "Red", "G": "Green", "M": "Multicolor", "C": "Colorless"}
@@ -414,10 +419,61 @@ def build_insights(owned: dict, owned_rows: list[dict]) -> dict:
             if t in wanted_tribes:
                 add(f"tribe:{t}", g)
 
+
+    # ---- bracket staples: Game Changers, tutors, fast mana ----------------------------------------------------
+    # The cards that push a deck up the brackets and make it faster. Tutors and fast mana use Analyze's own definitions
+    # (deck_builder.is_speed_tutor / is_fast_mana_spell); fast-mana lands (Ancient Tomb, City of Traitors...) are the lands on
+    # the Game Changers list, as in Analyze. Judged over every Commander-legal card, lands included.
+    game_changers = game_changers_in_index()
+    tags_by_name, _ = _card_tag_index(groups)
+
+    def staple_kinds(r: dict) -> list[str]:
+        al = _aliases(r["name"])
+        kinds = []
+        is_land = _is_land(r.get("type_line"))
+        is_gc = bool(al & game_changers)
+        if is_gc:
+            kinds.append("gc")
+        lab = {labels.get(t, t) for a in al for t in tags_by_name.get(a, ())}
+        if not is_land and is_speed_tutor(lab, r["name"]):
+            kinds.append("tutor")
+        if (is_land and is_gc and is_fast_mana_land(r.get("oracle_text"))) or (not is_land and is_fast_mana_spell(lab, r.get("cmc"), r.get("type_line"))):
+            kinds.append("fast")
+        return kinds
+
+    staple_pool = _one_per_card([g for g in gameplay.values() if _legal(g) and not _NON_LIBRARY_TYPE_RE.search(g.get("type_line") or "")])
+    staple_names = {"gc": "Game Changers", "tutor": "Tutors", "fast": "Fast mana"}
+    staple_total = {k: 0 for k in staple_names}
+    staple_gone: dict[str, list[dict]] = {k: [] for k in staple_names}  # in the game, not in your collection
+    owned_all = set()
+    for r in owned_rows:
+        owned_all |= _aliases(r["name"])
+    for g in staple_pool:
+        for k in staple_kinds(g):
+            staple_total[k] += 1
+            if not (_aliases(g["name"]) & owned_all):
+                staple_gone[k].append(g)
+    staple_owned: dict[str, list[dict]] = {k: [] for k in staple_names}
+    for r in owned_rows:
+        if not _legal(r):
+            continue
+        for k in staple_kinds(r):
+            staple_owned[k].append(r)
+    staples = []
+    for k, label in staple_names.items():
+        rows = staple_owned[k]
+        top = sorted(rows, key=lambda r: (r.get("edhrec_rank") or 10**9))[:8]
+        lists[f"staple:{k}"] = _sorted_cards(rows)
+        missing[f"staple:{k}"] = [_missing_card(g, price_data) for g in sorted(staple_gone[k], key=_rank)[:MISSING_PER_KEY]]
+        staples.append({"key": k, "label": label, "owned": len(rows), "pool": staple_total[k],
+                        "top": [{"name": r["name"], "id": r.get("scryfall_id")} for r in top],
+                        "names": [r["name"] for r in top]})
+    staples_info = {"groups": staples, "gc_max": {"1-2": WOTC_BRACKET_GAME_CHANGER_MAX.get(2), "3": WOTC_BRACKET_GAME_CHANGER_MAX.get(3)}}
+
     _mark(8)
     browse = _browse_payload(owned, owned_rows, prices, sets, role_members, theme_members, [r["role"] for r in role_rows], [t["name"] for t in themes], snapshot["value"])
     return {"snapshot": snapshot, "colors": colors, "roles": roles, "themes": themes, "types": types,
-            "baseline_pct": round(baseline * 100, 1), "pool_size": len(pool), "_lists": lists, "_missing": missing, "_browse": browse}
+            "baseline_pct": round(baseline * 100, 1), "pool_size": len(pool), "staples": staples_info, "_lists": lists, "_missing": missing, "_browse": browse}
 
 
 def _browse_payload(owned: dict, owned_rows: list[dict], prices: dict, sets: dict, role_members: dict, theme_members: dict,

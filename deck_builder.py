@@ -751,21 +751,20 @@ def deck_pitch_draft(
     routes_text = routes[0] if len(routes) == 1 else ", ".join(routes[:-1]) + " and " + routes[-1]
 
     # Speed signals the Rule 0 guides ask for: how many tutors and how much fast mana.
-    tutor_labels = {"tutor-to-hand", "tutor-card", "tutor-creature", "tutor-artifact", "tutor-mv", "tutors by name", "tutor-to-top"}
     game_changers = game_changers_in_index()
     tutors = fast_mana = 0
     for e in spells:
         nm = normalize_name(e.name)
         tag_labels_here = {labels.get(t, t) for t in tags_by_name.get(nm, ())}
-        if real_tutor_labels(tag_labels_here, tutor_labels, e.name):
+        if is_speed_tutor(tag_labels_here, e.name):
             tutors += e.quantity
-        if (e.cmc or 0) <= 1 and "Creature" not in e.type_line and (
-            tag_labels_here & {"mana rock", "utility mana rock", "ritual", "mana rock with set's mechanic"}
-        ):
+        if is_fast_mana_spell(tag_labels_here, e.cmc, e.type_line):
             fast_mana += e.quantity
-    for e in entries:  # fast-mana lands (Ancient Tomb, City of Traitors...) are on the Game Changers list
+    gp_all = gameplay_data_in_index()
+    for e in entries:  # fast-mana lands (Ancient Tomb, Mishra's Workshop...) are on the Game Changers list, but not every Game Changer land is one
         if e.section != "commander" and categorize(e.type_line) in ("Lands", "Basic Lands") and normalize_name(e.name) in game_changers:
-            fast_mana += e.quantity
+            if is_fast_mana_land((gp_all.get(normalize_name(e.name)) or {}).get("oracle_text")):
+                fast_mana += e.quantity
     # A rough turn window, from how fast the curve is and whether it can combo or tutor to it.
     clock = facts.get("clock") or {}
     if (tutors >= 5 or (combos and not clock)) and pace != "top-heavy":  # the clock reads combos but not tutors
@@ -1750,6 +1749,29 @@ def real_tutor_labels(labels, tutor_labels, name: str | None = None) -> set:
     if any(l.startswith("tutor-land") for l in labels) or (name and normalize_name(name) in land_searcher_names()):
         found -= _GENERIC_TUTOR_LABELS
     return found
+
+
+# What counts as a tutor and as fast mana for the bracket / Rule 0 speed signals. Analyze and the Collection insights page share these.
+_SPEED_TUTOR_LABELS = {"tutor-to-hand", "tutor-card", "tutor-creature", "tutor-artifact", "tutor-mv", "tutors by name", "tutor-to-top"}
+_FAST_MANA_TAGS = {"mana rock", "utility mana rock", "ritual", "mana rock with set's mechanic"}
+
+
+def is_speed_tutor(tag_labels, name: str | None = None) -> bool:
+    return bool(real_tutor_labels(tag_labels, _SPEED_TUTOR_LABELS, name))
+
+
+def is_fast_mana_spell(tag_labels, cmc, type_line: str) -> bool:
+    """A cheap (mana value 1 or less) non-creature mana source. Fast-mana lands (Ancient Tomb...) are counted separately, from the Game Changers list."""
+    return (cmc or 0) <= 1 and "Creature" not in (type_line or "") and bool(set(tag_labels) & _FAST_MANA_TAGS)
+
+
+_FAST_LAND_RE = re.compile(r"Add (?:\{[WUBRGC]\}){2,}|Add \{[WUBRGC]\} for each", re.I)
+
+
+def is_fast_mana_land(oracle_text: str | None) -> bool:
+    """A land that taps for more than one mana (Ancient Tomb, Mishra's Workshop, Gaea's Cradle, Serra's Sanctum). The
+    Game Changers list also holds lands that make no extra mana (Field of the Dead, Glacial Chasm), so the list alone is not enough."""
+    return bool(_FAST_LAND_RE.search(oracle_text or ""))
 
 
 def _card_tag_index(groups: dict) -> tuple[dict[str, tuple[str, ...]], dict[str, int]]:

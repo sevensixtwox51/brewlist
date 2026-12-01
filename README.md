@@ -221,8 +221,15 @@ card database and Scryfall's Oracle Tags.
   interaction. A short list says what would help most, such as the color
   combination with no viable commander and the closest one you own. If your
   commanders have not been rated yet, or your collection has changed since, the
-  card offers to rate them. It scores each commander on its own, so it does not
-  say how many decks you could build at the same time
+  card offers to rate them. The score itself treats each commander on its own;
+  a separate **Decks you could build at the same time** block, worked out on
+  request (a minute or two), goes through your viable commanders best first,
+  builds each from the cards the earlier decks left, and counts how many still
+  fill 75% of their EDHREC deck. It is a floor (a different mix might fit a
+  deck or two more) and is kept apart from the score
+- **Bracket staples:** how many Game Changers, tutors and fast mana you own,
+  using the same tutor and fast-mana definitions as Analyze's Rule 0 line.
+  Click one to see what you own, or the most popular ones you don't
 - **Roles by color:** a grid of ramp, card draw, spot removal, board wipes,
   counterspells, tutors, land search (landcycling, Cultivate and the like, kept
   out of Tutors), recursion, sacrifice outlets, token makers and lifegain

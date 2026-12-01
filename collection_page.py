@@ -275,6 +275,23 @@ table.br-list { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
 .hl-key i.o { border-color: var(--accent); }
 .hl-key i.n { border-style: dashed; opacity: 0.6; }
 @media (max-width: 640px) { .hl-group { grid-template-columns: 1fr; gap: 4px; } .hl-group .lbl { padding-top: 0; } .hl-cells { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.hl-pack { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--card-border); border-radius: 10px; background: var(--bg); }
+.hl-pack .big { font-size: 1rem; }
+.hl-pack .big b { color: var(--accent); font-family: var(--serif); font-size: 1.6rem; font-weight: 600; margin: 0 2px; }
+.hl-pack .ph-note { margin: 6px 0 0; }
+.hl-pack details { margin-top: 10px; }
+.hl-pack summary { cursor: pointer; font-size: 0.82rem; color: var(--text-dim); }
+.hl-pack summary:hover { color: var(--accent); }
+.hl-pack .ins-tribes { margin-top: 8px; }
+.ins-staples { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 800px) { .ins-staples { grid-template-columns: 1fr; } }
+.ins-staple { border: 1px solid var(--card-border); border-radius: 10px; background: var(--bg); padding: 12px 14px 13px; min-width: 0; }
+.ins-staple:hover { border-color: var(--accent); }
+.ins-staple .n { font-family: var(--serif); font-size: 2rem; font-weight: 600; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+.ins-staple .n small { font-size: 0.95rem; color: var(--text-dim); font-weight: 400; margin-left: 4px; }
+.ins-staple .lb { margin-top: 5px; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-dim); }
+.ins-staple p { margin: 8px 0 0; font-size: 0.8rem; color: var(--text-dim); line-height: 1.4; }
+.ins-staple .ins-tribes { margin-top: 10px; }
 .hl-tips { margin: 0; padding-left: 18px; font-size: 0.88rem; line-height: 1.55; }
 .hl-job { margin-top: 12px; }
 .hl-job .ph-note { margin: 4px 0 8px; }
@@ -1075,6 +1092,27 @@ function healthJob(r, none) {
   return '<div class="hl-job"><div class="ph-note">' + note + '</div><button type="button" class="btn small" id="hl-rate">' + what + '</button></div>';
 }
 
+function packingHtml(pk, thr) {
+  const head = '<div class="hl-h3">Decks you could build at the same time</div>';
+  const btn = (label) => '<button type="button" class="btn small" id="hl-pack-go" style="margin-top:8px;">' + label + '</button>';
+  if (pk.running) {
+    const pct = pk.total ? Math.max(4, Math.round(100 * pk.done / pk.total)) : 4;
+    return head + '<div class="hl-pack"><div class="ph-note" style="margin:0;">Building decks from what is left (' + fmt(pk.done) + ' of ' + fmt(pk.total) + ' commanders tried, ' + fmt(pk.found) + ' fit so far)' + (pk.current ? ': ' + esc(pk.current) : '') + '</div><div class="ph-progress"><i style="width:' + pct + '%"></i></div></div>';
+  }
+  const r = pk.result;
+  const err = pk.error ? '<div class="ph-note" style="color:var(--missing);">Could not finish: ' + esc(pk.error) + '</div>' : '';
+  if (!r) {
+    return head + '<div class="hl-pack"><div>How many of your viable commanders could you build <b>at once</b>, with no two decks needing the same card? It goes through them best first, giving each the cards the earlier ones left over.</div><div class="ph-note">This builds up to a few hundred decks one after another, so it takes a few minutes, and the answer is kept until your collection changes.</div>' + btn('Work it out') + err + '</div>';
+  }
+  const n = r.decks.length;
+  const chips = r.decks.map((d) => '<span class="ins-chip"' + tipAttr(tipHtml(d.name, [d.pct + '% of its EDHREC deck filled from cards no earlier deck uses', d.core_owned + ' of ' + d.core_total + ' signature cards owned' + (d.deck_type ? ' · ' + esc(d.deck_type) : '')], d.id ? [{ name: d.name, id: d.id }] : [], '', false)) + '>' + esc(d.name) + ' <b>' + d.pct + '%</b></span>').join('');
+  const why = r.stopped === 'cap' ? 'It stopped counting at ' + n + '.' : 'It tried ' + fmt(r.tried) + ' of your ' + fmt(r.candidates) + ' viable commanders.';
+  return head + '<div class="hl-pack"><div class="big">' + (n ? 'At least <b>' + n + '</b> deck' + (n === 1 ? '' : 's') + ' at once' : 'No deck fits at once: <b>0</b> found') + '</div>'
+    + '<div class="ph-note">Each fills at least ' + thr + '% of its EDHREC deck from cards none of the others use (a card you own twice can go in two). ' + why + ' It tries the best decks first, so a different mix might fit one or two more.' + (pk.stale ? ' <b>This was worked out for an earlier version of your collection.</b>' : '') + '</div>'
+    + (n ? '<details><summary>Show the ' + n + ' deck' + (n === 1 ? '' : 's') + '</summary><div class="ins-tribes">' + chips + '</div></details>' : '')
+    + (pk.stale ? btn('Work it out again') : '') + err + '</div>';
+}
+
 function healthHtml(r) {
   const h = r.health || {};
   const head = '<h2>Collection health ' + HEALTH_INFO + '</h2>';
@@ -1115,7 +1153,7 @@ function healthHtml(r) {
   return '<div class="card ins-section" id="hl-card">' + head
     + '<p class="ins-sub">Do you own enough variety to build a range of Commander decks? Each commander you own is rated by how much of its EDHREC deck your collection can fill.</p>'
     + '<div class="hl-top"><div class="hl-score">' + h.score + '<small>/ 100</small></div><div><span class="hl-grade ' + hlLevel(h.score) + '">' + esc(h.grade) + '</span><div class="hl-sum">' + sum + '</div></div></div>'
-    + parts
+    + parts + packingHtml(r.packing || {}, h.thresholds.pct)
     + '<div class="hl-h3">Color combinations, with the number of viable commanders in each</div>' + grid
     + '<div class="hl-h3">Plans your viable commanders play</div><div class="ins-tribes">' + arch + '</div>'
     + tips + healthJob(r, false) + stale
@@ -1132,8 +1170,28 @@ function loadHealth() {
     el.innerHTML = healthHtml(r);
     const b = document.getElementById('hl-rate');
     if (b) b.addEventListener('click', () => { b.disabled = true; fetch('/builder/commander-scores/start', { method: 'POST' }).then(() => setTimeout(loadHealth, 500)); });
-    if (r.running) healthTimer = setTimeout(loadHealth, 2500);
+    const pg = document.getElementById('hl-pack-go');
+    if (pg) pg.addEventListener('click', () => { pg.disabled = true; fetch('/collection/packing/start', { method: 'POST' }).then(() => setTimeout(loadHealth, 500)); });
+    if (r.running || (r.packing && r.packing.running)) healthTimer = setTimeout(loadHealth, 2500);
   }).catch(() => {});
+}
+
+// ---- Bracket staples: Game Changers, tutors, fast mana (what moves a deck up the brackets) ----
+function staplesHtml(st) {
+  if (!st || !st.groups) return '';
+  const gcMax = st.gc_max || {};
+  const note = {
+    gc: 'Wizards’ list of cards that raise a deck’s bracket. A Bracket 1-2 deck plays ' + (gcMax['1-2'] === 0 ? 'none' : 'up to ' + gcMax['1-2']) + '; Bracket 3 allows up to ' + gcMax['3'] + '.',
+    tutor: 'Cards that search for a specific card. Land-fetchers like Cultivate are not counted. This is the same count Analyze uses in its Rule 0 line.',
+    fast: 'Mana sources that cost one mana or less (Sol Ring, Moxen, rituals), plus lands that tap for extra mana (Ancient Tomb, Mishra’s Workshop).'
+  };
+  const lbl = { gc: 'Game Changers you own', tutor: 'Tutors you own', fast: 'Fast mana you own' };
+  const blocks = st.groups.map((g) => '<div class="ins-staple" data-key="staple:' + g.key + '" data-title="' + esc(g.label) + '"'
+    + tipAttr(tipHtml(g.label, ['You own <b>' + fmt(g.owned) + '</b> of the ' + fmt(g.pool) + ' Commander-legal cards that count'], g.top, 'Click to see them, or for the most popular ones you do not own yet'))
+    + '><div class="n">' + fmt(g.owned) + '<small>of ' + fmt(g.pool) + '</small></div><div class="lb">' + lbl[g.key] + '</div><p>' + note[g.key] + '</p>'
+    + (!g.names.length ? '<div class="ph-note" style="margin-top:10px;">None yet. Click for the most popular ones.</div>' : '') + (g.names.length ? '<div class="ins-tribes">' + g.names.slice(0, 6).map((n) => '<span class="ins-chip">' + esc(n.split(' // ')[0]) + '</span>').join('') + (g.owned > 6 ? '<span class="ins-chip" style="color:var(--text-dim);">+' + (g.owned - 6) + ' more</span>' : '') + '</div>' : '')
+    + '</div>').join('');
+  return '<div class="card ins-section"><h2>Bracket staples</h2><p class="ins-sub">The cards that decide how high a deck sits in the brackets and how fast it plays. Click one to see the cards you own, or the most popular ones you do not.</p><div class="ins-staples">' + blocks + '</div></div>';
 }
 
 // Slow first loads (a big collection's insights; looking up foil printings on Scryfall) show what the server is doing: poll its progress
@@ -1157,7 +1215,7 @@ fetch('/collection/data').then((r) => r.json()).then((d) => {
   const el = document.getElementById('insights');
   if (d.error) { el.innerHTML = '<div class="card"><p>' + esc(d.error) + '</p><a class="btn small" href="/">Go to Setup</a></div>'; return; }
   if (d.price_stores && d.price_stores.length) priceStores = d.price_stores.join(', ');
-  el.innerHTML = snapshotHtml(d.snapshot) + '<div id="ins-hist"></div><div id="ins-health"></div>' + colorsHtml(d.colors) + rolesHtml(d.roles) + themesHtml(d.themes) + typesHtml(d.types)
+  el.innerHTML = snapshotHtml(d.snapshot) + '<div id="ins-hist"></div><div id="ins-health"></div>' + staplesHtml(d.staples) + colorsHtml(d.colors) + rolesHtml(d.roles) + themesHtml(d.themes) + typesHtml(d.types)
     + '<p class="ins-note">All of this is worked out on your computer from your collection and the local card database (' + fmt(d.pool_size) + ' Commander-legal nonland cards; you own ' + d.baseline_pct + '% of them). Nothing is sent anywhere.</p>';
   paintHeat(); loadHistPanel(); loadHealth();
 }).catch(() => { insPolling = false; showError('Could not reach the server.'); document.getElementById('insights').innerHTML = ''; });
