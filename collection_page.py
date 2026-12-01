@@ -379,6 +379,7 @@ const icon = (k) => (k === 'M' || k === 'C') ? '' : '<img src="/static/mana/' + 
 const smallImg = (id) => 'https://cards.scryfall.io/small/front/' + id[0] + '/' + id[1] + '/' + id + '.jpg';
 // The hover card used by every clickable element: one instant tooltip (the browser's own title tooltips are slow and unreliable here).
 function tipHtml(title, lines, top, foot, namesLabel) {
+  top = (top || []).slice(0, 5);  // the hover card has room for five thumbnails in a row
   const thumbs = (top || []).filter((t) => t.id).map((t) => '<img src="' + smallImg(t.id) + '" alt="' + esc(t.name) + '">').join('');
   const names = (top || []).length && namesLabel !== false ? '<div style="margin-top:6px;">' + (namesLabel || 'Most played') + ': ' + (top || []).map((t) => esc(t.name)).join(', ') + '</div>' : '';
   return '<div class="tt">' + esc(title) + '</div>' + lines.map((l) => '<div>' + l + '</div>').join('') + names + (thumbs ? '<div class="thumbs">' + thumbs + '</div>' : '') + (foot ? '<div class="foot">' + esc(foot) + '</div>' : '');
