@@ -7999,6 +7999,13 @@ def _idle_seconds_left() -> float | None:
     return limit - (now - _last_activity)
 
 
+@app.route("/favicon.ico")
+def favicon():
+    """Browsers ask for /favicon.ico on their own (on a page's first load, whatever its <link rel="icon"> says); answer with the logo
+    instead of a 404 that would land in the app log every time."""
+    return send_file(os.path.join(APP_DIR, "static", "logo.svg"), mimetype="image/svg+xml", max_age=86400)
+
+
 @app.route("/health")
 def health():
     """Tiny liveness check for the page-side watcher (see SERVER_WATCH_SCRIPT). `started`

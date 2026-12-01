@@ -148,7 +148,12 @@ tile). A saved brew can be run through the same report a compared deck gets.
 
 ![Analyze Deck: deck shape, synergy packages, and the tokens the deck can make with store prices](screenshots/analyze.png)
 
-- **Save** keeps it on the Decks page. **View full report** runs it through the
+- **Save** keeps it on the Decks page. The button shows whether the deck on
+  screen is what is on disk: a pulsing dot and **Save changes** when it differs,
+  a quiet **Saved** once it matches. Leaving with unsaved changes asks first:
+  the Decks link opens a dialog with **Save and leave**, **Leave without
+  saving** and **Stay**, and Back, reload or closing the tab get the browser's
+  own prompt (a browser prompt cannot have a third button). **View full report** runs it through the
   compare report. **Copy Decklist** (your exact printings) pastes into Moxfield
   or Archidekt, and **Export CSV** gives a binder-ordered list for pulling the
   cards
