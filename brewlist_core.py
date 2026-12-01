@@ -1330,6 +1330,12 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
         # level fact" reasoning as game_changers/commander_legality above --
         # cheap to keep all of them, and load_collection() alone can't tell
         # us which set codes the user owns without this data.
+        # Names of single-faced cards. A face of a double-faced card that shares one of these names is a DIFFERENT card (Emeritus of
+        # Woe // Demonic Tutor is not Demonic Tutor), so it must not feed prices, links or pictures into that name: it used to, and
+        # 22 cards (Demonic Tutor, Swords to Plowshares, Ancestral Recall, Brainstorm, Reanimate...) linked to, and took the price of, the newer card.
+        standalone_names = {normalize_name(c.get("name") or "") for so in all_printings.values() for c in so.get("cards", [])
+                            if " // " not in (c.get("name") or "") and "paper" in (c.get("availability") or []) and c.get("borderColor") != "gold"}
+        standalone_names.discard("")
         sets_by_code: dict[str, dict] = {}
         for set_code, set_obj in all_printings.items():
             sets_by_code[set_code.upper()] = {
@@ -1368,7 +1374,7 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
                 name = card.get("name") or ""
                 names = {normalize_name(name)}
                 face_name = card.get("faceName")
-                if face_name and face_name != name:
+                if face_name and face_name != name and normalize_name(face_name) not in standalone_names:
                     names.add(normalize_name(face_name))
                 names.discard("")
                 if not names:
