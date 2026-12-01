@@ -1157,7 +1157,7 @@ fetch('/collection/data').then((r) => r.json()).then((d) => {
   const el = document.getElementById('insights');
   if (d.error) { el.innerHTML = '<div class="card"><p>' + esc(d.error) + '</p><a class="btn small" href="/">Go to Setup</a></div>'; return; }
   if (d.price_stores && d.price_stores.length) priceStores = d.price_stores.join(', ');
-  el.innerHTML = snapshotHtml(d.snapshot) + '<div id="ins-health"></div><div id="ins-hist"></div>' + colorsHtml(d.colors) + rolesHtml(d.roles) + themesHtml(d.themes) + typesHtml(d.types)
+  el.innerHTML = snapshotHtml(d.snapshot) + '<div id="ins-hist"></div><div id="ins-health"></div>' + colorsHtml(d.colors) + rolesHtml(d.roles) + themesHtml(d.themes) + typesHtml(d.types)
     + '<p class="ins-note">All of this is worked out on your computer from your collection and the local card database (' + fmt(d.pool_size) + ' Commander-legal nonland cards; you own ' + d.baseline_pct + '% of them). Nothing is sent anywhere.</p>';
   paintHeat(); loadHistPanel(); loadHealth();
 }).catch(() => { insPolling = false; showError('Could not reach the server.'); document.getElementById('insights').innerHTML = ''; });
