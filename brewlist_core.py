@@ -519,6 +519,28 @@ def _extract_archidekt_entries(deck: dict, include_sideboard: bool, include_mayb
 # Collection loading
 # --------------------------------------------------------------------------
 
+# Set types whose printings are collector pieces or odd formats, not the card most players would picture.
+_FANCY_SET_TYPES = frozenset({"memorabilia", "box", "masterpiece", "funny", "token", "minigame", "vanguard", "promo", "planechase", "archenemy", "treasure_chest"})
+
+
+def printing_quality(card: dict, set_obj: dict, exact_name: bool) -> tuple:
+    """How good a card's printing is as THE picture of it (higher is better): the printing under the card's own name (not a
+    double-faced card's face name that another card also answers to), then a regular set and size (not a Secret Lair, masterpiece, promo or oversized card), modern frame, plain black border,
+    no promo / showcase treatment, available nonfoil, and finally the newest. Used to pick the one image
+    shown for cards you do not own; "first one seen" picked 1993 Unlimited or 1999 Sixth Edition art for Sol Ring and the tutors."""
+    promo_types = card.get("promoTypes") or []
+    regular = (set_obj.get("type") or "") not in _FANCY_SET_TYPES and not card.get("isOversized") and not card.get("isFunny")
+    return (
+        bool(exact_name),
+        regular,
+        card.get("frameVersion") in ("2015", "future"),
+        card.get("borderColor") == "black",
+        not promo_types and not card.get("isPromo"),
+        "nonfoil" in (card.get("finishes") or ["nonfoil"]),
+        set_obj.get("releaseDate") or "",
+    )
+
+
 @lru_cache(maxsize=200_000)
 def normalize_name(name: str) -> str:
     name = unicodedata.normalize("NFKD", name)
@@ -1290,6 +1312,7 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
         # scryfall_image_url), so it doesn't matter which printing; first
         # one seen wins, same as display_name_by_name.
         scryfall_id_by_name: dict[str, str] = {}
+        best_print: dict[str, tuple] = {}  # name -> (printing_quality, scryfall id): the printing shown as the card's picture
         # Gameplay data (type line, mana cost/CMC, color identity, oracle
         # text, and every format's legality, not just Commander's) per
         # name -- name-level facts, first printing seen wins, same
@@ -1358,6 +1381,9 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
                     is_land_by_name.setdefault(nm, is_land)
                     if card_scryfall_id:
                         scryfall_id_by_name.setdefault(nm, card_scryfall_id)
+                        quality = printing_quality(card, set_obj, normalize_name(name) == nm)
+                        if nm not in best_print or quality > best_print[nm][0]:
+                            best_print[nm] = (quality, card_scryfall_id)
                     gameplay_by_name.setdefault(nm, {
                         "name": display_name_by_name[nm],
                         "type_line": card.get("type") or "",
@@ -1505,6 +1531,12 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
 
     if on_progress:
         on_progress(total_cards, total_cards, "processing")
+
+    # The picture shown for a card you do not own: the best printing (see printing_quality), not the first one in the file.
+    for nm, (_q, best_id) in best_print.items():
+        scryfall_id_by_name[nm] = best_id
+        if nm in gameplay_by_name:
+            gameplay_by_name[nm]["scryfall_id"] = best_id
 
     def _trends(current_by_store: dict) -> dict[str, float] | None:
         trend = {}
