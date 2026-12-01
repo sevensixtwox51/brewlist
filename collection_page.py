@@ -528,14 +528,14 @@ function renderModalCards() {
   const copies = shown.reduce((n, c) => n + (c.quantity || 1), 0);
   document.getElementById('ins-modal-count').textContent = shown.length + (shown.length === 1 ? ' card' : ' cards') + (!missing && copies !== shown.length ? ' · ' + copies + ' copies' : '');
   const noneOwned = modalCache.owned && modalCache.owned.length === 0;
-  const hint = missing ? '<div class="ins-modal-hint">' + (noneOwned ? 'You don\u2019t own any of these yet. ' : '') + 'The most popular Commander-legal cards like this that aren’t in your collection, most popular first (EDHREC rank). Prices are the cheapest nonfoil from ' + esc(priceStores) + ' (change the stores on the Decks page); click a price to open that listing, or a card for its Scryfall page.</div>' : '';
+  const hint = missing ? '<div class="ins-modal-hint">' + (noneOwned ? 'You don\u2019t own any of these yet. ' : '') + 'The most popular Commander-legal cards like this that aren’t in your collection, most popular first (EDHREC rank). Prices are for the printing shown, the cheapest nonfoil from ' + esc(priceStores) + ' (change the stores on the Decks page); click a price to open that listing, or a card for its Scryfall page.</div>' : '';
   const tile = (c) => {
     const img = c.scryfall_id ? '<img loading="lazy" alt="' + esc(c.name) + '" src="' + cardImg(c.scryfall_id) + '">' : '<div style="aspect-ratio:5/7;border-radius:6%;background:var(--bg);"></div>';
     if (!missing) {
       return '<div class="ins-card" data-id="' + esc(c.scryfall_id || '') + '"><div class="pic' + (c.foil ? ' foil' : '') + '">' + img + flipBtn(c) + ((c.quantity || 1) > 1 ? '<span class="qty">×' + c.quantity + '</span>' : '') + (c.rank ? '<span class="rank" title="EDHREC popularity rank (lower is more popular)">#' + fmt(c.rank) + '</span>' : '') + '</div>'
         + '<div class="nm">' + esc(c.name) + (c.foil ? ' ✦' : '') + '</div><div class="ty">' + esc(c.type_line || '') + '</div></div>';
     }
-    const price = c.price != null ? '<a class="price" target="_blank" rel="noopener noreferrer" href="' + esc(c.url || scryUrl(c.name)) + '" title="Cheapest nonfoil listing">$' + Number(c.price).toFixed(2) + ' · ' + esc(STORES[c.store] || c.store || '') + '</a>' : '';
+    const price = c.price != null ? '<a class="price" target="_blank" rel="noopener noreferrer" href="' + esc(c.url || scryUrl(c.name)) + '" title="Cheapest nonfoil listing">$' + Number(c.price).toFixed(2) + ' · ' + esc(STORES[c.store] || c.store || '') + (c.set ? ' · ' + esc(c.set) : '') + '</a>' : '';
     return '<div class="ins-card" data-id="' + esc(c.scryfall_id || '') + '"><div class="pic"><a class="img" target="_blank" rel="noopener noreferrer" href="' + scryUrl(c.name) + '">' + img + '</a>' + flipBtn(c)
       + (c.rank ? '<span class="rank">#' + fmt(c.rank) + '</span>' : '') + '</div>'
       + '<div class="nm">' + esc(c.name) + '</div><div class="ty">' + esc(c.type_line || '') + '</div>' + price + '</div>';
@@ -1131,11 +1131,11 @@ function fixesHtml(fixes, fp) {
   const blocks = fixes.map((f) => {
     const tiles = f.cards.map((c) => '<a class="hl-fc" target="_blank" rel="noopener noreferrer" href="' + esc(c.url || scryUrl(c.name)) + '" title="Open the cheapest listing">'
       + (c.scryfall_id ? '<img loading="lazy" alt="' + esc(c.name) + '" src="' + smallImg(c.scryfall_id) + '">' : '')
-      + '<div class="nm">' + esc(c.name.split(' // ')[0]) + '</div><div class="pr">$' + Number(c.price).toFixed(2) + ' · ' + esc(STORES[c.store] || c.store || '') + '</div>' + (c.any ? '<div class="any">fits any deck</div>' : '') + '</a>').join('');
+      + '<div class="nm">' + esc(c.name.split(' // ')[0]) + '</div><div class="pr">$' + Number(c.price).toFixed(2) + ' · ' + esc(STORES[c.store] || c.store || '') + (c.set ? ' · ' + esc(c.set) : '') + '</div>' + (c.any ? '<div class="any">fits any deck</div>' : '') + '</a>').join('');
     return '<div class="hl-fix"><div class="hd"><b>' + colName[f.color] + ' ' + roleName[f.role] + '</b><span>you have ' + f.have + ', a deck wants about ' + f.target + '</span></div>'
       + (tiles ? '<div class="hl-fixcards">' + tiles + '</div>' : '<div class="ph-note">No popular card under $' + fp.max + ' that fills this and you do not own.</div>') + '</div>';
   }).join('');
-  return '<div class="hl-h3">Cheap fixes for thin spots</div><div class="ph-note" style="margin:0 0 10px;">Popular cards (EDHREC rank ' + fmt(fp.rank) + ' or better) under $' + fp.max + ' that you do not own, for the spots above. Prices are the cheapest nonfoil from ' + esc(priceStores) + '; click a card to open that listing.</div>' + blocks;
+  return '<div class="hl-h3">Cheap fixes for thin spots</div><div class="ph-note" style="margin:0 0 10px;">Popular cards (EDHREC rank ' + fmt(fp.rank) + ' or better) under $' + fp.max + ' that you do not own, for the spots above. Prices are for the printing shown, the cheapest nonfoil from ' + esc(priceStores) + '; click a card to open that listing.</div>' + blocks;
 }
 
 function healthHtml(r) {

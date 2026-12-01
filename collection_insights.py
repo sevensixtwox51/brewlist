@@ -212,12 +212,23 @@ def _rank(g: dict) -> int:
 
 
 def _missing_card(g: dict, price_data: dict) -> dict:
-    """A card you don't own, for the "popular to add" view: its EDHREC rank and the cheapest nonfoil price found."""
-    entry = (price_data.get(normalize_name(g["name"])) or price_data.get(normalize_name(g["name"]).split(" // ")[0]) or {})
-    best = best_offer(entry)  # cheapest among the stores picked on the Decks page (never Cardmarket: EUR)
+    """A card you don't own, for the "popular to add" view: its EDHREC rank and a price. The picture is one specific printing, so the
+    price and link are that printing's own cheapest nonfoil listing among the stores picked on the Decks page (never Cardmarket:
+    EUR), and its set code is shown. A database built before printings carried their own listings has no "print" and falls back to
+    the cheapest printing of any set (which may not be the one in the picture)."""
+    pr = g.get("print")
+    if pr is not None:
+        stores = active_price_stores()
+        offers = [o for o in (pr.get("offers") or []) if o and o[0] in stores and o[1] is not None]
+        best = min(offers, key=lambda o: o[1]) if offers else None
+        set_code = pr.get("set") or None
+    else:
+        entry = (price_data.get(normalize_name(g["name"])) or price_data.get(normalize_name(g["name"]).split(" // ")[0]) or {})
+        best = best_offer(entry)  # cheapest among the stores picked on the Decks page
+        set_code = None
     return {"name": g["name"], "scryfall_id": g.get("scryfall_id"), "type_line": g.get("type_line"), "mana_cost": g.get("mana_cost"),
             "layout": g.get("layout"), "rank": _rank(g) if _rank(g) < 10**9 else None, "price": best[1] if best else None,
-            "store": best[0] if best else None, "url": best[2] if best else None}
+            "store": best[0] if best else None, "url": best[2] if best else None, "set": set_code}
 
 
 _MULTI_FACE_LAYOUTS = frozenset({"transform", "modal_dfc", "adventure", "split", "aftermath", "flip", "meld", "prepare", "reversible_card"})

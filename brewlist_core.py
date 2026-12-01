@@ -1312,7 +1312,8 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
         # scryfall_image_url), so it doesn't matter which printing; first
         # one seen wins, same as display_name_by_name.
         scryfall_id_by_name: dict[str, str] = {}
-        best_print: dict[str, tuple] = {}  # name -> (printing_quality, scryfall id): the printing shown as the card's picture
+        best_print: dict[str, tuple] = {}  # name -> (printing_quality, scryfall id, SET, number): the printing shown as the card's picture
+        best_print_offers: dict[str, list] = {}  # name -> that printing's own nonfoil offers [store, price, url], once seen
         # Gameplay data (type line, mana cost/CMC, color identity, oracle
         # text, and every format's legality, not just Commander's) per
         # name -- name-level facts, first printing seen wins, same
@@ -1389,7 +1390,8 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
                         scryfall_id_by_name.setdefault(nm, card_scryfall_id)
                         quality = printing_quality(card, set_obj, normalize_name(name) == nm)
                         if nm not in best_print or quality > best_print[nm][0]:
-                            best_print[nm] = (quality, card_scryfall_id)
+                            best_print[nm] = (quality, card_scryfall_id, (card.get("setCode") or "").upper(), card.get("number") or "")
+                            best_print_offers.pop(nm, None)
                     gameplay_by_name.setdefault(nm, {
                         "name": display_name_by_name[nm],
                         "type_line": card.get("type") or "",
@@ -1471,10 +1473,13 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
                     ("CK", "cardkingdom", purchase_urls.get("cardKingdom"), purchase_urls.get("cardKingdomFoil")),
                     ("MP", "manapool", manapool_url, manapool_url),
                 ]
+                this_print_offers: list = []  # this printing's own nonfoil listings, kept if it turns out to be the card's picture
                 for label, price_key, nonfoil_url, foil_url in stores:
                     retail = (paper.get(price_key) or {}).get("retail") or {}
                     nonfoil_price, nonfoil_ref = _trend_price(retail.get("normal") or {})
                     foil_price, foil_ref = _trend_price(retail.get("foil") or {})
+                    if nonfoil_price and nonfoil_url:
+                        this_print_offers.append([label, float(nonfoil_price), nonfoil_url])
 
                     for nm in names:
                         entry = working.setdefault(nm, {"nonfoil": {}, "foil": {}})
@@ -1488,6 +1493,10 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
                             cur = entry["foil"].get(label)
                             if cur is None or p < cur[0]:
                                 entry["foil"][label] = [p, foil_url, foil_ref]
+
+                for nm in names:
+                    if card_scryfall_id and best_print.get(nm, (None, None))[1] == card_scryfall_id:
+                        best_print_offers[nm] = sorted(this_print_offers, key=lambda o: o[1])
 
                 # Cardmarket -- EUR, kept separate from the stores loop above
                 # (see EXTRA_STORE_LABELS): still "cheapest across every
@@ -1539,10 +1548,13 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
         on_progress(total_cards, total_cards, "processing")
 
     # The picture shown for a card you do not own: the best printing (see printing_quality), not the first one in the file.
-    for nm, (_q, best_id) in best_print.items():
+    for nm, (_q, best_id, best_set, best_num) in best_print.items():
         scryfall_id_by_name[nm] = best_id
         if nm in gameplay_by_name:
             gameplay_by_name[nm]["scryfall_id"] = best_id
+            # the pictured printing's own set, number and listings, so a card shown from this picture can be priced and linked to
+            # the exact printing in it (the cheapest printing of any set is in "prices")
+            gameplay_by_name[nm]["print"] = {"set": best_set, "num": best_num, "offers": best_print_offers.get(nm, [])}
 
     def _trends(current_by_store: dict) -> dict[str, float] | None:
         trend = {}
