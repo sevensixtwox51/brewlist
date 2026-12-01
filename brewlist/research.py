@@ -12,9 +12,9 @@ real decklist.
 """
 from __future__ import annotations
 
-from brewlist_core import commander_eligible, gameplay_data_in_index, normalize_name
-from edhrec_data import commander_data_problem, commander_profile, commander_theme_page
-from matchups import _front, _lookup, _use_best_printings, analyze_matchups, commander_ranks
+from .brewlist_core import commander_eligible, gameplay_data_in_index, normalize_name
+from .edhrec_data import commander_data_problem, commander_profile, commander_theme_page
+from .matchups import _front, _lookup, _use_best_printings, analyze_matchups, commander_ranks
 
 _cache: dict = {}
 

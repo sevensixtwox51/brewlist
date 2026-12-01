@@ -25,7 +25,7 @@ import re
 import threading
 import time
 
-from brewlist_core import (
+from .brewlist_core import (
     WOTC_BRACKET_GAME_CHANGER_MAX,
     game_changers_in_index,
     gameplay_data_in_index,
@@ -41,7 +41,7 @@ from brewlist_core import (
     scryfall_prices_in_index,
     sets_data_in_index,
 )
-from deck_builder import (_NON_LIBRARY_TYPE_RE, _ROLE_TAG_LABELS, _card_tag_index, _role_member_names, is_fast_mana_land, is_fast_mana_spell, is_speed_tutor,
+from .deck_builder import (_NON_LIBRARY_TYPE_RE, _ROLE_TAG_LABELS, _card_tag_index, _role_member_names, is_fast_mana_land, is_fast_mana_spell, is_speed_tutor,
                           land_searcher_names)
 
 COLOR_ORDER = ["W", "U", "B", "R", "G"]

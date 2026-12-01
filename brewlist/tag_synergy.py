@@ -16,7 +16,7 @@ payoff share no tag at all.
 import math
 import re
 
-from brewlist_core import budget_alt_data_in_index, normalize_name
+from .brewlist_core import budget_alt_data_in_index, normalize_name
 
 # Tags that say nothing useful about how a card plays: Tagger housekeeping, set-specific mechanics, art notes,
 # "hate" tags (what a card is bad against), and one-off jokes.

@@ -18,8 +18,8 @@ from __future__ import annotations
 import collections
 import re
 
-from brewlist_core import CardEntry, categorize, gameplay_data_in_index, normalize_name
-from deck_builder import _card_role, _role_member_names, budget_alt_data_in_index
+from .brewlist_core import CardEntry, categorize, gameplay_data_in_index, normalize_name
+from .deck_builder import _card_role, _role_member_names, budget_alt_data_in_index
 
 # (name, enabler patterns, payoff patterns, enabler card types, one-line description)
 _PACKAGES = [

@@ -6,8 +6,8 @@ deck's cards, so the two can't drift apart. brewlist_core.render_html embeds ANA
 report page is served by the web app, so the endpoints are there. (A report saved as a plain file has no server, so the panel
 says so instead of failing quietly.)
 """
-from matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
-from tokens_ui import TOKENS_CSS, TOKENS_JS
+from .matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
+from .tokens_ui import TOKENS_CSS, TOKENS_JS
 
 ANALYSIS_CSS = MATCHUPS_CSS + TOKENS_CSS + """
 /* ---- Deck Analysis: laid out like the Deck Builder's Analyze (full-width Rule 0 panel, then two columns of titled panels) ---- */

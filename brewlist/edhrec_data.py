@@ -46,10 +46,9 @@ import time
 import urllib.error
 import urllib.request
 
-from brewlist_core import normalize_name
+from .brewlist_core import PROJECT_DIR, normalize_name
 
-_MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
-CACHE_PATH = os.path.join(_MODULE_DIR, "data", "edhrec_cache.json")
+CACHE_PATH = os.path.join(PROJECT_DIR, "data", "edhrec_cache.json")
 
 _USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 _REQUEST_TIMEOUT = 15

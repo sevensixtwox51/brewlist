@@ -4,10 +4,10 @@ what that build is weak to.
 Pure presentation for research.py's numbers. app.py supplies the shared page shell (style, header, footer, scripts) and
 the routes the page calls; the Matchups panel is drawn with the code shared with Analyze (matchups_ui.py).
 """
-from matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
+from .matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
 
-from landscape import LANDSCAPE_CSS, LANDSCAPE_JS
-from clearable import CLEARABLE_CSS, CLEARABLE_JS
+from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
+from .clearable import CLEARABLE_CSS, CLEARABLE_JS
 
 RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + """
 .stat-tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin:0 0 16px; }

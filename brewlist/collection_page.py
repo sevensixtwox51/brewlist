@@ -4,9 +4,9 @@ Pure presentation for collection_insights.py's numbers. app.py supplies the shar
 scripts) so this module doesn't import it; the page fetches /collection/data once it has loaded.
 """
 
-from landscape import LANDSCAPE_CSS, LANDSCAPE_JS
-from clearable import CLEARABLE_CSS, CLEARABLE_JS
-from searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
+from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
+from .clearable import CLEARABLE_CSS, CLEARABLE_JS
+from .searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
 
 COLLECTION_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + """
 .stat-tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin:0 0 18px; }

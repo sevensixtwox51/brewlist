@@ -19,7 +19,7 @@ import collections
 import math
 import re
 
-from brewlist_core import (
+from .brewlist_core import (
     CardEntry,
     OwnedCard,
     WOTC_BRACKET_GAME_CHANGER_MAX,
@@ -36,7 +36,7 @@ from brewlist_core import (
     prices_data_in_index,
     scryfall_prices_in_index,
 )
-from edhrec_data import commander_data_problem, commander_profile, commander_synergy_cards, commander_theme_page
+from .edhrec_data import commander_data_problem, commander_profile, commander_synergy_cards, commander_theme_page
 
 # WOTC_BRACKET_GAME_CHANGER_MAX is keyed 1/2/3 (brackets 1-2 share a cap
 # of 0 per WotC's own rules; 4-5 have no cap at all -- see its definition
@@ -1146,7 +1146,7 @@ def auto_deck_mix(commander_name: str | None, commander_card: dict | None, edhre
     mix = {"Lands": lands, "Ramp": base["Ramp"], "Draw": base["Draw"], "Interaction": base["Interaction"]}
     plan_note = None
     if plan_shift and commander_name and commander_card:
-        import synergy  # imported here: synergy itself imports this module
+        from . import synergy  # imported here: synergy itself imports this module
         plan = synergy.engine_plan(commander_name, (commander_card.get("oracle_text") or ""), deck_label)
         if plan:
             # An engine commander wants its slots for the engine: the generic removal and draw that fill out a standard shape
@@ -2775,7 +2775,7 @@ def suggest_builder_cards(
     # only runs ~250 cards deep and a collection rarely holds the top of it, so without this the Synergy slots go to whatever
     # is popular and what gets drawn doesn't connect with the commander.
     if deck_format == "commander" and commander_entry:
-        import synergy  # imported here: synergy itself imports this module
+        from . import synergy  # imported here: synergy itself imports this module
         _plan_cmd = _find_commander_card(commander_entry.name, owned_view, gameplay) or {}
         _plan = synergy.engine_plan(commander_entry.name, _plan_cmd.get("oracle_text") or "", (edhrec_view.get("deck_type") or {}).get("value"))
         if _plan:

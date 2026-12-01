@@ -28,7 +28,7 @@ def history_path(data_dir: str) -> str:
 
 def owned_scryfall_ids(data_dir: str) -> set[str]:
     """Scryfall ids of every printing in the collection file next to the history (empty if there is none)."""
-    from brewlist_core import load_collection  # imported here: brewlist_core imports this module
+    from .brewlist_core import load_collection  # imported here: brewlist_core imports this module
     path = os.path.join(data_dir, "collection.csv")
     if not os.path.isfile(path):
         return set()
@@ -203,7 +203,7 @@ def build_history_only(data_dir: str, on_progress=None) -> int:
     """Downloads MTGJSON's AllPrintings and AllPrices and stores the history of your printings -- without rebuilding the card
     database. Returns how many printings were found. Raises ValueError on a network failure."""
     import urllib.error
-    from brewlist_core import MTGJSON_ALL_PRICES_URL, MTGJSON_ALL_PRINTINGS_URL, _content_length, _download_to_file
+    from .brewlist_core import MTGJSON_ALL_PRICES_URL, MTGJSON_ALL_PRINTINGS_URL, _content_length, _download_to_file
     ids = owned_scryfall_ids(data_dir)
     if not ids:
         raise ValueError("No collection on file yet -- upload your ManaBox export first.")

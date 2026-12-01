@@ -21,10 +21,10 @@ import re
 import urllib.error
 import urllib.request
 
-from brewlist_core import PRICE_INDEX_PATH, best_offer, commander_eligible, gameplay_data_in_index, normalize_name, pictured_offer, prices_data_in_index
-import edhrec_data
-from tag_synergy import _index as _tag_index
-from turn_clock import _PROTECT_RE, _REANIMATE_RE
+from .brewlist_core import PRICE_INDEX_PATH, best_offer, commander_eligible, gameplay_data_in_index, normalize_name, pictured_offer, prices_data_in_index
+from . import edhrec_data
+from .tag_synergy import _index as _tag_index
+from .turn_clock import _PROTECT_RE, _REANIMATE_RE
 
 # ---- what each dependency looks like in a card's Oracle text ------------------------------------------------
 _DIES_RE = re.compile(r"(?:whenever|when)[^.\n]*\bdies\b|\bdies,|is put into a graveyard from the battlefield", re.I)
@@ -251,7 +251,7 @@ def commander_ranks() -> dict[str, dict[str, int]]:
     """{window: {front-face normalized name: EDHREC's rank among commanders actually played that way in that window}}
     for "2years", "month" and "week". How popular a card is AS A COMMANDER (the builder's "popular commander" ranking),
     not the card's overall popularity. Read from the saved EDHREC rankings, rebuilt only when that file changes."""
-    path = os.path.join(os.path.dirname(os.path.abspath(edhrec_data.__file__)), "data", "edhrec_cache.json")
+    path = edhrec_data.CACHE_PATH
     try:
         stamp = os.path.getmtime(path)
     except OSError:

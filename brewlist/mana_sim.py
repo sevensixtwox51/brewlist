@@ -19,8 +19,8 @@ from __future__ import annotations
 import random
 import re
 
-from brewlist_core import CardEntry, categorize, gameplay_data_in_index, normalize_name
-from deck_builder import _BASIC_FOR_COLOR, _color_pips, _land_produces, _net_cards_drawn
+from .brewlist_core import CardEntry, categorize, gameplay_data_in_index, normalize_name
+from .deck_builder import _BASIC_FOR_COLOR, _color_pips, _land_produces, _net_cards_drawn
 
 _ADD_RE = re.compile(r"\{T\}[^.\n]*: Add ([^.\n]*)", re.I)
 _SYMBOL_RE = re.compile(r"\{([^}]+)\}")

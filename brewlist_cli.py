@@ -137,7 +137,7 @@ def _preflight_pyfiglet() -> None:
 
 _preflight_pyfiglet()
 
-from brewlist_core import (
+from brewlist.brewlist_core import (
     CardResult,
     build_comparison,
     deck_is_commander_format,

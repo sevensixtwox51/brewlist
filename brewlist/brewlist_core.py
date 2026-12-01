@@ -837,7 +837,9 @@ BUDGET_ALT_PREFERRED_TAGS = {
     "discard", "fog", "extra turn", "sweeper", "pure draw", "draw",
 }
 
-_CORE_DIR = os.path.dirname(os.path.abspath(__file__))
+# The project folder (the one holding app.py, data/ and static/): this module lives one level down, in brewlist/.
+PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_CORE_DIR = PROJECT_DIR
 PRICE_INDEX_PATH = os.path.join(_CORE_DIR, "data", "price_index.json")
 STORE_PREFS_PATH = os.path.join(_CORE_DIR, "data", "store_prefs.json")
 PRICE_INDEX_MAX_AGE_DAYS = 7
@@ -1277,7 +1279,7 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
         cards_seen = 0
 
         # The daily price series of the printings you own are kept (price_history.py) -- the index itself only keeps today's price.
-        import price_history as _price_history
+        from . import price_history as _price_history
         history_dir = os.path.dirname(os.path.abspath(path))
         history_ids = _price_history.owned_scryfall_ids(history_dir)
         history_found: dict = {}
@@ -2089,9 +2091,10 @@ def rebuild_price_index_isolated(path: str = PRICE_INDEX_PATH, on_progress=None,
 
 
 def _rebuild_price_index_isolated(path: str, on_progress, history_only: bool) -> None:
-    worker = os.environ.get("BREWLIST_INDEX_WORKER") or os.path.join(_CORE_DIR, "index_worker.py")
+    worker = os.environ.get("BREWLIST_INDEX_WORKER")
+    launch = [sys.executable, worker] if worker else [sys.executable, "-m", "brewlist.index_worker"]
     proc = subprocess.Popen(
-        [sys.executable, worker] + (["--history", os.path.dirname(os.path.abspath(path))] if history_only else [path]), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+        launch + (["--history", os.path.dirname(os.path.abspath(path))] if history_only else [path]), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
         cwd=_CORE_DIR,
     )
     error, tail = None, []
@@ -4981,10 +4984,10 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
     sample_hand_json = json.dumps(sample_hand_pool)
 
     # The full analysis (analysis_ui.py) works on the deck's cards, so it needs a commander and the web app to answer.
-    from analysis_ui import ANALYSIS_CSS, ANALYSIS_JS, ANALYSIS_STATUS_HTML, panel as analysis_panel
-    from landscape import LANDSCAPE_CSS, LANDSCAPE_JS
-    from tilt import TILT_CSS, TILT_JS
-    from focal import FOCAL_JS
+    from .analysis_ui import ANALYSIS_CSS, ANALYSIS_JS, ANALYSIS_STATUS_HTML, panel as analysis_panel
+    from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
+    from .tilt import TILT_CSS, TILT_JS
+    from .focal import FOCAL_JS
     cmd_entry = next((r.entry for r in all_results if r.entry.section == "commander"), None)
 
     def _analysis_card(e):

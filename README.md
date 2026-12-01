@@ -597,29 +597,31 @@ appreciated!
 
 ## Project layout
 
+The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and `data/` sit in the project folder. Everything they share lives in the `brewlist/` package next to them.
+
 | File | Purpose |
 | --- | --- |
-| `brewlist_core.py` | Shared logic: Moxfield/Archidekt/Scryfall/MTGJSON fetching, ManaBox parsing, price comparison, HTML report rendering. No UI dependencies — imported by both entry points below. |
-| `deck_builder.py` | Deck Builder logic: owned-collection browsing data, the fill-the-gaps Suggest heuristic (now synergy-weighted, see `edhrec_data.py`), the Optimize combo-completion pass, brew-to-report conversion. No UI dependencies — imported by `app.py` only (the Deck Builder is web-app only). |
-| `edhrec_data.py` | EDHREC commander-popularity ranks and per-commander card synergy scores — the real, non-AI data source behind the Deck Builder picker's popularity badges and Suggest/Optimize's synergy weighting. No UI dependencies — imported by `deck_builder.py`/`app.py`. |
-| `synergy.py` | Deck-plan recognition: what an engine commander wants (sacrifice, tokens, counters, ...), used by the autobuilder and the plan guard. |
-| `tag_synergy.py` | Scryfall Oracle Tags from the local card database: tag search, "Works with…" and similar-card suggestions. |
-| `mana_sim.py`, `turn_clock.py` | Goldfish simulations behind the Analyze panel's Mana Sim and Turn Clock. |
-| `index_worker.py` | Runs Refresh Database in its own process so the web app stays responsive while it downloads and rebuilds. |
-| `collection_insights.py`, `collection_page.py` | The Collection insights page: the calculations (read-only, nothing from the builder or compare code) and its page. |
-| `collection_health.py` | The collection health score on that page: reads the saved commander ratings and the roles-by-color counts, and blends them into one number. |
-| `matchups.py` | The Matchups section of Analyze: what a deck is weak to and strong against (read-only, local data). |
-| `research.py`, `research_page.py` | The Commander research page: the calculations (read-only, built on EDHREC's saved data and the Matchups analysis) and its page. |
-| `price_history.py` | Keeps the daily price history of the printings you own (from MTGJSON) and works out the value-over-time series and card price changes. |
-| `tilt.py` | The held-in-hand tilt, glare and foil band shared by the builder and compare-report lightboxes. |
-| `searchsyntax.py` | The Scryfall-style search language (`t:`, `o:`, `mv`, `c:`, `id:`, `s:`, `is:`, `-`, `or`) and the **?** examples popover shared by the builder and Browse. |
-| `clearable.py` | The × inside the search boxes (builder, Browse, Research) that clears what was typed. |
-| `analysis_ui.py` | The full analysis in the compare report: draws the builder's Analyze checks (from the same `/builder/*` endpoints) for the compared deck. |
-| `applog.py` | The local log (`data/app.log`): server errors, request timings, and errors the browser reports. |
-| `focal.py` | Centers commander art in banners and deck tiles on its busiest, most contrasting part (worked out in the browser from the picture, saved per card). |
-| `tokens.py`, `tokens_ui.py` | The Tokens You May Need panel: which tokens a deck's cards make (Scryfall, saved per card) and the panel shared by Analyze and the report. |
-| `matchups_ui.py` | The Matchups panel's look and HTML, shared by Analyze and Commander research. |
-| `app.py` | Flask web app, including the Deck Builder (`/builder`). Its `static/` folder holds the mana-symbol SVGs. |
+| `brewlist/brewlist_core.py` | Shared logic: Moxfield/Archidekt/Scryfall/MTGJSON fetching, ManaBox parsing, price comparison, HTML report rendering. No UI dependencies — imported by both entry points below. |
+| `brewlist/deck_builder.py` | Deck Builder logic: owned-collection browsing data, the fill-the-gaps Suggest heuristic (now synergy-weighted, see `brewlist/edhrec_data.py`), the Optimize combo-completion pass, brew-to-report conversion. No UI dependencies — imported by `app.py` only (the Deck Builder is web-app only). |
+| `brewlist/edhrec_data.py` | EDHREC commander-popularity ranks and per-commander card synergy scores — the real, non-AI data source behind the Deck Builder picker's popularity badges and Suggest/Optimize's synergy weighting. No UI dependencies — imported by `brewlist/deck_builder.py`/`app.py`. |
+| `brewlist/synergy.py` | Deck-plan recognition: what an engine commander wants (sacrifice, tokens, counters, ...), used by the autobuilder and the plan guard. |
+| `brewlist/tag_synergy.py` | Scryfall Oracle Tags from the local card database: tag search, "Works with…" and similar-card suggestions. |
+| `brewlist/mana_sim.py`, `brewlist/turn_clock.py` | Goldfish simulations behind the Analyze panel's Mana Sim and Turn Clock. |
+| `brewlist/index_worker.py` | Runs Refresh Database in its own process so the web app stays responsive while it downloads and rebuilds. |
+| `brewlist/collection_insights.py`, `brewlist/collection_page.py` | The Collection insights page: the calculations (read-only, nothing from the builder or compare code) and its page. |
+| `brewlist/collection_health.py` | The collection health score on that page: reads the saved commander ratings and the roles-by-color counts, and blends them into one number. |
+| `brewlist/matchups.py` | The Matchups section of Analyze: what a deck is weak to and strong against (read-only, local data). |
+| `brewlist/research.py`, `brewlist/research_page.py` | The Commander research page: the calculations (read-only, built on EDHREC's saved data and the Matchups analysis) and its page. |
+| `brewlist/price_history.py` | Keeps the daily price history of the printings you own (from MTGJSON) and works out the value-over-time series and card price changes. |
+| `brewlist/tilt.py` | The held-in-hand tilt, glare and foil band shared by the builder and compare-report lightboxes. |
+| `brewlist/searchsyntax.py` | The Scryfall-style search language (`t:`, `o:`, `mv`, `c:`, `id:`, `s:`, `is:`, `-`, `or`) and the **?** examples popover shared by the builder and Browse. |
+| `brewlist/clearable.py` | The × inside the search boxes (builder, Browse, Research) that clears what was typed. |
+| `brewlist/analysis_ui.py` | The full analysis in the compare report: draws the builder's Analyze checks (from the same `/builder/*` endpoints) for the compared deck. |
+| `brewlist/applog.py` | The local log (`data/app.log`): server errors, request timings, and errors the browser reports. |
+| `brewlist/focal.py` | Centers commander art in banners and deck tiles on its busiest, most contrasting part (worked out in the browser from the picture, saved per card). |
+| `brewlist/tokens.py`, `brewlist/tokens_ui.py` | The Tokens You May Need panel: which tokens a deck's cards make (Scryfall, saved per card) and the panel shared by Analyze and the report. |
+| `brewlist/matchups_ui.py` | The Matchups panel's look and HTML, shared by Analyze and Commander research. |
+| `app.py` | Flask web app, including the Deck Builder (`/builder`). The `static/` folder next to it holds the mana-symbol SVGs. |
 | `brewlist_cli.py` | Terminal CLI (interactive menu or scriptable flags). |
 | `Brewlist.command` | macOS double-click launcher for the web app. |
 | `Brewlist.bat` | Windows double-click launcher for the web app. |

@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 
 from flask import Flask, Response, abort, jsonify, request, send_file
 
-from brewlist_core import (
+from brewlist.brewlist_core import (
     PRICE_INDEX_PATH,
     commander_eligible,
     scryfall_image_versions,
@@ -65,10 +65,10 @@ from brewlist_core import (
     sets_data_in_index,
     update_from_git,
 )
-from mana_sim import land_count_curve, simulate_mana
-from synergy import deck_synergy_packages
-from turn_clock import simulate_resilience, simulate_turn_clock
-from deck_builder import (
+from brewlist.mana_sim import land_count_curve, simulate_mana
+from brewlist.synergy import deck_synergy_packages
+from brewlist.turn_clock import simulate_resilience, simulate_turn_clock
+from brewlist.deck_builder import (
     deck_pitch_draft,
     edhrec_commander_view,
     KARSTEN_BASE,
@@ -93,27 +93,27 @@ from deck_builder import (
     suggest_replacements,
     new_card_upgrades,
 )
-import tag_synergy
-import price_history
-from edhrec_data import bulk_commander_popularity, commander_data_problem, commander_profile, commander_theme_page
-from edhrec_data import refresh_all as edhrec_refresh_all
-from collection_insights import browse_cards, get_insights, cards_for, missing_for, progress as insights_progress
-from collection_health import CHEAP_MAX, FIX_MAX_RANK, cheap_fixes, compute_health, pack_decks, viable_in_order
-from matchups import analyze_matchups
-from landscape import LANDSCAPE_CSS, LANDSCAPE_JS
-from tilt import TILT_CSS, TILT_JS
-from clearable import CLEARABLE_CSS, CLEARABLE_JS
-from searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
-from matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
-from tokens_ui import TOKENS_CSS, TOKENS_JS
-from focal import FOCAL_JS
-import applog
+from brewlist import tag_synergy
+from brewlist import price_history
+from brewlist.edhrec_data import bulk_commander_popularity, commander_data_problem, commander_profile, commander_theme_page
+from brewlist.edhrec_data import refresh_all as edhrec_refresh_all
+from brewlist.collection_insights import browse_cards, get_insights, cards_for, missing_for, progress as insights_progress
+from brewlist.collection_health import CHEAP_MAX, FIX_MAX_RANK, cheap_fixes, compute_health, pack_decks, viable_in_order
+from brewlist.matchups import analyze_matchups
+from brewlist.landscape import LANDSCAPE_CSS, LANDSCAPE_JS
+from brewlist.tilt import TILT_CSS, TILT_JS
+from brewlist.clearable import CLEARABLE_CSS, CLEARABLE_JS
+from brewlist.searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
+from brewlist.matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
+from brewlist.tokens_ui import TOKENS_CSS, TOKENS_JS
+from brewlist.focal import FOCAL_JS
+from brewlist import applog
 import logging
-import tokens as deck_token_data
-from research import archetypes as research_archetypes, commander_summary, popular_in_colors, search_commanders, typical_deck
-from research_page import render_research_page
-from collection_page import render_collection_page
-from edhrec_data import top_list_status as edhrec_top_list_status
+from brewlist import tokens as deck_token_data
+from brewlist.research import archetypes as research_archetypes, commander_summary, popular_in_colors, search_commanders, typical_deck
+from brewlist.research_page import render_research_page
+from brewlist.collection_page import render_collection_page
+from brewlist.edhrec_data import top_list_status as edhrec_top_list_status
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(APP_DIR, "data")

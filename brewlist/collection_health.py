@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from brewlist_core import normalize_name
+from .brewlist_core import normalize_name
 
 COLOR_ORDER = "WUBRG"
 

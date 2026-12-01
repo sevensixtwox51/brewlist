@@ -5,17 +5,16 @@ interpreter for many seconds. Run inside the web server, that starves every othe
 health check, which then shows "Server not responding". Run here, the server stays responsive.
 
 Progress goes to stdout, one JSON object per line: {"p": [done, total, stage]}, then {"ok": true} or {"error": "..."}.
-Usage: python3 index_worker.py [path]  (see brewlist_core.rebuild_price_index_isolated)
-       python3 index_worker.py --history <data dir>  (only refresh the price history of your printings; see price_history.py)
+Usage: python3 -m brewlist.index_worker [path]  (see brewlist_core.rebuild_price_index_isolated)
+       python3 -m brewlist.index_worker --history <data dir>  (only refresh the price history of your printings; see price_history.py)
 """
 import json
 import os
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from brewlist_core import PRICE_INDEX_PATH, rebuild_price_index  # noqa: E402
-import price_history  # noqa: E402
+from .brewlist_core import PRICE_INDEX_PATH, rebuild_price_index  # noqa: E402
+from . import price_history  # noqa: E402
 
 
 def main() -> int:

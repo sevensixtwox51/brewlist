@@ -25,9 +25,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from brewlist_core import load_store_prefs, normalize_name, token_prices_in_index
+from .brewlist_core import PROJECT_DIR, load_store_prefs, normalize_name, token_prices_in_index
 
-_DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+_DATA_DIR = os.path.join(PROJECT_DIR, "data")
 CACHE_PATH = os.path.join(_DATA_DIR, "token_cache.json")
 _API = "https://api.scryfall.com/cards/collection"
 _BATCH = 75                      # Scryfall's limit per request

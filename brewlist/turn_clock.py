@@ -43,13 +43,12 @@ import re
 import urllib.error
 import urllib.request
 
-from brewlist_core import CardEntry, categorize, gameplay_data_in_index, normalize_name
-from deck_builder import _card_tag_index, _color_pips, real_tutor_labels
-from brewlist_core import budget_alt_data_in_index
-from mana_sim import SEED, Table, _classify, _opening_hand  # noqa: F401 -- _opening_hand re-exported for tests
+from .brewlist_core import PROJECT_DIR, CardEntry, categorize, gameplay_data_in_index, normalize_name
+from .deck_builder import _card_tag_index, _color_pips, real_tutor_labels
+from .brewlist_core import budget_alt_data_in_index
+from .mana_sim import SEED, Table, _classify, _opening_hand  # noqa: F401 -- _opening_hand re-exported for tests
 
-_CORE_DIR = os.path.dirname(os.path.abspath(__file__))
-CARD_STATS_PATH = os.path.join(_CORE_DIR, "data", "card_stats.json")
+CARD_STATS_PATH = os.path.join(PROJECT_DIR, "data", "card_stats.json")
 
 GAMES_DEFAULT = 2000
 MAX_TURN = 12
