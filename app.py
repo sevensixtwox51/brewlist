@@ -6328,7 +6328,7 @@ def collection_health_data():
         insights = get_insights(COLLECTION_PATH, os.path.getmtime(COLLECTION_PATH), load_collection, owned_collection_gameplay_view)
     except ValueError as e:
         return jsonify(error=str(e))
-    scores, old_names = _load_cache()
+    scores, old_names = _display_scores()
     with _SCORES_LOCK:
         job = dict(_SCORES_JOB)
     gameplay = gameplay_data_in_index()
@@ -6670,6 +6670,20 @@ def _save_cache(scores: dict, names: set) -> None:
     os.replace(tmp, COMMANDER_SCORES_PATH)
 
 
+# While a rating run is going, the pages keep showing the ratings as they were when it started and swap to the new set only when the
+# whole run is done. The job saves its progress every few commanders (so an interrupted run can resume), and showing those saves
+# live made scores change under your eyes and mixed old and new values.
+_SCORES_SNAPSHOT: dict | None = None
+
+
+def _display_scores() -> tuple[dict, set | None]:
+    """(scores, owned names) for the pages: the saved ratings, or the ones from before the running job started."""
+    scores, names = _load_cache()
+    with _SCORES_LOCK:
+        snap = _SCORES_SNAPSHOT if _SCORES_JOB["running"] else None
+    return (snap, names) if snap is not None else (scores, names)
+
+
 def _eligible_commander_rows(owned_view: list[dict]) -> list[dict]:
     return [
         r for r in owned_view
@@ -6748,12 +6762,15 @@ def A_edhrec_synergy(commander_name: str) -> dict:
 
 
 def _commander_scores_worker() -> None:
+    global _SCORES_SNAPSHOT
     try:
         owned = load_collection(COLLECTION_PATH)
         gameplay = gameplay_data_in_index()
         owned_view = owned_collection_gameplay_view(owned, gameplay)
         rows = _eligible_commander_rows(owned_view)
         scores, old_names = _load_cache()
+        with _SCORES_LOCK:
+            _SCORES_SNAPSHOT = dict(scores)  # what the pages keep showing until this run is finished
         todo, names = _pending_commanders(rows, owned_view, gameplay, scores, old_names)
         try:  # most-played commanders first, so the useful scores arrive early
             pop = bulk_commander_popularity([r["name"] for r in todo])
@@ -6788,6 +6805,7 @@ def _commander_scores_worker() -> None:
     finally:
         with _SCORES_LOCK:
             _SCORES_JOB.update(running=False, current=None)
+            _SCORES_SNAPSHOT = None
 
 
 # --------------------------------------------------------------------------
@@ -6871,7 +6889,7 @@ def builder_commander_scores():
     should be re-rated. Nothing here starts any work."""
     with _SCORES_LOCK:
         job = dict(_SCORES_JOB)
-    scores, old_names = _load_cache()
+    scores, old_names = _display_scores()
     pending = 0
     if not job["running"] and os.path.isfile(COLLECTION_PATH):
         try:
