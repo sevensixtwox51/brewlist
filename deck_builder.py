@@ -753,15 +753,15 @@ def deck_pitch_draft(
 
     # Speed signals the Rule 0 guides ask for: how many tutors and how much fast mana.
     game_changers = game_changers_in_index()
+    gp_all = gameplay_data_in_index()
     tutors = fast_mana = 0
     for e in spells:
         nm = normalize_name(e.name)
         tag_labels_here = {labels.get(t, t) for t in tags_by_name.get(nm, ())}
-        if is_speed_tutor(tag_labels_here, e.name):
+        if is_speed_tutor(tag_labels_here, e.name, (gp_all.get(nm) or {}).get("oracle_text")):
             tutors += e.quantity
         if is_fast_mana_spell(tag_labels_here, e.cmc, e.type_line):
             fast_mana += e.quantity
-    gp_all = gameplay_data_in_index()
     for e in entries:  # fast-mana lands (Ancient Tomb, Mishra's Workshop...) are on the Game Changers list, but not every Game Changer land is one
         if e.section != "commander" and categorize(e.type_line) in ("Lands", "Basic Lands") and normalize_name(e.name) in game_changers:
             if is_fast_mana_land((gp_all.get(normalize_name(e.name)) or {}).get("oracle_text")):
@@ -1757,8 +1757,18 @@ _SPEED_TUTOR_LABELS = {"tutor-to-hand", "tutor-card", "tutor-creature", "tutor-a
 _FAST_MANA_TAGS = {"mana rock", "utility mana rock", "ritual", "mana rock with set's mechanic"}
 
 
-def is_speed_tutor(tag_labels, name: str | None = None) -> bool:
-    return bool(real_tutor_labels(tag_labels, _SPEED_TUTOR_LABELS, name))
+_PARTNER_WITH_RE = re.compile(r"Partner with [^\n]*\(When this creature enters, target player may put", re.I)
+
+
+def is_speed_tutor(tag_labels, name: str | None = None, oracle_text: str | None = None) -> bool:
+    """A real tutor for the bracket / Rule 0 count. Scryfall tags "Partner with X" creatures (Alphinaud Leveilleur, Regna, Zndrsplt...)
+    as tutors because they can fetch their partner when they enter; that is one fixed companion, not a tutor, so a "Partner with"
+    card whose text never says "search" does not count."""
+    found = real_tutor_labels(tag_labels, _SPEED_TUTOR_LABELS, name)
+    text = oracle_text or ""
+    if found and _PARTNER_WITH_RE.search(text) and "search" not in text.lower():
+        return False  # the only fetch is the partner's reminder text (no "search your library" anywhere)
+    return bool(found)
 
 
 def is_fast_mana_spell(tag_labels, cmc, type_line: str) -> bool:

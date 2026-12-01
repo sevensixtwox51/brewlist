@@ -482,7 +482,7 @@ def build_insights(owned: dict, owned_rows: list[dict]) -> dict:
         if is_gc:
             kinds.append("gc")
         lab = {labels.get(t, t) for a in al for t in tags_by_name.get(a, ())}
-        if not is_land and is_speed_tutor(lab, r["name"]):
+        if not is_land and is_speed_tutor(lab, r["name"], r.get("oracle_text")):
             kinds.append("tutor")
         if (is_land and is_gc and is_fast_mana_land(r.get("oracle_text"))) or (not is_land and is_fast_mana_spell(lab, r.get("cmc"), r.get("type_line"))):
             kinds.append("fast")
