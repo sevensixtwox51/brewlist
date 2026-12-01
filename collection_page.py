@@ -305,12 +305,8 @@ table.br-list { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
 .hl-fc .pr { font-size: 0.74rem; color: var(--owned); font-variant-numeric: tabular-nums; }
 .hl-fc .any { font-size: 0.66rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; }
 .hl-cell { cursor: pointer; }
-.hl-cell.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
 .hl-cell:hover { border-color: var(--accent); }
-.hl-ideas { margin: 12px 0 4px; padding: 14px 16px; border: 1px solid var(--accent); border-radius: 10px; background: var(--bg); }
-.hl-ideas .hd { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
-.hl-ideas .hd b { font-family: var(--serif); font-size: 1.15rem; color: var(--accent); font-weight: 600; }
-.hl-ideas .hd a { margin-left: auto; font-size: 0.82rem; }
+.hl-ideas { padding: 16px 18px 20px; }
 .hl-fc .rk { font-size: 0.7rem; color: var(--text-dim); }
 .hl-fc .rd { font-size: 0.74rem; color: var(--text-dim); line-height: 1.3; margin-top: 3px; }
 .hl-fc .rd.good { color: var(--owned); }
@@ -378,6 +374,16 @@ COLLECTION_BODY = """
         <button type="button" class="ins-modal-close" id="ins-modal-close" aria-label="Close">&times;</button>
       </div>
       <div id="ins-modal-body"></div>
+    </div>
+  </div>
+  <div class="ins-modal" id="hl-modal" role="dialog" aria-modal="true" aria-label="Popular commanders">
+    <div class="ins-modal-panel">
+      <div class="ins-modal-head">
+        <h3 id="hl-modal-title"></h3>
+        <span class="count" id="hl-modal-sub"></span>
+        <button type="button" class="ins-modal-close" id="hl-modal-close" aria-label="Close">&times;</button>
+      </div>
+      <div id="hl-modal-body"></div>
     </div>
   </div>
 """
@@ -1167,7 +1173,7 @@ function fixesHtml(fixes, fp) {
 
 // Popular commanders for one color combination (click a cell of the grid): who people play, and how much of each one's deck your
 // collection could fill, worked out one commander at a time with the same rating the builder uses.
-let hlIdeasCi = null, hlThr = { pct: 75, core: 25 };
+let hlThr = { pct: 75, core: 25 };
 const hlReady = {};   // commander name -> rating (from your saved ratings, or /research/buildable)
 let hlIdeasSeq = 0;
 function hlReadyHtml(sc) {
@@ -1177,28 +1183,32 @@ function hlReadyHtml(sc) {
   const viable = sc.pct >= hlThr.pct && share >= hlThr.core;
   return ['You could fill ' + sc.pct + '% of its deck' + (sc.core_total ? ' · ' + sc.core_owned + ' of ' + sc.core_total + ' signature cards' : '') + (viable ? ' — viable' : ''), viable ? 'good' : (sc.pct >= 60 ? 'near' : '')];
 }
+const hlModal = document.getElementById('hl-modal');
+function hlCloseIdeas() { hlIdeasSeq++; hlModal.classList.remove('show'); document.body.style.overflow = ''; }
+document.getElementById('hl-modal-close').addEventListener('click', hlCloseIdeas);
+hlModal.addEventListener('click', (e) => { if (e.target === hlModal) hlCloseIdeas(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && hlModal.classList.contains('show')) hlCloseIdeas(); });
 function hlOpenIdeas(ci) {
-  const box = document.getElementById('hl-ideas'); if (!box) return;
-  document.querySelectorAll('.hl-cell').forEach((el) => el.classList.toggle('sel', el.dataset.ci === ci && hlIdeasCi !== ci));
-  if (hlIdeasCi === ci) { hlIdeasCi = null; hlIdeasSeq++; box.innerHTML = ''; return; }   // click again to close
-  hlIdeasCi = ci; const mine = ++hlIdeasSeq;
-  box.innerHTML = '<div class="hl-ideas"><div class="ph-note" style="margin:0;">Finding popular commanders…</div></div>';
+  const mine = ++hlIdeasSeq, body = document.getElementById('hl-modal-body');
+  const label = ci ? ci.split('').map((c) => ({ W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' }[c])).join('-') : 'Colorless';
+  document.getElementById('hl-modal-title').textContent = 'Popular ' + label + ' commanders';
+  document.getElementById('hl-modal-sub').textContent = 'Most played first. Click one to research it.';
+  body.innerHTML = '<div class="hl-ideas"><div class="ph-note" style="margin:0;">Finding popular commanders…</div><div class="load-bar ind"><i></i></div></div>';
+  hlModal.classList.add('show'); document.body.style.overflow = 'hidden';
   fetch('/collection/commander-ideas?ci=' + encodeURIComponent(ci)).then((r) => r.json()).then((d) => {
     if (mine !== hlIdeasSeq) return;
-    const label = ci ? ci.split('').map((c) => ({ W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' }[c])).join('-') : 'Colorless';
-    if (!d.commanders.length) { box.innerHTML = '<div class="hl-ideas"><div class="hd"><b>' + esc(label) + '</b></div><div class="ph-note" style="margin:0;">No commanders with EDHREC play data in these colors.</div></div>'; return; }
+    if (!d.commanders.length) { body.innerHTML = '<div class="ins-empty">No commanders with EDHREC play data in these colors.</div>'; return; }
     d.commanders.forEach((c) => { if (c.score && !hlReady[c.name]) hlReady[c.name] = c.score; });
     const tile = (c) => '<a class="hl-fc" target="_blank" rel="noopener noreferrer" href="/research?commander=' + encodeURIComponent(c.name) + '" title="Open this commander in Commander research">'
       + (c.id ? '<img loading="lazy" alt="' + esc(c.name) + '" src="' + smallImg(c.id) + '">' : '')
       + '<div class="nm">' + esc(c.name.split(' // ')[0]) + '</div><div class="rk">#' + fmt(c.rank) + ' as a commander</div>'
       + (c.owned ? '<span class="own">you own it</span>' : '') + '<div class="rd" data-name="' + esc(c.name) + '"></div></a>';
-    box.innerHTML = '<div class="hl-ideas"><div class="hd"><b>Popular ' + esc(label) + ' commanders</b><span class="ph-note" style="margin:0;">Most played first. Click one to research it.</span></div>'
-      + '<div class="hl-fixcards" style="margin-top:10px;">' + d.commanders.map(tile).join('') + '</div></div>';
-    const paint = (c) => { const el = box.querySelector('.rd[data-name="' + CSS.escape(c.name) + '"]'); if (!el) return; const [t, cls] = hlReadyHtml(hlReady[c.name]); el.textContent = t; el.className = 'rd ' + cls; };
+    body.innerHTML = '<div class="hl-ideas"><div class="hl-fixcards">' + d.commanders.map(tile).join('') + '</div></div>';
+    const paint = (c) => { const el = body.querySelector('.rd[data-name="' + CSS.escape(c.name) + '"]'); if (!el) return; const [t, cls] = hlReadyHtml(hlReady[c.name]); el.textContent = t; el.className = 'rd ' + cls; };
     d.commanders.forEach(paint);
     (async () => {
       for (const c of d.commanders) {
-        if (hlReady[c.name] || mine !== hlIdeasSeq) { continue; }
+        if (hlReady[c.name] || mine !== hlIdeasSeq) continue;
         try {
           const r = await (await fetch('/research/buildable?name=' + encodeURIComponent(c.name))).json();
           hlReady[c.name] = r.score && r.score.pct !== undefined ? r.score : { status: 'no-data' };
@@ -1206,7 +1216,7 @@ function hlOpenIdeas(ci) {
         if (mine === hlIdeasSeq) paint(c);
       }
     })();
-  }).catch(() => { if (mine === hlIdeasSeq) box.innerHTML = ''; });
+  }).catch(() => { if (mine === hlIdeasSeq) body.innerHTML = '<div class="ins-empty">Could not reach the server.</div>'; });
 }
 
 function healthHtml(r) {
@@ -1237,10 +1247,10 @@ function healthHtml(r) {
     if (!c.viable && c.closest) lines.push('Closest: <b>' + esc(c.closest.name) + '</b>, ' + c.closest.pct + '% filled, ' + c.closest.core_owned + ' of ' + c.closest.core_total + ' signature cards owned.');
     lines.push('Click for the most popular commanders in these colors.');
     const top = c.viable ? c.top : (c.closest ? [{ name: c.closest.name, id: c.closest.id }] : []);
-    return '<div class="hl-cell ' + cls + (hlIdeasCi === c.ci ? ' sel' : '') + '" data-ci="' + c.ci + '"' + tipAttr(tipHtml(c.label + (c.ci ? ' (' + c.ci + ')' : ''), lines, top, '', c.viable ? 'Best' : false)) + '><span class="pips">' + hlPips(c.ci) + '</span><b>' + (c.owned ? c.viable : '\u2013') + '</b><span class="nm">' + esc(c.label) + '</span></div>';
+    return '<div class="hl-cell ' + cls + '" data-ci="' + c.ci + '"' + tipAttr(tipHtml(c.label + (c.ci ? ' (' + c.ci + ')' : ''), lines, top, '', c.viable ? 'Best' : false)) + '><span class="pips">' + hlPips(c.ci) + '</span><b>' + (c.owned ? c.viable : '\u2013') + '</b><span class="nm">' + esc(c.label) + '</span></div>';
   };
   const grid = bySize.map((cs, i) => '<div class="hl-group"><span class="lbl">' + sizeName[i] + '</span><div class="hl-cells">' + cs.map(cell).join('') + '</div></div>').join('')
-    + '<div class="hl-key"><span><i class="v"></i>Has a viable commander</span><span><i class="o"></i>You own commanders here, none viable yet</span><span><i class="n"></i>No commander owned</span><span>Click a combination for popular commanders to look at</span></div><div id="hl-ideas"></div>';
+    + '<div class="hl-key"><span><i class="v"></i>Has a viable commander</span><span><i class="o"></i>You own commanders here, none viable yet</span><span><i class="n"></i>No commander owned</span><span>Click a combination for popular commanders to look at</span></div>';
 
   const arch = h.archetypes.slice(0, 18).map((a) => '<span class="ins-chip">' + esc(a.name) + ' <b>' + a.count + '</b></span>').join('')
     + (h.archetypes.length > 18 ? '<span class="ins-chip" style="color:var(--text-dim);">+' + (h.archetypes.length - 18) + ' more</span>' : '');
@@ -1269,7 +1279,6 @@ function loadHealth() {
     if (b) b.addEventListener('click', () => { b.disabled = true; fetch('/builder/commander-scores/start', { method: 'POST' }).then(() => setTimeout(loadHealth, 500)); });
     if (r.health && r.health.thresholds) hlThr = r.health.thresholds;
     document.querySelectorAll('.hl-cell').forEach((el) => el.addEventListener('click', () => hlOpenIdeas(el.dataset.ci)));
-    if (hlIdeasCi !== null) { const keep = hlIdeasCi; hlIdeasCi = null; hlOpenIdeas(keep); }   // a re-render (a running job) keeps the panel open
     const pg = document.getElementById('hl-pack-go');
     if (pg) pg.addEventListener('click', () => { pg.disabled = true; fetch('/collection/packing/start', { method: 'POST' }).then(() => setTimeout(loadHealth, 500)); });
     if (r.running || (r.packing && r.packing.running)) healthTimer = setTimeout(loadHealth, 2500);
