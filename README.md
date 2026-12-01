@@ -142,7 +142,7 @@ tile). A saved brew can be run through the same report a compared deck gets.
   build should handle, and ones that tend to give it trouble; click one to
   research it). These are rules of thumb from the deck's own cards, not a
   simulation, and it all works offline. Cards you already own are marked with
-  a check, and the rest show the cheapest price
+  a check, and the rest show the price of the printing shown
 
 ![Matchups: what a Teysa Karlov build is weak to, with the cards that punish it and the ones to answer them (shown on the Commander research page, where the same panel runs on a typical list)](screenshots/matchups.png)
 
@@ -229,7 +229,7 @@ card database and Scryfall's Oracle Tags.
   combination with no viable commander and the closest one you own, and a
   **Cheap fixes for thin spots** block shows popular cards (EDHREC rank 10,000 or
   better) under $3 that you don't own for each thin ramp, card draw or
-  interaction spot, with their cheapest listing from the stores picked on the
+  interaction spot, with that printing's cheapest listing from the stores picked on the
   Decks page. If your
   commanders have not been rated yet, or your collection has changed since, the
   card offers to rate them. The score itself treats each commander on its own;
@@ -238,9 +238,18 @@ card database and Scryfall's Oracle Tags.
   builds each from the cards the earlier decks left, and counts how many still
   fill 75% of their EDHREC deck. It is a floor (a different mix might fit a
   deck or two more) and is kept apart from the score
+
+![Collection health: the score and its four parts, decks you could build at once, the 32 color combinations, plans and cheap fixes](screenshots/collection-health.png)
+
+![Clicking a color combination: the most played commanders in those colors and how much of each deck your collection could fill](screenshots/collection-commander-ideas.png)
+
 - **Bracket staples:** how many Game Changers, tutors and fast mana you own,
-  using the same tutor and fast-mana definitions as Analyze's Rule 0 line.
-  Click one to see what you own, or the most popular ones you don't
+  using the same tutor and fast-mana definitions as Analyze's Rule 0 line (a
+  "Partner with" creature that can only fetch its partner is not counted as a
+  tutor). Click one to see what you own, or the most popular ones you don't
+
+![Bracket staples: Game Changers, tutors and fast mana you own](screenshots/collection-staples.png)
+
 - **Roles by color:** a grid of ramp, card draw, spot removal, board wipes,
   counterspells, tutors, land search (landcycling, Cultivate and the like, kept
   out of Tutors), recursion, sacrifice outlets, token makers and lifegain
@@ -249,7 +258,7 @@ card database and Scryfall's Oracle Tags.
   lowest color for that job) to green (your highest), and a toggle switches the
   shading to the share you own instead of the count
 
-![Collection insights: snapshot, colors and the role-by-color grid](screenshots/collection-insights.png)
+![Collection insights: snapshot, value over time, colors and the role-by-color grid](screenshots/collection-insights.png)
 
 - **Hover for a quick look, click for the cards:** hovering a number shows its
   count, the most-played cards and their art; clicking a role cell, a theme, a color, a card
@@ -261,11 +270,12 @@ card database and Scryfall's Oracle Tags.
 
 - **Popular cards to add:** the same card view has a **Popular to add** tab with
   the most popular Commander-legal cards like these that you don't own (by EDHREC
-  rank), each with its cheapest nonfoil price and a link to that listing, so a thin
+  rank), each with the cheapest nonfoil price of the printing shown (its set code is
+  on the price) and a link to that listing, so a thin
   spot comes with suggestions for filling it (a cell with none owned opens on
   that tab)
 
-![Popular to add: the most popular white tutors you don't own, with prices](screenshots/collection-popular.png)
+![Popular to add: the most popular green ramp you don't own, with prices](screenshots/collection-popular.png)
 
 - **Price history:** the Insights tab has a **Value over time** chart: what the
   cards you own today were worth on each of the last 90 days (TCGplayer market
@@ -332,7 +342,7 @@ EDHREC, with the same past 2 years / month / week choice the builder has):
   first.
 - **What you own of the typical build:** for the deck type you pick, the cards
   most often included (a consensus of what people play, not one real decklist),
-  how many you own, the cheapest price of each one you're missing and the total
+  how many you own, the price of each one you're missing (for the printing shown) and the total
   to complete it, whether you own the commander, and the same "buildable from
   your collection" percentage the builder shows on commander tiles.
 - **What that build is weak to:** the Matchups analysis from Analyze, run on
