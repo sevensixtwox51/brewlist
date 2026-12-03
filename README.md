@@ -303,8 +303,8 @@ card database and Scryfall's Oracle Tags.
   color to allow it, again to require it, with an exact-colors toggle like the
   builder's), sets, price of a copy (judged by the priciest copy you own of a
   card), foils, whether it can be a commander (the builder's own rule), and the roles and themes above. Cards start sorted by priciest copy; you can also sort by name,
-  date added (newest first, from your export's Added dates; a card counts from
-  the latest day you added a copy, and the date shows on each card), total
+  date added (newest first, from your export's Added times; a card counts from
+  the last time you added a copy, and shows that printing and its date), total
   value, mana value, popularity or copies. The totals follow the
   filters: unique cards, copies, total value, average per card and the
   priciest copy. It shows pictures or a compact list, with hover to enlarge and

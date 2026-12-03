@@ -572,6 +572,8 @@ class OwnedPrinting:
     # One entry per export row of this printing: (copies, price paid per copy or None, date added "YYYY-MM-DD" or None).
     # ManaBox records these when you add a card; the price is whatever it shows as the purchase price (often the market price that day).
     lots: list = field(default_factory=list)
+    # The full timestamp of the last time you added a copy of this printing ("" when the export has none). Same-day adds stay in order.
+    added_at: str = ""
 
 
 @dataclass
@@ -628,13 +630,16 @@ def load_collection(source) -> dict[str, OwnedCard]:
                 paid = 0.0
             if (row.get("Purchase price currency") or "USD").strip().upper() != "USD":
                 paid = 0.0  # never mix another currency into dollar figures
-            added = (row.get("Added") or "").strip()[:10]
-            lot = (qty, round(paid, 2) if paid > 0 else None, added if re.fullmatch(r"\d{4}-\d{2}-\d{2}", added) else None)
+            stamp = (row.get("Added") or "").strip()
+            added = stamp[:10] if re.fullmatch(r"\d{4}-\d{2}-\d{2}", stamp[:10]) else None
+            lot = (qty, round(paid, 2) if paid > 0 else None, added)
             if scryfall_id:
                 for p in card.printings:
                     if p.scryfall_id == scryfall_id and p.foil == is_foil and p.etched == is_etched:
                         p.quantity += qty
                         p.lots.append(lot)
+                        if added:
+                            p.added_at = max(p.added_at, stamp)
                         break
                 else:
                     card.printings.append(OwnedPrinting(
@@ -642,6 +647,7 @@ def load_collection(source) -> dict[str, OwnedCard]:
                         set_code=(row.get("Set code") or "").strip(),
                         collector_number=(row.get("Collector number") or "").strip(),
                         lots=[lot],
+                        added_at=stamp if added else "",
                     ))
 
     if isinstance(source, (str, os.PathLike)):
