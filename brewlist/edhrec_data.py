@@ -413,7 +413,7 @@ def _slugify(name: str) -> str:
 _SYNERGY_CACHE_MAX_AGE = 90 * 24 * 3600  # commander synergy data drifts slowly -- 90 days is plenty
 
 
-def commander_synergy_cards(commander_name: str, need_total: bool = False) -> dict[str, dict]:
+def commander_synergy_cards(commander_name: str) -> dict[str, dict]:
     """Real, per-commander card synergy data straight from that commander's
     own EDHREC page -- {normalized_card_name: {"name", "synergy" (float,
     roughly -1..1, how over/under-represented this card is in decks with
@@ -450,10 +450,7 @@ def commander_synergy_cards(commander_name: str, need_total: bool = False) -> di
     # An entry written before themes were stored ("themes" missing) is
     # treated as stale so commander_profile() can get them -- one extra page
     # fetch per commander, once.
-    # need_total: an entry saved before the commander's deck total was kept is
-    # refetched when a caller is about to show deck types as shares of it.
-    if (cached and "themes" in cached and (not need_total or "num_decks" in cached)
-            and now - cached.get("fetched_at", 0) < _SYNERGY_CACHE_MAX_AGE):
+    if cached and "themes" in cached and now - cached.get("fetched_at", 0) < _SYNERGY_CACHE_MAX_AGE:
         return cached.get("cards") or {}
 
     # Reuse a real slug from the cached rankings when this commander is in
@@ -469,7 +466,6 @@ def commander_synergy_cards(commander_name: str, need_total: bool = False) -> di
     cards: dict[str, dict] = {}
     themes: list[dict] = []
     avg_planeswalkers = None
-    num_decks = None
     found = False
     for slug in candidates:
         page_data = _fetch_page_data(f"commanders/{slug}")
@@ -490,7 +486,6 @@ def commander_synergy_cards(commander_name: str, need_total: bool = False) -> di
         ]
         pw = page_data.get("planeswalker")
         avg_planeswalkers = pw if isinstance(pw, (int, float)) else None
-        num_decks = (page_data["container"]["json_dict"].get("card") or {}).get("num_decks")
         for cl in cardlists:
             for c in cl.get("cardviews") or []:
                 card_name = c.get("name") or ""
@@ -504,36 +499,36 @@ def commander_synergy_cards(commander_name: str, need_total: bool = False) -> di
         break  # first slug that actually resolves to a real page wins
 
     if found:
-        _store_cache_entry("synergy", nm, {"fetched_at": now, "cards": cards, "themes": themes, "avg_planeswalkers": avg_planeswalkers,
-                                              "num_decks": num_decks})
+        _store_cache_entry("synergy", nm, {"fetched_at": now, "cards": cards, "themes": themes, "avg_planeswalkers": avg_planeswalkers})
         return cards
     # Fetch failed (offline, rate-limited): keep serving an older cached
     # copy rather than dropping to nothing.
     return (cached or {}).get("cards") or cards
 
 
-def commander_profile(commander_name: str, need_total: bool = False) -> dict:
+def commander_profile(commander_name: str) -> dict:
     """What EDHREC says this commander is played as: {"themes": [{"slug",
     "value", "count"}, ...] most-played first, "avg_planeswalkers": float or
-    None, "num_decks": how many decks EDHREC has for the commander (None if not
-    known)}. Shares commander_synergy_cards's cache (and fetch). Empty values
+    None}. Shares commander_synergy_cards's cache (and fetch). Empty values
     when EDHREC has nothing for the commander."""
-    commander_synergy_cards(commander_name, need_total)
+    commander_synergy_cards(commander_name)
     entry = _load_cache().get("synergy", {}).get(commander_name.strip().lower()) or {}
-    return {"themes": entry.get("themes") or [], "avg_planeswalkers": entry.get("avg_planeswalkers"),
-            "num_decks": entry.get("num_decks")}
+    return {"themes": entry.get("themes") or [], "avg_planeswalkers": entry.get("avg_planeswalkers")}
 
 
-def theme_share(count: int | None, total: int | None) -> dict:
-    """How a deck type's popularity is shown: {"share": percent of ALL the commander's decks (None if the total isn't
-    known), "share_label": "10%" / "<1%" / the plain deck count, "share_title": "3,441 of 33,264 decks"}. Most decks
-    carry no tag and a deck can carry several, so the shares don't add up to 100."""
-    count = count or 0
-    if not total:
-        return {"share": None, "share_label": f"{count:,} decks", "share_title": f"{count:,} decks"}
-    share = 100 * count / total
-    return {"share": round(share, 1), "share_label": "<1%" if share < 1 else f"{round(share)}%",
-            "share_title": f"{count:,} of {total:,} decks"}
+def theme_shares(themes: list[dict]) -> list[dict]:
+    """How popular each of a commander's deck types is, as a share of all its TAGS (not of all its decks): most decks
+    carry no tag, so a share of decks reads tiny and says little about which way people build it. One entry per theme,
+    in order: {"share": percent, "share_label": "33%" / "<1%", "share_title": "3,441 decks tagged this way (10,319 tags
+    on this commander in all)"}. `themes` must be the whole list, or the shares are of the wrong total."""
+    total = sum(t.get("count") or 0 for t in themes)
+    out = []
+    for t in themes:
+        count = t.get("count") or 0
+        share = 100 * count / total if total else 0
+        out.append({"share": round(share, 1), "share_label": "<1%" if share < 1 else f"{round(share)}%",
+                    "share_title": f"{count:,} decks tagged this way ({total:,} tags on this commander in all)"})
+    return out
 
 
 def _feed_healthy() -> bool:
