@@ -341,7 +341,7 @@ COLLECTION_BODY = """
         <label class="br-check" title="Only cards that can lead a Commander deck: legendary creatures, legendary Vehicles and cards that say they can be your commander"><input type="checkbox" id="br-cmdr"> Can be a commander</label>
         <label class="br-check"><input type="checkbox" id="br-foil"> Has a foil</label>
         <select id="br-sort" title="How to order the cards">
-          <option value="name">Sort: name</option><option value="each" selected>Sort: priciest copy</option><option value="value">Sort: total value</option>
+          <option value="name">Sort: name</option><option value="added">Sort: date added</option><option value="each" selected>Sort: priciest copy</option><option value="value">Sort: total value</option>
           <option value="gain">Sort: gain vs. what you paid</option><option value="cmc">Sort: mana value</option><option value="rank">Sort: popularity</option><option value="qty">Sort: copies owned</option>
         </select>
         <button type="button" class="btn ghost small" id="br-dir" title="Reverse the order">&#8595;</button>
@@ -790,7 +790,7 @@ function brFiltered() {
   });
   // Ascending is the natural order of what is sorted; cards with nothing to sort on (no price, unranked) always go last.
   const dir = BR.desc ? -1 : 1, key = BR.sort;
-  const val = { name: (c) => c.name.toLowerCase(), each: (c) => c.top, value: (c) => c.value, cmc: (c) => c.cmc, rank: (c) => c.rank, qty: (c) => c.qty, chg7: (c) => c.chg7, chg30: (c) => c.chg30, gain: (c) => c.gain }[key];
+  const val = { name: (c) => c.name.toLowerCase(), each: (c) => c.top, value: (c) => c.value, cmc: (c) => c.cmc, rank: (c) => c.rank, qty: (c) => c.qty, added: (c) => c.added, chg7: (c) => c.chg7, chg30: (c) => c.chg30, gain: (c) => c.gain }[key];
   rows.sort((a, b) => {
     const x = val(a), y = val(b);
     if (x == null && y == null) return a.name.localeCompare(b.name);
@@ -822,11 +822,13 @@ function brRender() {
   const shownRows = rows.slice(0, BR.shown);
   const chgSort = BR.sort === 'chg7' || BR.sort === 'chg30' || BR.sort === 'gain';
   const chgWhen = { chg7: '7 days', chg30: '30 days', gain: 'Vs. paid' }[BR.sort];
+  const byAdded = BR.sort === 'added';
+  const addedTxt = (c) => c.added ? new Date(c.added + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
   let html;
   if (!rows.length) html = '<div class="ins-empty">No cards match these filters.</div>';
   else if (BR.view === 'list') {
-    html = '<table class="br-list"><thead><tr><th>Card</th><th>Type</th><th>Sets</th><th class="num" title="EDHREC popularity rank (lower is more popular)">Popularity</th><th class="num">Copies</th><th class="num">Each copy</th><th class="num">Value</th>' + (chgSort ? '<th class="num">' + chgWhen + '</th>' : '') + '</tr></thead><tbody>'
-      + shownRows.map((c, i) => '<tr class="ins-card" data-i="' + i + '" data-id="' + esc(c.id || '') + '"><td>' + esc(c.name) + (c.foil ? ' ✦' : '') + '</td><td class="ty">' + esc(c.type_line || '') + '</td><td>' + esc(c.sets.join(', ')) + '</td><td class="num">' + (c.rank ? '#' + fmt(c.rank) : '—') + '</td><td class="num">' + c.qty + '</td><td class="num">' + eachTxt(c) + '</td><td class="num">' + (c.value != null ? money(c.value) : '—') + '</td>' + (chgSort ? '<td class="num">' + chgHtml(c[BR.sort]) + '</td>' : '') + '</tr>').join('')
+    html = '<table class="br-list"><thead><tr><th>Card</th><th>Type</th><th>Sets</th><th class="num" title="EDHREC popularity rank (lower is more popular)">Popularity</th><th class="num">Copies</th><th class="num">Each copy</th><th class="num">Value</th>' + (chgSort ? '<th class="num">' + chgWhen + '</th>' : '') + (byAdded ? '<th class="num" title="The latest day you added a copy">Added</th>' : '') + '</tr></thead><tbody>'
+      + shownRows.map((c, i) => '<tr class="ins-card" data-i="' + i + '" data-id="' + esc(c.id || '') + '"><td>' + esc(c.name) + (c.foil ? ' ✦' : '') + '</td><td class="ty">' + esc(c.type_line || '') + '</td><td>' + esc(c.sets.join(', ')) + '</td><td class="num">' + (c.rank ? '#' + fmt(c.rank) : '—') + '</td><td class="num">' + c.qty + '</td><td class="num">' + eachTxt(c) + '</td><td class="num">' + (c.value != null ? money(c.value) : '—') + '</td>' + (chgSort ? '<td class="num">' + chgHtml(c[BR.sort]) + '</td>' : '') + (byAdded ? '<td class="num">' + addedTxt(c) + '</td>' : '') + '</tr>').join('')
       + '</tbody></table>';
   } else {
     html = '<div class="ins-cards" style="padding:0;">' + shownRows.map((c, i) => {
@@ -834,7 +836,7 @@ function brRender() {
       const worthTxt = c.value != null ? '<span class="worth">' + money(c.value) + (c.qty > 1 ? ' <small>(' + eachTxt(c) + (c.top === c.low ? ' each' : '') + ')</small>' : '') + '</span>' : '<span class="worth"><small>no price</small></span>';
       const chgLine = chgSort ? '<span class="worth">' + chgHtml(c[BR.sort]) + ' <small>' + (BR.sort === 'gain' ? 'vs. paid' : (BR.sort === 'chg7' ? 'in 7 days' : 'in 30 days')) + '</small></span>' : '';
       return '<div class="ins-card" data-i="' + i + '" data-id="' + esc(c.id || '') + '"><div class="pic' + (shownIsFoil(c) ? ' foil' : '') + '">' + img + flipBtn({ scryfall_id: c.id, layout: c.layout }) + (c.qty > 1 ? '<span class="qty">×' + c.qty + '</span>' : '') + (c.rank ? '<span class="rank" title="EDHREC popularity rank (lower is more popular)">#' + fmt(c.rank) + '</span>' : '') + '</div>'
-        + '<div class="nm">' + esc(c.name) + (c.foil ? ' ✦' : '') + '</div><div class="ty">' + esc(c.type_line || '') + '</div>' + worthTxt + chgLine + '</div>';
+        + '<div class="nm">' + esc(c.name) + (c.foil ? ' ✦' : '') + '</div><div class="ty">' + esc(c.type_line || '') + '</div>' + worthTxt + chgLine + (byAdded ? '<span class="worth"><small>' + (c.added ? 'added ' + addedTxt(c) : 'no date on file') + '</small></span>' : '') + '</div>';
     }).join('') + '</div>';
   }
   const left = rows.length - shownRows.length;
@@ -867,6 +869,7 @@ function brInit(d) {
   d.cards.forEach((c) => {
     let gain = 0, cost = 0, copies = 0;
     (c.pr || []).forEach((x) => { if (x.p == null) return; (x.l || []).forEach((l) => { if (l[1] != null) { gain += l[0] * (x.p - l[1]); cost += l[0] * l[1]; copies += l[0]; } }); });
+    c.added = (c.pr || []).reduce((m, x) => (x.l || []).reduce((n, l) => (l[2] && (!n || l[2] > n) ? l[2] : n), m), null);  // the latest day you added a copy
     c.gain = copies ? Math.round(gain * 100) / 100 : null; c.cost = copies ? Math.round(cost * 100) / 100 : null; c.paidCopies = copies;
   });
   if (d.has_history) brEl('br-sort').insertAdjacentHTML('beforeend', '<option value="chg7">Sort: 7-day price change</option><option value="chg30">Sort: 30-day price change</option>');
@@ -906,7 +909,7 @@ brEl('br-pmin').addEventListener('input', (e) => { BR.pmin = numOrNull(e.target.
 brEl('br-pmax').addEventListener('input', (e) => { BR.pmax = numOrNull(e.target.value); brChanged(); });
 brEl('br-sort').addEventListener('change', (e) => {
   BR.sort = e.target.value;
-  BR.desc = ['each', 'value', 'qty', 'chg7', 'chg30', 'gain'].includes(BR.sort);  // money and copies read best biggest first; the rest start at the small end
+  BR.desc = ['added', 'each', 'value', 'qty', 'chg7', 'chg30', 'gain'].includes(BR.sort);  // newest, money and copies read best biggest first; the rest start at the small end
   brEl('br-dir').innerHTML = BR.desc ? '&#8595;' : '&#8593;'; brChanged();
 });
 brEl('br-dir').addEventListener('click', () => { BR.desc = !BR.desc; brEl('br-dir').innerHTML = BR.desc ? '&#8595;' : '&#8593;'; brChanged(); });
