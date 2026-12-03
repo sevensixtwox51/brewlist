@@ -339,7 +339,8 @@ shows (the list is sorted by how popular each commander is as a commander on
 EDHREC, with the same past 2 years / month / week choice the builder has):
 
 - **How people build it:** EDHREC's deck types for that commander, most played
-  first.
+  first, with the share of its decks tagged each way (the Deck Builder shows the
+  same). Many decks carry no tag, so the shares don't add up to 100%.
 - **What you own of the typical build:** for the deck type you pick, the cards
   most often included (a consensus of what people play, not one real decklist),
   how many you own, the price of each one you're missing (for the printing shown) and the total

@@ -148,13 +148,13 @@ function renderCommander(d) {
   const c = d.commander;
   const own = c.owned ? '<span class="rs-badge own">&#10003; You own this commander</span>' : '<span class="rs-badge no">You don’t own this commander</span>';
   const archs = d.archetypes.length
-    ? '<div class="rs-archs">' + d.archetypes.map((a) => '<button type="button" class="rs-arch" data-slug="' + esc(a.slug) + '">' + esc(a.value) + '<small>' + fmt(a.count) + ' decks</small></button>').join('') + '</div>'
+    ? '<div class="rs-archs">' + d.archetypes.map((a) => '<button type="button" class="rs-arch" data-slug="' + esc(a.slug) + '" title="' + esc(a.share_title) + '">' + esc(a.value) + '<small>' + esc(a.share_label) + '</small></button>').join('') + '</div>'
     : '<p class="rs-sub">' + esc(d.problem || 'EDHREC has no deck types for this commander.') + '</p>';
   detailEl.innerHTML =
     '<div class="rs-banner"><img class="big" data-full="' + esc(imgUrl(c.id, 'normal')) + '" alt="' + esc(c.name) + '" src="' + imgUrl(c.id, 'normal') + '">'
     + '<div class="info"><h1>' + esc(c.name) + '</h1>'
     + '<div class="meta">' + icons(c.color_identity) + '<span>' + esc(c.type_line || '') + '</span>' + (c.rank ? '<span>#' + fmt(c.rank) + ' commander on EDHREC (' + WINDOW_LABEL[windowEl.value] + ')</span>' : '<span>Not ranked as a commander in this period</span>') + own + '</div>'
-    + '<div class="rs-section" style="margin:6px 0 0;"><h2>How people build it</h2><p class="rs-sub">EDHREC’s deck types for this commander, most played first. Pick one.</p>' + archs + '</div></div></div>'
+    + '<div class="rs-section" style="margin:6px 0 0;"><h2>How people build it</h2><p class="rs-sub">EDHREC’s deck types for this commander, most played first, with the share of its decks tagged that way. Pick one.</p>' + archs + '</div></div></div>'
     + '<div id="rs-deck"></div>';
   detailEl.querySelectorAll('.rs-arch').forEach((b) => b.addEventListener('click', () => chooseArchetype(b.dataset.slug)));
 }

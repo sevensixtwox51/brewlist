@@ -95,7 +95,7 @@ from brewlist.deck_builder import (
 )
 from brewlist import tag_synergy
 from brewlist import price_history
-from brewlist.edhrec_data import bulk_commander_popularity, commander_data_problem, commander_profile, commander_theme_page
+from brewlist.edhrec_data import bulk_commander_popularity, commander_data_problem, commander_profile, commander_theme_page, theme_share
 from brewlist.edhrec_data import refresh_all as edhrec_refresh_all
 from brewlist.collection_insights import browse_cards, get_insights, cards_for, missing_for, progress as insights_progress
 from brewlist.collection_health import CHEAP_MAX, FIX_MAX_RANK, cheap_fixes, compute_health, pack_decks, viable_in_order
@@ -3203,9 +3203,8 @@ let deckTypeRequestId = 0;
 const deckTypeSelect = document.getElementById('deck-type-select');
 function renderDeckTypeSelect() {{
   if (brew.format !== 'commander' || !brew.commander || !deckTypeList.length) {{ deckTypeSelect.style.display = 'none'; return; }}
-  const fmt = t => (t.count || 0).toLocaleString() + ' decks';
   deckTypeSelect.innerHTML = deckTypeList.map((t, i) =>
-    '<option value="' + (i === 0 ? '' : escapeHtml(t.slug)) + '">Deck type: ' + escapeHtml(t.value) + (i === 0 ? ' (most common)' : ' (' + fmt(t) + ')') + '</option>'
+    '<option value="' + (i === 0 ? '' : escapeHtml(t.slug)) + '" title="' + escapeHtml(t.share_title) + '">Deck type: ' + escapeHtml(t.value) + ' (' + escapeHtml(t.share_label) + (i === 0 ? ', most common' : '') + ')</option>'
   ).join('');
   deckTypeSelect.value = (brew.edhrec_theme && deckTypeList.some(t => t.slug === brew.edhrec_theme)) ? brew.edhrec_theme : '';
   deckTypeSelect.style.display = '';
@@ -4255,7 +4254,6 @@ function openWizard() {{
       const types = data.deck_types || [];
       if (types.length < 2) {{ wizardLoadPools(requestId); return; }}
       wizard.deckTypes = types;
-      wizard.deckTotal = data.total_decks || (types[0] && types[0].count) || 0;
       wizard.pickedType = (brew.edhrec_theme && types.some(t => t.slug === brew.edhrec_theme)) ? brew.edhrec_theme : types[0].slug;
       renderDeckTypeChoice();
     }})
@@ -4267,7 +4265,6 @@ function renderDeckTypeChoice() {{
   document.getElementById('wizard-title').textContent = 'Suggest cards — choose a deck type';
   document.getElementById('wizard-steps').innerHTML = '';
   const num = v => (v == null ? '?' : Math.round(v));
-  const total = wizard.deckTotal || 0;
   const tilts = [-9, -5, -1.5, 1.5, 5, 9];
   const html = '<div class="hint wz-tip">EDHREC lists the ways players build <b>' + escapeHtml(brew.commander.name) + '</b>, and each has its own card synergies. '
     + 'Picking one keeps the suggestions to a single plan instead of mixing them. You can change it later from the Deck type menu.</div>'
@@ -4276,12 +4273,12 @@ function renderDeckTypeChoice() {{
       const ownedCount = names.filter(n => collectionIndex[normalizeName(n)]).length;
       const fan = names.map((n, j) => ids[j] ? '<img class="wz-fan-card' + (collectionIndex[normalizeName(n)] ? '' : ' unowned') + '" src="' + scryfallImg(ids[j], 'small')
         + '" alt="" title="' + escapeHtml(n) + (collectionIndex[normalizeName(n)] ? '' : ' (not owned)') + '" style="--tilt:' + tilts[j % tilts.length] + 'deg;z-index:' + (10 - Math.abs(j - 2.5) * 2) + '" loading="lazy">' : '').join('');
-      const share = total && t.count ? Math.max(2, Math.round(t.count / total * 100)) : 0;
+      const bar = t.share ? Math.max(2, Math.round(t.share)) : 0;
       return '<div class="wz-type' + (t.slug === wizard.pickedType ? ' selected' : '') + '" data-type="' + escapeHtml(t.slug) + '">'
         + '<span class="wz-type-check">&#10003;</span>'
         + '<div class="wz-type-head"><b>' + escapeHtml(t.value) + '</b>' + (i === 0 ? ' <span class="wz-type-tag">most common</span>' : '') + '</div>'
-        + '<div class="wz-type-share"><span class="wz-share-bar"><span style="width:' + share + '%"></span></span>'
-        + '<span class="wz-type-count">' + (t.count || 0).toLocaleString() + ' decks' + (share ? ' &middot; ' + share + '%' : '') + '</span></div>'
+        + '<div class="wz-type-share" title="' + escapeHtml(t.share_title) + '"><span class="wz-share-bar"><span style="width:' + bar + '%"></span></span>'
+        + '<span class="wz-type-count">' + escapeHtml(t.share_label) + (t.share ? ' of decks' : '') + '</span></div>'
         + (fan ? '<div class="wz-fan">' + fan + '</div>' : '')
         + (names.length ? '<div class="wz-type-own">You own <b>' + ownedCount + '</b> of its top ' + names.length + ' cards</div>' : '')
         + (t.avg_creatures != null ? '<div class="wz-type-stats">avg ' + num(t.avg_creatures) + ' creatures &middot; ' + num(t.avg_planeswalkers) + ' planeswalkers</div>' : '')
@@ -7278,8 +7275,8 @@ def builder_auto_mix():
 def builder_deck_types():
     """The ways EDHREC says the chosen commander is built (its "tags":
     Nekusar -> Wheels, Group Slug, ...), most common first, for the deck-type
-    picker. Each entry: {slug, value, count, share (of the commander's decks),
-    auto (the default, most common one)}. `details=1` also fetches each of the
+    picker. Each entry: {slug, value, count, share, share_label, share_title (see
+    edhrec_data.theme_share), auto (the default, most common one)}. `details=1` also fetches each of the
     top few deck types' own EDHREC page for the guided flow's choice step --
     average creature/planeswalker counts and the cards that define the build
     (cached after the first time, so only the first look at a commander is
@@ -7289,11 +7286,11 @@ def builder_deck_types():
     name = commander.get("name")
     if not name:
         return jsonify(deck_types=[])
-    profile = commander_profile(name)
+    profile = commander_profile(name, need_total=True)
     themes = profile.get("themes") or []
-    total = max((t.get("count") or 0) for t in themes) if themes else 0
+    total = profile.get("num_decks")
     deck_types = [
-        {"slug": t["slug"], "value": t.get("value"), "count": t.get("count"), "auto": i == 0}
+        {"slug": t["slug"], "value": t.get("value"), "count": t.get("count"), "auto": i == 0, **theme_share(t.get("count"), total)}
         for i, t in enumerate(themes[:10])
     ]
     if body.get("details") and deck_types:

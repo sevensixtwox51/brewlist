@@ -13,7 +13,7 @@ real decklist.
 from __future__ import annotations
 
 from .brewlist_core import commander_eligible, gameplay_data_in_index, normalize_name
-from .edhrec_data import commander_data_problem, commander_profile, commander_theme_page
+from .edhrec_data import commander_data_problem, commander_profile, commander_theme_page, theme_share
 from .matchups import _front, _lookup, _use_best_printings, analyze_matchups, commander_ranks
 
 _cache: dict = {}
@@ -100,11 +100,13 @@ def commander_summary(name: str, owned_ids: dict[str, str], window: str = "2year
 
 
 def archetypes(name: str) -> dict:
-    """EDHREC's deck types for the commander, most played first: {"archetypes": [{slug, value, count, share}], "total",
-    "problem"}. The first look at a commander EDHREC data isn't cached for needs the internet."""
-    themes = (commander_profile(name) or {}).get("themes") or []
-    total = max((t.get("count") or 0) for t in themes) if themes else 0
-    out = [{"slug": t["slug"], "value": t.get("value") or t["slug"], "count": t.get("count") or 0} for t in themes[:12]]
+    """EDHREC's deck types for the commander, most played first: {"archetypes": [{slug, value, count, share, share_label,
+    share_title}], "total": all the commander's decks, "problem"}. The first look at a commander EDHREC data isn't cached for needs the internet."""
+    profile = commander_profile(name, need_total=True) or {}
+    themes = profile.get("themes") or []
+    total = profile.get("num_decks")
+    out = [{"slug": t["slug"], "value": t.get("value") or t["slug"], "count": t.get("count") or 0,
+            **theme_share(t.get("count"), total)} for t in themes[:12]]
     return {"archetypes": out, "total": total, "problem": None if out else commander_data_problem(name)}
 
 
