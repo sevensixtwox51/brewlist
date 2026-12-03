@@ -8042,12 +8042,12 @@ def health():
     return jsonify(ok=True, started=APP_STARTED_AT, idle_exit_in=None if left is None else round(left))
 
 
-# Idle exit: the server quits once nobody has used it for a while (default 15 minutes; BREWLIST_IDLE_EXIT_MINUTES=N
+# Idle exit: the server quits once nobody has used it for a while (default 4 hours; BREWLIST_IDLE_EXIT_MINUTES=N
 # changes it, 0 or "off" turns it off). Open pages ping /health every ~10 s, but those pings only count when the page
 # was actually touched (mouse, keys, scroll), so a forgotten tab no longer keeps the server running. Off by default
 # for Docker (the container would just be restarted), which sets NO_BROWSER and binds 0.0.0.0.
 _IDLE_EXIT_MIN_SECONDS = 120
-_IDLE_EXIT_DEFAULT_MINUTES = 15
+_IDLE_EXIT_DEFAULT_MINUTES = 240
 
 
 def _idle_exit_watcher(poll_seconds: float = 15.0) -> None:

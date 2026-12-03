@@ -416,8 +416,8 @@ Launch it:
 It picks a free port (starting at 5050, since macOS's AirPlay Receiver often
 uses 5000) and opens your browser. Close the terminal or use **Shut Down** to
 stop it. If the server stops answering, a banner says so and points you to Copy
-Decklist so an open deck isn't lost. It also **quits by itself after 15 minutes
-of no use** (a tab left open doesn't count, and it never stops mid-job). Set
+Decklist so an open deck isn't lost. It also **quits by itself after 4 hours of
+no use** (a tab left open doesn't count, and it never stops mid-job). Set
 `BREWLIST_IDLE_EXIT_MINUTES` to change that (minimum 2, or `0` to turn it off;
 it's off in Docker). `PORT`, `HOST` and `NO_BROWSER=1` are also available.
 
