@@ -5417,9 +5417,16 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
     if overrides_endpoint:
         save_overrides_js = _post_overrides_js(overrides_endpoint)
         save_overrides_title = "Save which owned cards are reserved for other decks -- remembered automatically for this deck"
+        # A report made from a brew needs a way back to that brew, not just to the deck list.
+        builder_link = (
+            f'<a class="home-link" href="/builder?id={html.escape(deck_id)}" title="Back to this deck in the Deck Builder">'
+            '&larr; Back to builder</a>'
+            if str(deck_id).startswith("brew-") else ""
+        )
         header_actions_html = (
             '<div class="header-actions">'
             f'{kofi_html}'
+            f'{builder_link}'
             '<a class="home-link" href="/decks" title="Back to your decks">&larr; Decks</a>'
             '<button type="button" class="shutdown-btn" id="shutdown-btn" title="Stops the local server">&#9209; Shut Down</button>'
             '</div>'
