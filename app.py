@@ -8207,7 +8207,7 @@ def builder_report_start():
     is_commander_format = brew.get("format") == "commander"
     job_id = uuid.uuid4().hex
     with _JOBS_LOCK:
-        JOBS[job_id] = {"status": "running", "done": 0, "total": 0, "stage": None, "html": None, "error": None}
+        JOBS[job_id] = {"status": "running", "done": 0, "total": 0, "stage": None, "html": None, "error": None, "kind": "report"}
 
     threading.Thread(
         target=_run_brew_report_job,
@@ -8232,7 +8232,7 @@ def refresh_price_index():
     step (see compare_progress's self-cleanup for jobs with no "html")."""
     job_id = uuid.uuid4().hex
     with _JOBS_LOCK:
-        JOBS[job_id] = {"status": "running", "done": 0, "total": 0, "stage": None, "html": None, "error": None}
+        JOBS[job_id] = {"status": "running", "done": 0, "total": 0, "stage": None, "html": None, "error": None, "kind": "database"}
 
     def _run():
         def _on_progress(done, total, stage=None):
@@ -8481,7 +8481,7 @@ def compare_start():
 
     job_id = uuid.uuid4().hex
     with _JOBS_LOCK:
-        JOBS[job_id] = {"status": "running", "done": 0, "total": 0, "stage": None, "html": None, "error": None}
+        JOBS[job_id] = {"status": "running", "done": 0, "total": 0, "stage": None, "html": None, "error": None, "kind": "compare"}
 
     threading.Thread(
         target=_run_compare_job,
@@ -8574,17 +8574,37 @@ def _note_activity():
     _last_activity = now
 
 
-def _background_work_running() -> bool:
-    """A job the server is still working on (rating commanders, a comparison or report being built, the fastest-deck search) --
-    the server never idles out from under one, even if the tab that started it was closed."""
+def _running_work() -> list[str]:
+    """Each long job the server is busy with, and what stopping the server now would do to it. Shut Down says this before it
+    asks, and the idle exit waits while there is anything here. Quick background cache fills aren't listed: they pick
+    themselves up."""
+    work = []
     with _FAST_LOCK:
-        if _FAST_JOB["running"]:
-            return True
+        job = dict(_FAST_JOB)
+    if job["running"]:
+        kept = "decks it has finished are kept." if job["decks"] and job["done"] else "it will have to start over."
+        work.append(f"Fastest table kill search (bracket {job['bracket']}): {kept}")
     with _SCORES_LOCK:
-        if _SCORES_JOB.get("running"):
-            return True
+        job = dict(_SCORES_JOB)
+    if job["running"]:
+        count = f" ({job['done']} of {job['total']})" if job["total"] else ""
+        # saved every ten commanders (_commander_scores_worker), and a later run rates only the ones still missing
+        kept = ("all but the last few ratings are saved, and running it again does the rest." if job["done"] >= 10
+                else "it will have to start over.")
+        work.append(f"Rating your commanders{count}: {kept}")
+    with _PACK_LOCK:
+        if _PACK_JOB["running"]:
+            work.append("Working out how many decks you could build at once: it will have to start over.")
+    with _HIST_LOCK:
+        if _HIST_JOB["running"]:
+            work.append("Price history download: you will have to run it again.")
     with _JOBS_LOCK:
-        return any(j.get("status") == "running" for j in JOBS.values())
+        kinds = {j.get("kind") for j in JOBS.values() if j.get("status") == "running"}
+    if "database" in kinds:
+        work.append("Card database refresh: you will have to run it again.")
+    if kinds & {"compare", "report"}:
+        work.append("A deck comparison or report: you will have to run it again.")
+    return work
 
 
 def _idle_seconds_left() -> float | None:
@@ -8593,7 +8613,7 @@ def _idle_seconds_left() -> float | None:
     if _IDLE_EXIT_SECONDS is None:
         return None
     now = time.time()
-    if _background_work_running():
+    if _running_work():
         return _IDLE_EXIT_SECONDS
     limit = _IDLE_EXIT_SECONDS * (3 if now - _last_dirty < 90 else 1)
     return limit - (now - _last_activity)
@@ -8655,13 +8675,9 @@ def _start_idle_exit_if_configured() -> None:
 
 @app.route("/shutdown/check", methods=["GET"])
 def shutdown_check():
-    """What stopping the server now would throw away, for the Shut Down button to say before it asks."""
-    with _FAST_LOCK:
-        job = dict(_FAST_JOB)
-    if not job["running"]:
-        return jsonify(warning=None)
-    kept = "Decks it has already finished are kept." if job["decks"] and job["done"] else "It will have to start over."
-    return jsonify(warning=f"A Fastest table kill search (bracket {job['bracket']}) is still running, and shutting down stops it. {kept}")
+    """What stopping the server now would interrupt, for the Shut Down button to say before it asks."""
+    work = _running_work()
+    return jsonify(warning="Still running, and shutting down stops it:\n" + "\n".join("\u2022 " + w for w in work) if work else None)
 
 
 @app.route("/shutdown", methods=["POST"])
