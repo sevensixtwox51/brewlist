@@ -700,7 +700,7 @@ def _without_group_draw(profile: dict) -> dict | None:
 # -- what a commander does that the clock can't read -----------------------------------------------------------------
 
 # keywords that change nothing against opponents who never block, attack or remove anything
-_DEFENCE_RE = re.compile(r"^ward\b|can't attack (?:you|jaces)\b|^(?:your )?opponents can't (?:cast|gain|attack|activate)\b|^[^.:]* you control have (?:(?:vigilance|lifelink|flying|trample|menace|reach|"
+_DEFENCE_RE = re.compile(r"^ward\b|can't attack (?:you\b|jaces\b|~s\b)|^(?:your )?opponents can't (?:cast|gain|attack|activate)\b|^[^.:]* you control have (?:(?:vigilance|lifelink|flying|trample|menace|reach|"
                          r"deathtouch|first strike|hexproof|indestructible)(?:,? and |, )?)+\.$", re.I)
 _NO_EFFECT_RE = re.compile(r"^(?:flying|first strike|vigilance|trample|lifelink|deathtouch|menace|reach|indestructible|hexproof|shroud|"
                            r"flash|defender|fear|intimidate|skulk|shadow|horsemanship|\w*walk|ward\b.*|protection from .*|"
