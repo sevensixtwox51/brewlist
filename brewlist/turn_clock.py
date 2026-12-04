@@ -47,6 +47,9 @@ time it is cast, twice.
   - opponents drawing cards: their draw steps, extra draws (Nekusar, Howling Mine) and wheels, against anything that deals
     damage or takes life for each card (Nekusar, Underworld Dreams, Sheoldred). Without such a card in the deck, wheels
     are left as ordinary card draw
+  - +1/+1 counters, kept apart from anthems: on enter, attack, cast (including "a black spell"), each-turn and
+    creature-enters triggers, amass, proliferate (planeswalker loyalty too), counter and token doublers, and "whenever you
+    put counters on" payoffs
   - cheating cards into play from the top of the library (Jace, Polymorph effects) in place of a small creature or token,
     and The Borg Queen's assimilate (counted as a typical 3-power creature)
   - repeatable abilities that cost only mana and {T}: token makers, pingers, firebreathing, card draw -- spending the mana the
@@ -109,7 +112,7 @@ _DRAW_N_RE = re.compile(r"\bdraw (a|an|one|two|three|four|\d+) cards?")
 _EMBLEM_RE = re.compile(r"you get an emblem with")
 _PUMP_SELF_RE = re.compile(r"~ gets? \+(\d+)/\+0 until end of turn")
 _WIN_FEATURES = ("win the game", "loses the game", "infinite damage", "infinite lifeloss", "infinite combat")
-_CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell), (.*)")
+_CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell|a (?:white|blue|black|red|green) spell), (.*)")
 _LANDFALL_RE = re.compile(r"^whenever a land (?:you control )?enters(?: the battlefield)?(?: under your control)?, (.*)")
 _BURN_RE = re.compile(r"\bdeals (\d+) damage to (?:any target|any other target|target (?:player|opponent))")
 _FLOOR_RE = re.compile(r"if a red source you control would deal an amount of noncombat damage less than ~'s power to an opponent")
@@ -144,8 +147,24 @@ _EXTRA_DRAW_RE = re.compile(r"^at the beginning of each (?:player's|opponent's) 
 _GROUP_DRAW_RE = re.compile(r"\beach (?:player|opponent) (?:(?P<lose>discards (?:their|his or her) hand|shuffles [^.]*?),? then )?"
                             r"draws (?P<n>a|one|two|three|four|five|six|seven|\d+|that many|cards equal to [^.]*?) ?(?:cards?)?(?=[.,]|$| and| for)")
 WHEEL_HAND = 5  # cards "that many" or "the greatest number discarded" is assumed to come to
+# +1/+1 counters, proliferate and amass (counters stay on the creature; an anthem leaves with its source)
+_N = r"(a|an|one|two|three|four|five|six|seven|\d+)"
+_COUNTER_SELF_RE = re.compile(r"\bputs? " + _N + r" (?:additional )?\+1/\+1 counters? on (?:~|him|her)(?![a-z])")
+_COUNTER_EACH_RE = re.compile(r"\bput " + _N + r" \+1/\+1 counters? on each (other )?([a-z]+)(?: creature)?(?: token)? you control")
+_COUNTER_TARGET_RE = re.compile(r"\bput " + _N + r" \+1/\+1 counters? on (?:each of )?(?:up to (?:one|two|three) )?(?:other )?(?:another )?"
+                                r"target (?:other )?(?:attacking )?(?:[a-z]+ )?creature(?! an opponent| you don't)")
+_PROLIFERATE_RE = re.compile(r"(?<![a-z])proliferate(?P<twice> twice)?(?! x)(?![a-z])")
+_AMASS_RE = re.compile(r"\bamass (?:([a-z]+) )?(\d+|one|two|three|four|five)\b")
+_ENTERS_COUNTERS_RE = re.compile(r"^~ enters(?: the battlefield)? with " + _N + r" (?:additional )?\+1/\+1 counters? on (?:it|him|her)")
+# Doubling Season, Hardened Scales, Vorinclex / Anointed Procession, Parallel Lives
+_COUNTER_BOOST_RE = re.compile(r"^if (?:an effect would put |you would put )?one or more (?:\+1/\+1 )?counters(?: would be put)? on [^.]*?"
+                               r"(that many plus one|twice that many)")
+_TOKEN_BOOST_RE = re.compile(r"^if (?:an effect would create |you would create )?one or more (?:[a-z]+ )?tokens(?: would be created)?[^.]*?twice that many")
+_ON_COUNTERS_RE = re.compile(r"^whenever (?:you put )?one or more (?:\+1/\+1 )?counters (?:on|are put on) (?:a|an) ([a-z, ]+?) you control[^,]*, (.*)")
+_ENTERS_PUT_RE = re.compile(r"^whenever (?:a|another) (?:other )?creature (?:you control )?enters(?: the battlefield)?(?: under your control)?, "
+                            r"(put [^.]*\+1/\+1 counters?[^.]*)")
 ASSIMILATED_POWER = 3  # an opponent's creature we know nothing about (it also gets a +1/+1 counter)
-_EACH_TURN_RE = re.compile(r"^at the beginning of (?:your|each) (?:upkeep|end step|combat|precombat main phase|postcombat main phase)", re.I)
+_EACH_TURN_RE = re.compile(r"^at the beginning of (?:(?:your|each) (?:upkeep|end step|combat|precombat main phase|postcombat main phase)|combat on your turn)", re.I)
 
 
 def _tokens_in(ln: str) -> tuple[int, int, frozenset, bool] | None:
@@ -230,12 +249,33 @@ def _power(raw, mv: int) -> tuple[int, bool]:
 
 # -- reading a card's damage plan from its text ----------------------------------------------------------------------
 
+def _counters_in(effect: str) -> dict | None:
+    """The +1/+1 counters an effect hands out: to itself, to each creature of a kind, to one target, by amass, or proliferate."""
+    effect = re.sub(r"\([^)]*\)", "", effect)  # reminder text repeats the words
+    own, each, target = _COUNTER_SELF_RE.search(effect), _COUNTER_EACH_RE.search(effect), _COUNTER_TARGET_RE.search(effect)
+    proliferate, amass = _PROLIFERATE_RE.search(effect), _AMASS_RE.search(effect)
+    found = [m for m in (own, each, target, proliferate, amass) if m]
+    if not found or "phases out" in effect:
+        return None
+    # only counters handed out for free: nothing behind a condition or a price the game doesn't pay
+    if re.search(r"\bif |\bunless |you may (?:sacrifice|discard|pay|exile|remove|tap)\b", effect[:min(m.start() for m in found)]):
+        return None
+    kind = (amass.group(1) or "") if amass else ""
+    kind = {"zombies": "Zombie", "orcs": "Orc", "goblins": "Goblin"}.get(kind, kind.capitalize() or "Zombie")
+    return {"self": _num(own.group(1)) if own else 0,
+            "each": (_num(each.group(1)), "creature" if each.group(3) in ("creature", "creatures") else each.group(3).rstrip("s").capitalize(),
+                     bool(each.group(2))) if each else None,
+            "target": _num(target.group(1)) if target else 0,
+            "proliferate": (2 if proliferate.group("twice") else 1) if proliferate else 0,
+            "amass": (_num(amass.group(2)), kind) if amass else None}
+
+
 def _effects_in(effect: str) -> dict:
     """What one ability's effect text does for the clock: tokens made, damage or life loss to opponents (each of them, or
     one), cards drawn or milled, a power pump on itself, an emblem that gives creatures +N, a creature cheated in from
     the library, or one assimilated."""
     out = {"tokens": [], "each": 0, "one": 0, "draw": 0, "pump": 0, "emblem": 0, "each_damage": False, "one_damage": False,
-           "mill": 0, "polymorph": None, "assimilate": 0, "group_draw": None}
+           "mill": 0, "polymorph": None, "assimilate": 0, "group_draw": None, "counters": _counters_in(effect)}
     group = _GROUP_DRAW_RE.search(effect)
     if group:
         n = group.group("n")
@@ -276,7 +316,7 @@ def _effects_in(effect: str) -> dict:
 
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
-                or e["group_draw"])
+                or e["group_draw"] or e["counters"])
 
 
 def _scaling(descriptor: str):
@@ -346,7 +386,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
                      "scaling": None, "extra_combat": None, "ping": 0, "etb_ping": 0, "loyalty": None, "activated": [], "equipment": None, "aura": None,
-                     "doubles": None, "outlet": None, "draw_punish": [], "extra_draws": 0}
+                     "doubles": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
+                     "enters_counters": 0, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
+                     "creature_enters": []}
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
     equip_bonus = equip_haste = equip_cost = 0
     equip_double = False
@@ -387,7 +429,33 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
             if _has_effect(effects) or cost > 0:  # a plus ability we can't read still builds loyalty
                 loyalty_abilities.append({"cost": cost, **_boosted(effects, red)})
             continue
-        ln = _ABILITY_WORD_RE.sub("", ln)
+        raw_line, ln = ln, _ABILITY_WORD_RE.sub("", ln)
+        enters = _ENTERS_COUNTERS_RE.match(ln)
+        if enters and is_creature:
+            profile["enters_counters"] += _num(enters.group(1))
+            continue
+        boost = _COUNTER_BOOST_RE.match(ln)
+        if boost and is_permanent:
+            twice = boost.group(1) == "twice that many"
+            profile["counter_boost"] = {"plus": 0 if twice else 1, "times": 2 if twice else 1,
+                                        "any": "+1/+1" not in ln and "on a creature" not in ln}
+            continue
+        if _TOKEN_BOOST_RE.match(ln) and is_permanent:
+            profile["token_boost"] = True
+            continue
+        counted = _ON_COUNTERS_RE.match(ln)
+        if counted and is_permanent:
+            effects = _effects_in(counted.group(2))
+            if _has_effect(effects) and not counted.group(2).startswith(("if ", "you may pay")):
+                types = {w.capitalize() for w in re.findall(r"[a-z]+", counted.group(1)) if w != "or"}
+                profile["on_counters"].append({"types": types, **_boosted(effects, red)})
+            continue
+        arrival = _ENTERS_PUT_RE.match(ln)
+        if arrival and is_permanent:
+            counters = _counters_in(arrival.group(1))
+            if counters:
+                profile["creature_enters"].append(counters)
+                continue
         double = _DOUBLE_RE.match(ln)
         if (double or _CAST_DOUBLE_RE.match(ln)) and is_permanent:
             types = frozenset(double.group(1).split(" or ")) if double and double.group(1) != "permanent" else None
@@ -424,7 +492,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                 effect = ln.split(":", 1)[1]
                 mana = sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", ln.split(":")[0]) if x not in ("t", "q"))
                 profile["outlet"] = profile["outlet"] or {"type": victim.group(1), "mana": mana, "tap": "{t}" in ln.split(":")[0],
-                                                          "counter": "put a +1/+1 counter on ~" in effect, **_boosted(_effects_in(effect), red)}
+                                                          **_boosted(_effects_in(effect), red)}
                 continue
         if not is_planeswalker and ":" in ln and not ln.startswith(("when", "whenever", "at the beginning")) and not ln.startswith(("equip", "cycling", "channel")):
             cost_part, effect_part = ln.split(":", 1)
@@ -433,7 +501,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                 mana = sum(int(s) if s.isdigit() else 1 for s in symbols if s not in ("t", "q"))
                 effects = _effects_in(effect_part)
                 if _has_effect(effects) and not re.search(r"\bx\b", effect_part):
-                    profile["activated"].append({"mana": mana, "tap": "{t}" in cost_part, **_boosted(effects, red)})
+                    # Exhaust and Power-up abilities work once a game; others may say once, or once each turn
+                    once = "turn" if "only once each turn" in raw_line else "game" if "only once" in raw_line or raw_line.startswith(("exhaust", "power-up")) else None
+                    profile["activated"].append({"mana": mana, "tap": "{t}" in cost_part, "once": once, **_boosted(effects, red)})
         triggered = ln.startswith(("when", "whenever", "at the beginning"))
         activated = ":" in ln.split(".")[0] and not triggered
         if _ADDITIONAL_COMBAT_RE.search(ln):
@@ -521,15 +591,19 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
             else:
                 profile["each_turn_scaling"] = _find_scaling(ln, red) or profile["each_turn_scaling"]
             profile["each_turn_mill"] += _effects_in(ln)["mill"]
+            counters = _counters_in(ln)
+            if counters and not re.match(r"at [^,]*, if ", ln):
+                when = "end" if "end step" in ln else "combat" if "of combat" in ln else "start"
+                profile["each_turn_counters"].append({"when": when, **counters})
             continue
         if triggered and not re.match(r"when(?:ever)? ~ enters", ln):  # not "whenever a creature enters", which happens many times
             continue
         # a spell's own effect line, or an enters-the-battlefield trigger
         here = _effects_in(ln)
         profile["mill"] += here["mill"]
-        if (here["polymorph"] or here["assimilate"] or here["group_draw"]) and not profile["mass_polymorph"]:
+        if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"]) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"],
-                                                    "group_draw": here["group_draw"]}, red))
+                                                    "group_draw": here["group_draw"], "counters": here["counters"]}, red))
         tok = _tokens_in(ln)
         if tok and "until end of turn" not in ln:
             profile["tokens"].append(tok)
@@ -574,7 +648,7 @@ def _useful(profile: dict) -> bool:
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "anthem", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "outlet", "draw_punish",
-            "extra_draws")
+            "extra_draws", "enters_counters", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters")
     return bool((profile["creature"] and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -684,7 +758,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     wipe_turn, spot_chance = plan.get("wipe"), plan.get("spot", 0.0)
     table = Table(deck, deck_colors, rng)
     table.auto_draw = False  # the clock spends mana on damage first and card draw with what is left
-    creatures: list[dict] = []     # {"power", "subtypes", "ready", "ds", "bonus", "token", "decayed"}
+    creatures: list[dict] = []     # {"power", "subtypes", "ready", "ds", "bonus", "counters", "token", "decayed"}
     equipment: list[dict] = []     # {"bonus", "haste", "double", "equip", "on"}
     on_battlefield: set[str] = set()
     permanents: list[dict] = []    # {"card", "profile", "creature": its creature dict or None, "commander"}
@@ -693,6 +767,9 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     commander_tax = 0
     emblem_bonus = 0
     pw_loyalty: dict[int, int] = {}
+    spent_abilities: set[tuple[int, int]] = set()  # once-a-game abilities already used
+    counter_depth = 0
+    turn_now = 0
     wiped = False
     removals_left = plan.get("cmd", 0)
     anthem = 0
@@ -730,11 +807,72 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return sum(1 for p in permanents if (d := p["profile"]["doubles"]) and d["event"] == event
                    and (d["types"] is None or d["types"] & kinds))
 
+    def boosted_count(n: int, loyalty: bool = False) -> int:
+        """How many counters really land after Hardened Scales, Doubling Season and the like."""
+        for p in permanents:
+            boost = p["profile"]["counter_boost"]
+            if boost and (boost["any"] or not loyalty):
+                n = (n + boost["plus"]) * boost["times"]
+        return n
+
+    def add_counters(creature: dict | None, n: int) -> None:
+        nonlocal counter_depth
+        if n <= 0 or creature is None or not any(c is creature for c in creatures):
+            return
+        creature["counters"] += boosted_count(n)
+        if counter_depth < 2:  # "whenever you put counters on ..." (The Great Goblin), without looping on itself
+            counter_depth += 1
+            for perm in list(permanents):
+                for t in perm["profile"]["on_counters"]:
+                    if "Creature" in t["types"] or t["types"] & creature["subtypes"]:
+                        apply_effects(t, turn_now, perm["creature"])
+            counter_depth -= 1
+
+    def proliferate() -> None:
+        for c in [c for c in creatures if c["counters"]]:
+            add_counters(c, 1)
+        for perm in permanents:
+            lo = perm["profile"]["loyalty"]
+            if lo:
+                pw_loyalty[id(perm)] = starting_loyalty(perm) + boosted_count(1, loyalty=True)
+
+    def starting_loyalty(perm: dict) -> int:
+        if id(perm) not in pw_loyalty:
+            pw_loyalty[id(perm)] = boosted_count(perm["profile"]["loyalty"]["start"], loyalty=True)
+        return pw_loyalty[id(perm)]
+
+    def apply_counters(c: dict, turn: int, source: dict | None) -> None:
+        add_counters(source, c["self"])
+        if c["each"]:
+            n, kind, other = c["each"]
+            for x in list(creatures):
+                if (kind == "creature" or kind in x["subtypes"]) and not (other and x is source):
+                    add_counters(x, n)
+        if c["target"]:
+            add_counters(best_carrier(turn), c["target"])
+        if c["amass"]:
+            n, kind = c["amass"]
+            army = next((x for x in creatures if "Army" in x["subtypes"]), None) or new_creature(0, {"Army", kind}, False, token_ready(turn))
+            army["subtypes"] = army["subtypes"] | {kind}
+            add_counters(army, n)
+        for _ in range(c["proliferate"]):
+            proliferate()
+
+    def each_turn_counters(when: str, turn: int) -> None:
+        for perm in list(permanents):
+            for c in perm["profile"]["each_turn_counters"]:
+                if c["when"] == when:
+                    apply_counters(c, turn, perm["creature"])
+
     def new_creature(power: int, subtypes: set, ds: bool, ready: int, token: bool = True, decayed: bool = False) -> dict:
-        c = {"power": power, "subtypes": subtypes, "ds": ds, "ready": ready, "bonus": 0, "token": token, "decayed": decayed}
+        c = {"power": power, "subtypes": subtypes, "ds": ds, "ready": ready, "bonus": 0, "counters": 0, "token": token, "decayed": decayed}
         creatures.append(c)
         kinds = {"creature", "artifact"} if "Artifact" in subtypes else {"creature"}
         deal_each(sum(hit(*p) for p in etb_pings) * (1 + extra_triggers("etb", kinds)))  # Impact Tremors / Purphoros: each creature entering hurts
+        for perm in list(permanents):  # Cathars' Crusade
+            for counters in perm["profile"]["creature_enters"]:
+                for _ in range(1 + extra_triggers("etb", kinds)):
+                    apply_counters(counters, turn_now, perm["creature"])
         return c
 
     def refresh() -> None:
@@ -771,7 +909,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             if (d["nontoken"] and dead["token"]) or (d["nondecayed"] and dead["decayed"]):
                 continue
-            apply_effects(d, turn)
+            apply_effects(d, turn, perm["creature"])
 
     def kill_permanent(perm: dict, turn: int, watchers: list | None = None, exiled: bool = False) -> None:
         nonlocal commander_cast, commander_tax
@@ -823,7 +961,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return turn if global_haste else turn + 1
 
     def power_of(c: dict) -> int:
-        bonus = anthem + emblem_bonus + c["bonus"] + sum(n for tribe, n in tribe_anthems if tribe in c["subtypes"])
+        bonus = anthem + emblem_bonus + c["bonus"] + c["counters"] + sum(n for tribe, n in tribe_anthems if tribe in c["subtypes"])
         if c.get("grows"):  # bigger with what is in the graveyard (Coram; "+1/+1 for each creature card")
             dead = [x["profile"]["power"] for x in yard if x.get("creature") and x.get("profile")]
             bonus += max(dead, default=0) if c["grows"] == "greatest" else len(dead)
@@ -881,6 +1019,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             made["grows"] = profile["self_scaling"]
             if card["permanent"]:
                 permanents[-1]["creature"] = made
+            add_counters(made, profile["enters_counters"])
         make_tokens(profile["tokens"] * times, turn)
         ec = profile["extra_combat"]
         if ec and not ec["repeat"]:
@@ -905,7 +1044,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 deal_one(hit(profile["burn"], profile["burn_red"]))
             mill(profile["mill"])
             for special in profile["etb_special"]:
-                apply_effects(special, turn)
+                apply_effects(special, turn, permanents[-1]["creature"] if card["permanent"] and permanents else None)
         if profile["return_lands"]:
             return_lands(turn)
         if profile["mass_polymorph"]:
@@ -915,7 +1054,9 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return gain
 
     def make_tokens(tokens: list, turn: int) -> None:
+        doubled = 2 ** sum(1 for p in permanents if p["profile"]["token_boost"])
         for count, power, types, decayed in tokens:
+            count *= doubled
             for _ in range(min(count, 12)):
                 new_creature(power, set(types), False, token_ready(turn), decayed=decayed)
 
@@ -932,8 +1073,8 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def land_entered(turn: int) -> None:
         for _ in range(1 + extra_triggers("etb", {"land"})):
-            for t in trigger_sources("landfall"):
-                apply_effects(t, turn)
+            for perm, t in trigger_sources("landfall"):
+                apply_effects(t, turn, perm["creature"])
 
     def return_lands(turn: int) -> None:
         for land in [c for c in yard if c.get("kind") == "land"]:
@@ -999,26 +1140,28 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             table.hand.clear()
         table.draw(wheel["cards"])
 
-    def trigger_sources(key: str) -> list[dict]:
-        return [t for p in permanents for t in p["profile"][key]]
+    def trigger_sources(key: str) -> list[tuple[dict, dict]]:
+        return [(p, t) for p in permanents for t in p["profile"][key]]
 
     def on_spell_cast(card: dict, turn: int) -> None:
         """Cast triggers of what is already on the battlefield (call before the spell itself resolves)."""
         type_line = card.get("type_line") or ""
-        for t in trigger_sources("on_cast"):
+        for source, t in trigger_sources("on_cast"):
+            color = _COLOR_WORDS.get(t["spell"].split()[1])
+            if color and not card.get("devo", {}).get(color):
+                continue
             if t["spell"] == "a noncreature spell" and card.get("creature"):
                 continue
             if t["spell"] == "an instant or sorcery spell" and not ("Instant" in type_line or "Sorcery" in type_line):
                 continue
             repeats = 1 + extra_triggers("cast") if "Instant" in type_line or "Sorcery" in type_line else 1
             for _ in range(repeats):
-                apply_effects(t, turn)
+                apply_effects(t, turn, source["creature"])
         for perm in list(permanents):  # counters from big noncreature spells, turning the card over at the threshold
             flip = perm["profile"]["transform"]
             if flip and "spell_mv" in flip and not card.get("creature") and card.get("mv", 0) >= flip["spell_mv"] and perm["creature"] is not None:
-                perm["counters"] = perm.get("counters", 0) + 1
-                perm["creature"]["bonus"] += 1
-                if perm["counters"] >= flip["need"]:
+                add_counters(perm["creature"], 1)
+                if perm["creature"]["counters"] >= flip["need"]:
                     transform(perm)
 
     def table_casts(turn: int) -> None:
@@ -1045,7 +1188,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def swap_value(a: dict) -> float:
         """What an effect is worth against a creature given up for it: damage, cards, and the attacks its tokens will make."""
         return (sum(t[0] * t[1] * (1 if t[3] else 2) for t in a["tokens"]) + a["each"] * 1.5 + a["one"] + a["draw"] * 1.5
-                + a.get("emblem", 0) * 8)
+                + a.get("emblem", 0) * 8 + counter_worth(a.get("counters")))
 
     def outlet_plan(outlet: dict, body: dict | None, turn: int) -> tuple[list, bool]:
         """(creatures worth feeding to an outlet, cheapest first; whether this is the finishing blow). A creature is worth it
@@ -1063,7 +1206,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 return spare, True
             if damage < LIFE <= damage + (each + one) * len(spare):
                 return spare[:-(-(LIFE - damage) // (each + one))], True
-        gives = swap_value(outlet) + (2 if outlet["counter"] else 0) - 0.5 * outlet["mana"]
+        gives = swap_value(outlet) - 0.5 * outlet["mana"]
         worth = []
         for c in sorted(spare, key=lambda c: (not c["token"], power_of(c))):
             payoff = death_value(c, turn)
@@ -1090,9 +1233,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 sources = paid
                 sacrificed += 1
                 remove_creature(c, turn)
-                apply_effects(outlet, turn)
-                if outlet["counter"] and perm["creature"] is not None:
-                    perm["creature"]["bonus"] += 1
+                apply_effects(outlet, turn, perm["creature"])
                 if outlet["tap"]:
                     break
         return sources
@@ -1102,6 +1243,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         "a spell": 1.0,
         "a noncreature spell": sum(1 for c in nonland if not c.get("creature")) / len(nonland),
         "an instant or sorcery spell": sum(1 for c in nonland if re.search(r"Instant|Sorcery", c.get("type_line") or "")) / len(nonland),
+        **{f"a {word} spell": sum(1 for c in nonland if c.get("devo", {}).get(letter)) / len(nonland) for word, letter in _COLOR_WORDS.items()},
     }
 
     def has_trigger(card: dict, event: str) -> bool:
@@ -1114,18 +1256,36 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def doubled_share(event: str) -> float:
         return sum(1 for c in nonland if has_trigger(c, event)) / len(nonland)
 
+    def counter_worth(c: dict | None) -> float:
+        """Rough worth of handing out counters, in the same units as effect_value."""
+        if not c:
+            return 0.0
+        each = c["each"][0] * max(1, len(creatures)) if c["each"] else 0
+        growing = sum(1 for x in creatures if x["counters"]) + sum(1 for p in permanents if p["profile"]["loyalty"])
+        return 2.0 * (c["self"] + c["target"] + each + (c["amass"][0] if c["amass"] else 0)) + 1.5 * c["proliferate"] * growing
+
+    def uses_counters(card: dict) -> bool:
+        """Whether a card puts counters somewhere or is a planeswalker (what Doubling Season and proliferate act on)."""
+        p = card.get("profile")
+        if not p:
+            return False
+        effects = [*p["etb_special"], *p["on_attack"], *p["on_cast"], *p["activated"], *p["death"], *p["landfall"]]
+        return bool(p["enters_counters"] or p["each_turn_counters"] or p["creature_enters"] or p["loyalty"] or p["transform"]
+                    or any(e["counters"] for e in effects))
+
     def effect_value(a: dict) -> float:
         """Rough worth of one ability use, in damage: tokens as future attackers, drain as table damage, an emblem as a lot."""
         return (sum(t[0] * t[1] for t in a["tokens"]) * 1.5 + a["each"] * 2 + a["one"] + a["draw"] * 1.5 + a["pump"] + a["emblem"] * 8
                 + (4 if a["polymorph"] else 0) + a["assimilate"] * 6 + a["mill"] * 0.1
-                + (a["group_draw"]["cards"] * (2 + 2 * len(draw_punishers)) if a["group_draw"] else 0))
+                + (a["group_draw"]["cards"] * (2 + 2 * len(draw_punishers)) if a["group_draw"] else 0)
+                + counter_worth(a["counters"]))
 
-    def apply_effects(a: dict, turn: int) -> None:
+    def apply_effects(a: dict, turn: int, source: dict | None = None) -> None:
         nonlocal emblem_bonus
         make_tokens(a["tokens"], turn)
         mill(a["mill"])
         for _ in range(a["assimilate"]):
-            new_creature(ASSIMILATED_POWER + 1, {"Artifact", "Borg"}, False, token_ready(turn), token=False)
+            add_counters(new_creature(ASSIMILATED_POWER, {"Artifact", "Borg"}, False, token_ready(turn), token=False), 1)
         if a["polymorph"] and weak_creatures():
             remove_creature(weak_creatures()[0], turn, exiled=True)
             reveal_into_play(a["polymorph"], turn)
@@ -1141,6 +1301,8 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         emblem_bonus += a["emblem"]
         if a["group_draw"]:
             group_draw(a["group_draw"])
+        if a["counters"]:
+            apply_counters(a["counters"], turn, source)
 
     def castable_value(card: dict) -> float:
         p = card["profile"]
@@ -1158,6 +1320,8 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         value += sum(effect_value(t) * 1.5 * spell_share[t["spell"]] for t in p["on_cast"])
         value += sum(effect_value(t) * 0.8 for t in p["landfall"])
         value += 12 * sum(d["amount"] for d in p["draw_punish"]) + (3 + 3 * len(draw_punishers)) * p["extra_draws"]
+        value += 1.5 * p["enters_counters"] + sum(counter_worth(c) for c in p["each_turn_counters"] + p["creature_enters"])
+        value += sum(effect_value(t) for t in p["on_counters"]) * 2 + (3 if p["token_boost"] else 0) + (3 if p["counter_boost"] else 0)
         if p["loyalty"]:
             value += max(effect_value(a) for a in p["loyalty"]["abilities"]) * 3
         value += sum(effect_value(a) for a in p["activated"]) * 2
@@ -1192,6 +1356,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return casts, left
 
     for turn in range(1, MAX_TURN + 1):
+        turn_now = turn
         milled.clear()
         lands_before = sum(1 for p in table.battlefield if p["land"])
         table.begin_turn(turn)
@@ -1229,6 +1394,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             table_turn = turn
             break
         make_tokens(each_turn_tokens, turn)
+        each_turn_counters("start", turn)
         for perm in list(permanents):
             scaled = perm["profile"]["each_turn_scaling"]
             if scaled:
@@ -1352,6 +1518,12 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             if wheels(c) and not draw_punishers and len(table.hand) > 3:
                 continue  # hold the wheel until a punisher is out, unless the hand is nearly empty
+            if not c["permanent"] and p["etb_special"] and all(x["counters"] for x in p["etb_special"]) and not _useful({**p, "etb_special": []}):
+                if all(x["counters"]["target"] for x in p["etb_special"]) and not creatures:
+                    continue  # nothing to put the counters on
+                if all(x["counters"]["proliferate"] and not x["counters"]["target"] for x in p["etb_special"]) and not (
+                        any(x["counters"] for x in creatures) or any(q["profile"]["loyalty"] for q in permanents)):
+                    continue
             if p["extra_draws"] and not p["creature"] and not p["draw_punish"] and not draw_punishers:
                 continue  # giving opponents cards is only a plan once it hurts them
             if p["pump"] and len([x for x in creatures if x["ready"] <= turn]) < 2:
@@ -1410,7 +1582,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if perm not in permanents:
                 continue
             lo = perm["profile"]["loyalty"]
-            current = pw_loyalty.setdefault(id(perm), lo["start"])
+            current = starting_loyalty(perm)
             options = [a for a in lo["abilities"] if current + a["cost"] >= 0 and (not a["polymorph"] or weak_creatures())]
             ultimate = next((a for a in lo["abilities"] if a["cost"] <= -6 and effect_value(a) > 0), None)
             if ultimate and ultimate in options:
@@ -1437,12 +1609,14 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if perm not in permanents or (a["polymorph"] and not weak_creatures()):
                 continue
             body = perm["creature"]
+            if (id(perm), id(a)) in spent_abilities:
+                continue
             if a["tap"]:
                 if body is not None and (body["ready"] > turn or effect_value(a) < power_of(body)):
                     continue
                 repeats = 1
             else:
-                repeats = 6
+                repeats = 1 if a["once"] else 6
             for _ in range(repeats):
                 if activations >= 12:
                     break
@@ -1457,7 +1631,10 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     if body is None or body["ready"] > turn or body.get("tapped") == turn:
                         break
                     pump_extra += a["pump"] * (2 if body["ds"] else 1)
-                apply_effects(a, turn)
+                apply_effects(a, turn, body)
+                if a["once"] == "game":
+                    spent_abilities.add((id(perm), id(a)))
+        each_turn_counters("combat", turn)
         extra = 0
         flexible = any(p["profile"]["cast_milled"] for p in permanents)  # hold the mana: attacking may mill something to cast
         if not flexible:
@@ -1465,7 +1642,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             sources = sources[spent:]
             table_casts(turn)
         attackers = [c for c in creatures if c["ready"] <= turn and c.get("tapped") != turn]
-        attack_damage = sum(power_of(c) + pump * (2 if c["ds"] else 1) for c in attackers) + pump_extra
+        attack_damage = 0
         if attackers:
             for perm in list(permanents):  # the attack triggers of whatever is attacking
                 if perm["creature"] is not None and any(perm["creature"] is c for c in attackers):
@@ -1475,7 +1652,8 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                             if paid is None:
                                 continue
                             sources = paid
-                        apply_effects(trigger, turn)
+                        apply_effects(trigger, turn, perm["creature"])
+            attack_damage = sum(power_of(c) + pump * (2 if c["ds"] else 1) for c in attackers) + pump_extra
             for _ in range(1 + extra_triggers("attack") if cheat else 0):
                 options = [c for c in table.hand if c.get("profile") and c["profile"]["creature"]
                            and ({t.lower() for t in c["profile"]["subtypes"]} & cheat)]
@@ -1534,6 +1712,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         damage += attack_damage + each_turn_drain
         table_damage += attack_damage + each_turn_drain * OPPONENTS  # attackers hit one opponent at a time
         sources = use_outlets(turn, sources)
+        each_turn_counters("end", turn)
         if attackers:
             cmd_damage += sum(power_of(c) + pump * (2 if c["ds"] else 1) for c in attackers if c.get("cmd")) * (1 + min(extra, 4))
         if kill_turn is None and (damage >= LIFE or cmd_damage >= COMMANDER_DAMAGE):
@@ -1627,6 +1806,11 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
         text = (info.get("oracle_text") or "").lower()
         card["protect"] = bool("Instant" in type_line and card["mv"] <= 3 and "you control" in text and _PROTECT_RE.search(text))
         reanimates = _REANIMATE_RE.search(text) if card["kind"] == "spell" and "Creature" not in type_line else None
+        if card["profile"] and not card["permanent"] and (card.get("draw") or card["protect"]):
+            plain = {**card["profile"], "etb_special": [x for x in card["profile"]["etb_special"]
+                                                         if x["polymorph"] or x["assimilate"] or x["group_draw"]]}
+            if not _useful(plain):
+                card["profile"] = None  # a card-draw or protection spell that also hands out counters is kept for the former
         card["reanimate"] = (("mass" if re.search(r"\b(?:all|each) (?:other )?creature cards?", text) else "single") if reanimates else None)
         labels_here = real_tutor_labels({labels.get(t, t) for t in tags_by_name.get(normalize_name(e.name), ())}, _TUTOR_LABELS, e.name)
         card["tutor"] = None
