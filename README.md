@@ -42,7 +42,11 @@ The **Decks** page is home base for both tools: a **Compare** panel on top
 or **Comparison**, with a filter, a **Brew something new** tile, and a small
 &times; to delete one. The search box beside **Your decks** narrows the tiles
 by commander or deck name as you type, older decks behind **Show more**
-included; its &times; (or Esc) clears it. Links across the top open **Collection & Settings**,
+included; its &times; (or Esc) clears it. Each Commander deck's tile shows its
+estimated bracket (hover for how it was worked out, and your intended bracket
+if it differs). The first visit fills these in one at a time by sending each
+deck's card names to Commander Spellbook; after that they're remembered, and
+asked again when you change a deck or after a month. Links across the top open **Collection & Settings**,
 **Collection insights** and **Commander research**. The app is dark by default
 and switches to light with your system.
 

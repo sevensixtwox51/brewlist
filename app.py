@@ -16,6 +16,7 @@ below). Set PORT to force a specific one instead.
 from __future__ import annotations
 
 import datetime as _dt
+import hashlib
 import json
 import os
 import socket
@@ -42,6 +43,7 @@ from brewlist.brewlist_core import (
     build_comparison,
     deck_is_commander_format,
     deck_key,
+    deck_wotc_bracket,
     ensure_price_index,
     flavor_names_in_cache,
     printing_info_fetch_running,
@@ -149,16 +151,24 @@ def load_project(deck_id: str) -> dict:
         return {}
 
 
+_PROJECT_LOCK = threading.Lock()    # the Decks page fills tiles in while the builder may be saving the same file
+
+
 def save_project(deck_id: str, _touch: bool = True, **fields) -> None:
-    """Writes a project's fields; `_touch=False` leaves its "updated" time alone (background fill-ins that
-    shouldn't move a deck up the Recent list)."""
-    project = load_project(deck_id)
-    project.update(fields)
-    project["deck_id"] = deck_id
-    if _touch or not project.get("updated"):
-        project["updated"] = datetime.now(timezone.utc).isoformat()
-    with open(_project_path(deck_id), "w", encoding="utf-8") as f:
-        json.dump(project, f, indent=2)
+    """Writes a project's fields; `_touch=False` is for background fill-ins: it leaves the "updated" time alone (so the
+    deck doesn't move up the Recent list) and never brings back a deck deleted in the meantime."""
+    with _PROJECT_LOCK:
+        path = _project_path(deck_id)
+        if not _touch and not os.path.isfile(path):
+            return
+        project = load_project(deck_id)
+        project.update(fields)
+        project["deck_id"] = deck_id
+        if _touch or not project.get("updated"):
+            project["updated"] = datetime.now(timezone.utc).isoformat()
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(project, f, indent=2)
+        os.replace(path + ".tmp", path)
 
 
 def list_projects() -> list[dict]:
@@ -181,11 +191,51 @@ def delete_project(deck_id: str) -> bool:
     there to remove -- deleting an already-gone/unknown id is not an
     error, just a no-op, since the UI's own list is the only thing that
     could ever hand back a stale id."""
-    path = _project_path(deck_id)
-    if not os.path.isfile(path):
-        return False
-    os.remove(path)
-    return True
+    with _PROJECT_LOCK:
+        path = _project_path(deck_id)
+        if not os.path.isfile(path):
+            return False
+        os.remove(path)
+        return True
+
+
+# A deck's tile shows its estimated bracket. It is kept with the project as {"value": [short, name] or None, "sig": which
+# cards it was worked out from, "until": when to ask again}: combos and the Game Changers list change over time.
+_BRACKET_KEEP_SECONDS = 30 * 86400
+
+
+def _bracket_record(value, sig: str, keep: float = _BRACKET_KEEP_SECONDS) -> dict:
+    return {"value": list(value) if value else None, "sig": sig, "until": time.time() + keep}
+
+
+def _deck_signature(project: dict) -> str:
+    """Changes when a brew's cards do. A comparison's list lives on the other site, so it is only re-read with time."""
+    if project.get("type") != "brew":
+        return ""
+    cards = sorted((c.get("name") or "", int(c.get("quantity") or 1)) for c in project.get("cards") or [])
+    commander = (project.get("commander") or {}).get("name") or ""
+    return hashlib.sha1(json.dumps([commander, cards]).encode("utf-8")).hexdigest()[:16]
+
+
+def _known_bracket(project: dict) -> tuple[list | None, bool]:
+    """(the bracket to show now or None, whether it should be worked out again)."""
+    if project.get("type") == "brew" and not (project.get("commander") and project.get("cards")):
+        return None, False
+    record = project.get("bracket") or {}
+    if record.get("sig") != _deck_signature(project):
+        return None, True       # never estimated, or the cards changed since: don't show an outdated number
+    return record.get("value"), time.time() >= (record.get("until") or 0)
+
+
+def _bracket_badge(value: list | None, project: dict) -> dict | None:
+    if not value:
+        return None
+    short, name = value
+    title = f"Bracket {short} ({name}), estimated from WotC's published rules: Game Changers, combos, mass land denial, extra turns."
+    aim = project.get("intended_bracket")
+    if aim and aim != short:
+        title += f" You aim for {aim}."
+    return {"text": f"Bracket {short}", "title": title}
 
 
 def collection_meta() -> dict | None:
@@ -251,6 +301,9 @@ def _run_compare_job(job_id, entries, owned, break_out_basics, reserved,
         )
         save_project(deck_id, deck_name=deck_name, deck_url=deck_url, options=options, reserved=reserved,
                      commander=_commander_summary(entries) or load_project(deck_id).get("commander"))
+        # The tile's bracket is for the deck itself, so a run that counted the side or maybe board doesn't set it.
+        if totals.get("wotc_bracket") and not (options.get("include_sideboard") or options.get("include_maybeboard")):
+            save_project(deck_id, _touch=False, bracket=_bracket_record(totals["wotc_bracket"], ""))
         html_report = render_html(
             deck_name, deck_url, deck_id, bucket_names, buckets, totals,
             overrides_endpoint=f"/api/overrides/{deck_id}",
@@ -462,6 +515,9 @@ input[type="text"], input[type="url"], input[type="file"] {
 .deck-tile.new-deck .s { font-size: 0.78rem; color: var(--text-dim); }
 .deck-tile.compare-deck .deck-art { height: 116px; }
 .kind-badge { position: absolute; top: 9px; left: 9px; z-index: 2; padding: 2px 9px; border-radius: 999px; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; backdrop-filter: blur(4px); }
+.bracket-badge { position: absolute; right: 9px; bottom: 9px; z-index: 2; padding: 2px 9px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em;
+  background: color-mix(in srgb, var(--bg) 82%, transparent); color: var(--text); border: 1px solid var(--card-border); backdrop-filter: blur(4px); }
+.deck-tile.compare-deck:hover .bracket-badge, .bracket-badge { filter: none; }
 .kind-badge.brew { background: color-mix(in srgb, var(--gold) 88%, #000); color: #241f00; }
 .kind-badge.compare { background: color-mix(in srgb, var(--series-a) 88%, #000); color: #04202e; }
 .deck-tile.compare-deck { border-color: color-mix(in srgb, var(--series-a) 45%, var(--card-border)); border-style: dashed; }
@@ -913,6 +969,10 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
             f'<button type="button" class="btn danger small delete-deck-btn" '
             f'data-deck-id="{_esc(deck_id)}" data-deck-name="{_esc(raw_name)}" title="Delete this deck">&times;</button>'
         )
+        value, stale = _known_bracket(p)
+        badge = _bracket_badge(value, p)
+        bracket_html = f'<span class="bracket-badge" title="{_esc(badge["title"])}">{_esc(badge["text"])}</span>' if badge else ""
+        bracket_attrs = f' data-deck-id="{_esc(deck_id)}"' + (' data-need-bracket="1"' if stale else "")
         if not is_brew:
             commander = p.get("commander") or {}
             colors = [c for c in "WUBRG" if c in (commander.get("color_identity") or [])] or ["C"]
@@ -925,9 +985,9 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
             deck_url = p.get("deck_url", deck_id)
             source = "Archidekt" if "archidekt" in deck_url.lower() else "Moxfield"
             return (
-                f'<li class="deck-tile compare-deck" data-kind="compare" data-source="{source}" data-deck-id="{_esc(deck_id)}" data-need-art="{"" if art else "1"}" style="--tile-glow:{glow}">'
+                f'<li class="deck-tile compare-deck" data-kind="compare" data-source="{source}"{bracket_attrs} data-need-art="{"" if art else "1"}" style="--tile-glow:{glow}">'
                 f'<a href="#" class="deck-link recent-deck-link" data-type="compare" data-url="{_esc(deck_url)}" title="A {source} deck compared against your collection -- click to load it into the Compare form above">'
-                f'<div class="deck-art" style="{art_style}"><span class="kind-badge compare">&#8644; Comparison</span>{"" if art else "<div class=no-art>&#10070;</div>"}</div><div class="deck-stripe">{stripe}</div>'
+                f'<div class="deck-art" style="{art_style}"><span class="kind-badge compare">&#8644; Comparison</span>{"" if art else "<div class=no-art>&#10070;</div>"}{bracket_html}</div><div class="deck-stripe">{stripe}</div>'
                 f'<div class="deck-body"><div class="deck-commander">{_esc(raw_name)}</div>'
                 f'<div class="deck-name">{source} deck{" &middot; " + _esc(commander.get("name")) if commander else ""}</div>'
                 f'<div class="deck-foot"><span class="pips">{pips}</span><span class="sep">compared {when}</span></div></div></a>{delete_btn}</li>'
@@ -944,9 +1004,9 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
         commander_name = _esc(commander.get("name") or raw_name)
         deck_label = _esc(raw_name) if commander and raw_name != commander.get("name") else ""
         return (
-            f'<li class="deck-tile brew-deck" data-kind="brew" style="--tile-glow:{glow};--tile-base:{_MANA_COLORS[colors[0]]}55">'
+            f'<li class="deck-tile brew-deck" data-kind="brew"{bracket_attrs} style="--tile-glow:{glow};--tile-base:{_MANA_COLORS[colors[0]]}55">'
             f'<a href="/builder?id={_esc(deck_id)}" class="deck-link recent-deck-link" data-type="brew" title="Your brew -- click to open it in the Deck Builder">'
-            f'<div class="deck-art" style="{art_style}"><span class="kind-badge brew">&#9874; Brew</span>{"" if art else f"<div class=no-art>{commander_name[:1]}</div>"}</div>'
+            f'<div class="deck-art" style="{art_style}"><span class="kind-badge brew">&#9874; Brew</span>{"" if art else f"<div class=no-art>{commander_name[:1]}</div>"}{bracket_html}</div>'
             f'<div class="deck-stripe">{stripe}</div>'
             f'<div class="deck-body"><div class="deck-commander">{commander_name}</div>'
             f'<div class="deck-name">{deck_label or "&nbsp;"}</div>'
@@ -1134,11 +1194,38 @@ async function fillMissingArt() {{
 bwFocal.auto('.deck-art');
 fillMissingArt();
 
+// Brackets not worked out yet (or since the deck changed) are asked for one at a time: each is two Commander Spellbook
+// lookups. Three failures in a row (offline, service down) and it stops until the page is opened again.
+let bracketRunning = false, bracketMisses = 0;
+async function fillBrackets() {{
+  if (bracketRunning) return;
+  bracketRunning = true;
+  let tile;
+  while (bracketMisses < 3 && (tile = document.querySelector('.deck-tile[data-need-bracket]:not(.more-hidden)'))) {{
+    tile.removeAttribute('data-need-bracket');
+    try {{
+      const r = await fetch('/project/bracket', {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }}, body: JSON.stringify({{ deck_id: tile.dataset.deckId }}) }});
+      if (!r.ok) throw new Error(r.status);
+      const data = await r.json();
+      bracketMisses = data.offline ? bracketMisses + 1 : 0;
+      if (!data.bracket) continue;
+      const art = tile.querySelector('.deck-art');
+      let badge = art.querySelector('.bracket-badge');
+      if (!badge) badge = art.appendChild(Object.assign(document.createElement('span'), {{ className: 'bracket-badge' }}));
+      badge.textContent = data.bracket.text;
+      badge.title = data.bracket.title;
+    }} catch (e) {{ bracketMisses++; }}
+  }}
+  bracketRunning = false;
+}}
+fillBrackets();
+
 function revealAllDecks() {{
   document.querySelectorAll('.deck-tile.more-hidden').forEach(t => t.classList.remove('more-hidden'));
   const more = document.querySelector('.show-more');
   if (more) more.remove();
   fillMissingArt();
+  fillBrackets();
 }}
 const showMoreBtn = document.getElementById('show-more-btn');
 if (showMoreBtn) showMoreBtn.addEventListener('click', revealAllDecks);
@@ -6721,6 +6808,38 @@ def project_commander():
     else:
         save_project(deck_id, _touch=False, commander_lookup_failed=time.time())
     return jsonify(commander=commander)
+
+
+@app.route("/project/bracket", methods=["POST"])
+def project_bracket():
+    """Estimates one saved deck's bracket for its Decks page tile. {"offline": true} when Commander Spellbook can't be
+    asked; nothing is remembered then."""
+    body = request.get_json(silent=True) or {}
+    deck_id = body.get("deck_id") or ""
+    project = load_project(deck_id)
+    if not project:
+        return jsonify(bracket=None)
+    value, stale = _known_bracket(project)
+    if not stale:
+        return jsonify(bracket=_bracket_badge(value, project))
+    sig = _deck_signature(project)
+    try:
+        if project.get("type") == "brew":
+            entries = brew_to_card_entries(project)
+        else:
+            source, ref = parse_deck_ref(project.get("deck_url") or deck_id)
+            entries = extract_entries(source, fetch_deck(source, ref), False, False)
+    except Exception:  # noqa: BLE001 -- offline, deleted deck, site changed: try again tomorrow
+        save_project(deck_id, _touch=False, bracket=_bracket_record(value, sig, keep=86400))
+        return jsonify(bracket=_bracket_badge(value, project))
+    if not any(e.section == "commander" for e in entries):
+        save_project(deck_id, _touch=False, bracket=_bracket_record(None, sig))    # not a Commander deck
+        return jsonify(bracket=None)
+    estimate = deck_wotc_bracket(entries)
+    if estimate is None:
+        return jsonify(bracket=_bracket_badge(value, project), offline=True)
+    save_project(deck_id, _touch=False, bracket=_bracket_record(estimate, sig))
+    return jsonify(bracket=_bracket_badge(list(estimate), project))
 
 
 @app.route("/project/delete", methods=["POST"])

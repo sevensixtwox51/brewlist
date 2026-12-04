@@ -39,7 +39,7 @@ __all__ = [
     "EXTRA_STORE_LABELS", "PICKABLE_STORE_LABELS",
     "commander_legality_in_index", "deck_is_commander_format",
     "find_deck_combos", "estimate_deck_bracket", "BRACKET_TAG_LABELS", "scryfall_prices_in_index",
-    "estimate_wotc_bracket", "WOTC_BRACKET_LABELS",
+    "estimate_wotc_bracket", "WOTC_BRACKET_LABELS", "deck_wotc_bracket",
     "budget_alt_data_in_index", "BUDGET_ALT_MIN_PRICE",
     "PRICE_INDEX_PATH", "PRICE_INDEX_MAX_AGE_DAYS",
     "categorize", "shopping_group", "shopping_group_rank",
@@ -2347,6 +2347,29 @@ def estimate_wotc_bracket(
     return ("4+", WOTC_BRACKET_LABELS["4+"])
 
 
+def _has_two_card_combo(combos: dict) -> bool:
+    return any(len(c.get("uses") or []) <= 2 for c in (combos.get("included") or []))
+
+
+def deck_wotc_bracket(entries: list[CardEntry]) -> tuple[str, str] | None:
+    """The bracket build_comparison would report for a Commander deck, without pricing it (the Decks page tiles). None when
+    it can't be said: Commander Spellbook unreachable, or no Game Changers list because the card database isn't built."""
+    game_changers = game_changers_in_index()
+    if not game_changers:
+        return None
+    combos = find_deck_combos(entries)
+    estimate = estimate_deck_bracket(entries) if combos is not None else None
+    if estimate is None:
+        return None
+    flags = [estimate["cards"].get(normalize_name(e.name)) or {} for e in entries]
+    return estimate_wotc_bracket(
+        sum(1 for e in entries if normalize_name(e.name) in game_changers),
+        _has_two_card_combo(combos),
+        any(f.get("massLandDenial") for f in flags),
+        sum(1 for f in flags if f.get("extraTurn")),
+    )
+
+
 def price_for_printing(scryfall_prices: dict, printing: OwnedPrinting) -> float | None:
     """Pick the right price field for a specific owned printing/finish, falling
     back to whatever finish that printing *does* have priced rather than nothing."""
@@ -2775,8 +2798,7 @@ def build_comparison(
     extra_turn_count = sum(1 for e in entries if e.extra_turn)
     wotc_bracket = None
     if is_commander_format and bracket_estimate and combos is not None:
-        has_two_card_combo = any(len(c.get("uses") or []) <= 2 for c in (combos.get("included") or []))
-        wotc_bracket = estimate_wotc_bracket(game_changers_count, has_two_card_combo, has_mass_land_denial, extra_turn_count)
+        wotc_bracket = estimate_wotc_bracket(game_changers_count, _has_two_card_combo(combos), has_mass_land_denial, extra_turn_count)
 
     budget_alt = budget_alt_data_in_index()
     gameplay_lookup = gameplay_data_in_index()
