@@ -1,13 +1,18 @@
-"""Finding the best part of a piece of card art, so a banner that shows only a strip of it (a wide, short box cropped with
-`cover`) is centered on the interesting part instead of a fixed spot.
+"""Where to center a piece of card art in a banner that shows only a strip of it (a wide, short box cropped with `cover`).
 
 A card's art is about 4:3 and a banner is about 10:1, so only a thin horizontal band of the picture shows, and where that band
-sits decides whether you see a face or a patch of sky. Nothing says where the subject is, so it is worked out from the picture:
-a small copy is drawn on a canvas, and each part of it is scored by how much is going on there (edges, strong color, bright
-against dark), with a slight pull toward the middle. The score is kept as a row profile and a column profile (a few dozen
-numbers per picture, saved in localStorage), and every banner and tile then centers on the best spot of a banner-sized strip of
-that profile, so the same card is framed around the same part everywhere it shows.
+sits decides whether you see a face or a patch of sky.
 
+Up and down: a fixed height, FACE_HEIGHT of the way down, which is where the face usually is. Scoring the picture for "where the
+detail is" was tried first and did worse (face in view on 16 of 35 commander arts against 25 for the fixed height): armor,
+weapons and hands are busier than faces. Art that keeps its face elsewhere can be fixed by hand: `bwFocal.adjust` shows the
+whole picture, a click on it is saved in data/art_focus.json on that computer ({"<scryfall id>": [x, y]}, 0..1; a plain number
+is a height alone), and the app serves and takes it at /art-focus. A hand-set point wins over both guesses.
+
+Sideways (only matters for boxes narrower than the art): worked out from the picture. A small copy is drawn on a canvas, each
+part is scored by how much stands out there, and the column profile is saved in localStorage so every box agrees.
+
+    bwFocal.adjust(scryfallId, name)     // the click-the-face dialog
     bwFocal.apply(element, scryfallId)   // sets background-position on the element; the element's CSS keeps its own default
                                          // until the art has been looked at, and when the picture cannot be read (a report saved
                                          // as a file has no same-origin image) it just keeps the default
@@ -18,7 +23,10 @@ that each page drops into its <script>.
 
 FOCAL_JS = r"""
 window.bwFocal = (function () {
-  const KEY = 'bw-focal-v2', N = 48;
+  const KEY = 'bw-focal-v2', N = 48, FACE_HEIGHT = 0.25;
+  // the points set by hand for particular pictures (data/art_focus.json); none when the page isn't served by the app
+  let marks = {};
+  const ready = fetch('/art-focus').then((r) => r.ok ? r.json() : {}).then((m) => { marks = m || {}; }).catch(() => {});
   let store = {};
   try { store = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { store = {}; }
   const pending = new Map();      // id -> Promise of the profile, so a screen of tiles asks once per picture
@@ -80,6 +88,8 @@ window.bwFocal = (function () {
     return at / n;
   }
 
+  const artUrl = (id) => '/img/art_crop/front/' + id[0] + '/' + id[1] + '/' + id + '.jpg';
+
   function load(id) {
     if (store[id]) return Promise.resolve(store[id]);
     if (pending.has(id)) return pending.get(id);
@@ -87,13 +97,13 @@ window.bwFocal = (function () {
       const img = new Image();
       img.onload = () => { try { const pr = profileOf(img); store[id] = pr; save(); resolve(pr); } catch (e) { resolve(null); } };
       img.onerror = () => resolve(null);
-      img.src = '/img/art_crop/front/' + id[0] + '/' + id[1] + '/' + id + '.jpg';
+      img.src = artUrl(id);
     });
     pending.set(id, p);
     return p;
   }
 
-  function place(el, pr) {
+  function place(el, pr, id) {
     const w = el.clientWidth, h = el.clientHeight;
     if (!pr || !w || !h) return;
     const imgRatio = pr.c.length / pr.r.length;            // width / height of the art
@@ -103,28 +113,30 @@ window.bwFocal = (function () {
     const artH = zoom ? h * Number(zoom[1]) / 100 : Math.max(w / imgRatio, h);
     const artW = artH * imgRatio;
     const shownH = Math.min(1, h / artH), shownW = Math.min(1, w / artW);
-    // Every box, whatever its shape, centers on the same point of the art: the middle of the best banner-sized strip. (Picking the
-    // best window of each box's own size would frame the same card differently in the builder and in Analyze.)
-    const pick = (profile, shown) => {
+    // Every box, whatever its shape, centers on the same point of the art, so the same card is framed alike everywhere.
+    const pick = (center, shown) => {
       if (shown >= 0.999) return zoom ? 1 : 0.5;
-      const ref = Math.min(shown, 0.2);
-      const center = bestStart(profile, ref) + ref / 2;
       return Math.min(1 - shown, Math.max(0, center - shown / 2)) / (1 - shown);
     };
-    const y = pick(pr.r, shownH), x = pick(pr.c, shownW);
+    const across = Math.min(shownW, 0.2);
+    const set = marks[id], point = Array.isArray(set) ? set : [null, set];
+    const y = pick(point[1] != null ? point[1] : FACE_HEIGHT, shownH);
+    const x = pick(point[0] != null ? point[0] : bestStart(pr.c, across) + across / 2, shownW);
     el.style.backgroundPosition = (Math.min(1, Math.max(0, x)) * 100).toFixed(1) + '% ' + (Math.min(1, Math.max(0, y)) * 100).toFixed(1) + '%';
   }
 
   function apply(el, id) {
     if (!el || !id || id.length < 3) return Promise.resolve();
-    return load(id).then((pr) => {
-      if (!pr) return;
-      place(el, pr);
+    el.dataset.bwArt = id;
+    return Promise.all([load(id), ready]).then(([pr]) => {
+      if (!pr || el.dataset.bwArt !== id) return;       // no picture, or the box has been given another one meanwhile
+      place(el, pr, id);
       if (window.ResizeObserver && !el._bwFocal) {
-        el._bwFocal = new ResizeObserver(() => place(el, el._bwProfile));
+        el._bwFocal = new ResizeObserver(() => place(el, el._bwProfile, el._bwId));
         el._bwFocal.observe(el);
       }
       el._bwProfile = pr;
+      el._bwId = id;
     });
   }
   // The art's id is read from the element's own inline style (the same url the CSS draws), so a page need not pass it along.
@@ -134,6 +146,73 @@ window.bwFocal = (function () {
       if (m) apply(el, m[1]);
     });
   }
-  return { apply, auto, load, place };
+  // Save the point [x, y] (null: back to automatic) and reframe every box on the page that shows this picture.
+  function mark(id, point) {
+    return fetch('/art-focus', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, point }) })
+      .then((r) => { if (!r.ok) throw new Error('error ' + r.status); })
+      .then(() => {
+        if (point) marks[id] = point; else delete marks[id];
+        document.querySelectorAll('[data-bw-art="' + id + '"]').forEach((el) => place(el, el._bwProfile, id));
+      });
+  }
+
+  const CSS = '.bw-art-overlay{position:fixed;inset:0;z-index:450;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:16px}'
+    + '.bw-art-box{background:var(--bg-elevated,#222);color:var(--text,#eee);border:1px solid var(--card-border,#444);border-radius:12px;padding:14px 16px;width:min(660px,100%);max-height:100%;overflow-y:auto}'
+    + '.bw-art-title{font-family:var(--serif,serif);font-size:1.1rem;font-weight:600}'
+    + '.bw-art-help,.bw-art-status{color:var(--text-dim,#aaa);font-size:.84rem;margin:4px 0 8px}'
+    + '.bw-art-pick{position:relative;width:fit-content;max-width:100%;margin:0 auto;cursor:crosshair}'
+    + '.bw-art-pick img{display:block;max-width:100%;max-height:50vh;border-radius:8px;user-select:none}'
+    + '.bw-art-dot{position:absolute;width:22px;height:22px;box-sizing:border-box;margin:-11px 0 0 -11px;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 2px #000,inset 0 0 0 2px #000;pointer-events:none}'
+    + '.bw-art-dot[hidden]{display:none}'
+    + '.bw-art-strip{aspect-ratio:5/1;margin-top:12px;border-radius:8px;border:1px solid var(--card-border,#444);background:center 24%/cover}'
+    + '.bw-art-actions{display:flex;justify-content:flex-end;gap:8px}'
+    + '.bw-art-actions .btn{margin:0}';
+
+  function adjust(id, name) {
+    if (!id || document.querySelector('.bw-art-overlay')) return;
+    if (!document.getElementById('bw-art-css')) {
+      document.head.appendChild(Object.assign(document.createElement('style'), { id: 'bw-art-css', textContent: CSS }));
+    }
+    const wrap = document.createElement('div');
+    wrap.className = 'bw-art-overlay';
+    wrap.innerHTML = '<div class="bw-art-box" role="dialog" aria-modal="true" aria-label="Adjust art"><div class="bw-art-title"></div>'
+      + '<div class="bw-art-help">Click the face, or whatever banners should center on. Saved on this computer.</div>'
+      + '<div class="bw-art-pick"><img alt="" draggable="false"><span class="bw-art-dot" hidden></span></div>'
+      + '<div class="bw-art-strip"></div><div class="bw-art-status" aria-live="polite"></div>'
+      + '<div class="bw-art-actions"><button type="button" class="btn ghost small" data-a="auto">Use automatic</button>'
+      + '<button type="button" class="btn small" data-a="done">Done</button></div></div>';
+    const get = (s) => wrap.querySelector(s);
+    const img = get('img'), dot = get('.bw-art-dot'), strip = get('.bw-art-strip'), status = get('.bw-art-status');
+    get('.bw-art-title').textContent = name || 'Adjust art';
+    img.src = artUrl(id);
+    strip.style.backgroundImage = "url('" + artUrl(id) + "')";
+    function show() {
+      const set = marks[id];
+      dot.hidden = !Array.isArray(set);
+      if (!dot.hidden) { dot.style.left = set[0] * 100 + '%'; dot.style.top = set[1] * 100 + '%'; }
+      status.textContent = set != null ? 'Banner preview, using your point.' : 'Banner preview, framed automatically.';
+    }
+    function save(point) {
+      mark(id, point).then(show).catch((e) => { status.textContent = "Couldn't save (" + e.message + '). Is the app still running? Restart it if it was just updated.'; });
+    }
+    function close() { wrap.remove(); document.removeEventListener('keydown', onKey, true); }
+    function onKey(e) { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); } }
+    img.addEventListener('click', (e) => {
+      const r = img.getBoundingClientRect(), part = (v) => Math.round(Math.min(1, Math.max(0, v)) * 1000) / 1000;
+      save([part((e.clientX - r.left) / r.width), part((e.clientY - r.top) / r.height)]);
+    });
+    wrap.addEventListener('click', (e) => {
+      const a = e.target.dataset && e.target.dataset.a;
+      if (a === 'auto') save(null);
+      else if (a === 'done' || e.target === wrap) close();
+    });
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(wrap);
+    ready.then(show);
+    apply(strip, id);
+    get('[data-a="done"]').focus();
+  }
+
+  return { apply, auto, load, place, adjust };
 })();
 """

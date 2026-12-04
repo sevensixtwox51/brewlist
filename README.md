@@ -79,6 +79,11 @@ tile). A saved brew can be run through the same report a compared deck gets.
   grid goes back to every card. **+** adds a card, and you can drag a tile into
   the deck panel (drop a commander on the banner to set it). Clearing the
   commander brings the list back
+- Banners show a strip of the commander's art, framed where a face usually is.
+  If yours is cut off, **Adjust art** on the commander banner shows the whole
+  picture: click the face and every banner and tile for that card centers there.
+  **Use automatic** undoes it. The points stay on your computer, in
+  `data/art_focus.json`
 
 ![Dragging a card over the deck panel](screenshots/drag-to-add.png)
 
@@ -644,7 +649,7 @@ The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and
 | `brewlist/clearable.py` | The × inside the search boxes (builder, Browse, Research) that clears what was typed. |
 | `brewlist/analysis_ui.py` | The full analysis in the compare report: draws the builder's Analyze checks (from the same `/builder/*` endpoints) for the compared deck. |
 | `brewlist/applog.py` | The local log (`data/app.log`): server errors, request timings, and errors the browser reports. |
-| `brewlist/focal.py` | Centers commander art in banners and deck tiles on its busiest, most contrasting part (worked out in the browser from the picture, saved per card). |
+| `brewlist/focal.py` | Frames commander art in banners and deck tiles: a quarter of the way down, sideways on the part that stands out, or wherever you clicked with Adjust art. |
 | `brewlist/tokens.py`, `brewlist/tokens_ui.py` | The Tokens You May Need panel: which tokens a deck's cards make (Scryfall, saved per card) and the panel shared by Analyze and the report. |
 | `brewlist/matchups_ui.py` | The Matchups panel's look and HTML, shared by Analyze and Commander research. |
 | `app.py` | Flask web app, including the Deck Builder (`/builder`). The `static/` folder next to it holds the mana-symbol SVGs. |

@@ -1442,6 +1442,8 @@ body.compact .thumb-wrap { display:none; }
 .commander-banner::before { content:""; position:absolute; inset:0;
   background:linear-gradient(90deg, color-mix(in srgb, var(--bg) 94%, transparent) 30%, color-mix(in srgb, var(--bg) 30%, transparent)); }
 .commander-banner > * { position:relative; }
+.commander-banner .cb-actions { display:flex; flex-direction:column; align-items:stretch; gap:6px; flex:none; }
+.commander-banner .cb-actions .btn { margin:0; white-space:nowrap; }
 .commander-banner .card-thumb { display:none; }
 .commander-banner .cb-label { display:block; font-size:0.66rem; text-transform:uppercase; letter-spacing:0.1em; color:var(--accent); }
 .commander-banner .cb-name { display:block; font-family:var(--serif); font-size:1.2rem; font-weight:600; line-height:1.15; margin:2px 0 6px; }
@@ -3638,10 +3640,17 @@ function renderCommanderSlot() {{
   wrap.innerHTML = `<div class="commander-slot commander-banner" data-full="${{scryfallImg(brew.commander.scryfall_id, 'normal') || ''}}"${{art ? ` style="--cb-art:url('${{art}}')"` : ''}}>`
     + `<span class="commander-info">${{thumbHtml(brew.commander.scryfall_id, 'card-thumb small', layoutFor(brew.commander))}}<span><span class="cb-label">Commander</span><span class="cb-name">${{escapeHtml(brew.commander.name)}}</span>${{colorIconsHtml(brew.commander.color_identity)}}</span></span>`
     + `<span class="cb-stripe">${{stripe}}</span></div>`;
-  wrap.querySelector('.commander-slot').appendChild(Object.assign(document.createElement('button'), {{
+  const actions = Object.assign(document.createElement('span'), {{ className: 'cb-actions' }});
+  actions.appendChild(Object.assign(document.createElement('button'), {{
     type: 'button', className: 'btn ghost small', textContent: 'Clear',
     onclick: clearCommander,
   }}));
+  if (art && window.bwFocal) actions.appendChild(Object.assign(document.createElement('button'), {{
+    type: 'button', className: 'btn ghost small', textContent: 'Adjust art',
+    title: 'Face cut off in the banner? Click where it should center.',
+    onclick: () => {{ cancelHoverLoad(); hoverPreview.classList.remove('show'); bwFocal.adjust(brew.commander.scryfall_id, brew.commander.name); }},
+  }}));
+  wrap.querySelector('.commander-slot').appendChild(actions);
   if (art && window.bwFocal) bwFocal.apply(wrap.querySelector('.commander-slot'), brew.commander.scryfall_id);
 }}
 
@@ -7727,6 +7736,68 @@ def builder_duel():
     result.update(opponent=name, note=note, alone_by_12=alone["by_turn"][12] if alone else None,
                   alone_turn=alone["median_turn"] if alone else None)
     return jsonify(result)
+
+
+_ART_FOCUS_LOCK = threading.Lock()
+
+
+def _art_focus_marks() -> dict:
+    """data/art_focus.json, where card art was fixed by hand: {scryfall id: [x, y], or a height alone}, each 0..1.
+    {} when there is no file; raises OSError or ValueError when there is one that can't be read."""
+    try:
+        with open(os.path.join(DATA_DIR, "art_focus.json"), encoding="utf-8") as f:
+            marks = json.load(f)
+    except FileNotFoundError:
+        return {}
+    if not isinstance(marks, dict):
+        raise ValueError("art_focus.json is not an object")
+    return marks
+
+
+def _is_art_point(v) -> bool:
+    return isinstance(v, list) and len(v) == 2 and all(_is_fraction(n) for n in v)
+
+
+def _is_fraction(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1
+
+
+@app.route("/art-focus", methods=["GET"])
+def art_focus():
+    """The hand-set points focal.py uses in place of its own guess."""
+    try:
+        marks = _art_focus_marks()
+    except (OSError, ValueError):
+        return jsonify({})
+    return jsonify({k: v for k, v in marks.items() if _is_fraction(v) or _is_art_point(v)})
+
+
+@app.route("/art-focus", methods=["POST"])
+def art_focus_save():
+    """Save one picture's point, {"id": scryfall id, "point": [x, y]}; "point": null goes back to automatic."""
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
+    art_id, point = body.get("id"), body.get("point")
+    if not (isinstance(art_id, str) and re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", art_id)):
+        return jsonify({"error": "not a card id"}), 400
+    if "point" not in body or not (point is None or _is_art_point(point)):
+        return jsonify({"error": "not a point"}), 400
+    with _ART_FOCUS_LOCK:
+        try:
+            marks = _art_focus_marks()
+        except (OSError, ValueError):
+            # leave a file we can't read as it is rather than replace every saved point with this one
+            return jsonify({"error": "data/art_focus.json can't be read"}), 500
+        if point is None:
+            marks.pop(art_id, None)
+        else:
+            marks[art_id] = point
+        os.makedirs(DATA_DIR, exist_ok=True)
+        path = os.path.join(DATA_DIR, "art_focus.json")
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(marks, f, indent=1)
+        os.replace(path + ".tmp", path)
+    return jsonify({"ok": True})
 
 
 def _owned_print_ids() -> dict[str, str]:
