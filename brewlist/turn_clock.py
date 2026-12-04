@@ -36,7 +36,9 @@ time it is cast, twice.
   - attack triggers (tokens, damage, drain, draw, self-mill), including "damage equal to" a graveyard or board count
   - your graveyard: spells cast, creatures that died and self-mill go there, for reanimation, counts that read it, and
     recasting from it (Muldrotha: one permanent of each type a turn, and a land)
-  - creatures dying: death triggers, decayed tokens, and "you may sacrifice a Zombie. If you do, draw" at your end step
+  - creatures dying: death triggers (including a creature's own), decayed tokens, "you may sacrifice a Zombie. If you do,
+    draw" at your end step, and sacrifice outlets, fed after combat only when the death pays more than the creature's
+    attacks would, or finishes the opponent
   - creatures that grow with your graveyard, and playing a land and a spell from what was milled that turn (Coram)
   - two-faced cards that turn over by counters from big noncreature spells or by paying mana (the back face is fetched
     from Scryfall)
@@ -46,7 +48,7 @@ time it is cast, twice.
     and The Borg Queen's assimilate (counted as a typical 3-power creature)
   - repeatable abilities that cost only mana and {T}: token makers, pingers, firebreathing, card draw -- spending the mana the
     plays leave over, and tapping a creature only when that is worth more than its attack
-What it ignores: abilities with other costs (sacrifice outlets, discard, life), choices and targeting, and combos
+What it ignores: abilities with other costs (discard, exile, removing counters), choices and targeting, and combos
 that need a card the deck can't find on its own. A deck that wins in a way it can't read shows a slow or
 missing clock -- the panel says so when most games never kill.
 """
@@ -114,6 +116,12 @@ _POLYMORPH_RE = re.compile(r"(?:exile|put|destroy)s? [^.]*creature[^.]*\. [^\n]*
 _MASS_POLYMORPH_RE = re.compile(r"exile all creatures you control[^\n]*until you reveal that many creature cards")
 _RECAST_RE = re.compile(r"cast a permanent spell of each permanent type from your graveyard")
 _DEATH_RE = re.compile(r"^whenever (~ or )?(?:a|an|another) (nontoken )?([a-z]+)(?: you control)? dies[^,]*, (.*)")
+_OWN_DEATH_RE = re.compile(r"^when(?:ever)? ~ (?:dies|is put into a graveyard from the battlefield)(?: or is (?:put into exile|exiled)[^,]*)?, (.*)")
+# a repeatable sacrifice outlet: "Sacrifice a creature: ...", "{1}{B}, Sacrifice a creature: ...", "Pay 1 life, Sacrifice another creature: ..."
+_OUTLET_COST_RE = re.compile(r"sacrifice (?:an?|another) (?:artifact or |enchantment or )?([a-z]+)(?: or [a-z]+)?$")
+OUTLET_ATTACKS = 3  # attacks a creature is assumed to still have in it when deciding whether to sacrifice it
+_NOT_VICTIMS = {"land", "artifact", "enchantment", "planeswalker", "treasure", "food", "clue", "blood", "token", "plains", "island",
+                "swamp", "mountain", "forest"}  # an outlet that eats these never takes a creature
 _SACRIFICE_RE = re.compile(r"you may sacrifice an? ([a-z]+)\. if you do, (.*)")
 _COUNTER_FLIP_RE = re.compile(r"whenever you cast a noncreature spell, if at least (\w+) mana was spent to cast it, put a \+1/\+1 counter on ~\. "
                               r"then if it has (\w+) or more \+1/\+1 counters on it, transform")
@@ -322,7 +330,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
                      "scaling": None, "extra_combat": None, "ping": 0, "etb_ping": 0, "loyalty": None, "activated": [], "equipment": None, "aura": None,
-                     "doubles": None}
+                     "doubles": None, "outlet": None}
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
     equip_bonus = equip_haste = equip_cost = 0
     equip_double = False
@@ -376,6 +384,13 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
             continue
         if _COUNTER_FLIP_RE.search(ln):
             continue
+        own_death = _OWN_DEATH_RE.match(ln)
+        if own_death and is_permanent:
+            effects = _effects_in(own_death.group(1))
+            if _has_effect(effects) and not own_death.group(1).startswith(("if ", "you may pay")):
+                profile["death"].append({"only": True, "self": True, "nontoken": False, "type": "creature", "nondecayed": False,
+                                         **_boosted(effects, red)})
+            continue
         death = _DEATH_RE.match(ln)
         if death and is_permanent:
             effect = death.group(4)
@@ -386,6 +401,15 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                 profile["death"].append({"self": bool(death.group(1)), "nontoken": bool(death.group(2)), "type": death.group(3),
                                          "nondecayed": nondecayed, **_boosted(effects, red)})
             continue
+        if not is_planeswalker and is_permanent and ":" in ln and not ln.startswith(("when", "whenever", "at the beginning")):
+            costs = [c.strip() for c in ln.split(":", 1)[0].split(",")]
+            victim = next((m for c in costs if (m := _OUTLET_COST_RE.match(c))), None)
+            if victim and victim.group(1) not in _NOT_VICTIMS and all(_OUTLET_COST_RE.match(c) or re.fullmatch(r"(?:\{[^}]+\})+|pay \d+ life", c) for c in costs):
+                effect = ln.split(":", 1)[1]
+                mana = sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", ln.split(":")[0]) if x not in ("t", "q"))
+                profile["outlet"] = profile["outlet"] or {"type": victim.group(1), "mana": mana, "tap": "{t}" in ln.split(":")[0],
+                                                          "counter": "put a +1/+1 counter on ~" in effect, **_boosted(_effects_in(effect), red)}
+                continue
         if not is_planeswalker and ":" in ln and not ln.startswith(("when", "whenever", "at the beginning")) and not ln.startswith(("equip", "cycling", "channel")):
             cost_part, effect_part = ln.split(":", 1)
             if not effect_part.strip().startswith("add ") and not re.search(r"sacrifice|discard|exile|pay \d+ life|remove|\bx\b|\{x\}", cost_part):
@@ -520,7 +544,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
         or profile["on_attack"] or profile["type_anthem"] or profile["mill"] or profile["etb_special"] or profile["mass_polymorph"] \
         or profile["death"] or profile["sacrifice"] or profile["recast"] or profile["yard_lands"] or profile["transform"] \
         or profile["each_turn_scaling"] or profile["each_turn_mill"] or profile["self_scaling"] or profile["cast_milled"] or profile["return_lands"] \
-        or profile["doubles"]
+        or profile["doubles"] or profile["outlet"]
     return profile if useful else None
 
 
@@ -571,9 +595,6 @@ def _not_counted(entry: CardEntry, info: dict, stats: dict, profile: dict | None
         face = SimpleNamespace(name=back["n"], type_line=back["tl"], cmc=entry.cmc, mana_cost=entry.mana_cost or info.get("mana_cost"))
         out += [{"card": back["n"], "text": t}
                 for t in _unread_lines(face, {"oracle_text": back["x"]}, {normalize_name(back["n"]): {"p": back.get("p")}})]
-    if profile and (profile.get("doubles") or {}).get("event") == "death":  # read, but there is little for it to act on
-        out.append({"card": front, "text": "Doubling death triggers is read, but with no blockers or removal and no sacrifice outlets "
-                                           "played, creatures rarely die in these games; it shows more under Resilience."})
     return out
 
 
@@ -698,6 +719,8 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """Death triggers for one creature. `own`: the permanent that died, whose "~ or another" triggers see itself."""
         for perm, d in watchers:
             if own is not None and perm is own and not d["self"]:
+                continue
+            if d.get("only") and perm is not own:  # "when ~ dies"
                 continue
             if d["type"] != "creature" and d["type"].capitalize() not in dead["subtypes"]:
                 continue
@@ -950,6 +973,74 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 yard.append(card)
         table.cast_log.clear()
 
+    def death_value(creature: dict, turn: int) -> float:
+        """What this creature dying would set off, in the same rough units as effect_value."""
+        own = next((p for p in permanents if p["creature"] is creature), None)
+        total = 0.0
+        for perm, d in death_watchers():
+            if (d.get("only") and perm is not own) or (perm is own and not d["self"]):
+                continue
+            if d["type"] != "creature" and d["type"].capitalize() not in creature["subtypes"]:
+                continue
+            if not ((d["nontoken"] and creature["token"]) or (d["nondecayed"] and creature["decayed"])):
+                total += swap_value(d)
+        return total
+
+    def swap_value(a: dict) -> float:
+        """What an effect is worth against a creature given up for it: damage, cards, and the attacks its tokens will make."""
+        return (sum(t[0] * t[1] * (1 if t[3] else 2) for t in a["tokens"]) + a["each"] * 1.5 + a["one"] + a["draw"] * 1.5
+                + a.get("emblem", 0) * 8)
+
+    def outlet_plan(outlet: dict, body: dict | None, turn: int) -> tuple[list, bool]:
+        """(creatures worth feeding to an outlet, cheapest first; whether this is the finishing blow). A creature is worth it
+        when what its death sets off, plus what the outlet gives, beats its next attacks. As a finisher, feed everything that
+        kills the whole table, or just enough to kill the opponent being attacked."""
+        kind = outlet["type"].capitalize()
+        watching = [q["creature"] for q, d in death_watchers() if not d.get("only")]
+        spare = [c for c in creatures if (outlet["type"] in ("creature", "permanent") or kind in c["subtypes"]) and not c.get("cmd")
+                 and c is not body and not any(c is w for w in watching)]
+        sources_of_damage = [d for _, d in death_watchers() if not d.get("only")] + [outlet]
+        each, one = sum(d["each"] for d in sources_of_damage), sum(d["one"] for d in sources_of_damage)
+        if each + one > 0:
+            spare.sort(key=power_of)
+            if table_damage + (each * OPPONENTS + one) * len(spare) >= LIFE * OPPONENTS:
+                return spare, True
+            if damage < LIFE <= damage + (each + one) * len(spare):
+                return spare[:-(-(LIFE - damage) // (each + one))], True
+        gives = swap_value(outlet) + (2 if outlet["counter"] else 0) - 0.5 * outlet["mana"]
+        worth = []
+        for c in sorted(spare, key=lambda c: (not c["token"], power_of(c))):
+            payoff = death_value(c, turn)
+            attacks_lost = power_of(c) * (1 if c["decayed"] else OUTLET_ATTACKS)
+            if payoff > 0 and payoff + gives > attacks_lost:
+                worth.append(c)
+        return worth, False
+
+    def use_outlets(turn: int, sources: list) -> list:
+        """After combat, feed the sacrifice outlets on the battlefield."""
+        sacrificed = 0
+        for perm in list(permanents):
+            outlet = perm["profile"]["outlet"]
+            if not outlet or perm not in permanents:
+                continue
+            for c in outlet_plan(outlet, perm["creature"], turn)[0]:
+                if sacrificed >= 12 or perm not in permanents:
+                    break
+                if c not in creatures:
+                    continue
+                paid = _pay(sources, {}, outlet["mana"]) if outlet["mana"] else sources
+                if paid is None:
+                    break
+                sources = paid
+                sacrificed += 1
+                remove_creature(c, turn)
+                apply_effects(outlet, turn)
+                if outlet["counter"] and perm["creature"] is not None:
+                    perm["creature"]["bonus"] += 1
+                if outlet["tap"]:
+                    break
+        return sources
+
     nonland = [c for c in deck if c.get("kind") != "land"] or [{}]
     spell_share = {
         "a spell": 1.0,
@@ -1012,6 +1103,8 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         value += sum(effect_value(a) for a in p["activated"]) * 2
         if p["doubles"]:
             value += 30 * doubled_share(p["doubles"]["event"])
+        if p["outlet"] and not p["creature"]:  # a creature with an outlet is already worth casting as a creature
+            value += 12 * doubled_share("death") + p["outlet"]["each"] + p["outlet"]["one"]  # nothing a tutor should chase on its own
         return value / max(1, card["mv"])
 
     def combo_pieces(combo: dict, turn: int, sources: list):
@@ -1196,6 +1289,8 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if p["doubles"] and not p["creature"] and not any(
                     has_trigger(x, p["doubles"]["event"]) for x in [*(y for y in table.hand if y is not c), *(q["card"] for q in permanents)]):
                 continue  # nothing to double yet
+            if p["outlet"] and not p["creature"] and not outlet_plan(p["outlet"], None, turn)[0]:
+                continue  # an outlet that is only an outlet waits until there is something worth feeding it
             if p["mass_polymorph"] and (len(weak_creatures()) < 2 or any(power_of(x) > 3 for x in creatures if not x.get("cmd"))):
                 continue
             paid = _pay(sources, c["pips"], c["mv"])
@@ -1366,6 +1461,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         each_turn_drain = sum(hit(*d) for d in each_turn_drains)
         damage += attack_damage + each_turn_drain
         table_damage += attack_damage + each_turn_drain * OPPONENTS  # attackers hit one opponent at a time
+        sources = use_outlets(turn, sources)
         if attackers:
             cmd_damage += sum(power_of(c) + pump * (2 if c["ds"] else 1) for c in attackers if c.get("cmd")) * (1 + min(extra, 4))
         if kill_turn is None and (damage >= LIFE or cmd_damage >= COMMANDER_DAMAGE):
@@ -1446,6 +1542,8 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
         card.update(base)
         card["type_line"] = type_line
         card["profile"] = profile if card["kind"] == "spell" else None
+        if card["profile"] and card["profile"]["outlet"] and not card["profile"]["creature"]:
+            card["draw"] = None  # an outlet's "draw a card" happens when something is fed to it, not when it lands
         text = (info.get("oracle_text") or "").lower()
         card["protect"] = bool("Instant" in type_line and card["mv"] <= 3 and "you control" in text and _PROTECT_RE.search(text))
         reanimates = _REANIMATE_RE.search(text) if card["kind"] == "spell" and "Creature" not in type_line else None

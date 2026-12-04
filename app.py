@@ -5987,8 +5987,8 @@ function renderTurnClock(clock) {{
     + tiles
     + bars
     + missedBox
-    + (never ? `<p class="hint" style="margin:8px 0 0;"><b>Most games never kill.</b> The clock reads combat, tokens, equipment and auras, team boosts, extra combats, damage that scales with the board, direct life loss, burn aimed at a player, cast, landfall, attack and death triggers, your graveyard and the combos you've already assembled, so a deck that wins another way looks slower than it is.</p>` : '')
-    + `<p class="hint" style="margin:6px 0 0;">A ruler for comparing builds, not a prediction: it can't read choices and targeting, or abilities that cost more than mana and tapping (sacrifice, discard, life).</p>`;
+    + (never ? `<p class="hint" style="margin:8px 0 0;"><b>Most games never kill.</b> The clock reads combat, tokens, equipment and auras, team boosts, extra combats, damage that scales with the board, direct life loss, burn aimed at a player, cast, landfall, attack and death triggers, sacrifice outlets, your graveyard and the combos you've already assembled, so a deck that wins another way looks slower than it is.</p>` : '')
+    + `<p class="hint" style="margin:6px 0 0;">A ruler for comparing builds, not a prediction: it can't read choices and targeting, or abilities that cost cards or counters (discard, exile).</p>`;
 }}
 
 // Per-color mana sources against Karsten's requirement (deck_builder.deck_color_sources):
