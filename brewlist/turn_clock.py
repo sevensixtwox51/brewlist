@@ -331,7 +331,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
             {k.strip() for k in ln.split(" (")[0].split(",")} for ln in lines
             if ln.split(" (")[0].split(",")[0].strip().split(" ")[0] in {w.split(" ")[0] for w in _KEYWORDS}
         ]
-        keywords = set().union(*[ks for ks in keyword_lines if ks <= _KEYWORDS]) if keyword_lines else set()
+        keywords = set().union(*[ks for ks in keyword_lines
+                                 if all(k in _KEYWORDS or k.startswith(("ward", "protection from")) for k in ks)]) if keyword_lines else set()
         profile["haste"] = "haste" in keywords
         profile["double_strike"] = "double strike" in keywords
     is_planeswalker = "Planeswalker" in type_line
@@ -507,6 +508,56 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
         or profile["death"] or profile["sacrifice"] or profile["recast"] or profile["yard_lands"] or profile["transform"] \
         or profile["each_turn_scaling"] or profile["each_turn_mill"] or profile["self_scaling"] or profile["cast_milled"] or profile["return_lands"]
     return profile if useful else None
+
+
+# -- what a commander does that the clock can't read -----------------------------------------------------------------
+
+# keywords that change nothing against opponents who never block, attack or remove anything
+_DEFENCE_RE = re.compile(r"^ward\b|can't attack (?:you|jaces)\b|^(?:your )?opponents can't (?:cast|gain|attack|activate)\b|^[^.:]* you control have (?:(?:vigilance|lifelink|flying|trample|menace|reach|"
+                         r"deathtouch|first strike|hexproof|indestructible)(?:,? and |, )?)+\.$", re.I)
+_NO_EFFECT_RE = re.compile(r"^(?:flying|first strike|vigilance|trample|lifelink|deathtouch|menace|reach|indestructible|hexproof|shroud|"
+                           r"flash|defender|fear|intimidate|skulk|shadow|horsemanship|\w*walk|ward\b.*|protection from .*|"
+                           r"partner\b.*|friends forever|choose a background|doctor's companion|~ can be your commander|"
+                           r"~ can't be countered|~ can't be blocked.*)\.?$", re.I)
+
+
+def _unread_lines(entry: CardEntry, info: dict, stats: dict) -> list[str]:
+    """The lines of a card's text that change nothing in its profile, so the simulation plays as if they weren't
+    printed. Keywords that can't matter in a goldfish are left out. A line that is only partly understood counts
+    as read."""
+    lines = [ln.strip() for ln in (info.get("oracle_text") or "").split("\n") if ln.strip()]
+    whole = _profile(entry, info, stats)
+    unread = []
+    for i, line in enumerate(lines):
+        shown = re.sub(r"\s*\([^)]*\)", "", line).strip()
+        if not shown:  # reminder text only
+            continue
+        plain = shown
+        for alias in (entry.name.split(" // ")[0], entry.name.split(",")[0]):
+            plain = re.sub(re.escape(alias), "~", plain, flags=re.I)
+        plain = re.sub(r"\bthis (?:creature|spell)\b", "~", plain, flags=re.I)
+        if _DEFENCE_RE.search(plain) or all(_NO_EFFECT_RE.match(part.strip()) for part in re.split(r"[,;] ", plain)):
+            continue
+        loyal = _LOYALTY_RE.match(line.lower()) if "Planeswalker" in (entry.type_line or "") else None
+        # a loyalty ability whose effect isn't read still builds loyalty, so removing it would look like a change
+        if (loyal and not _has_effect(_effects_in(loyal.group(2)))) or \
+                _profile(entry, {**info, "oracle_text": "\n".join(lines[:i] + lines[i + 1:])}, stats) == whole:
+            unread.append(shown)
+    return unread
+
+
+def _not_counted(entry: CardEntry, info: dict, stats: dict, profile: dict | None) -> list[dict]:
+    """[{"card", "text"}] for what the commander does that neither goldfish reads, front face then back."""
+    front = entry.name.split(" // ")[0]
+    out = [{"card": front, "text": t} for t in _unread_lines(entry, info, stats)]
+    back = (stats.get(normalize_name(entry.name)) or {}).get("b")
+    if back and back.get("x") and not (profile and profile.get("back")):
+        out.append({"card": back["n"], "text": "The other side of the card is never played."})
+    elif back and back.get("x"):
+        face = SimpleNamespace(name=back["n"], type_line=back["tl"], cmc=entry.cmc, mana_cost=entry.mana_cost or info.get("mana_cost"))
+        out += [{"card": back["n"], "text": t}
+                for t in _unread_lines(face, {"oracle_text": back["x"]}, {normalize_name(back["n"]): {"p": back.get("p")}})]
+    return out
 
 
 # -- paying costs ----------------------------------------------------------------------------------------------------
@@ -1338,7 +1389,10 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
                 "permanent": categorize(type_line) not in ("Instants", "Sorceries")}
         if e.section == "commander":
             if commander is None:
-                commander = {**base, "profile": profile, "mv": int(e.cmc or info.get("cmc") or 0), "kind": "spell", "keys": _name_keys(e.name)}
+                commander = {**base, "profile": profile, "mv": int(e.cmc or info.get("cmc") or 0), "kind": "spell", "keys": _name_keys(e.name),
+                             "not_counted": _not_counted(e, info, stats, profile)}
+            else:
+                commander["not_counted"].append({"card": e.name.split(" // ")[0], "text": "The whole card: only one commander is simulated."})
             continue
         card = _classify(e, info)
         card.update(base)
@@ -1423,4 +1477,5 @@ def simulate_turn_clock(entries: list[CardEntry], games: int = GAMES_DEFAULT, co
         "combo_kill_rate": round(100.0 * sum(1 for r in runs if r["combo_kill"]) / games, 1),
         "life": LIFE,
         "max_turn": MAX_TURN,
+        "not_counted": commander["not_counted"] if commander else [],
     }

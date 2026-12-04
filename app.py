@@ -5966,6 +5966,11 @@ function renderTurnClock(clock) {{
       + `<span class="shape-count" style="white-space:nowrap;min-width:150px;" title="${{escapeHtml('Chance the deck has killed all ' + clock.opponents + ' opponents (' + clock.life * clock.opponents + ' damage spread across them) by turn ' + t + '.')}}">${{pct}}% &middot; table ${{clock.table_by_turn[t]}}%</span></div>`;
   }}).join('');
   const never = clock.kill_rate < 60;
+  const missed = clock.not_counted || [];
+  const missedBox = missed.length
+    ? `<div class="hint" style="margin:10px 0 0;padding:8px 10px;border-left:3px solid #d9a441;"><b>Not counted:</b> the games above are played as if your commander didn't say this. A line it reads only in part isn't listed.`
+      + `<ul style="margin:4px 0 0;padding-left:18px;">${{missed.map(m => `<li><b>${{escapeHtml(m.card)}}:</b> ${{escapeHtml(m.text)}}</li>`).join('')}}</ul></div>`
+    : '';
   const tiles = statTilesHtml([
     statTile(clock.median_turn ? 'Turn ' + clock.median_turn : '&mdash;', 'Kills one opponent',
       clock.median_turn ? 'in half of games' + (clock.fast_turn ? ' &middot; fastest tenth by turn ' + clock.fast_turn : '') + (clock.slow_turn ? ', slowest tenth by turn ' + clock.slow_turn : '') : 'fewer than half of games by turn ' + clock.max_turn,
@@ -5981,6 +5986,7 @@ function renderTurnClock(clock) {{
     `<p class="hint" style="margin:0 0 10px;">${{clock.games.toLocaleString()}} simulated games against opponents at ${{clock.life}} life who block nothing and remove nothing. Commander damage (21) counts as a kill.</p>`
     + tiles
     + bars
+    + missedBox
     + (never ? `<p class="hint" style="margin:8px 0 0;"><b>Most games never kill.</b> The clock reads combat, tokens, equipment and auras, team boosts, extra combats, damage that scales with the board, direct life loss, burn aimed at a player, cast, landfall, attack and death triggers, your graveyard and the combos you've already assembled, so a deck that wins another way looks slower than it is.</p>` : '')
     + `<p class="hint" style="margin:6px 0 0;">A ruler for comparing builds, not a prediction: it can't read choices and targeting, or abilities that cost more than mana and tapping (sacrifice, discard, life).</p>`;
 }}

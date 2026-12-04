@@ -121,7 +121,9 @@ tile). A saved brew can be run through the same report a compared deck gets.
   colored sources against Karsten's numbers, a **mana simulation**, a **Turn
   Clock** (how fast the deck kills an opponent who does nothing), a
   **Resilience** check, and **Synergy Packages**. **Print Battle Card** makes a
-  one-page summary for the table
+  one-page summary for the table. The Turn Clock reads card text by patterns,
+  so a **Not counted** box quotes any of your commander's abilities it played
+  the games without
 - **Tokens You May Need** (in Analyze, and in the report's deck analysis) lists
   every token, emblem and game card (the Monarch, the Initiative) the deck's
   cards can make, as pictures with the cards that make each, so you can set

@@ -209,6 +209,7 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
         tile(clock.kill_rate + '%', 'Games that kill', 'one opponent by turn ' + clock.max_turn, '', ''),
         clock.combos ? tile(clock.combo_kill_rate + '%', 'End by combo', clock.combos + ' assembled game-ending combo' + (clock.combos === 1 ? '' : 's'), '', '') : '',
       ]) + bars.join('')
+      + ((clock.not_counted || []).length ? '<div class="hint" style="padding:8px 10px;border-left:3px solid #d9a441;"><b>Not counted:</b> the games above are played as if your commander didn’t say this. A line it reads only in part isn’t listed.<ul class="rule0-list">' + clock.not_counted.map((m) => '<li><b>' + escapeHtml(m.card) + ':</b> ' + escapeHtml(m.text) + '</li>').join('') + '</ul></div>' : '')
       + (clock.kill_rate < 60 ? '<div class="hint"><b>Most games never kill.</b> The clock reads combat, tokens, equipment and auras, team boosts, extra combats, damage that scales with the board, direct life loss and assembled combos; a deck that wins another way will read slow.</div>' : '')
       + '<div class="hint">A ruler for comparing builds, not a prediction.</div>';
   }
