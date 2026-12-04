@@ -9,7 +9,7 @@ FASTEST_STYLE = LANDSCAPE_CSS + """
 .fk-back { margin: 8px 0 16px; }
 .fk-panel { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:12px; padding:16px 18px 18px; margin-bottom:18px; }
 .fk-panel h2 { font-family:var(--serif); font-weight:600; font-size:1.3rem; color:var(--accent); margin:0 0 6px; }
-.fk-sub { color:var(--text-dim); font-size:0.85rem; margin:0 0 12px; max-width:80ch; }
+.fk-sub { color:var(--text-dim); font-size:0.85rem; margin:0 0 12px; }
 .fk-brackets { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 6px; }
 .fk-brackets button { cursor:pointer; text-align:left; padding:9px 14px; border-radius:10px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-size:0.95rem; }
 .fk-brackets button small { display:block; color:var(--text-dim); font-size:0.74rem; margin-top:2px; }
@@ -21,7 +21,7 @@ FASTEST_STYLE = LANDSCAPE_CSS + """
 .fk-progress .progress-track { height:8px; border-radius:99px; background:var(--bg); border:1px solid var(--card-border); overflow:hidden; }
 .fk-progress .progress-fill { height:100%; }
 .fk-progress p { margin:6px 0 0; font-size:0.82rem; color:var(--text-dim); }
-#fk-decks { list-style:none; margin:10px 0 0; padding:0; max-width:80ch; }
+#fk-decks { list-style:none; margin:10px 0 0; padding:0; }
 #fk-decks li { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.4fr) 90px; gap:10px; align-items:center; padding:4px 0; font-size:0.82rem; }
 #fk-decks .step { color:var(--text-dim); }
 #fk-decks .progress-track { margin:0; }
