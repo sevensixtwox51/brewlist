@@ -4732,8 +4732,9 @@ if (saveOverridesBtn) {{
 
 const shutdownBtn = document.getElementById('shutdown-btn');
 if (shutdownBtn) {{
-  shutdownBtn.addEventListener('click', () => {{
-    if (!confirm('Shut down the server? You will need to relaunch it to use this again.')) return;
+  shutdownBtn.addEventListener('click', async () => {{
+    const busy = await fetch('/shutdown/check', {{ cache: 'no-store', signal: AbortSignal.timeout(3000) }}).then(r => r.json()).then(j => j.warning || '').catch(() => '');
+    if (!confirm((busy ? busy + '\\n\\n' : '') + 'Shut down the server? You will need to relaunch it to use this again.')) return;
     fetch('/shutdown', {{ method: 'POST' }}).catch(() => {{}});
     document.body.innerHTML =
       '<main style="max-width:640px;margin:0 auto;padding:40px 24px;">'

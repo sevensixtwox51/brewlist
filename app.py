@@ -650,8 +650,9 @@ def _page_chrome(subtitle: str, error: str | None) -> tuple[str, str]:
 
 
 SHUTDOWN_BTN_SCRIPT = """
-document.getElementById('shutdown-btn').addEventListener('click', () => {
-  if (!confirm('Shut down the server? You will need to relaunch it to use this again.')) return;
+document.getElementById('shutdown-btn').addEventListener('click', async () => {
+  const busy = await fetch('/shutdown/check', { cache: 'no-store', signal: AbortSignal.timeout(3000) }).then(r => r.json()).then(j => j.warning || '').catch(() => '');
+  if (!confirm((busy ? busy + '\\n\\n' : '') + 'Shut down the server? You will need to relaunch it to use this again.')) return;
   window.__serverWatchStop = true;
   fetch('/shutdown', { method: 'POST' }).catch(() => {});
   document.body.innerHTML =
@@ -2585,12 +2586,13 @@ const DECK_TEMPLATES = {json.dumps(deck_templates(100))};
 let lastSavedJson = JSON.stringify(brew);
 window.serverWatchDirty = () => brew.cards.length > 0 && JSON.stringify(brew) !== lastSavedJson;
 {SERVER_WATCH_SCRIPT}
-document.getElementById('shutdown-btn').addEventListener('click', () => {{
+document.getElementById('shutdown-btn').addEventListener('click', async () => {{
+  const busy = await fetch('/shutdown/check', {{ cache: 'no-store', signal: AbortSignal.timeout(3000) }}).then(r => r.json()).then(j => j.warning || '').catch(() => '');
   const unsaved = brew.cards.length > 0 && JSON.stringify(brew) !== lastSavedJson;
   const msg = unsaved
     ? 'This deck has unsaved changes. Shut down anyway? (Cancel, then Save or Copy Decklist first.)'
     : 'Shut down the server? You will need to relaunch it to use this again.';
-  if (!confirm(msg)) return;
+  if (!confirm((busy ? busy + '\\n\\n' : '') + msg)) return;
   window.__serverWatchStop = true;
   fetch('/shutdown', {{ method: 'POST' }}).catch(() => {{}});
   // Unlike the other pages, leave the builder on screen: the deck is still
@@ -8573,8 +8575,11 @@ def _note_activity():
 
 
 def _background_work_running() -> bool:
-    """A job the server is still working on (rating commanders, a comparison or report being built) -- the server never idles out
-    from under one, even if the tab that started it was closed."""
+    """A job the server is still working on (rating commanders, a comparison or report being built, the fastest-deck search) --
+    the server never idles out from under one, even if the tab that started it was closed."""
+    with _FAST_LOCK:
+        if _FAST_JOB["running"]:
+            return True
     with _SCORES_LOCK:
         if _SCORES_JOB.get("running"):
             return True
@@ -8646,6 +8651,17 @@ def _start_idle_exit_if_configured() -> None:
     _IDLE_EXIT_SECONDS = seconds
     print(f"Idle exit on: the server stops after {seconds / 60:.0f} min with nothing used (BREWLIST_IDLE_EXIT_MINUTES=0 turns it off).")
     threading.Thread(target=_idle_exit_watcher, daemon=True).start()
+
+
+@app.route("/shutdown/check", methods=["GET"])
+def shutdown_check():
+    """What stopping the server now would throw away, for the Shut Down button to say before it asks."""
+    with _FAST_LOCK:
+        job = dict(_FAST_JOB)
+    if not job["running"]:
+        return jsonify(warning=None)
+    kept = "Decks it has already finished are kept." if job["decks"] and job["done"] else "It will have to start over."
+    return jsonify(warning=f"A Fastest table kill search (bracket {job['bracket']}) is still running, and shutting down stops it. {kept}")
 
 
 @app.route("/shutdown", methods=["POST"])

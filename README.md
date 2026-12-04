@@ -407,6 +407,9 @@ it holds up against a board wipe and removal. **Save as a deck and open it**
 puts it in your saved decks. A search takes several minutes and uses up to
 four processor cores and a few GB of memory; results are kept per bracket
 until you search again, with a note when your collection has changed since.
+Each of the six decks shows its own progress while it is being worked on. You
+can move to other pages meanwhile, but stopping the app stops the search, so
+**Shut Down** says so before it asks.
 
 Combos and brackets come from Commander Spellbook, which turns away bursts of
 questions and sometimes errors, so the search asks at a gentle pace and
