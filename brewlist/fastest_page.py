@@ -21,6 +21,10 @@ FASTEST_STYLE = LANDSCAPE_CSS + """
 .fk-progress .progress-track { height:8px; border-radius:99px; background:var(--bg); border:1px solid var(--card-border); overflow:hidden; }
 .fk-progress .progress-fill { height:100%; }
 .fk-progress p { margin:6px 0 0; font-size:0.82rem; color:var(--text-dim); }
+.fk-about { margin-top:14px; padding-top:10px; border-top:1px solid var(--card-border); }
+.fk-about summary { cursor:pointer; font-size:0.85rem; color:var(--text-dim); }
+.fk-about summary:hover { color:var(--accent); }
+.fk-about p { margin:8px 0 0; }
 .fk-note { font-size:0.85rem; color:var(--gold); margin:0 0 12px; }
 .fk-deck { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:12px; padding:16px; margin-bottom:14px; display:flex; gap:18px; flex-wrap:wrap; }
 .fk-deck:first-of-type { border-color:var(--accent); }
@@ -72,9 +76,14 @@ FASTEST_BODY = """
       <div class="progress-track"><div class="progress-fill" id="fk-fill"></div></div>
       <p id="fk-stage"></p>
     </div>
+    <details class="fk-about">
+      <summary>What &ldquo;strongest&rdquo; means here</summary>
+      <p class="fk-sub">Fastest in the Turn Clock, where opponents start at 40 life and block or remove nothing. Card draw, removal and protection that don&rsquo;t bring a kill sooner may be swapped out, so check the &ldquo;against interaction&rdquo; figure.</p>
+      <p class="fk-sub">It is a search among the decks it tried, not proof that nothing faster exists, and the simulator does not follow every card&rsquo;s text (Analyze in the builder lists what it skips for the commander).</p>
+      <p class="fk-sub">Card names are sent to Commander Spellbook to find combos and check the bracket.</p>
+    </details>
   </div>
   <div id="fk-results"></div>
-  <p class="fk-sub">What &ldquo;strongest&rdquo; means here: fastest in the Turn Clock, where opponents start at 40 life and block or remove nothing. Card draw, removal and protection that don&rsquo;t bring a kill sooner may be swapped out, so check the &ldquo;against interaction&rdquo; figure. It is a search among the decks it tried, not proof that nothing faster exists, and the simulator does not follow every card&rsquo;s text (Analyze in the builder lists what it skips for the commander). Card names are sent to Commander Spellbook to find combos and check the bracket.</p>
   <div id="fk-zoom"><img alt=""></div>
 """
 
