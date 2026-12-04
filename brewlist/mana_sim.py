@@ -135,6 +135,7 @@ class Table:
         self.played: set[str] = set()  # normalized names of lands and ramp already on the battlefield
         self.auto_draw = True  # cast pure card-draw spells with mana left over after ramp (the Turn Clock turns this off)
         self.engines = 0       # extra cards drawn every turn by draw engines on the battlefield
+        self.cast_log: list[dict] = []  # ramp and draw spells cast here, for the Turn Clock's cast triggers
         self.produced = 0   # mana the table can make this turn
         self.pool = 0       # ...of which is still unspent after ramp
 
@@ -158,6 +159,7 @@ class Table:
                 return spent
             card = min(options, key=lambda c: (c["mv"], -c["draw"]["net"]))
             self.hand.remove(card)
+            self.cast_log.append(card)
             spent += card["mv"]
             self._mark_played(card)
             if card["draw"]["engine"]:
@@ -184,6 +186,7 @@ class Table:
                 continue
             pool -= c["mv"]
             hand.remove(c)
+            self.cast_log.append(c)
             self._mark_played(c)
             if c["kind"] == "landramp":
                 missing = sorted(deck_colors - {col for p in battlefield for col in p["makes"]})

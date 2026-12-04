@@ -28,6 +28,11 @@ reversed by reanimation), with spot removal taking the best creature 40% of turn
 time it is cast, twice.
   - planeswalkers: cast, then one loyalty ability a turn (tokens, drain, damage, draw, an emblem for creatures), with their
     printed loyalty from Scryfall; they survive a creature wipe
+  - spells that burn a player ("deals 3 damage to any target" goes to the face)
+  - damage, tokens and draw from casting spells ("whenever you cast a noncreature / instant or sorcery spell") and from
+    land drops (landfall)
+  - a damage floor ("if a red source you control would deal less noncombat damage than ~'s power ... deals ~'s power"):
+    Ojer Axonil, applied to every red ping, trigger and burn spell while it is on the battlefield
   - repeatable abilities that cost only mana and {T}: token makers, pingers, firebreathing, card draw -- spending the mana the
     plays leave over, and tapping a creature only when that is worth more than its attack
 What it ignores: abilities with other costs (sacrifice, discard, life), choices and targeting, and combos
@@ -87,6 +92,10 @@ _DRAW_N_RE = re.compile(r"\bdraw (a|an|one|two|three|four|\d+) cards?")
 _EMBLEM_RE = re.compile(r"you get an emblem with")
 _PUMP_SELF_RE = re.compile(r"~ gets? \+(\d+)/\+0 until end of turn")
 _WIN_FEATURES = ("win the game", "loses the game", "infinite damage", "infinite lifeloss", "infinite combat")
+_CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell), (.*)")
+_LANDFALL_RE = re.compile(r"^whenever a land (?:you control )?enters(?: the battlefield)?(?: under your control)?, (.*)")
+_BURN_RE = re.compile(r"\bdeals (\d+) damage to (?:any target|any other target|target (?:player|opponent))")
+_FLOOR_RE = re.compile(r"if a red source you control would deal an amount of noncombat damage less than ~'s power to an opponent")
 _EACH_TURN_RE = re.compile(r"^at the beginning of (?:your|each) (?:upkeep|end step|combat|precombat main phase|postcombat main phase)", re.I)
 
 
@@ -168,16 +177,18 @@ def _power(raw, mv: int) -> tuple[int, bool]:
 def _effects_in(effect: str) -> dict:
     """What one ability's effect text does for the clock: tokens made, damage or life loss to opponents (each of them, or
     one), cards drawn, a power pump on itself, or an emblem that gives creatures +N."""
-    out = {"tokens": [], "each": 0, "one": 0, "draw": 0, "pump": 0, "emblem": 0}
+    out = {"tokens": [], "each": 0, "one": 0, "draw": 0, "pump": 0, "emblem": 0, "each_damage": False, "one_damage": False}
     tok = _tokens_in(effect)
     if tok:
         out["tokens"].append(tok)
     each = re.search(r"each opponent loses (\d+) life|deals (\d+) damage to each opponent", effect)
     if each:
         out["each"] = int(next(g for g in each.groups() if g))
+        out["each_damage"] = "damage" in each.group(0)
     one = re.search(r"deals (\d+) damage to (?:any target|target (?:player|opponent)(?: or planeswalker)?)|target (?:player|opponent) loses (\d+) life", effect)
     if one:
         out["one"] = int(next(g for g in one.groups() if g))
+        out["one_damage"] = "damage" in one.group(0)
     draw = _DRAW_N_RE.search(effect)
     if draw and "each player" not in effect and "target player" not in effect and "target opponent" not in effect:
         out["draw"] = _num(draw.group(1))
@@ -213,6 +224,11 @@ def _scaling(descriptor: str):
     return None
 
 
+def _boosted(effects: dict, red: bool) -> dict:
+    """The effects marked with which of their numbers are damage from a red source (what a damage floor raises)."""
+    return {**effects, "each_red": red and effects["each_damage"], "one_red": red and effects["one_damage"]}
+
+
 def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
     """What the card adds to the clock, or None when it adds nothing the engine understands."""
     text = info.get("oracle_text") or ""
@@ -229,7 +245,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
     lines = [ln.strip() for ln in low.split("\n") if ln.strip()]
     is_creature = "Creature" in type_line
     is_permanent = categorize(type_line) not in ("Instants", "Sorceries")
-    profile: dict = {"creature": is_creature, "tokens": [], "drain": 0, "each_turn_tokens": [], "each_turn_drain": 0,
+    red = "R" in (entry.mana_cost or info.get("mana_cost") or "")
+    profile: dict = {"on_cast": [], "landfall": [], "burn": 0, "floor": False, "red": red,
+                     "drain_red": False, "each_turn_red": False, "etb_red": False, "ping_red": False, "burn_red": False, "scaling_red": False,
+                     "creature": is_creature, "tokens": [], "drain": 0, "each_turn_tokens": [], "each_turn_drain": 0,
                      "anthem": 0, "tribe_anthem": None, "pump": 0, "global_haste": False, "haste": False, "double_strike": False,
                      "attack_tokens": [], "cheat": None, "estimated": False, "subtypes": set(), "power": 0,
                      "scaling": None, "extra_combat": None, "ping": 0, "etb_ping": 0, "loyalty": None, "activated": [], "equipment": None, "aura": None}
@@ -258,7 +277,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
             cost = 3 if cost_text.lstrip("+-") == "x" else int(cost_text.replace("+", ""))
             effects = _effects_in(loyal.group(2))
             if _has_effect(effects):
-                loyalty_abilities.append({"cost": cost, **effects})
+                loyalty_abilities.append({"cost": cost, **_boosted(effects, red)})
             continue
         ln = _ABILITY_WORD_RE.sub("", ln)
         if not is_planeswalker and ":" in ln and not ln.startswith(("when", "whenever", "at the beginning")) and not ln.startswith(("equip", "cycling", "channel")):
@@ -268,7 +287,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                 mana = sum(int(s) if s.isdigit() else 1 for s in symbols if s not in ("t", "q"))
                 effects = _effects_in(effect_part)
                 if _has_effect(effects) and not re.search(r"\bx\b", effect_part):
-                    profile["activated"].append({"mana": mana, "tap": "{t}" in cost_part, **effects})
+                    profile["activated"].append({"mana": mana, "tap": "{t}" in cost_part, **_boosted(effects, red)})
         triggered = ln.startswith(("when", "whenever", "at the beginning"))
         activated = ":" in ln.split(".")[0] and not triggered
         if _ADDITIONAL_COMBAT_RE.search(ln):
@@ -277,12 +296,29 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                 cost = sum(int(sym) if sym.isdigit() else 1 for sym in re.findall(r"\{([^}]+)\}", ln.split(":")[0]))
             if not (triggered and "attacks" in ln):
                 profile["extra_combat"] = {"cost": cost, "repeat": activated}
+        if is_creature and _FLOOR_RE.search(ln):
+            profile["floor"] = True
+            continue
+        cast = _CAST_TRIGGER_RE.match(ln)
+        land = _LANDFALL_RE.match(ln)
+        if (cast or land) and is_permanent:
+            effect = (cast.group(2) if cast else land.group(1)).split(". ")[0]
+            effects = _effects_in(effect)
+            if _has_effect(effects) and not effect.startswith(("if ", "you may pay")):
+                trigger = _boosted(effects, red)
+                if cast:
+                    profile["on_cast"].append({"spell": cast.group(1), **trigger})
+                else:
+                    profile["landfall"].append(trigger)
+            continue
         etb = _ETB_PING_RE.match(ln)
         if etb:
             profile["etb_ping"] += int(etb.group(1) or etb.group(2))
+            profile["etb_red"] = red and bool(etb.group(1))
         ping = _PING_RE.match(ln)
         if ping:
             profile["ping"] += int(ping.group(1))
+            profile["ping_red"] = red
         if is_equipment or is_aura:
             equip = _EQUIP_RE.match(ln)
             if equip:
@@ -317,6 +353,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
             drain = _DRAIN_RE.search(ln)
             if drain:
                 profile["each_turn_drain"] += int(next(g for g in drain.groups() if g))
+                profile["each_turn_red"] = red and "damage" in drain.group(0)
             continue
         if triggered and not re.match(r"when(?:ever)? ~ enters", ln):  # not "whenever a creature enters", which happens many times
             continue
@@ -327,10 +364,16 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
         drain = _DRAIN_RE.search(ln)
         if drain and (not triggered or re.match(r"when(?:ever)? ~ enters", ln)):
             profile["drain"] += int(next(g for g in drain.groups() if g))
+            profile["drain_red"] = red and "damage" in drain.group(0)
+        burn = _BURN_RE.search(ln)  # a spell's own line or an enters trigger: aimed at a player
+        if burn and not (is_permanent and not triggered):
+            profile["burn"] = max(profile["burn"], int(burn.group(1)))  # modes and kickers: one use, the plain amount
+            profile["burn_red"] = red
         for rx in _SCALING_RES:
             scaled = rx.search(ln)
             if scaled and _scaling(scaled.group(1)):
                 profile["scaling"] = _scaling(scaled.group(1))
+                profile["scaling_red"] = red and "damage" in scaled.group(0)
                 break
         anthem = _ANTHEM_RE.search(ln)
         if anthem and not triggered and is_permanent:
@@ -348,7 +391,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                                 "equip": equip_cost or 3, "living_weapon": living_weapon}
     if is_aura and (equip_bonus or equip_haste or equip_double):
         profile["aura"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double}
-    useful = profile["loyalty"] or profile["activated"] or profile["scaling"] or profile["extra_combat"] or profile["ping"] or profile["etb_ping"] or profile["equipment"] or profile["aura"] \
+    useful = profile["on_cast"] or profile["landfall"] or profile["burn"] or profile["floor"] or profile["loyalty"] or profile["activated"] or profile["scaling"] or profile["extra_combat"] or profile["ping"] or profile["etb_ping"] or profile["equipment"] or profile["aura"] \
         or (is_creature and profile["power"] > 0) or profile["tokens"] or profile["drain"] or profile["each_turn_tokens"] \
         or profile["each_turn_drain"] or profile["anthem"] or profile["tribe_anthem"] or profile["pump"] or profile["cheat"]
     return profile if useful else None
@@ -412,11 +455,11 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     anthem = 0
     tribe_anthems: list[tuple[str, int]] = []
     global_haste = False
-    each_turn_drain = 0
+    each_turn_drains: list[tuple[int, bool]] = []  # (amount, damage from a red source) per permanent
     each_turn_tokens: list[tuple[int, int]] = []
     attack_tokens: list[tuple[int, int]] = []
-    attack_ping = 0
-    etb_ping = 0
+    attack_pings: list[tuple[int, bool]] = []
+    etb_pings: list[tuple[int, bool]] = []
     extra_combat_once = 0
     extra_combat_costs: list[int] = []
     cheat = None
@@ -430,26 +473,32 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     commander_cast = None
     cast_count = 0
 
+    def hit(amount: int, red_damage: bool) -> int:
+        """Noncombat damage after a floor on the battlefield (Ojer Axonil): a smaller red hit becomes that creature's power."""
+        if amount <= 0 or not red_damage:
+            return amount
+        floor = max((power_of(p["creature"]) // (2 if p["creature"]["ds"] else 1)
+                     for p in permanents if p["profile"]["floor"] and p["creature"] is not None), default=0)
+        return max(amount, floor)
+
     def new_creature(power: int, subtypes: set, ds: bool, ready: int) -> dict:
-        nonlocal damage, table_damage
         c = {"power": power, "subtypes": subtypes, "ds": ds, "ready": ready, "bonus": 0}
         creatures.append(c)
-        damage += etb_ping  # Impact Tremors / Purphoros: each creature entering hurts
-        table_damage += etb_ping * OPPONENTS
+        deal_each(sum(hit(*p) for p in etb_pings))  # Impact Tremors / Purphoros: each creature entering hurts
         return c
 
     def refresh() -> None:
         """Recompute every ongoing effect from the permanents on the battlefield (so destroying one removes its effects)."""
-        nonlocal anthem, global_haste, each_turn_drain, cheat, attack_ping, etb_ping
+        nonlocal anthem, global_haste, cheat
         profiles = [p["profile"] for p in permanents]
         anthem = sum(p["anthem"] for p in profiles)
         tribe_anthems[:] = [p["tribe_anthem"] for p in profiles if p["tribe_anthem"]]
         global_haste = any(p["global_haste"] for p in profiles)
-        each_turn_drain = sum(p["each_turn_drain"] for p in profiles)
+        each_turn_drains[:] = [(p["each_turn_drain"], p["each_turn_red"]) for p in profiles if p["each_turn_drain"]]
         each_turn_tokens[:] = [tok for p in profiles for tok in p["each_turn_tokens"]]
         attack_tokens[:] = [tok for p in profiles for tok in p["attack_tokens"]]
-        attack_ping = sum(p["ping"] for p in profiles)
-        etb_ping = sum(p["etb_ping"] for p in profiles)
+        attack_pings[:] = [(p["ping"], p["ping_red"]) for p in profiles if p["ping"]]
+        etb_pings[:] = [(p["etb_ping"], p["etb_red"]) for p in profiles if p["etb_ping"]]
         extra_combat_costs[:] = [p["extra_combat"]["cost"] for p in profiles if p["extra_combat"] and p["extra_combat"]["repeat"]]
         cheat = next((p["cheat"] for p in profiles if p["cheat"]), None)
 
@@ -519,7 +568,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             table.draw(card["draw"]["net"])
             if card["draw"]["engine"]:
                 table.engines += 1
-        gain = profile["drain"]
+        gain = 0
         if card["permanent"]:
             permanents.append({"card": card, "profile": profile, "creature": creature, "commander": card is commander})
             refresh()  # before anything enters, so a haste or anthem permanent already counts for its own tokens
@@ -546,8 +595,11 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             carrier = best_carrier(turn)
             if carrier is not None:
                 attach({**aura, "on": None, "equip": 0}, carrier, turn)
+        gain += hit(profile["drain"], profile["drain_red"])
         if profile["scaling"]:
-            gain += scaling_value(profile["scaling"])
+            gain += hit(scaling_value(profile["scaling"]), profile["scaling_red"])
+        if profile["burn"]:
+            deal_one(hit(profile["burn"], profile["burn_red"]))
         return gain
 
     def deal_each(amount: int) -> None:
@@ -556,20 +608,51 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         damage += amount
         table_damage += amount * OPPONENTS
 
+    def deal_one(amount: int) -> None:
+        """Damage aimed at a single player."""
+        nonlocal damage, table_damage
+        damage += amount
+        table_damage += amount
+
+    def trigger_sources(key: str) -> list[dict]:
+        return [t for p in permanents for t in p["profile"][key]]
+
+    def on_spell_cast(card: dict, turn: int) -> None:
+        """Cast triggers of what is already on the battlefield (call before the spell itself resolves)."""
+        type_line = card.get("type_line") or ""
+        for t in trigger_sources("on_cast"):
+            if t["spell"] == "a noncreature spell" and card.get("creature"):
+                continue
+            if t["spell"] == "an instant or sorcery spell" and not ("Instant" in type_line or "Sorcery" in type_line):
+                continue
+            apply_effects(t, turn)
+
+    def table_casts(turn: int) -> None:
+        """Ramp and draw spells the mana table cast on its own also count for cast triggers."""
+        for card in table.cast_log:
+            on_spell_cast(card, turn)
+        table.cast_log.clear()
+
+    nonland = [c for c in deck if c.get("kind") != "land"] or [{}]
+    spell_share = {
+        "a spell": 1.0,
+        "a noncreature spell": sum(1 for c in nonland if not c.get("creature")) / len(nonland),
+        "an instant or sorcery spell": sum(1 for c in nonland if re.search(r"Instant|Sorcery", c.get("type_line") or "")) / len(nonland),
+    }
+
     def effect_value(a: dict) -> float:
         """Rough worth of one ability use, in damage: tokens as future attackers, drain as table damage, an emblem as a lot."""
         return (sum(n * pw for n, pw in a["tokens"]) * 1.5 + a["each"] * 2 + a["one"] + a["draw"] * 1.5 + a["pump"] + a["emblem"] * 8)
 
     def apply_effects(a: dict, turn: int) -> None:
-        nonlocal damage, table_damage, emblem_bonus
+        nonlocal emblem_bonus
         for count, power in a["tokens"]:
             for _ in range(min(count, 12)):
                 new_creature(power, set(), False, token_ready(turn))
         if a["each"]:
-            deal_each(a["each"])
+            deal_each(hit(a["each"], a["each_red"]))
         if a["one"]:
-            damage += a["one"]
-            table_damage += a["one"]
+            deal_one(hit(a["one"], a["one_red"]))
         if a["draw"]:
             table.draw(a["draw"])
         emblem_bonus += a["emblem"]
@@ -580,6 +663,11 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         value = p["power"] + sum(pw * n for n, pw in p["tokens"]) + p["drain"] + 3 * (p["anthem"] + (p["tribe_anthem"] or ("", 0))[1])
         value += 1.5 * eq.get("bonus", 0) + (2 if eq.get("haste") else 0) + (3 if p["extra_combat"] else 0) + 4 * p["ping"] + 4 * p["etb_ping"]
         value += 5 if p["scaling"] else 0
+        value += 0.4 * p["burn"] + (10 if p["floor"] else 0)
+        # a trigger is worth what it does times how often it would fire: about 1.5 spells a turn, of which the matching
+        # share of the deck, and a land drop most turns
+        value += sum(effect_value(t) * 1.5 * spell_share[t["spell"]] for t in p["on_cast"])
+        value += sum(effect_value(t) * 0.8 for t in p["landfall"])
         if p["loyalty"]:
             value += max(effect_value(a) for a in p["loyalty"]["abilities"]) * 3
         value += sum(effect_value(a) for a in p["activated"]) * 2
@@ -610,8 +698,13 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return casts, left
 
     for turn in range(1, MAX_TURN + 1):
+        lands_before = sum(1 for p in table.battlefield if p["land"])
         table.begin_turn(turn)
         sources = table.mana_sources(turn)
+        for _ in range(sum(1 for p in table.battlefield if p["land"]) - lands_before):  # landfall, for what is already out
+            for t in trigger_sources("landfall"):
+                apply_effects(t, turn)
+        table_casts(turn)
         if wipe_turn and turn == wipe_turn and not wiped:
             wiped = True
             guard = next((c for c in table.hand if c.get("protect")), None)
@@ -658,6 +751,8 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                             table.played.update(_name_keys(card.get("name", "")))
                     on_battlefield.update(_name_keys(card.get("name", "") if card is not commander else commander["name"]))
                     sick = sick or (card.get("creature") and not (card.get("profile") or {}).get("haste") and not global_haste)
+                    if card.get("kind") != "land":
+                        on_spell_cast(card, turn)
                     if card.get("profile"):
                         deal_each(resolve(card, turn))
                     cast_count += 1
@@ -701,6 +796,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.library.remove(target)
                 table.hand.append(target)
                 cast_count += 1
+                on_spell_cast(card, turn)
 
         try_combos()
         if table_turn:
@@ -720,6 +816,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             sources = paid
             table.hand.remove(spell)
             cast_count += 1
+            on_spell_cast(spell, turn)
             returning = list(graveyard) if spell["reanimate"] == "mass" else [max(graveyard, key=lambda c: c["profile"]["power"] if c.get("profile") else 0)]
             for back in returning:
                 graveyard.remove(back)
@@ -730,12 +827,14 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             paid = _pay(sources, commander["pips"], commander["mv"] + commander_tax)
             if paid is not None:
                 sources, commander_cast = paid, turn
+                on_spell_cast(commander, turn)
                 before = len(creatures)
                 deal_each(resolve(commander, turn))
                 if commander["profile"]["creature"]:
                     creatures[before]["cmd"] = True
         castable = [c for c in table.hand if c.get("profile")]
-        castable.sort(key=lambda c: -castable_value(c))
+        # best value per mana, one-shot burn last: it takes the mana left once the permanents are down (and their triggers see it)
+        castable.sort(key=lambda c: (bool(c["profile"]["burn"] and not c["permanent"]), -castable_value(c)))
         pump = 0
         for c in castable:
             p = c["profile"]
@@ -751,6 +850,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             cast_count += 1
             if p["pump"]:
                 pump += p["pump"]
+            on_spell_cast(c, turn)
             deal_each(resolve(c, turn))
         # equip: move each unattached piece of equipment onto the best creature we can pay for
         for item in equipment:
@@ -802,6 +902,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         extra = 0
         spent = table.cast_draw_spells(len(sources))  # card draw with the mana the damage plays left over
         sources = sources[spent:]
+        table_casts(turn)
         attackers = [c for c in creatures if c["ready"] <= turn and c.get("tapped") != turn]
         attack_damage = sum(power_of(c) + pump * (2 if c["ds"] else 1) for c in attackers) + pump_extra
         if attackers:
@@ -818,7 +919,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     entering = new_creature(best["profile"]["power"], best["profile"]["subtypes"], best["profile"]["double_strike"], turn)
                     attack_damage += power_of(entering)
                     deal_each(resolve({**card, "profile": {**card["profile"], "creature": False}}, turn, creature=entering))
-            attack_damage += attack_ping * len(attackers)
+            attack_damage += sum(hit(*p) for p in attack_pings) * len(attackers)
             extra = extra_combat_once
             for cost in extra_combat_costs:  # Aggravated Assault style: pay again and again
                 while extra < 3 + extra_combat_once:
@@ -828,6 +929,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     sources = paid
                     extra += 1
             attack_damage *= 1 + min(extra, 4)
+        each_turn_drain = sum(hit(*d) for d in each_turn_drains)
         damage += attack_damage + each_turn_drain
         table_damage += attack_damage + each_turn_drain * OPPONENTS  # attackers hit one opponent at a time
         if attackers:
@@ -928,7 +1030,7 @@ def simulate_resilience(entries: list[CardEntry], games: int = 1200, combos_incl
                 "by_10": round(100.0 * sum(1 for k in kills if k <= 10) / games, 1)}
 
     unique = {c["name"]: c for c in deck}.values()
-    threats = [c for c in unique if c.get("profile") and ((c["profile"]["creature"] and c["profile"]["power"] >= 3) or c["profile"]["tokens"] or c["profile"]["drain"] or c["profile"]["scaling"])]
+    threats = [c for c in unique if c.get("profile") and ((c["profile"]["creature"] and c["profile"]["power"] >= 3) or c["profile"]["tokens"] or c["profile"]["drain"] or c["profile"]["scaling"] or c["profile"]["on_cast"] or c["profile"]["landfall"])]
     return {
         "games": games, "wipe_turn": WIPE_TURN,
         "baseline": run(None), "spot": run({"spot": SPOT_CHANCE}), "wipe": run({"wipe": WIPE_TURN}),
