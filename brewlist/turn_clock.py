@@ -33,9 +33,18 @@ time it is cast, twice.
     land drops (landfall)
   - a damage floor ("if a red source you control would deal less noncombat damage than ~'s power ... deals ~'s power"):
     Ojer Axonil, applied to every red ping, trigger and burn spell while it is on the battlefield
+  - attack triggers (tokens, damage, drain, draw, self-mill), including "damage equal to" a graveyard or board count
+  - your graveyard: spells cast, creatures that died and self-mill go there, for reanimation, counts that read it, and
+    recasting from it (Muldrotha: one permanent of each type a turn, and a land)
+  - creatures dying: death triggers, decayed tokens, and "you may sacrifice a Zombie. If you do, draw" at your end step
+  - creatures that grow with your graveyard, and playing a land and a spell from what was milled that turn (Coram)
+  - two-faced cards that turn over by counters from big noncreature spells or by paying mana (the back face is fetched
+    from Scryfall)
+  - cheating cards into play from the top of the library (Jace, Polymorph effects) in place of a small creature or token,
+    and The Borg Queen's assimilate (counted as a typical 3-power creature)
   - repeatable abilities that cost only mana and {T}: token makers, pingers, firebreathing, card draw -- spending the mana the
     plays leave over, and tapping a creature only when that is worth more than its attack
-What it ignores: abilities with other costs (sacrifice, discard, life), choices and targeting, and combos
+What it ignores: abilities with other costs (sacrifice outlets, discard, life), choices and targeting, and combos
 that need a card the deck can't find on its own. A deck that wins in a way it can't read shows a slow or
 missing clock -- the panel says so when most games never kill.
 """
@@ -47,6 +56,7 @@ import random
 import re
 import urllib.error
 import urllib.request
+from types import SimpleNamespace
 
 from .brewlist_core import PROJECT_DIR, CardEntry, categorize, gameplay_data_in_index, normalize_name
 from .deck_builder import _card_tag_index, _color_pips, real_tutor_labels
@@ -65,7 +75,7 @@ SPOT_CHANCE = 0.4
 
 _NUMBER_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8}
 _COUNT = r"(a|an|one|two|three|four|five|six|seven|eight|\d+)"
-_TOKEN_RE = re.compile(_COUNT + r" (?:tapped )?(?:and attacking )?(\d+)/(\d+) [^.\n]*?creature tokens?", re.I)
+_TOKEN_RE = re.compile(_COUNT + r" (?:tapped )?(?:and attacking )?(\d+)/(\d+) ([^.\n]*?)creature tokens?", re.I)
 _DRAIN_RE = re.compile(r"each opponent loses (\d+) life|deals (\d+) damage to each opponent|deals (\d+) damage to each of your opponents", re.I)
 _ANTHEM_RE = re.compile(r"creatures you control get \+(\d+)/\+(\d+)", re.I)
 _TRIBE_ANTHEM_RE = re.compile(r"(?:each )?other ([a-z]+?)s? you control gets? \+(\d+)/\+(\d+)", re.I)
@@ -96,17 +106,32 @@ _CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature s
 _LANDFALL_RE = re.compile(r"^whenever a land (?:you control )?enters(?: the battlefield)?(?: under your control)?, (.*)")
 _BURN_RE = re.compile(r"\bdeals (\d+) damage to (?:any target|any other target|target (?:player|opponent))")
 _FLOOR_RE = re.compile(r"if a red source you control would deal an amount of noncombat damage less than ~'s power to an opponent")
+_NOT_TOKEN_TYPES = {"white", "blue", "black", "red", "green", "colorless", "and", "legendary", "tapped"}
+_MILL_RE = re.compile(r"(?:^|, |\. |: |and |then |each player |you )mills? (a|one|two|three|four|five|six|seven|\d+) cards?")
+_POLYMORPH_RE = re.compile(r"(?:exile|put|destroy)s? [^.]*creature[^.]*\. [^\n]*?until (?:you|they) reveals? a (creature or planeswalker|creature) card[^\n]*onto the battlefield")
+_MASS_POLYMORPH_RE = re.compile(r"exile all creatures you control[^\n]*until you reveal that many creature cards")
+_RECAST_RE = re.compile(r"cast a permanent spell of each permanent type from your graveyard")
+_DEATH_RE = re.compile(r"^whenever (~ or )?(?:a|an|another) (nontoken )?([a-z]+)(?: you control)? dies[^,]*, (.*)")
+_SACRIFICE_RE = re.compile(r"you may sacrifice an? ([a-z]+)\. if you do, (.*)")
+_COUNTER_FLIP_RE = re.compile(r"whenever you cast a noncreature spell, if at least (\w+) mana was spent to cast it, put a \+1/\+1 counter on ~\. "
+                              r"then if it has (\w+) or more \+1/\+1 counters on it, transform")
+_MANA_FLIP_RE = re.compile(r"^((?:\{[^}]+\})+): .*\btransform ~")
+_GRAVE_GREATEST_RE = re.compile(r"~ gets \+x/\+(?:0|x), where x is the greatest power among creature cards in (?:all graveyards|your graveyard)")
+_GRAVE_COUNT_RE = re.compile(r"~ gets \+1/\+[01] for each creature card in (?:all graveyards|your graveyard)")
+_CAST_MILLED_RE = re.compile(r"play a land and cast a spell from among cards in graveyards that were put there from libraries this turn")
+ASSIMILATED_POWER = 3  # an opponent's creature we know nothing about (it also gets a +1/+1 counter)
 _EACH_TURN_RE = re.compile(r"^at the beginning of (?:your|each) (?:upkeep|end step|combat|precombat main phase|postcombat main phase)", re.I)
 
 
-def _tokens_in(ln: str) -> tuple[int, int] | None:
-    """(count, power) of the creature tokens a line makes for ITS controller, or None."""
+def _tokens_in(ln: str) -> tuple[int, int, frozenset, bool] | None:
+    """(count, power, creature types, decayed) of the creature tokens a line makes for ITS controller, or None."""
     if _OPPONENT_TOKEN_RE.search(ln):
         return None
     tok = _TOKEN_RE.search(ln)
     if not tok or int(tok.group(2)) <= 0:  # a 0/0 token (amass, counters) isn't a real attacker here
         return None
-    return _num(tok.group(1)), int(tok.group(2))
+    types = frozenset(w.capitalize() for w in re.findall(r"[a-z]+", tok.group(4).lower()) if w not in _NOT_TOKEN_TYPES)
+    return _num(tok.group(1)), int(tok.group(2)), types, "decayed" in ln[tok.end():tok.end() + 40]
 
 
 def _num(word: str) -> int:
@@ -123,13 +148,15 @@ def _read_stats() -> dict:
         return {}
 
 
-def ensure_card_stats(names: list[str], need_loyalty: set[str] | frozenset = frozenset()) -> dict[str, dict]:
+def ensure_card_stats(names: list[str], need_loyalty: set[str] | frozenset = frozenset(),
+                      need_back: set[str] | frozenset = frozenset()) -> dict[str, dict]:
     """{normalized name: {"p", "t"}} for creatures, fetched once from Scryfall's collection endpoint and
     cached in data/card_stats.json (a card's printed power never changes). Network failures leave a
     name out; callers estimate a power for it."""
     cache = _read_stats()
     need = [n for n in dict.fromkeys(names)
-            if normalize_name(n) not in cache or (n in need_loyalty and "l" not in cache[normalize_name(n)])]
+            if normalize_name(n) not in cache or (n in need_loyalty and "l" not in cache[normalize_name(n)])
+            or (n in need_back and "b" not in cache[normalize_name(n)])]
     changed = False
     for i in range(0, len(need), 75):
         chunk = need[i:i + 75]
@@ -148,6 +175,10 @@ def ensure_card_stats(names: list[str], need_loyalty: set[str] | frozenset = fro
             if card.get("power") is None and card.get("card_faces"):
                 face = card["card_faces"][0]
             stat = {"p": face.get("power"), "t": face.get("toughness"), "l": card.get("loyalty") or face.get("loyalty")}
+            faces = card.get("card_faces") or []
+            back = faces[1] if len(faces) > 1 else None  # the other side of a two-faced card (the card index lacks its text)
+            stat["b"] = ({"n": back.get("name"), "tl": back.get("type_line"), "x": back.get("oracle_text"), "p": back.get("power")}
+                         if back else None)
             cache[normalize_name(card.get("name", ""))] = stat
             cache[normalize_name((card.get("name") or "").split(" // ")[0])] = stat
         for n in chunk:
@@ -176,8 +207,10 @@ def _power(raw, mv: int) -> tuple[int, bool]:
 
 def _effects_in(effect: str) -> dict:
     """What one ability's effect text does for the clock: tokens made, damage or life loss to opponents (each of them, or
-    one), cards drawn, a power pump on itself, or an emblem that gives creatures +N."""
-    out = {"tokens": [], "each": 0, "one": 0, "draw": 0, "pump": 0, "emblem": 0, "each_damage": False, "one_damage": False}
+    one), cards drawn or milled, a power pump on itself, an emblem that gives creatures +N, a creature cheated in from
+    the library, or one assimilated."""
+    out = {"tokens": [], "each": 0, "one": 0, "draw": 0, "pump": 0, "emblem": 0, "each_damage": False, "one_damage": False,
+           "mill": 0, "polymorph": None, "assimilate": 0}
     tok = _tokens_in(effect)
     if tok:
         out["tokens"].append(tok)
@@ -192,6 +225,16 @@ def _effects_in(effect: str) -> dict:
     draw = _DRAW_N_RE.search(effect)
     if draw and "each player" not in effect and "target player" not in effect and "target opponent" not in effect:
         out["draw"] = _num(draw.group(1))
+        if re.search(r"then put a card from your hand on the (?:top|bottom)", effect):
+            out["draw"] = max(0, out["draw"] - 1)
+    mill = _MILL_RE.search(effect)
+    if mill:
+        out["mill"] = _num(mill.group(1))
+    poly = _POLYMORPH_RE.search(effect)
+    if poly and "opponent" not in effect:
+        out["polymorph"] = poly.group(1)
+    if "assimilate" in effect and "opponent exiles cards" in effect:
+        out["assimilate"] = 1
     pump = _PUMP_SELF_RE.search(effect)
     if pump:
         out["pump"] = int(pump.group(1))
@@ -203,7 +246,7 @@ def _effects_in(effect: str) -> dict:
 
 
 def _has_effect(e: dict) -> bool:
-    return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"])
+    return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"])
 
 
 def _scaling(descriptor: str):
@@ -221,6 +264,21 @@ def _scaling(descriptor: str):
         return ("greatest_power", 0)
     if "total power of creatures you control" in descriptor:
         return ("total_power", 0)
+    if "noncreature, nonland cards in your graveyard" in descriptor:
+        return ("yard", "noncreature")
+    if "instant and sorcery cards in your graveyard" in descriptor:
+        return ("yard", "instant")
+    kind = re.search(r"number of ([a-z]+?)s? you control", descriptor)
+    if kind and kind.group(1) not in ("land", "artifact", "enchantment", "permanent", "card", "creature"):
+        return ("type", kind.group(1).capitalize())
+    return None
+
+
+def _find_scaling(ln: str, red: bool) -> dict | None:
+    for rx in _SCALING_RES:
+        scaled = rx.search(ln)
+        if scaled and _scaling(scaled.group(1)):
+            return {"kind": _scaling(scaled.group(1)), "red": red and "damage" in scaled.group(0)}
     return None
 
 
@@ -237,8 +295,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
     name = entry.name
     low = text.lower()
     # legendary cards refer to themselves by a short name: "Kaalia", "Edgar Markov" for "Edgar Markov"
-    short = name.split(",")[0]
-    aliases = {name, short, short.split(" of ")[0]} | ({short.split()[0]} if "Legendary" in type_line else set())
+    front = name.split(" // ")[0]
+    short = front.split(",")[0]
+    aliases = {name, front, short, short.split(" of ")[0]}
+    first = short.split()[0] if short.split() else ""
+    if "Legendary" in type_line and first.lower() not in ("the", "a", "an"):  # "The Borg Queen" is not called "The"
+        aliases.add(first)
     for alias in sorted(aliases, key=len, reverse=True):
         low = low.replace(alias.lower(), "~")
     low = re.sub(r"\bthis (?:creature|permanent|artifact|enchantment|equipment|aura|spell|vehicle)\b", "~", low)
@@ -250,7 +312,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                      "drain_red": False, "each_turn_red": False, "etb_red": False, "ping_red": False, "burn_red": False, "scaling_red": False,
                      "creature": is_creature, "tokens": [], "drain": 0, "each_turn_tokens": [], "each_turn_drain": 0,
                      "anthem": 0, "tribe_anthem": None, "pump": 0, "global_haste": False, "haste": False, "double_strike": False,
-                     "attack_tokens": [], "cheat": None, "estimated": False, "subtypes": set(), "power": 0,
+                     "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
+                     "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
+                     "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
                      "scaling": None, "extra_combat": None, "ping": 0, "etb_ping": 0, "loyalty": None, "activated": [], "equipment": None, "aura": None}
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
     equip_bonus = equip_haste = equip_cost = 0
@@ -261,6 +325,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
         profile["power"], profile["estimated"] = _power(raw, mv)
         if "—" in type_line:
             profile["subtypes"] = set(type_line.split("—", 1)[1].split())
+        if "Artifact" in type_line:
+            profile["subtypes"] = profile["subtypes"] | {"Artifact"}
         keyword_lines = [
             {k.strip() for k in ln.split(" (")[0].split(",")} for ln in lines
             if ln.split(" (")[0].split(",")[0].strip().split(" ")[0] in {w.split(" ")[0] for w in _KEYWORDS}
@@ -270,16 +336,42 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
         profile["double_strike"] = "double strike" in keywords
     is_planeswalker = "Planeswalker" in type_line
     loyalty_abilities = []
+    whole = " ".join(lines)
+    profile["recast"] = is_permanent and bool(_RECAST_RE.search(whole))
+    profile["yard_lands"] = is_permanent and "you may play lands from your graveyard" in whole
+    profile["mass_polymorph"] = bool(_MASS_POLYMORPH_RE.search(whole))
+    profile["self_scaling"] = "greatest" if _GRAVE_GREATEST_RE.search(whole) else "count" if _GRAVE_COUNT_RE.search(whole) else None
+    profile["cast_milled"] = is_permanent and bool(_CAST_MILLED_RE.search(whole))
+    profile["return_lands"] = "return all land cards from your graveyard to the battlefield" in whole
+    flip = _COUNTER_FLIP_RE.search(whole)
+    if flip:
+        profile["transform"] = {"spell_mv": _num(flip.group(1)), "need": _num(flip.group(2))}
     for ln in lines:
         loyal = _LOYALTY_RE.match(ln) if is_planeswalker else None
         if loyal:
             cost_text = loyal.group(1).replace("\u2212", "-")
             cost = 3 if cost_text.lstrip("+-") == "x" else int(cost_text.replace("+", ""))
             effects = _effects_in(loyal.group(2))
-            if _has_effect(effects):
+            if _has_effect(effects) or cost > 0:  # a plus ability we can't read still builds loyalty
                 loyalty_abilities.append({"cost": cost, **_boosted(effects, red)})
             continue
         ln = _ABILITY_WORD_RE.sub("", ln)
+        mana_flip = _MANA_FLIP_RE.match(ln)
+        if mana_flip:
+            profile["transform"] = {"mana": sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", mana_flip.group(1)))}
+            continue
+        if _COUNTER_FLIP_RE.search(ln):
+            continue
+        death = _DEATH_RE.match(ln)
+        if death and is_permanent:
+            effect = death.group(4)
+            nondecayed = effect.startswith("if it didn't have decayed, ")
+            effect = effect.removeprefix("if it didn't have decayed, ")
+            effects = _effects_in(effect)
+            if _has_effect(effects) and not effect.startswith(("if ", "you may pay")):
+                profile["death"].append({"self": bool(death.group(1)), "nontoken": bool(death.group(2)), "type": death.group(3),
+                                         "nondecayed": nondecayed, **_boosted(effects, red)})
+            continue
         if not is_planeswalker and ":" in ln and not ln.startswith(("when", "whenever", "at the beginning")) and not ln.startswith(("equip", "cycling", "channel")):
             cost_part, effect_part = ln.split(":", 1)
             if not effect_part.strip().startswith("add ") and not re.search(r"sacrifice|discard|exile|pay \d+ life|remove|\bx\b|\{x\}", cost_part):
@@ -338,15 +430,23 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
             continue
         if "creatures you control have haste" in ln or "creatures you control gain haste" in ln and not triggered:
             profile["global_haste"] = True
-        if ln.startswith(("whenever ~ attacks", "whenever ~ and at least")):
-            tok = _tokens_in(ln)
-            if tok:
-                profile["attack_tokens"].append(tok)
+        if ln.startswith(("whenever ~ attacks", "whenever ~ and at least", "whenever ~ enters or attacks")):
             cheat = _CHEAT_RE.search(ln)
             if cheat:
                 profile["cheat"] = {w.strip() for w in re.split(r",| or | and ", cheat.group(1)) if w.strip()}
-            continue
+            effects = _effects_in(ln)
+            scaled = _find_scaling(ln, red)
+            price = re.search(r"you may pay ((?:\{[^}]+\})+)\. (?:if|when) you do", ln)
+            cost = sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", price.group(1))) if price else 0
+            if (_has_effect(effects) or scaled) and (price or ("if you do" not in ln and "you may pay" not in ln)):
+                profile["on_attack"].append({**_boosted(effects, red), "scaling": scaled, "cost": cost})
+            if not ln.startswith("whenever ~ enters or attacks"):
+                continue
         if _EACH_TURN_RE.match(ln):
+            sacrifice = _SACRIFICE_RE.search(ln)
+            if sacrifice:
+                profile["sacrifice"] = {"type": sacrifice.group(1), **_boosted(_effects_in(sacrifice.group(2)), red)}
+                continue
             tok = _tokens_in(ln)
             if tok:
                 profile["each_turn_tokens"].append(tok)
@@ -354,10 +454,17 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
             if drain:
                 profile["each_turn_drain"] += int(next(g for g in drain.groups() if g))
                 profile["each_turn_red"] = red and "damage" in drain.group(0)
+            else:
+                profile["each_turn_scaling"] = _find_scaling(ln, red) or profile["each_turn_scaling"]
+            profile["each_turn_mill"] += _effects_in(ln)["mill"]
             continue
         if triggered and not re.match(r"when(?:ever)? ~ enters", ln):  # not "whenever a creature enters", which happens many times
             continue
         # a spell's own effect line, or an enters-the-battlefield trigger
+        here = _effects_in(ln)
+        profile["mill"] += here["mill"]
+        if (here["polymorph"] or here["assimilate"]) and not profile["mass_polymorph"]:
+            profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"]}, red))
         tok = _tokens_in(ln)
         if tok and "until end of turn" not in ln:
             profile["tokens"].append(tok)
@@ -376,14 +483,16 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                 profile["scaling_red"] = red and "damage" in scaled.group(0)
                 break
         anthem = _ANTHEM_RE.search(ln)
-        if anthem and not triggered and is_permanent:
+        if anthem and not triggered and is_permanent and "artifact creatures you control get" in ln:
+            profile["type_anthem"] = ("Artifact", int(anthem.group(1)))  # only artifact creatures
+        elif anthem and not triggered and is_permanent:
             profile["anthem"] += int(anthem.group(1))
         elif anthem and "until end of turn" in ln and not is_permanent:
             profile["pump"] += int(anthem.group(1))
         tribe = _TRIBE_ANTHEM_RE.search(ln)
         if tribe and not triggered and is_permanent:
             profile["tribe_anthem"] = (tribe.group(1).capitalize(), int(tribe.group(2)))
-    if loyalty_abilities:
+    if any(_has_effect(a) for a in loyalty_abilities):  # at least one ability the clock understands
         raw = (stats.get(normalize_name(name)) or {}).get("l")
         profile["loyalty"] = {"start": int(raw) if raw is not None and str(raw).isdigit() else 4, "abilities": loyalty_abilities}
     if is_equipment and (equip_bonus or equip_haste or equip_double or living_weapon):
@@ -393,7 +502,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
         profile["aura"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double}
     useful = profile["on_cast"] or profile["landfall"] or profile["burn"] or profile["floor"] or profile["loyalty"] or profile["activated"] or profile["scaling"] or profile["extra_combat"] or profile["ping"] or profile["etb_ping"] or profile["equipment"] or profile["aura"] \
         or (is_creature and profile["power"] > 0) or profile["tokens"] or profile["drain"] or profile["each_turn_tokens"] \
-        or profile["each_turn_drain"] or profile["anthem"] or profile["tribe_anthem"] or profile["pump"] or profile["cheat"]
+        or profile["each_turn_drain"] or profile["anthem"] or profile["tribe_anthem"] or profile["pump"] or profile["cheat"] \
+        or profile["on_attack"] or profile["type_anthem"] or profile["mill"] or profile["etb_special"] or profile["mass_polymorph"] \
+        or profile["death"] or profile["sacrifice"] or profile["recast"] or profile["yard_lands"] or profile["transform"] \
+        or profile["each_turn_scaling"] or profile["each_turn_mill"] or profile["self_scaling"] or profile["cast_milled"] or profile["return_lands"]
     return profile if useful else None
 
 
@@ -442,11 +554,12 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     wipe_turn, spot_chance = plan.get("wipe"), plan.get("spot", 0.0)
     table = Table(deck, deck_colors, rng)
     table.auto_draw = False  # the clock spends mana on damage first and card draw with what is left
-    creatures: list[dict] = []     # {"power", "subtypes", "ready", "ds", "bonus", "haste_granted"}
+    creatures: list[dict] = []     # {"power", "subtypes", "ready", "ds", "bonus", "token", "decayed"}
     equipment: list[dict] = []     # {"bonus", "haste", "double", "equip", "on"}
     on_battlefield: set[str] = set()
     permanents: list[dict] = []    # {"card", "profile", "creature": its creature dict or None, "commander"}
-    graveyard: list[dict] = []     # creature cards that died (for reanimation)
+    yard: list[dict] = []          # your graveyard: spells cast, permanents that were destroyed, cards milled
+    milled: list[dict] = []        # the cards milled this turn
     commander_tax = 0
     emblem_bonus = 0
     pw_loyalty: dict[int, int] = {}
@@ -456,8 +569,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     tribe_anthems: list[tuple[str, int]] = []
     global_haste = False
     each_turn_drains: list[tuple[int, bool]] = []  # (amount, damage from a red source) per permanent
-    each_turn_tokens: list[tuple[int, int]] = []
-    attack_tokens: list[tuple[int, int]] = []
+    each_turn_tokens: list[tuple] = []
     attack_pings: list[tuple[int, bool]] = []
     etb_pings: list[tuple[int, bool]] = []
     extra_combat_once = 0
@@ -481,8 +593,8 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                      for p in permanents if p["profile"]["floor"] and p["creature"] is not None), default=0)
         return max(amount, floor)
 
-    def new_creature(power: int, subtypes: set, ds: bool, ready: int) -> dict:
-        c = {"power": power, "subtypes": subtypes, "ds": ds, "ready": ready, "bonus": 0}
+    def new_creature(power: int, subtypes: set, ds: bool, ready: int, token: bool = True, decayed: bool = False) -> dict:
+        c = {"power": power, "subtypes": subtypes, "ds": ds, "ready": ready, "bonus": 0, "token": token, "decayed": decayed}
         creatures.append(c)
         deal_each(sum(hit(*p) for p in etb_pings))  # Impact Tremors / Purphoros: each creature entering hurts
         return c
@@ -492,11 +604,10 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         nonlocal anthem, global_haste, cheat
         profiles = [p["profile"] for p in permanents]
         anthem = sum(p["anthem"] for p in profiles)
-        tribe_anthems[:] = [p["tribe_anthem"] for p in profiles if p["tribe_anthem"]]
+        tribe_anthems[:] = [p[key] for p in profiles for key in ("tribe_anthem", "type_anthem") if p[key]]
         global_haste = any(p["global_haste"] for p in profiles)
         each_turn_drains[:] = [(p["each_turn_drain"], p["each_turn_red"]) for p in profiles if p["each_turn_drain"]]
         each_turn_tokens[:] = [tok for p in profiles for tok in p["each_turn_tokens"]]
-        attack_tokens[:] = [tok for p in profiles for tok in p["attack_tokens"]]
         attack_pings[:] = [(p["ping"], p["ping_red"]) for p in profiles if p["ping"]]
         etb_pings[:] = [(p["etb_ping"], p["etb_red"]) for p in profiles if p["etb_ping"]]
         extra_combat_costs[:] = [p["extra_combat"]["cost"] for p in profiles if p["extra_combat"] and p["extra_combat"]["repeat"]]
@@ -505,27 +616,65 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def devotion_to(colors: list[str]) -> int:
         return int(sum(p["card"]["devo"].get(col, 0) for p in permanents for col in colors))
 
-    def kill_permanent(perm: dict) -> None:
+    def death_watchers() -> list[tuple[dict, dict]]:
+        """(permanent, death trigger) for every death trigger on the battlefield."""
+        return [(p, d) for p in permanents for d in p["profile"]["death"]]
+
+    def creature_died(dead: dict, turn: int, watchers: list, own: dict | None = None) -> None:
+        """Death triggers for one creature. `own`: the permanent that died, whose "~ or another" triggers see itself."""
+        for perm, d in watchers:
+            if own is not None and perm is own and not d["self"]:
+                continue
+            if d["type"] != "creature" and d["type"].capitalize() not in dead["subtypes"]:
+                continue
+            if (d["nontoken"] and dead["token"]) or (d["nondecayed"] and dead["decayed"]):
+                continue
+            apply_effects(d, turn)
+
+    def kill_permanent(perm: dict, turn: int, watchers: list | None = None, exiled: bool = False) -> None:
         nonlocal commander_cast, commander_tax
+        watchers = death_watchers() if watchers is None else watchers
         permanents.remove(perm)
         dead = perm["creature"]
         if dead is not None and dead in creatures:
             creatures.remove(dead)
         for item in equipment:
-            if item["on"] is dead:
+            if dead is not None and item["on"] is dead:
                 item["on"] = None
         on_battlefield.difference_update(_name_keys(perm["card"].get("name", "")))
         if perm["commander"]:
             commander_cast, commander_tax = None, commander_tax + 2  # back to the command zone; recasting costs {2} more
-        elif perm["card"].get("creature"):
-            graveyard.append(perm["card"])
+        elif not exiled:
+            yard.append(perm["card"])
+        refresh()
+        if dead is not None and not exiled:
+            creature_died(dead, turn, watchers, perm)
 
-    def wipe_board() -> None:
-        for perm in [p for p in permanents if p["card"].get("creature") or p["profile"]["aura"]]:
-            kill_permanent(perm)
+    def remove_creature(creature: dict, turn: int, exiled: bool = False) -> None:
+        """A creature leaves the battlefield, whether it is a card or a token."""
+        perm = next((p for p in permanents if p["creature"] is creature), None)
+        if perm:
+            kill_permanent(perm, turn, exiled=exiled)
+            return
+        if creature not in creatures:
+            return
+        creatures.remove(creature)
+        for item in equipment:
+            if item["on"] is creature:
+                item["on"] = None
+        if not exiled:
+            creature_died(creature, turn, death_watchers())
+
+    def wipe_board(turn: int) -> None:
+        watchers = death_watchers()  # everything dies at once, so each still sees the others
+        tokens = [c for c in creatures if all(p["creature"] is not c for p in permanents)]
+        for perm in [p for p in permanents if p["creature"] is not None or p["card"].get("creature") or p["profile"]["aura"]]:
+            kill_permanent(perm, turn, watchers)
         creatures.clear()  # tokens go too
         for item in equipment:
             item["on"] = None
+        for token in tokens:
+            creature_died(token, turn, watchers)
         refresh()
 
     def token_ready(turn: int) -> int:
@@ -533,6 +682,9 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def power_of(c: dict) -> int:
         bonus = anthem + emblem_bonus + c["bonus"] + sum(n for tribe, n in tribe_anthems if tribe in c["subtypes"])
+        if c.get("grows"):  # bigger with what is in the graveyard (Coram; "+1/+1 for each creature card")
+            dead = [x["profile"]["power"] for x in yard if x.get("creature") and x.get("profile")]
+            bonus += max(dead, default=0) if c["grows"] == "greatest" else len(dead)
         return max(0, c["power"] + bonus) * (2 if c["ds"] else 1)
 
     def attach(item: dict, creature: dict, turn: int) -> None:
@@ -557,6 +709,12 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return max(0, len(creatures) + arg)
         if what == "greatest_power":
             return max((power_of(c) for c in creatures), default=0)
+        if what == "type":
+            return sum(1 for c in creatures if arg in c["subtypes"])
+        if what == "yard":
+            if arg == "instant":
+                return sum(1 for c in yard if re.search(r"Instant|Sorcery", c.get("type_line") or ""))
+            return sum(1 for c in yard if c.get("kind") != "land" and not c.get("creature"))
         return sum(power_of(c) for c in creatures)
 
     def resolve(card: dict, turn: int, creature: dict | None = None) -> int:
@@ -574,12 +732,11 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             refresh()  # before anything enters, so a haste or anthem permanent already counts for its own tokens
         if profile["creature"]:
             made = new_creature(profile["power"], profile["subtypes"], profile["double_strike"],
-                                turn if (profile["haste"] or global_haste) else turn + 1)
+                                turn if (profile["haste"] or global_haste) else turn + 1, token=False)
+            made["grows"] = profile["self_scaling"]
             if card["permanent"]:
                 permanents[-1]["creature"] = made
-        for count, power in profile["tokens"]:
-            for _ in range(min(count, 12)):
-                new_creature(power, set(), False, token_ready(turn))
+        make_tokens(profile["tokens"], turn)
         ec = profile["extra_combat"]
         if ec and not ec["repeat"]:
             extra_combat_once += 1
@@ -600,7 +757,74 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             gain += hit(scaling_value(profile["scaling"]), profile["scaling_red"])
         if profile["burn"]:
             deal_one(hit(profile["burn"], profile["burn_red"]))
+        mill(profile["mill"])
+        if profile["return_lands"]:
+            return_lands(turn)
+        for special in profile["etb_special"]:
+            apply_effects(special, turn)
+        if profile["mass_polymorph"]:
+            mass_polymorph(turn)
+        if not card["permanent"]:
+            yard.append(card)
         return gain
+
+    def make_tokens(tokens: list, turn: int) -> None:
+        for count, power, types, decayed in tokens:
+            for _ in range(min(count, 12)):
+                new_creature(power, set(types), False, token_ready(turn), decayed=decayed)
+
+    def mill(n: int) -> None:
+        if n:
+            milled.extend(table.library[:n])
+            yard.extend(table.library[:n])
+            del table.library[:n]
+
+    def land_from_yard(land: dict, turn: int, tapped: bool) -> None:
+        yard.remove(land)
+        table.battlefield.append({"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if tapped else 0), "land": True})
+        for t in trigger_sources("landfall"):
+            apply_effects(t, turn)
+
+    def return_lands(turn: int) -> None:
+        for land in [c for c in yard if c.get("kind") == "land"]:
+            land_from_yard(land, turn, True)
+
+    def weak_creatures() -> list[dict]:
+        """Creatures worth trading for a random one off the library: small ones and tokens, never the commander."""
+        return sorted((c for c in creatures if not c.get("cmd") and power_of(c) <= 2), key=power_of)
+
+    def reveal_into_play(wanted: str, turn: int) -> None:
+        """Reveal from the top until a creature (or planeswalker) card, put it onto the battlefield, the rest to the bottom."""
+        types = ("Creature", "Planeswalker") if "planeswalker" in wanted else ("Creature",)
+        at = next((i for i, c in enumerate(table.library) if any(t in (c.get("type_line") or "") for t in types)), None)
+        if at is None:
+            return
+        card = table.library.pop(at)
+        rest = table.library[:at]
+        del table.library[:at]
+        rng.shuffle(rest)
+        table.library.extend(rest)
+        if card.get("profile"):
+            deal_each(resolve(card, turn))
+        elif card.get("creature"):
+            new_creature(1, set(), False, token_ready(turn), token=False)  # a mana creature: a small body
+
+    def mass_polymorph(turn: int) -> None:
+        gone = list(creatures)
+        for c in gone:
+            remove_creature(c, turn, exiled=True)
+        for _ in gone:
+            reveal_into_play("creature", turn)
+
+    def transform(perm: dict) -> None:
+        """Turn a two-faced permanent over; counters stay on it."""
+        back = perm["profile"]["back"]
+        if not back:
+            return
+        perm["profile"] = back
+        if perm["creature"] is not None:
+            perm["creature"].update(power=back["power"], subtypes=back["subtypes"], ds=back["double_strike"])
+        refresh()
 
     def deal_each(amount: int) -> None:
         """Damage or life loss to each opponent: it counts once against one opponent and three times across the table."""
@@ -626,11 +850,20 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if t["spell"] == "an instant or sorcery spell" and not ("Instant" in type_line or "Sorcery" in type_line):
                 continue
             apply_effects(t, turn)
+        for perm in list(permanents):  # counters from big noncreature spells, turning the card over at the threshold
+            flip = perm["profile"]["transform"]
+            if flip and "spell_mv" in flip and not card.get("creature") and card.get("mv", 0) >= flip["spell_mv"] and perm["creature"] is not None:
+                perm["counters"] = perm.get("counters", 0) + 1
+                perm["creature"]["bonus"] += 1
+                if perm["counters"] >= flip["need"]:
+                    transform(perm)
 
     def table_casts(turn: int) -> None:
         """Ramp and draw spells the mana table cast on its own also count for cast triggers."""
         for card in table.cast_log:
             on_spell_cast(card, turn)
+            if not card.get("permanent", True):
+                yard.append(card)
         table.cast_log.clear()
 
     nonland = [c for c in deck if c.get("kind") != "land"] or [{}]
@@ -642,13 +875,21 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def effect_value(a: dict) -> float:
         """Rough worth of one ability use, in damage: tokens as future attackers, drain as table damage, an emblem as a lot."""
-        return (sum(n * pw for n, pw in a["tokens"]) * 1.5 + a["each"] * 2 + a["one"] + a["draw"] * 1.5 + a["pump"] + a["emblem"] * 8)
+        return (sum(t[0] * t[1] for t in a["tokens"]) * 1.5 + a["each"] * 2 + a["one"] + a["draw"] * 1.5 + a["pump"] + a["emblem"] * 8
+                + (4 if a["polymorph"] else 0) + a["assimilate"] * 6 + a["mill"] * 0.1)
 
     def apply_effects(a: dict, turn: int) -> None:
         nonlocal emblem_bonus
-        for count, power in a["tokens"]:
-            for _ in range(min(count, 12)):
-                new_creature(power, set(), False, token_ready(turn))
+        make_tokens(a["tokens"], turn)
+        mill(a["mill"])
+        for _ in range(a["assimilate"]):
+            new_creature(ASSIMILATED_POWER + 1, {"Artifact", "Borg"}, False, token_ready(turn), token=False)
+        if a["polymorph"] and weak_creatures():
+            remove_creature(weak_creatures()[0], turn, exiled=True)
+            reveal_into_play(a["polymorph"], turn)
+        scaled = a.get("scaling")
+        if scaled:
+            deal_each(hit(scaling_value(scaled["kind"]), scaled["red"]))
         if a["each"]:
             deal_each(hit(a["each"], a["each_red"]))
         if a["one"]:
@@ -660,7 +901,11 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def castable_value(card: dict) -> float:
         p = card["profile"]
         eq = p["equipment"] or p["aura"] or {}
-        value = p["power"] + sum(pw * n for n, pw in p["tokens"]) + p["drain"] + 3 * (p["anthem"] + (p["tribe_anthem"] or ("", 0))[1])
+        value = p["power"] + sum(t[0] * t[1] for t in p["tokens"]) + p["drain"] + 3 * (p["anthem"] + (p["tribe_anthem"] or ("", 0))[1])
+        value += 2 * (p["type_anthem"] or ("", 0))[1] + 0.5 * sum(effect_value(a) for a in p["on_attack"] + p["etb_special"])
+        value += 0.5 * sum(effect_value(d) for d in p["death"]) + (2 if p["recast"] else 0) + (2 if p["sacrifice"] else 0)
+        value += (3 if p["self_scaling"] else 0) + (3 if p["cast_milled"] else 0)
+        value += (3 if p["mass_polymorph"] else 0) + (3 if p["each_turn_scaling"] else 0) + 0.1 * (p["mill"] + p["each_turn_mill"])
         value += 1.5 * eq.get("bonus", 0) + (2 if eq.get("haste") else 0) + (3 if p["extra_combat"] else 0) + 4 * p["ping"] + 4 * p["etb_ping"]
         value += 5 if p["scaling"] else 0
         value += 0.4 * p["burn"] + (10 if p["floor"] else 0)
@@ -698,10 +943,20 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return casts, left
 
     for turn in range(1, MAX_TURN + 1):
+        milled.clear()
         lands_before = sum(1 for p in table.battlefield if p["land"])
         table.begin_turn(turn)
         sources = table.mana_sources(turn)
-        for _ in range(sum(1 for p in table.battlefield if p["land"]) - lands_before):  # landfall, for what is already out
+        entered = sum(1 for p in table.battlefield if p["land"]) - lands_before
+        if not entered and any(p["profile"]["recast"] or p["profile"]["yard_lands"] for p in permanents):
+            land = next((c for c in yard if c.get("kind") == "land"), None)  # a land drop from the graveyard
+            if land is not None:
+                yard.remove(land)
+                table.battlefield.append({"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if land["tapped"] else 0), "land": True})
+                if not land["tapped"]:
+                    sources = sources + [set(land["makes"])]
+                entered = 1
+        for _ in range(entered):  # landfall, for what is already out
             for t in trigger_sources("landfall"):
                 apply_effects(t, turn)
         table_casts(turn)
@@ -712,26 +967,22 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if paid is not None:  # a protection spell in hand: the board survives
                 sources = paid
                 table.hand.remove(guard)
+                yard.append(guard)
             else:
-                wipe_board()
+                wipe_board(turn)
         if spot_chance and turn >= 3 and creatures and rng.random() < spot_chance:
-            doomed = max(creatures, key=power_of)  # an opponent's removal spell takes your best creature
-            perm = next((p for p in permanents if p["creature"] is doomed), None)
-            if perm:
-                kill_permanent(perm)
-            else:
-                creatures.remove(doomed)
-                for item in equipment:
-                    if item["on"] is doomed:
-                        item["on"] = None
+            remove_creature(max(creatures, key=power_of), turn)  # an opponent's removal spell takes your best creature
             refresh()
         if combo_turn == turn:
             kill_turn = kill_turn or turn
             table_turn = turn
             break
-        for count, power in each_turn_tokens:
-            for _ in range(count):
-                new_creature(power, set(), False, token_ready(turn))
+        make_tokens(each_turn_tokens, turn)
+        for perm in list(permanents):
+            scaled = perm["profile"]["each_turn_scaling"]
+            if scaled:
+                deal_each(hit(scaling_value(scaled["kind"]), scaled["red"]))
+            mill(perm["profile"]["each_turn_mill"])
         # a known combo that wins the game: cast whatever pieces are missing and it goes off (next turn if a
         # creature piece needs to lose summoning sickness first)
         def try_combos() -> bool:
@@ -797,6 +1048,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.hand.append(target)
                 cast_count += 1
                 on_spell_cast(card, turn)
+                yard.append(card)
 
         try_combos()
         if table_turn:
@@ -806,10 +1058,14 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             try_combos()
             if table_turn:
                 break
-        # bring creatures back from the graveyard (only ever matters after something has died)
+        # bring creatures back from the graveyard (destroyed or milled)
         for spell in [c for c in table.hand if c.get("reanimate")]:
-            if not graveyard:
+            dead = [c for c in yard if c.get("creature")]
+            if not dead:
                 break
+            returning = dead if spell["reanimate"] == "mass" else [max(dead, key=lambda c: c["profile"]["power"] if c.get("profile") else 0)]
+            if sum(c["profile"]["power"] for c in returning if c.get("profile")) < spell["mv"]:
+                continue  # not worth the turn's mana: wait for something bigger in the graveyard
             paid = _pay(sources, spell["pips"], spell["mv"])
             if paid is None:
                 continue
@@ -817,9 +1073,9 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             table.hand.remove(spell)
             cast_count += 1
             on_spell_cast(spell, turn)
-            returning = list(graveyard) if spell["reanimate"] == "mass" else [max(graveyard, key=lambda c: c["profile"]["power"] if c.get("profile") else 0)]
+            yard.append(spell)
             for back in returning:
-                graveyard.remove(back)
+                yard.remove(back)
                 if back.get("profile"):
                     deal_each(resolve(back, turn))
         # commander first, then the best damage per mana
@@ -842,6 +1098,8 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             if (p["aura"]) and not creatures:
                 continue
+            if p["mass_polymorph"] and (len(weak_creatures()) < 2 or any(power_of(x) > 3 for x in creatures if not x.get("cmd"))):
+                continue
             paid = _pay(sources, c["pips"], c["mv"])
             if paid is None:
                 continue
@@ -852,6 +1110,28 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 pump += p["pump"]
             on_spell_cast(c, turn)
             deal_each(resolve(c, turn))
+        # Muldrotha: one permanent spell of each type from the graveyard each turn
+        if any(p["profile"]["recast"] for p in permanents):
+            for kind in ("Artifact", "Creature", "Enchantment", "Planeswalker"):
+                options = sorted((c for c in yard if c.get("profile") and kind in (c.get("type_line") or "")), key=lambda c: -castable_value(c))
+                for c in options:
+                    paid = _pay(sources, c["pips"], c["mv"])
+                    if paid is None or (c["profile"]["aura"] and not creatures):
+                        continue
+                    sources = paid
+                    yard.remove(c)
+                    cast_count += 1
+                    on_spell_cast(c, turn)
+                    deal_each(resolve(c, turn))
+                    break
+        # two-faced cards that turn over for mana
+        for perm in list(permanents):
+            flip = perm["profile"]["transform"]
+            if flip and "mana" in flip and perm["profile"]["back"]:
+                paid = _pay(sources, {}, flip["mana"])
+                if paid is not None:
+                    sources = paid
+                    transform(perm)
         # equip: move each unattached piece of equipment onto the best creature we can pay for
         for item in equipment:
             if item["on"] is None and creatures:
@@ -859,15 +1139,27 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if paid is not None:
                     sources = paid
                     attach(item, best_carrier(turn), turn)
-        # planeswalkers: one loyalty ability each, the most valuable one the loyalty can pay for
+        # planeswalkers: one loyalty ability each. Save up for a big ultimate when there is one; otherwise the most
+        # valuable ability the loyalty can pay for without spending the planeswalker on something small
         for perm in [p for p in permanents if p["profile"]["loyalty"]]:
+            if perm not in permanents:
+                continue
             lo = perm["profile"]["loyalty"]
             current = pw_loyalty.setdefault(id(perm), lo["start"])
-            options = [a for a in lo["abilities"] if current + a["cost"] >= 0]
+            options = [a for a in lo["abilities"] if current + a["cost"] >= 0 and (not a["polymorph"] or weak_creatures())]
+            ultimate = next((a for a in lo["abilities"] if a["cost"] <= -6 and effect_value(a) > 0), None)
+            if ultimate and ultimate in options:
+                options = [ultimate]
+            else:
+                if ultimate and any(a["cost"] > 0 for a in options):
+                    options = [a for a in options if a["cost"] > 0 or a["polymorph"]]
+                options = [a for a in options if current + a["cost"] > 0] or options
             if options:
                 best = max(options, key=lambda a: (effect_value(a), a["cost"]))
                 pw_loyalty[id(perm)] = current + best["cost"]
                 apply_effects(best, turn)
+                if pw_loyalty[id(perm)] <= 0 and perm in permanents:
+                    kill_permanent(perm, turn)
         # repeatable activated abilities spend the mana the plays left over; a creature's {T} ability is used only
         # when it is worth more than the creature's attack
         pump_extra = 0
@@ -877,6 +1169,8 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 uses.append((effect_value(a) / max(0.5, a["mana"]), perm, a))
         activations = 0
         for _, perm, a in sorted(uses, key=lambda u: -u[0]):
+            if perm not in permanents or (a["polymorph"] and not weak_creatures()):
+                continue
             body = perm["creature"]
             if a["tap"]:
                 if body is not None and (body["ready"] > turn or effect_value(a) < power_of(body)):
@@ -900,15 +1194,23 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     pump_extra += a["pump"] * (2 if body["ds"] else 1)
                 apply_effects(a, turn)
         extra = 0
-        spent = table.cast_draw_spells(len(sources))  # card draw with the mana the damage plays left over
-        sources = sources[spent:]
-        table_casts(turn)
+        flexible = any(p["profile"]["cast_milled"] for p in permanents)  # hold the mana: attacking may mill something to cast
+        if not flexible:
+            spent = table.cast_draw_spells(len(sources))  # card draw with the mana the damage plays left over
+            sources = sources[spent:]
+            table_casts(turn)
         attackers = [c for c in creatures if c["ready"] <= turn and c.get("tapped") != turn]
         attack_damage = sum(power_of(c) + pump * (2 if c["ds"] else 1) for c in attackers) + pump_extra
         if attackers:
-            for count, power in attack_tokens:
-                for _ in range(count):
-                    new_creature(power, set(), False, turn + 1)
+            for perm in list(permanents):  # the attack triggers of whatever is attacking
+                if perm["creature"] is not None and any(perm["creature"] is c for c in attackers):
+                    for trigger in perm["profile"]["on_attack"]:
+                        if trigger["cost"]:
+                            paid = _pay(sources, {}, trigger["cost"])
+                            if paid is None:
+                                continue
+                            sources = paid
+                        apply_effects(trigger, turn)
             if cheat:
                 options = [c for c in table.hand if c.get("profile") and c["profile"]["creature"]
                            and ({t.lower() for t in c["profile"]["subtypes"]} & cheat)]
@@ -916,7 +1218,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     best = max(options, key=lambda c: c["profile"]["power"])
                     table.hand.remove(best)
                     card = {**best, "profile": {**best["profile"], "haste": True}}
-                    entering = new_creature(best["profile"]["power"], best["profile"]["subtypes"], best["profile"]["double_strike"], turn)
+                    entering = new_creature(best["profile"]["power"], best["profile"]["subtypes"], best["profile"]["double_strike"], turn, token=False)
                     attack_damage += power_of(entering)
                     deal_each(resolve({**card, "profile": {**card["profile"], "creature": False}}, turn, creature=entering))
             attack_damage += sum(hit(*p) for p in attack_pings) * len(attackers)
@@ -929,6 +1231,39 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     sources = paid
                     extra += 1
             attack_damage *= 1 + min(extra, 4)
+        for c in [c for c in attackers if c["decayed"]]:  # sacrificed at end of combat
+            remove_creature(c, turn)
+        for perm in list(permanents):  # "at the beginning of your end step, you may sacrifice a Zombie. If you do, draw"
+            offer = perm["profile"]["sacrifice"]
+            if not offer or perm not in permanents:
+                continue
+            kind = offer["type"].capitalize()
+            spare = [c for c in creatures if (offer["type"] == "creature" or kind in c["subtypes"]) and not c.get("cmd")
+                     and c is not perm["creature"] and (c["token"] or power_of(c) <= 2)]
+            # worth losing an attacker only when deaths pay off or the hand is running out
+            if spare and (len(table.hand) <= 2 or any(d["each"] or d["one"] for _, d in death_watchers())):
+                remove_creature(min(spare, key=lambda c: (not c["token"], c["decayed"], power_of(c))), turn)
+                apply_effects(offer, turn)
+        if any(p["profile"]["cast_milled"] for p in permanents):  # Coram: a land and a spell from what was milled this turn
+            fresh = [c for c in milled if any(c is x for x in yard)]
+            land = next((c for c in fresh if c.get("kind") == "land"), None)
+            if land is not None and not entered:
+                land_from_yard(land, turn, land["tapped"])
+                if not land["tapped"]:
+                    sources = sources + [set(land["makes"])]
+            for c in sorted((c for c in fresh if c.get("profile")), key=lambda c: -castable_value(c)):
+                paid = _pay(sources, c["pips"], c["mv"])
+                if paid is None or (c["profile"]["aura"] and not creatures):
+                    continue
+                sources = paid
+                yard.remove(c)
+                cast_count += 1
+                on_spell_cast(c, turn)
+                deal_each(resolve(c, turn))
+                break
+        if flexible:
+            sources = sources[table.cast_draw_spells(len(sources)):]
+            table_casts(turn)
         each_turn_drain = sum(hit(*d) for d in each_turn_drains)
         damage += attack_damage + each_turn_drain
         table_damage += attack_damage + each_turn_drain * OPPONENTS  # attackers hit one opponent at a time
@@ -943,8 +1278,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if removals_left and commander_cast == turn:
             cmd_perm = next((p for p in permanents if p["commander"]), None)
             if cmd_perm:
-                kill_permanent(cmd_perm)
-                refresh()
+                kill_permanent(cmd_perm, turn)
                 removals_left -= 1
     return {"kill_turn": kill_turn, "table_turn": table_turn, "commander_turn": commander_cast, "cast": cast_count,
             "damage": damage, "combo_kill": combo_fired and kill_turn is not None}
@@ -965,13 +1299,23 @@ _PROTECT_RE = re.compile(r"(?:gain|gains|get|gets|has|have)[^.]*(?:indestructibl
 _REANIMATE_RE = re.compile(r"(?:return|put) (?:target |up to \w+ target |all |each )?(?:other )?creature cards? [^.]*from (?:your|a|any) graveyard[^.]*(?:to|onto) the battlefield")
 
 
+def _back_profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
+    """The other face of a two-faced card, read like any card (None when Scryfall couldn't be asked)."""
+    back = (stats.get(normalize_name(entry.name)) or {}).get("b")
+    if not back or not back.get("x"):
+        return None
+    face = SimpleNamespace(name=back["n"], type_line=back["tl"], cmc=entry.cmc, mana_cost=entry.mana_cost or info.get("mana_cost"))
+    return _profile(face, {"oracle_text": back["x"]}, {normalize_name(back["n"]): {"p": back.get("p")}})
+
+
 def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
     """The shuffled-deck inputs both simulations share: (deck cards, commander, deck colors, combos, cards whose
     power had to be estimated)."""
     gameplay = gameplay_data_in_index()
     creature_names = [e.name for e in entries if "Creature" in (e.type_line or "") or "Planeswalker" in (e.type_line or "")]
     walkers = {e.name for e in entries if "Planeswalker" in (e.type_line or "")}
-    stats = ensure_card_stats(creature_names, walkers)
+    two_faced = {e.name for e in entries if (gameplay.get(normalize_name(e.name)) or {}).get("layout") == "transform"}
+    stats = ensure_card_stats(creature_names + sorted(two_faced - set(creature_names)), walkers, two_faced)
     budget_alt = budget_alt_data_in_index()
     tags_by_name, _ = _card_tag_index(budget_alt["groups"])
     labels = budget_alt["tag_labels"]
@@ -988,7 +1332,9 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
             estimated += 1
         pips = {col: max(1, int(-(-n // 1))) for col, n in _color_pips(cost).items()}
         type_line = e.type_line or info.get("type_line") or ""
-        base = {"name": e.name, "pips": pips, "devo": _color_pips(cost), "creature": "Creature" in type_line,
+        if profile and profile["transform"]:
+            profile["back"] = _back_profile(e, info, stats)
+        base = {"type_line": type_line, "mv": int(e.cmc or info.get("cmc") or 0), "name": e.name, "pips": pips, "devo": _color_pips(cost), "creature": "Creature" in type_line,
                 "permanent": categorize(type_line) not in ("Instants", "Sorceries")}
         if e.section == "commander":
             if commander is None:
@@ -1030,7 +1376,7 @@ def simulate_resilience(entries: list[CardEntry], games: int = 1200, combos_incl
                 "by_10": round(100.0 * sum(1 for k in kills if k <= 10) / games, 1)}
 
     unique = {c["name"]: c for c in deck}.values()
-    threats = [c for c in unique if c.get("profile") and ((c["profile"]["creature"] and c["profile"]["power"] >= 3) or c["profile"]["tokens"] or c["profile"]["drain"] or c["profile"]["scaling"] or c["profile"]["on_cast"] or c["profile"]["landfall"])]
+    threats = [c for c in unique if c.get("profile") and ((c["profile"]["creature"] and c["profile"]["power"] >= 3) or c["profile"]["tokens"] or c["profile"]["drain"] or c["profile"]["scaling"] or c["profile"]["on_cast"] or c["profile"]["landfall"] or c["profile"]["on_attack"] or c["profile"]["death"])]
     return {
         "games": games, "wipe_turn": WIPE_TURN,
         "baseline": run(None), "spot": run({"spot": SPOT_CHANCE}), "wipe": run({"wipe": WIPE_TURN}),
