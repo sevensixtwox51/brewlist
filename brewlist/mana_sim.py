@@ -176,6 +176,7 @@ class Table:
         self.auto_draw = True  # cast pure card-draw spells with mana left over after ramp (the Turn Clock turns this off)
         self.engines = 0       # extra cards drawn every turn by draw engines on the battlefield
         self.cast_log: list[dict] = []  # ramp and draw spells cast here, for the Turn Clock's cast triggers
+        self.land_played: dict | None = None  # the card played as this turn's land drop
         self.produced = 0   # mana the table can make this turn
         self.pool = 0       # ...of which is still unspent after ramp
 
@@ -210,11 +211,12 @@ class Table:
         hand, battlefield, deck_colors = self.hand, self.battlefield, self.deck_colors
         self.draw(1 + self.engines)
         lands_in_hand = [c for c in hand if c["kind"] == "land"]
+        self.land_played = None
         if lands_in_hand:
             have_colors = {col for p in battlefield for col in p["makes"]}
             # prefer untapped lands, and lands that add a color the deck is still missing
             lands_in_hand.sort(key=lambda c: (c["tapped"], -len((c["makes"] & deck_colors) - have_colors), -len(c["makes"])))
-            land = lands_in_hand[0]
+            land = self.land_played = lands_in_hand[0]
             hand.remove(land)
             self._mark_played(land)
             battlefield.append({"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if land["tapped"] else 0), "land": True})
@@ -251,8 +253,20 @@ class Table:
             (set(p["makes"]) for p in self.battlefield if p["ready_turn"] <= turn for _ in range(p["amount"])),
             key=len,
         )
-        self.battlefield = [p for p in self.battlefield if not (p.get("once") and p["ready_turn"] <= turn)]
         return sources[self.produced - self.pool:]
+
+    def settle(self, turn: int, spent: int, other: int) -> None:
+        """At the end of a turn, use up the one-shot mana (Treasures) that was needed for it. `spent`: mana spent after
+        the ramp; `other`: mana that came from somewhere the table doesn't track. Lasting sources are tapped first."""
+        ready = [p for p in self.battlefield if p["ready_turn"] <= turn]
+        needed = (self.produced - self.pool) + spent - other - sum(p["amount"] for p in ready if not p.get("once"))
+        for source in [p for p in ready if p.get("once")]:
+            if needed <= 0:
+                break
+            used = min(needed, source["amount"])
+            source["amount"] -= used
+            needed -= used
+        self.battlefield = [p for p in self.battlefield if p["amount"]]
 
     def lands_seen(self) -> int:
         """Lands drawn so far: in hand or on the battlefield."""
