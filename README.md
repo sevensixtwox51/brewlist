@@ -40,7 +40,9 @@ Deck Builder is web-app only.
 The **Decks** page is home base for both tools: a **Compare** panel on top
 (paste a decklist URL) and your saved decks as art tiles below, badged **Brew**
 or **Comparison**, with a filter, a **Brew something new** tile, and a small
-&times; to delete one. Links across the top open **Collection & Settings**,
+&times; to delete one. The search box beside **Your decks** narrows the tiles
+by commander or deck name as you type, older decks behind **Show more**
+included; its &times; (or Esc) clears it. Links across the top open **Collection & Settings**,
 **Collection insights** and **Commander research**. The app is dark by default
 and switches to light with your system.
 

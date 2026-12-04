@@ -468,6 +468,11 @@ input[type="text"], input[type="url"], input[type="file"] {
 .deck-tile.compare-deck .deck-art { filter: saturate(0.7); }
 .deck-tile.compare-deck:hover .deck-art { filter: none; }
 .deck-tile.compare-deck .deck-name { color: var(--series-a); }
+.deck-search { flex: 0 1 290px; min-width: 180px; margin-left: 10px; }
+.deck-search input[type="text"] { margin: 0; padding-top: 6px; padding-bottom: 6px; font-size: 0.85rem; border-radius: 999px; }
+.deck-search .clr-wrap { display: block; }
+@media (max-width: 640px) { .deck-search { flex: 1 0 100%; margin-left: 0; } .section-head .kind-filter { margin-left: 0; } }
+.no-deck-match { margin: -12px 0 28px; }
 .kind-filter { display: inline-flex; border: 1px solid var(--card-border); border-radius: 999px; overflow: hidden; margin-left: auto; margin-right: 14px; }
 .kf-btn { border: none; background: transparent; color: var(--text-dim); padding: 5px 14px; font: inherit; font-size: 0.8rem; cursor: pointer; }
 .kf-btn span { opacity: 0.65; margin-left: 3px; font-variant-numeric: tabular-nums; }
@@ -964,12 +969,15 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
     n_compare = len(projects) - n_brews
     projects_html = (
         '<div class="section-head"><h2>Your decks</h2>'
+        '<div class="deck-search"><input type="text" id="deck-search" placeholder="Search by commander or deck name" '
+        'aria-label="Search your decks" autocomplete="off" spellcheck="false"></div>'
         '<div class="kind-filter" id="kind-filter" role="group" aria-label="Show">'
         f'<button type="button" class="kf-btn active" data-kind="all">All <span>{len(projects)}</span></button>'
         f'<button type="button" class="kf-btn" data-kind="brew">&#9874; Brews <span>{n_brews}</span></button>'
         f'<button type="button" class="kf-btn compare" data-kind="compare">&#8644; Comparisons <span>{n_compare}</span></button>'
         f'</div><span class="hint-inline">{len(projects)} saved</span></div>'
         f'<ul class="deck-grid">{new_tile}{items}</ul>'
+        '<div class="hint no-deck-match" id="no-deck-match" role="status" hidden></div>'
         + (f'<div class="show-more"><button type="button" class="btn ghost" id="show-more-btn">Show {n_more} more deck{"s" if n_more != 1 else ""}</button></div>' if n_more else "")
     )
 
@@ -1007,7 +1015,7 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
 <title>Brewlist -- Decks</title>
-<style>{PAGE_STYLE}</style>
+<style>{PAGE_STYLE}{CLEARABLE_CSS}</style>
 </head>
 <body>
 <main class="wide">
@@ -1099,8 +1107,8 @@ let artFillRunning = false;
 async function fillMissingArt() {{
   if (artFillRunning) return;
   artFillRunning = true;
-  for (const tile of document.querySelectorAll('.deck-tile.compare-deck[data-need-art="1"]:not(.more-hidden)')) {{
-    if (tile.dataset.artChecked) continue;
+  let tile;   // asked again each time, so tiles revealed while this is running are picked up too
+  while ((tile = document.querySelector('.deck-tile.compare-deck[data-need-art="1"]:not(.more-hidden):not([data-art-checked])'))) {{
     tile.dataset.artChecked = '1';
     try {{
       const r = await fetch('/project/commander', {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }}, body: JSON.stringify({{ deck_id: tile.dataset.deckId }}) }});
@@ -1117,6 +1125,7 @@ async function fillMissingArt() {{
       tile.querySelector('.pips').innerHTML = used.map(x => `<img src="/static/mana/${{x}}.svg" alt="${{x}}">`).join('');
       tile.querySelector('.deck-name').innerHTML = (tile.dataset.source || 'Moxfield') + ' deck &middot; ' + (c.name || '').replace(/</g, '&lt;');
       tile.style.setProperty('--tile-glow', HEX[used[Math.floor(used.length / 2)]]);
+      filterDecks();   // the tile now names its commander, which a search may be looking for
     }} catch (e) {{ /* offline: the tile stays plain */ }}
   }}
   artFillRunning = false;
@@ -1134,16 +1143,46 @@ function revealAllDecks() {{
 const showMoreBtn = document.getElementById('show-more-btn');
 if (showMoreBtn) showMoreBtn.addEventListener('click', revealAllDecks);
 
-// All / Brews / Comparisons: shows one kind of deck tile (the "Brew something new" tile always stays). Remembered.
+// Which tiles show: All / Brews / Comparisons (remembered) and the search box, which matches every word typed against the
+// commander and deck name. The "Brew something new" tile steps aside while searching.
 const kindFilter = document.getElementById('kind-filter');
+const deckSearch = document.getElementById('deck-search');
+let deckKind = 'all';
+const plainText = (t) => t.normalize('NFD').replace(/[\\u0300-\\u036f'\\u2019,]/g, '').toLowerCase();
+function filterDecks() {{
+  const words = plainText(deckSearch.value).split(/\\s+/).filter(Boolean);
+  if (words.length && document.querySelector('.deck-tile.more-hidden')) revealAllDecks();
+  const found = {{ all: 0, brew: 0, compare: 0 }};
+  document.querySelectorAll('.deck-tile[data-kind]').forEach(t => {{
+    const text = plainText(t.querySelector('.deck-commander').textContent + ' ' + t.querySelector('.deck-name').textContent);
+    const hit = words.every(w => text.includes(w));
+    if (hit) {{ found.all++; found[t.dataset.kind]++; }}
+    t.classList.toggle('kind-hidden', !hit || (deckKind !== 'all' && t.dataset.kind !== deckKind));
+  }});
+  const newTile = document.querySelector('.deck-tile.new-deck');
+  if (newTile) newTile.classList.toggle('kind-hidden', words.length > 0);
+  kindFilter.querySelectorAll('.kf-btn').forEach(b => {{ b.querySelector('span').textContent = found[b.dataset.kind]; }});
+  const note = document.getElementById('no-deck-match');
+  if (!note) return;
+  note.hidden = !words.length || found[deckKind] > 0;
+  note.textContent = found.all
+    ? 'No ' + (deckKind === 'brew' ? 'brews' : 'comparisons') + ' match, but ' + found.all + (found.all === 1 ? ' other deck does' : ' other decks do') + ': choose All.'
+    : 'No decks match "' + deckSearch.value.trim() + '".';
+}}
 function setKindFilter(kind) {{
+  deckKind = kind;
   kindFilter.querySelectorAll('.kf-btn').forEach(b => b.classList.toggle('active', b.dataset.kind === kind));
-  document.querySelectorAll('.deck-tile[data-kind]').forEach(t => t.classList.toggle('kind-hidden', kind !== 'all' && t.dataset.kind !== kind));
   if (kind !== 'all') revealAllDecks();   // asking for one kind means all of it, not just the first page
+  filterDecks();
   try {{ localStorage.setItem('brewlist-deck-kind', kind); }} catch (e) {{}}
 }}
 kindFilter.addEventListener('click', (e) => {{ const b = e.target.closest('.kf-btn'); if (b) setKindFilter(b.dataset.kind); }});
 try {{ const k = localStorage.getItem('brewlist-deck-kind'); if (k && ['all', 'brew', 'compare'].includes(k)) setKindFilter(k); }} catch (e) {{}}
+{CLEARABLE_JS}
+bwClearable(deckSearch);
+deckSearch.addEventListener('input', filterDecks);
+deckSearch.addEventListener('keydown', (e) => {{ if (e.key === 'Escape' && deckSearch.value) {{ e.preventDefault(); deckSearch.value = ''; filterDecks(); }} }});
+window.addEventListener('pageshow', () => {{ if (deckSearch.value) filterDecks(); }});   // the browser restores the text on Back
 
 
 document.querySelectorAll('.delete-deck-btn').forEach(btn => {{
@@ -1160,6 +1199,7 @@ document.querySelectorAll('.delete-deck-btn').forEach(btn => {{
         const li = btn.closest('li');
         const list = li.parentElement;
         li.remove();
+        filterDecks();   // keeps the All / Brews / Comparisons counts right
         if (!list.children.length) {{
           list.outerHTML = '<div class="hint" style="margin:0;">No decks yet.</div>';
         }}
