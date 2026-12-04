@@ -124,6 +124,14 @@ tile). A saved brew can be run through the same report a compared deck gets.
   one-page summary for the table. The Turn Clock reads card text by patterns,
   so a **Not counted** box quotes any of your commander's abilities it played
   the games without
+- **Duel** (in Analyze) plays your deck against a real one: another of your
+  saved decks, or EDHREC's typical deck for any commander. Both sides cast,
+  attack and block, use their targeted removal and board wipes, and may answer
+  with a protection spell. It reports who gets there first, how often nobody
+  does, what the opponent costs you compared with an empty table, and how your
+  creatures were lost. It is a stress test rather than a win rate: the choices
+  follow simple rules, it is one opponent rather than a pod, and counterspells,
+  combat tricks, planeswalker removal and the opponent's combos are not played
 - **Tokens You May Need** (in Analyze, and in the report's deck analysis) lists
   every token, emblem and game card (the Monarch, the Initiative) the deck's
   cards can make, as pictures with the cards that make each, so you can set
@@ -624,6 +632,7 @@ The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and
 | `brewlist/synergy.py` | Deck-plan recognition: what an engine commander wants (sacrifice, tokens, counters, ...), used by the autobuilder and the plan guard. |
 | `brewlist/tag_synergy.py` | Scryfall Oracle Tags from the local card database: tag search, "Works with…" and similar-card suggestions. |
 | `brewlist/mana_sim.py`, `brewlist/turn_clock.py` | Goldfish simulations behind the Analyze panel's Mana Sim and Turn Clock. |
+| `brewlist/duel.py` | The Duel section of Analyze: two decks play the Turn Clock engine against each other, with this module as referee (attacks, blocks, removal, wipes). |
 | `brewlist/index_worker.py` | Runs Refresh Database in its own process so the web app stays responsive while it downloads and rebuilds. |
 | `brewlist/collection_insights.py`, `brewlist/collection_page.py` | The Collection insights page: the calculations (read-only, nothing from the builder or compare code) and its page. |
 | `brewlist/collection_health.py` | The collection health score on that page: reads the saved commander ratings and the roles-by-color counts, and blends them into one number. |

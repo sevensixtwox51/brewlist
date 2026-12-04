@@ -2140,13 +2140,34 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             out.add("double strike")
         return out
 
+    def cast_from_hand(card: dict, turn: int, sources: list, cost: tuple | None = None, as_itself: bool = True) -> list | None:
+        """For the referee: cast a card it chose (removal, goad). Returns the mana left, or None when it can't be paid.
+        `as_itself` False: only what the referee does with it happens, and the card goes to the graveyard."""
+        nonlocal cast_count
+        paid = pay_for(card, sources) if cost is None else _pay(sources, *cost, noncreature=not card.get("creature"))
+        if paid is None:
+            return None
+        table.hand.remove(card)
+        cast_count += 1
+        on_spell_cast(card, turn)
+        if as_itself and card.get("profile"):
+            deal_each(resolve(card, turn))
+        if not card.get("permanent", True):
+            yard.append(card)
+        return paid
+
+    def crown(mine: bool) -> None:
+        nonlocal monarch
+        monarch = mine
+
     if link:  # what the other side and the referee need from this one
         link.bind(SimpleNamespace(
             creatures=creatures, permanents=permanents, table=table, yard=yard, commander=commander, equipment=equipment,
             power_of=power_of, toughness_of=toughness_of, keywords_of=keywords_of, remove_creature=remove_creature,
             gain_life=gain_life, pay_for=pay_for, cast_cost=cost_of, on_spell_cast=on_spell_cast, refresh=refresh,
             damage=lambda: damage, commander_damage=lambda: cmd_damage, net_life=lambda: life_banked + gained - lost,
-            held=lambda: last_sources, turn=lambda: turn_now))
+            held=lambda: last_sources, turn=lambda: turn_now, cast_from_hand=cast_from_hand, monarch=lambda: monarch, crown=crown,
+            poison=lambda: poison, add_poison=lambda n: add_poison(n, False), commander_out=lambda: commander_cast is not None))
         yield
 
     for turn in range(1, (link.max_turn if link else MAX_TURN) + 1):

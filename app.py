@@ -68,6 +68,7 @@ from brewlist.brewlist_core import (
 from brewlist.mana_sim import land_count_curve, simulate_mana
 from brewlist.synergy import deck_synergy_packages
 from brewlist.turn_clock import simulate_resilience, simulate_turn_clock
+from brewlist import duel
 from brewlist.deck_builder import (
     deck_pitch_draft,
     edhrec_commander_view,
@@ -1888,6 +1889,10 @@ body.gallery .builder-tile.in-deck::after { content:"\2713"; position:absolute; 
 #analyze-badges { margin-bottom:14px; }
 .an-panel { background:var(--card-bg); border:1px solid var(--card-border); border-radius:12px; padding:14px 16px 16px; margin-bottom:16px; }
 .an-panel:has(> h4[style*="none"]) { display:none; }
+.duel-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+#duel-result { margin-top:10px; }
+#duel-result > .hint:first-child { margin-top:0; }
+.duel-controls select, .duel-controls input { flex:1 1 180px; min-width:0; margin:0; padding:8px 10px; border-radius:8px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-size:0.85rem; }
 .an-panel > h4.analysis-heading, .an-panel > h4.analysis-heading:first-child { margin:0 0 12px; padding-bottom:7px; border-bottom:1px solid var(--card-border); font-family:var(--serif); font-size:1.1rem; font-weight:600; color:var(--accent); letter-spacing:0.01em; }
 .an-grid { columns:2 440px; column-gap:16px; }
 .an-grid > .an-panel { break-inside:avoid; }
@@ -2304,6 +2309,20 @@ def render_builder_page(deck_id: str | None = None) -> str:
       <section class="an-panel">
       <h4 class="analysis-heading" id="resilience-heading" style="display:none;">&#128737;&#65039; Resilience</h4>
       <div id="resilience"></div>
+
+      </section>
+      <section class="an-panel">
+      <h4 class="analysis-heading" id="duel-heading" style="display:none;">&#129354; Duel</h4>
+      <div id="duel" style="display:none;">
+        <p class="hint" style="margin:0 0 10px;">Play this deck against a real list: both sides cast, attack, block and use their removal and board wipes.</p>
+        <div class="duel-controls">
+          <select id="duel-opponent" aria-label="Opponent"></select>
+          <input type="text" id="duel-commander" list="duel-commander-list" placeholder="Commander name" aria-label="Opponent's commander" style="display:none;" autocomplete="off">
+          <datalist id="duel-commander-list"></datalist>
+          <button type="button" class="btn small" id="duel-run">Play it out</button>
+        </div>
+        <div id="duel-result"></div>
+      </div>
 
       </section>
       <section class="an-panel">
@@ -5641,6 +5660,7 @@ analyzeBtn.addEventListener('click', () => {{
   document.getElementById('turn-clock').innerHTML = '';
   document.getElementById('resilience').innerHTML = '';
   document.getElementById('resilience-heading').style.display = 'none';
+  resetDuel();
   document.getElementById('matchups').innerHTML = '';
   document.getElementById('matchups-heading').style.display = 'none';
   document.getElementById('tokens').innerHTML = '';
@@ -5832,6 +5852,7 @@ function runTurnClock(requestSeq) {{
       if (!clock || clock.error) {{ analyzeStage(requestSeq, 'resilience', false); return; }}
       renderTurnClock(clock);
       loadResilience(requestSeq);
+      offerDuel(requestSeq);
     }})
     .catch(() => {{ analyzeStage(requestSeq, 'clock', false); analyzeStage(requestSeq, 'resilience', false); }});
 }}
@@ -5916,6 +5937,100 @@ function loadResilience(requestSeq) {{
       renderResilience(res);
     }})
     .catch(() => analyzeStage(requestSeq, 'resilience', false));
+}}
+// Duel (duel.py): on demand, since it needs an opponent picked.
+const DUEL_TYPICAL = '__typical__';
+let duelRun = 0;
+function resetDuel() {{
+  duelRun++;
+  document.getElementById('duel-heading').style.display = 'none';
+  document.getElementById('duel').style.display = 'none';
+  document.getElementById('duel-result').innerHTML = '';
+  document.getElementById('duel-run').disabled = false;
+}}
+function offerDuel(requestSeq) {{
+  fetch('/builder/duel/opponents')
+    .then(r => r.json())
+    .then(res => {{
+      if (requestSeq !== analyzeRequestSeq) return;
+      const select = document.getElementById('duel-opponent');
+      const before = select.value;
+      const decks = (res.decks || []).filter(d => d.id !== deckId);
+      select.innerHTML = (decks.length ? '<optgroup label="Your saved decks">'
+          + decks.map(d => `<option value="${{escapeHtml(d.id)}}">${{escapeHtml(d.name)}} (${{escapeHtml(d.commander)}})</option>`).join('') + '</optgroup>' : '')
+        + `<option value="${{DUEL_TYPICAL}}">Typical EDHREC deck for a commander&hellip;</option>`;
+      if ([...select.options].some(o => o.value === before)) select.value = before;
+      showDuelCommander();
+      document.getElementById('duel-heading').style.display = '';
+      document.getElementById('duel').style.display = '';
+    }})
+    .catch(() => {{}});
+}}
+function showDuelCommander() {{
+  document.getElementById('duel-commander').style.display = document.getElementById('duel-opponent').value === DUEL_TYPICAL ? '' : 'none';
+}}
+document.getElementById('duel-opponent').addEventListener('change', showDuelCommander);
+let duelSearchTimer = null;
+document.getElementById('duel-commander').addEventListener('input', (e) => {{
+  clearTimeout(duelSearchTimer);
+  const q = e.target.value.trim();
+  if (q.length < 2) return;
+  duelSearchTimer = setTimeout(() => {{
+    fetch('/research/search?q=' + encodeURIComponent(q))
+      .then(r => r.json())
+      .then(res => {{
+        document.getElementById('duel-commander-list').innerHTML = (res.results || []).map(c => `<option value="${{escapeHtml(c.name)}}"></option>`).join('');
+      }})
+      .catch(() => {{}});
+  }}, 200);
+}});
+document.getElementById('duel-run').addEventListener('click', () => {{
+  const choice = document.getElementById('duel-opponent').value;
+  const commanderName = document.getElementById('duel-commander').value.trim();
+  const box = document.getElementById('duel-result');
+  if (choice === DUEL_TYPICAL && !commanderName) {{ box.innerHTML = '<p class="hint">Type the commander you want to play against.</p>'; return; }}
+  const button = document.getElementById('duel-run');
+  const run = ++duelRun;
+  button.disabled = true;
+  box.innerHTML = '<p class="hint">Playing the games&hellip;</p>';
+  fetch('/builder/duel', {{
+    method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
+    body: JSON.stringify(Object.assign({{ cards: brew.cards, commander: brew.commander, combos: (lastAnalyzeData && lastAnalyzeData.combos_included_list) || [] }},
+      choice === DUEL_TYPICAL ? {{ opponent_commander: commanderName }} : {{ opponent_id: choice }})),
+  }})
+    .then(r => r.json())
+    .then(res => {{
+      if (run !== duelRun) return;
+      button.disabled = false;
+      if (res.error) {{ box.innerHTML = `<p class="hint">${{escapeHtml(res.error)}}</p>`; return; }}
+      renderDuel(res);
+    }})
+    .catch(() => {{
+      if (run !== duelRun) return;
+      button.disabled = false;
+      box.innerHTML = '<p class="hint">Could not reach the server.</p>';
+    }});
+}});
+function renderDuel(res) {{
+  const tiles = statTilesHtml([
+    statTile(res.win + '%', 'You get there first', res.win_turn ? 'typically on turn ' + res.win_turn : 'not in any game', '', 'Games in which you killed them (damage, commander damage, poison or a combo) before they killed you.'),
+    statTile(res.loss + '%', 'They get there first', res.loss_turn ? 'typically on turn ' + res.loss_turn : 'not in any game', '', 'Games in which they killed you first.'),
+    statTile(res.neither + '%', 'Nobody dies', 'by turn ' + res.max_turn, '', 'Games still going after ' + res.max_turn + ' turns each.'),
+  ]);
+  const them = res.them;
+  const count = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  const line = (label, text) => `<li><b>${{label}}:</b> ${{text}}</li>`;
+  document.getElementById('duel-result').innerHTML =
+    `<p class="hint" style="margin:0 0 10px;">Against <b>${{escapeHtml(res.opponent)}}</b>: ${{count(them.creatures, 'creature', 'creatures')}}, ${{count(them.removal, 'removal card', 'removal cards')}}, ${{count(them.wipes, 'board wipe', 'board wipes')}}. ${{res.games.toLocaleString()}} games, half with you going first.</p>`
+    + tiles
+    + `<ul class="hint" style="margin:8px 0 0;padding-left:18px;">`
+    + (res.alone_by_12 === null ? '' : line('What the opponent costs you', `with nobody there you kill by turn 12 in ${{res.alone_by_12}}% of games; against this deck, in ${{res.win_by_12}}%.`))
+    + line('Going first', `you win ${{res.win_first}}% going first and ${{res.win_second}}% going second.`)
+    + line('Your creatures lost per game', `${{res.removed}} to targeted removal, ${{res.wiped}} to board wipes, ${{res.lost_in_combat}} in combat. Your commander is removed ${{res.commander_removed}} times a game.`)
+    + line('Theirs lost per game', `${{res.their_removed}} to your removal, ${{res.their_wiped}} to your wipes, ${{res.their_lost_in_combat}} in combat.`)
+    + `</ul>`
+    + (res.note ? `<p class="hint" style="margin:8px 0 0;">${{escapeHtml(res.note)}}</p>` : '')
+    + `<p class="hint" style="margin:8px 0 0;">A stress test, not a win rate: blocks, attacks and removal targets follow simple rules, nobody bluffs, and counterspells, combat tricks and planeswalker removal aren't played. Their combos aren't counted.</p>`;
 }}
 function renderResilience(res) {{
   const base = res.baseline;
@@ -7566,6 +7681,52 @@ def builder_resilience():
     except Exception:  # noqa: BLE001 -- a nicety panel; never break Analyze over it
         result = None
     return jsonify(result or {"error": "Not enough cards to simulate yet."})
+
+
+def _duel_opponents() -> list[dict]:
+    """Saved Commander brews with enough cards to play against."""
+    out = []
+    for p in list_projects():
+        cards = p.get("cards") or []
+        if p.get("type") == "brew" and p.get("commander") and sum(int(c.get("quantity") or 1) for c in cards) >= 40:
+            out.append({"id": p.get("deck_id"), "name": p.get("deck_name") or "Brew", "commander": (p["commander"].get("name") or "").split(" // ")[0]})
+    return out
+
+
+@app.route("/builder/duel/opponents", methods=["GET"])
+def builder_duel_opponents():
+    return jsonify(decks=_duel_opponents())
+
+
+@app.route("/builder/duel", methods=["POST"])
+def builder_duel():
+    """This deck against another real one, both played out (see duel.py): a saved brew, or EDHREC's typical deck."""
+    body = request.get_json(silent=True) or {}
+    entries = brew_to_card_entries({"commander": body.get("commander"), "cards": body.get("cards") or []})
+    if not entries:
+        return jsonify(error="Add some cards first.")
+    try:
+        note = None
+        if body.get("opponent_commander"):
+            found = duel.typical_entries(str(body["opponent_commander"]))
+            if found.get("error"):
+                return jsonify(error=found["error"])
+            theirs, name, note = found["entries"], found["name"], found["note"]
+        else:
+            brew = load_project(str(body.get("opponent_id") or ""))
+            if not brew or brew.get("type") != "brew":
+                return jsonify(error="Pick a deck to play against.")
+            theirs, name = brew_to_card_entries(brew), brew.get("deck_name") or "Brew"
+        result = duel.simulate_duel(entries, theirs, combos_included=body.get("combos") or [])
+        if not result:
+            return jsonify(error="Both decks need at least 40 cards besides the commander.")
+        alone = simulate_turn_clock(entries, games=600, combos_included=body.get("combos") or [])
+    except Exception:  # noqa: BLE001 -- a nicety panel; never break Analyze over it
+        app.logger.exception("duel failed")
+        return jsonify(error="Could not play that matchup.")
+    result.update(opponent=name, note=note, alone_by_12=alone["by_turn"][12] if alone else None,
+                  alone_turn=alone["median_turn"] if alone else None)
+    return jsonify(result)
 
 
 def _owned_print_ids() -> dict[str, str]:
