@@ -238,7 +238,8 @@ class Table:
                     hand.append({"kind": "land", "mv": 0, "makes": set(deck_colors), "amount": 1, "tapped": True})
             else:
                 ready = turn + (1 if (c["tapped"] or c["kind"] == "dork") else 0)
-                battlefield.append({"makes": c["makes"], "amount": c["amount"], "ready_turn": ready, "land": False})
+                battlefield.append({"makes": c["makes"], "amount": c["amount"], "ready_turn": ready, "land": False,
+                                    "artifact": c["kind"] == "rock"})
                 if ready <= turn:
                     pool += c["amount"]
                     produced += c["amount"]
