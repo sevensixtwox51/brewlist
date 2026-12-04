@@ -6493,7 +6493,7 @@ def commander_research_page():
 # --------------------------------------------------------------------------
 
 _FAST_LOCK = threading.Lock()
-_FAST_JOB: dict = {"running": False, "bracket": None, "done": 0, "total": 0, "stage": "", "error": None}
+_FAST_JOB: dict = {"running": False, "bracket": None, "done": 0, "total": 0, "stage": "", "error": None, "decks": [], "started": 0}
 _FAST_PROC: subprocess.Popen | None = None
 
 
@@ -6530,7 +6530,7 @@ def _fast_watch(proc: subprocess.Popen) -> None:
             tail = (tail + [line])[-15:]
         elif "p" in message:
             with _FAST_LOCK:
-                _FAST_JOB.update(done=message["p"][0], total=message["p"][1], stage=message["p"][2])
+                _FAST_JOB.update(done=message["p"][0], total=message["p"][1], stage=message["p"][2], decks=message.get("decks") or [])
         else:
             ok, error = bool(message.get("ok")), message.get("error")
     code = proc.wait()
@@ -6570,6 +6570,7 @@ def fastest_data():
         abort(400)
     with _FAST_LOCK:
         job = dict(_FAST_JOB)
+    job["elapsed"] = round(time.time() - job["started"]) if job["running"] else 0
     result = _fast_result(bracket)
     if result:
         gameplay = gameplay_data_in_index()
@@ -6608,7 +6609,7 @@ def fastest_start():
             [sys.executable, "-m", "brewlist.fastest", bracket, DATA_DIR], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", cwd=APP_DIR,
         )
-        _FAST_JOB.update(running=True, bracket=bracket, done=0, total=0, stage="Starting", error=None)
+        _FAST_JOB.update(running=True, bracket=bracket, done=0, total=0, stage="Starting", error=None, decks=[], started=time.time())
         threading.Thread(target=_fast_watch, args=(_FAST_PROC,), daemon=True).start()
     logging.getLogger("brewlist").info("FASTEST started, bracket %s", bracket)
     return jsonify(started=True)

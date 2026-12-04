@@ -24,7 +24,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from functools import partial
-from multiprocessing import get_context
+from multiprocessing import TimeoutError as NotYet, get_context
 
 from . import brewlist_core as core
 from .brewlist_core import (
@@ -76,7 +76,15 @@ def _spellbook_turn(lock, last) -> None:
         last.value = time.time()
 
 
-def _load(data_dir: str, spellbook: tuple | None = None) -> None:
+def _tell(slot: int | None, step: str, share: float) -> None:
+    """From a worker finishing off one deck: what it is doing now and roughly how far along that deck is (0 to 1)."""
+    reports = _STATE.get("reports")
+    if reports is not None and slot is not None:
+        reports.put((slot, step, share))
+
+
+def _load(data_dir: str, spellbook: tuple | None = None, reports=None) -> None:
+    _STATE["reports"] = reports
     if spellbook:
         core.SPELLBOOK_GATE = partial(_spellbook_turn, *spellbook)
         core.SPELLBOOK_RETRY_WAITS = SPELLBOOK_RETRIES
@@ -202,7 +210,7 @@ def _fitness(deck: list[dict], commander: dict, colors: set, combos: list, seed:
 
 
 def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: set[str], combos_found: list[dict],
-                deadline: float) -> list[dict]:
+                deadline: float, beat=lambda swaps: None) -> list[dict]:
     """Hill climb: put an owned card in the place of one of the deck's weakest, keep it when the kill comes sooner."""
     rows, gameplay, game_changers = _STATE["rows"], _STATE["gameplay"], _STATE["game_changers"]
     cap = {"1-2": WOTC_BRACKET_GAME_CHANGER_MAX[2], "3": WOTC_BRACKET_GAME_CHANGER_MAX[3]}.get(bracket, 999)
@@ -243,7 +251,13 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
                 return False
         return True
 
+    swaps, told = 0, 0.0
+
     def fit(trial: list[dict], seed: int, games: int) -> float:
+        nonlocal told
+        if time.time() - told >= 1:     # every simulation passes through here, so this is the sign of life
+            told = time.time()
+            beat(swaps)
         return _fitness(trial, commander, colors, combos, seed, games)
 
     current = {seed: fit(deck, seed, 500) for seed in _TRAIN_SEEDS}
@@ -284,6 +298,7 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
                 deck, current = trial, {_TRAIN_SEEDS[0]: first, _TRAIN_SEEDS[1]: second}
                 weak.remove(at)
                 improved += 1
+                swaps += 1
                 break
         if not improved:
             break
@@ -322,11 +337,21 @@ def _bracket_problems(commander: dict, entries: list[CardEntry], combos: list[di
 
 
 def _tune(job: tuple) -> dict | None:
+    candidate, bracket, slot = job
+    result = None
+    try:
+        result = _tune_deck(candidate, bracket, slot)
+        return result
+    finally:
+        _tell(slot, "Done" if result else "Left out: could not be finished inside this bracket", 1.0)
+
+
+def _tune_deck(candidate: dict, bracket: str, slot: int) -> dict | None:
     """One finalist, start to finish: get the plain build inside the bracket, swap cards, check the bracket again (leaving
     out whatever pushed it over and swapping again), measure."""
-    candidate, bracket = job
     key = candidate["key"]
     try:
+        _tell(slot, "Checking the bracket with Commander Spellbook", 0.02)
         banned: set[str] = set()
         commander, cards = candidate["commander"], candidate["cards"]
         for _ in range(4):
@@ -344,8 +369,17 @@ def _tune(job: tuple) -> dict | None:
             return None     # still over the bracket: not a deck to show for it
         start, start_entries, start_combos, start_estimate = cards, entries, combos, estimate
 
-        for _ in range(2):
-            cards = _tune_cards(commander, start, bracket, banned, start_combos or [], time.time() + TUNE_SECONDS)
+        for attempt in range(2):
+            began = time.time()
+            doing = "Swapping cards again to stay in the bracket" if attempt else "Swapping cards"
+
+            def beat(swaps: int, began=began, doing=doing, attempt=attempt) -> None:
+                found = f": {swaps} faster swap{'' if swaps == 1 else 's'} so far" if swaps else ""
+                share = min(1.0, (time.time() - began) / TUNE_SECONDS)
+                _tell(slot, doing + found, 0.8 if attempt else 0.05 + 0.7 * share)
+
+            cards = _tune_cards(commander, start, bracket, banned, start_combos or [], began + TUNE_SECONDS, beat)
+            _tell(slot, "Checking the bracket with Commander Spellbook", 0.78)
             entries = _entries(commander, cards)
             combos = _combos_in(entries)
             estimate, bad = _bracket_problems(commander, entries, combos or [], bracket)
@@ -355,10 +389,13 @@ def _tune(job: tuple) -> dict | None:
         else:
             cards, entries, combos, estimate = start, start_entries, start_combos, start_estimate
 
+        _tell(slot, "Measuring on fresh games: before the swaps", 0.82)
         base = clock.simulate_turn_clock(start_entries, games=FINAL_GAMES, combos_included=start_combos or [])
+        _tell(slot, "Measuring on fresh games: after the swaps", 0.88)
         final = clock.simulate_turn_clock(entries, games=FINAL_GAMES, combos_included=combos or [])
         if _score(base) > _score(final):      # the swapping didn't survive new shuffles: keep the plain build
             cards, entries, combos, estimate, final = start, start_entries, start_combos, start_estimate, base
+        _tell(slot, "Testing against a board wipe and removal", 0.94)
         tough = clock.simulate_resilience(entries, games=1200, combos_included=combos or [])
         plain = {c["name"] for c in start}
         tuned = {c["name"] for c in cards}
@@ -412,7 +449,8 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) 
 
     context = get_context("spawn")
     spellbook = (context.Lock(), context.Value("d", 0.0, lock=False))
-    with context.Pool(workers(), initializer=_load, initargs=(data_dir, spellbook)) as pool:
+    reports = context.SimpleQueue()
+    with context.Pool(workers(), initializer=_load, initargs=(data_dir, spellbook, reports)) as pool:
         scores: dict[str, float] = {}
         emit(0, len(keys), "Trying every commander you own")
         for i, (key, score) in enumerate(pool.imap_unordered(_screen, [(k, bracket) for k in keys]), 1):
@@ -432,14 +470,31 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) 
         out["unchecked"] = sum(c["unchecked"] for c in second)  # decks ranked here without their combos
 
         finalists = second[:TUNE_COUNT]
-        stage = "Swapping cards to make the best ones faster (a few minutes each)"
-        emit(0, len(finalists), stage)
-        for i, result in enumerate(pool.imap_unordered(_tune, [(c, bracket) for c in finalists]), 1):
+        stage = "Swapping cards to make the best decks faster, several minutes each"
+        decks = [{"name": c["commander"]["name"], "step": "Waiting for its turn", "share": 0.0} for c in finalists]
+
+        def hear() -> None:
+            while not reports.empty():
+                slot, step, share = reports.get()
+                decks[slot].update(step=step, share=round(max(decks[slot]["share"], share), 3))
+
+        pending = pool.imap_unordered(_tune, [(c, bracket, i) for i, c in enumerate(finalists)])
+        done = 0
+        emit(done, len(finalists), stage, decks)
+        while done < len(finalists):
+            try:
+                result = pending.next(timeout=1)
+            except NotYet:
+                hear()
+                emit(done, len(finalists), stage, decks)
+                continue
+            hear()
+            done += 1
             if result:
                 out["results"].append(result)
                 out["results"].sort(key=lambda r: -r["score"])
                 _save(results_path(data_dir, bracket), out)
-            emit(i, len(finalists), stage)
+            emit(done, len(finalists), stage, decks)
 
     out.update(finished=True, seconds=round(time.time() - started), when=datetime.now(timezone.utc).isoformat())
     _save(results_path(data_dir, bracket), out)
@@ -455,8 +510,8 @@ def main() -> int:
     channel = sys.stdout
     sys.stdout = sys.stderr     # nothing else may write on the progress channel
 
-    def emit(done, total, stage):
-        print(json.dumps({"p": [done, total, stage]}), file=channel, flush=True)
+    def emit(done, total, stage, decks=None):
+        print(json.dumps({"p": [done, total, stage], "decks": decks or []}), file=channel, flush=True)
 
     try:
         run(bracket, data_dir, emit)

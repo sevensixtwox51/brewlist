@@ -21,6 +21,11 @@ FASTEST_STYLE = LANDSCAPE_CSS + """
 .fk-progress .progress-track { height:8px; border-radius:99px; background:var(--bg); border:1px solid var(--card-border); overflow:hidden; }
 .fk-progress .progress-fill { height:100%; }
 .fk-progress p { margin:6px 0 0; font-size:0.82rem; color:var(--text-dim); }
+#fk-decks { list-style:none; margin:10px 0 0; padding:0; max-width:80ch; }
+#fk-decks li { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.4fr) 90px; gap:10px; align-items:center; padding:4px 0; font-size:0.82rem; }
+#fk-decks .step { color:var(--text-dim); }
+#fk-decks .progress-track { margin:0; }
+@media (max-width:600px) { #fk-decks li { grid-template-columns:minmax(0, 1fr) 70px; gap:2px 10px; } #fk-decks .step { grid-column:1 / -1; grid-row:2; } }
 .fk-about { margin-top:14px; padding-top:10px; border-top:1px solid var(--card-border); }
 .fk-about summary { cursor:pointer; font-size:0.85rem; color:var(--text-dim); }
 .fk-about summary:hover { color:var(--accent); }
@@ -75,6 +80,8 @@ FASTEST_BODY = """
     <div class="fk-progress" id="fk-progress" hidden>
       <div class="progress-track"><div class="progress-fill" id="fk-fill"></div></div>
       <p id="fk-stage"></p>
+      <ul id="fk-decks"></ul>
+      <p id="fk-elapsed"></p>
     </div>
     <details class="fk-about">
       <summary>What &ldquo;strongest&rdquo; means here</summary>
@@ -148,8 +155,13 @@ function render() {
   $('fk-go').textContent = !data.has_collection ? 'Upload your collection first' : mine ? 'Searching…' : other ? 'Searching bracket ' + job.bracket + '…' : data.result ? 'Search again' : 'Find my fastest deck';
   $('fk-stop').hidden = !job.running;
   $('fk-progress').hidden = !job.running && !job.error;
-  $('fk-fill').style.width = job.total ? (100 * job.done / job.total).toFixed(1) + '%' : '0%';
-  $('fk-stage').textContent = job.running ? job.stage + (job.total > 1 ? ' (' + job.done + ' of ' + job.total + ')' : '') : job.error ? 'The search failed: ' + job.error : '';
+  // while the last decks are being worked on, the bar follows how far along each one is, not just how many are done
+  const decks = job.running ? job.decks || [] : [];
+  const done = decks.length ? decks.reduce((sum, d) => sum + d.share, 0) : job.done;
+  $('fk-fill').style.width = job.total ? (100 * done / job.total).toFixed(1) + '%' : '0%';
+  $('fk-stage').textContent = job.running ? job.stage + (job.total > 1 ? ' (' + job.done + ' of ' + job.total + (decks.length ? ' finished' : '') + ')' : '') : job.error ? 'The search failed: ' + job.error : '';
+  $('fk-decks').innerHTML = decks.map((d) => '<li><span>' + esc(d.name) + '</span><span class="step">' + esc(d.step) + '</span><span class="progress-track"><span class="progress-fill" style="display:block;width:' + (100 * d.share).toFixed(0) + '%"></span></span></li>').join('');
+  $('fk-elapsed').textContent = job.running ? 'Running for ' + (job.elapsed >= 60 ? Math.floor(job.elapsed / 60) + ' min ' : '') + (job.elapsed % 60) + ' s' : '';
   const key = JSON.stringify([bracket, data.stale, job.running, data.result && data.result.results.map((r) => r.key + r.score), data.result && data.result.when]);
   if (key !== shownKey) { shownKey = key; renderResults(); }
 }
