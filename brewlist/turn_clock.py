@@ -94,7 +94,7 @@ from types import SimpleNamespace
 from .brewlist_core import PROJECT_DIR, CardEntry, categorize, gameplay_data_in_index, normalize_name
 from .deck_builder import _card_tag_index, _color_pips, real_tutor_labels
 from .brewlist_core import budget_alt_data_in_index
-from .mana_sim import (LIFE_PIPS_PER_SPELL, SEED, Table, _classify, _opening_hand, castable_cost,  # noqa: F401 -- _opening_hand re-exported for tests
+from .mana_sim import (LIFE_PIPS_PER_SPELL, SEED, Table, _classify, _opening_hand, castable_cost, is_artifact_card,  # noqa: F401 -- _opening_hand re-exported for tests
                        own_mana, _draw_info)
 
 CARD_STATS_PATH = os.path.join(PROJECT_DIR, "data", "card_stats.json")
@@ -1659,7 +1659,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def land_from_yard(land: dict, turn: int, tapped: bool) -> None:
         yard.remove(land)
-        table.battlefield.append({"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if tapped else 0), "land": True})
+        table.battlefield.append({"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if tapped else 0), "land": True, "artifact": is_artifact_card(land)})
         land_entered(turn)
 
     def become_prepared(when: str) -> None:
@@ -2274,7 +2274,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             land = next((c for c in yard if c.get("kind") == "land"), None)  # a land drop from the graveyard
             if land is not None:
                 yard.remove(land)
-                table.battlefield.append({"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if land["tapped"] else 0), "land": True})
+                table.battlefield.append({"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if land["tapped"] else 0), "land": True,
+                                          "artifact": is_artifact_card(land)})
                 if not land["tapped"]:
                     sources = sources + [set(land["makes"])]
                 entered = 1

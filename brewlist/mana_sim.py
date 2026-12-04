@@ -19,7 +19,7 @@ from __future__ import annotations
 import random
 import re
 
-from .brewlist_core import CardEntry, categorize, gameplay_data_in_index, normalize_name
+from .brewlist_core import CardEntry, categorize, gameplay_data_in_index, is_land, normalize_name
 from .deck_builder import _BASIC_FOR_COLOR, _color_pips, _land_produces, _net_cards_drawn
 
 _ADD_RE = re.compile(r"\{T\}[^.\n]*: Add ([^.\n]*)", re.I)
@@ -46,7 +46,7 @@ def _draw_info(entry: CardEntry, text: str) -> dict | None:
     """The card-draw a card gives, as {"net": cards, "engine": repeats every turn}, or None. Net counts
     cards drawn minus cards discarded (Faithless Looting is 0). Only draw the player controls counts as an
     engine: "at the beginning of your ..." and {T} abilities, not opponents' actions we can't see in a goldfish."""
-    if "Land" in (entry.type_line or ""):
+    if is_land(entry.type_line):
         return None
     result = _net_cards_drawn({"oracle_text": text, "type_line": entry.type_line})
     if not result or result[0] < 1:
@@ -88,6 +88,11 @@ def _classify(entry: CardEntry, info: dict) -> dict:
     if mv <= 4 and _LAND_RAMP_RE.search(text) and "Land" not in entry.type_line:
         return {**base, "kind": "landramp", "amount": 1, "extra_land_to_hand": bool(_LANDS_IN_HAND_RE.search(text))}
     return base
+
+
+def is_artifact_card(card: dict) -> bool:
+    """For the artifact count: an artifact land still counts once it is on the battlefield."""
+    return "Artifact" in (card.get("type_line") or "").split("//")[0]
 
 
 def own_mana(text: str) -> dict | None:
@@ -221,7 +226,8 @@ class Table:
             land = self.land_played = lands_in_hand[0]
             hand.remove(land)
             self._mark_played(land)
-            battlefield.append({"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if land["tapped"] else 0), "land": True})
+            battlefield.append({"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if land["tapped"] else 0), "land": True,
+                                "artifact": is_artifact_card(land)})
         produced = sum(p["amount"] for p in battlefield if p["ready_turn"] <= turn)
         pool = produced
         ramp = sorted((c for c in hand if c["kind"] in ("rock", "dork", "landramp")), key=lambda c: c["mv"])

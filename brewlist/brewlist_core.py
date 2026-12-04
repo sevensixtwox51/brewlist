@@ -42,7 +42,7 @@ __all__ = [
     "estimate_wotc_bracket", "WOTC_BRACKET_LABELS", "deck_wotc_bracket", "BRACKET_RULES_VERSION",
     "budget_alt_data_in_index", "BUDGET_ALT_MIN_PRICE",
     "PRICE_INDEX_PATH", "PRICE_INDEX_MAX_AGE_DAYS",
-    "categorize", "shopping_group", "shopping_group_rank",
+    "categorize", "is_land", "is_typed_land", "shopping_group", "shopping_group_rank",
     "best_prices", "priced_for_finish", "build_comparison",
     "render_markdown", "write_missing_csv", "render_html",
     "scryfall_image_url", "commander_eligible",
@@ -2417,7 +2417,27 @@ def select_used_printings(
 # Categorization, pricing & comparison
 # --------------------------------------------------------------------------
 
+def _front_types(type_line: str | None) -> set[str]:
+    """The card types on the front face: "Artifact Land" -> {"Artifact", "Land"}. A back face ("Sorcery // Land") and
+    subtypes ("Creature \u2014 Lander") are left out."""
+    return set((type_line or "").split("//")[0].split("\u2014")[0].split())
+
+
+def is_land(type_line: str | None) -> bool:
+    """Whether the card is a land: Artifact, Enchantment and Creature lands are; a spell with a land on its back isn't."""
+    return "Land" in _front_types(type_line)
+
+
+def is_typed_land(type_line: str | None) -> bool:
+    """A land that is also an artifact, enchantment or creature (Great Furnace, Urza's Saga, Dryad Arbor). It fills a land
+    slot, but what it does as that other type (an artifact count, a tutor) still counts."""
+    types = _front_types(type_line)
+    return "Land" in types and bool(types & {"Artifact", "Enchantment", "Creature"})
+
+
 def categorize(type_line: str) -> str:
+    if is_land(type_line):  # first: a land counts as a land whatever else it is
+        return "Lands"
     for bucket in TYPE_PRECEDENCE:
         if bucket in type_line:
             return PLURALS.get(bucket, bucket if bucket.endswith("s") else bucket + "s")
@@ -2565,7 +2585,7 @@ def shopping_group(entry: CardEntry) -> tuple[str, str]:
     Colors, subdivided into the five single-color bins, one Multicolor bin (a
     store keeps one gold binder, not one per exact color pair), and Colorless.
     Returns (group, subgroup) -- subgroup is "" for Lands/Artifacts."""
-    if "Land" in entry.type_line:
+    if is_land(entry.type_line):
         return "Lands", ""
     if "Artifact" in entry.type_line:
         return "Artifacts", ""
@@ -2843,7 +2863,7 @@ def build_comparison(
         if shortfall and prices and prices[0][1] >= BUDGET_ALT_MIN_PRICE:
             self_price = prices[0][1]
             self_norm = normalize_name(e.name)
-            self_is_land = "Land" in e.type_line
+            self_is_land = is_land(e.type_line)
             # An alternative to a dual land or a mana rock has to make at least the same colors (Tundra's tag holds every
             # dual land of every color pair; only the ones that also make white and blue are real alternatives).
             self_info = gameplay_lookup.get(self_norm) or {}

@@ -18,7 +18,7 @@ from __future__ import annotations
 import collections
 import re
 
-from .brewlist_core import CardEntry, categorize, gameplay_data_in_index, normalize_name
+from .brewlist_core import CardEntry, categorize, gameplay_data_in_index, is_land, is_typed_land, normalize_name
 from .deck_builder import _card_role, _role_member_names, budget_alt_data_in_index
 
 # (name, enabler patterns, payoff patterns, enabler card types, one-line description)
@@ -224,7 +224,8 @@ def deck_synergy_packages(entries: list[CardEntry]) -> dict | None:
     gameplay = gameplay_data_in_index()
     budget_alt = budget_alt_data_in_index()
     role_members = _role_member_names(budget_alt["groups"], budget_alt["tag_labels"])
-    spells = [e for e in entries if categorize(e.type_line) not in ("Lands", "Basic Lands")]
+    # Artifact, enchantment and creature lands stay in: they feed artifact counts and the like.
+    spells = [e for e in entries if not is_land(e.type_line) or is_typed_land(e.type_line)]
     if not spells:
         return None
     members: dict[str, dict[str, list[str]]] = {name: {"enablers": [], "payoffs": []} for name, *_ in _COMPILED}

@@ -26,6 +26,7 @@ from .brewlist_core import (
     best_printing,
     budget_alt_data_in_index,
     categorize,
+    is_typed_land,
     colors_produced,
     find_deck_combos,
     game_changers_in_index,
@@ -755,7 +756,8 @@ def deck_pitch_draft(
     game_changers = game_changers_in_index()
     gp_all = gameplay_data_in_index()
     tutors = fast_mana = 0
-    for e in spells:
+    # Urza's Saga is a land that also tutors, so typed lands are read here too
+    for e in spells + [e for e in entries if e.section != "commander" and is_typed_land(e.type_line)]:
         nm = normalize_name(e.name)
         tag_labels_here = {labels.get(t, t) for t in tags_by_name.get(nm, ())}
         if is_speed_tutor(tag_labels_here, e.name, (gp_all.get(nm) or {}).get("oracle_text")):

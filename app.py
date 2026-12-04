@@ -34,6 +34,7 @@ from flask import Flask, Response, abort, jsonify, request, send_file
 
 from brewlist.brewlist_core import (
     BRACKET_RULES_VERSION,
+    categorize,
     PRICE_INDEX_PATH,
     commander_eligible,
     scryfall_image_versions,
@@ -2162,6 +2163,12 @@ COLOR_FAMILIES = {
 }
 
 
+def _recategorized(cards: list | None) -> list:
+    """Saved cards with their type group worked out again: a brew keeps the group it was saved with, and the builder's
+    land count and curve read it (Urza's Saga was saved as an enchantment before lands came first)."""
+    return [{**c, "category": categorize(c["type_line"])} if c.get("type_line") else c for c in cards or []]
+
+
 def render_builder_page(deck_id: str | None = None) -> str:
     brew = load_project(deck_id) if deck_id else {}
     if deck_id and brew.get("type") != "brew":
@@ -2179,7 +2186,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
         "format": "commander",
         "target_format": brew.get("target_format") or "standard",
         "commander": brew.get("commander"),
-        "cards": brew.get("cards") or [],
+        "cards": _recategorized(brew.get("cards")),
         "mix_targets": {role: saved_mix.get(role, default_mix[role]) for role in default_mix},
         "intended_bracket": brew.get("intended_bracket") or "",
         "preferred_theme_tag_ids": brew.get("preferred_theme_tag_ids") or [],
@@ -2189,7 +2196,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
         "excluded_card_names": brew.get("excluded_card_names") or [],
         "ai_summary": brew.get("ai_summary") or "",
         "further_optimizations": brew.get("further_optimizations") or [],
-        "maybeboard": brew.get("maybeboard") or [],
+        "maybeboard": _recategorized(brew.get("maybeboard")),
         "pitch": brew.get("pitch") or "",
         "house_rules": brew.get("house_rules") or "",
     }
@@ -5514,7 +5521,7 @@ copyDecklistBtn.addEventListener('click', () => {{
 // runs entirely client-side off brew.cards, no server round trip), but
 // listing what you *own* (set/collector number) rather than what to buy.
 function shoppingGroupOf(c) {{
-  if ((c.type_line || '').includes('Land')) return ['Lands', ''];
+  if (c.category === 'Lands' || c.category === 'Basic Lands') return ['Lands', ''];
   if ((c.type_line || '').includes('Artifact')) return ['Artifacts', ''];
   const names = {{ W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' }};
   const colors = WUBRG.filter(col => (c.color_identity || []).includes(col));
