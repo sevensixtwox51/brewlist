@@ -70,6 +70,9 @@ time it is cast, twice.
     (Sauron), and "cascade, cascade" on big colorless spells (Zhulodok)
   - prepare cards: the spell a prepared creature offers, cast with spare mana, what prepares it again, and Codie copying it;
     Temple of Power turning back into Ojer
+  - Treasure tokens (from spells, triggers, upkeeps and combat damage), kept until the mana is needed; cascade printed on a
+    card and discover; and the Ring tempting you: the ring-bearer's draw-and-discard, the 3 life at four temptings, and
+    "whenever the Ring tempts you" payoffs
 What it ignores: abilities with other costs (discard, exile, removing counters), choices and targeting, and combos
 that need a card the deck can't find on its own. A deck that wins in a way it can't read shows a slow or
 missing clock -- the panel says so when most games never kill.
@@ -229,6 +232,14 @@ _PREPARE_WHEN = (("enters", re.compile(r"enters prepared")),
                  ("life", re.compile(r"if you gained \d+ or more life this turn, ~ becomes prepared")))
 _THEY_DRAW_RE = re.compile(r"(?:^|\. |, |then )(?:you |target player )?draws? (a|one|two|three|four|five) (?:additional )?cards?")
 _TEMPLE_BACK_RE = re.compile(r"\{2\}\{r\}, \{t\}: transform (?:~|this land)\. activate only if red sources you controlled dealt (\d+) or more noncombat damage")
+# mechanics any card may have
+_TREASURE_RE = re.compile(r"(?<!they )(?<!player )(?<!opponent )(?<!controller )\bcreates? (a|an|one|two|three|four|five|\d+) (?:tapped )?treasure tokens?")
+_TEMPT_RE = re.compile(r"(?<!when )(?<!whenever )the ring tempts you")
+_ON_TEMPT_RE = re.compile(r"^whenever the ring tempts you, (.*)")
+_DISCOVER_RE = re.compile(r"(?<!whenever you )\bdiscover (\d+)\b")
+_CONNECT_TREASURE_RE = re.compile(r"^whenever (?:~|one or more creatures you control) deals? combat damage to (?:a player|an opponent)(?: or planeswalker)?, "
+                                  r"(?:you )?create (a|an|one|two|three) treasure tokens?")
+RING_LIFE = 3  # what each opponent loses when a four-times-tempted ring-bearer connects
 ASSIMILATED_POWER = 3  # an opponent's creature we know nothing about (it also gets a +1/+1 counter)
 _EACH_TURN_RE = re.compile(r"^at the beginning of (?:(?:your|each) (?:upkeep|end step|combat|precombat main phase|postcombat main phase)|combat on your turn)", re.I)
 
@@ -345,7 +356,14 @@ def _effects_in(effect: str) -> dict:
     out = {"tokens": [], "each": 0, "one": 0, "draw": 0, "pump": 0, "emblem": 0, "each_damage": False, "one_damage": False,
            "mill": 0, "polymorph": None, "assimilate": 0, "group_draw": None, "counters": _counters_in(effect),
            "heartwood": 1 if "create a heartwood token" in effect else 0,
-           "gain": 0, "lose": 0}  # life gained or lost by you: never reason enough to use an ability, but it sets off triggers
+           "treasure": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0}
+    # nothing behind a condition, and nothing that needs a target of the opponents' we don't have
+    if not re.search(r"\bif |\bunless |opponent controls|counter target", effect):
+        hoard = _TREASURE_RE.search(effect)
+        out["treasure"] = _num(hoard.group(1)) if hoard else 0
+        out["tempt"] = len(_TEMPT_RE.findall(effect))
+        found = _DISCOVER_RE.search(effect)
+        out["discover"] = int(found.group(1)) if found else 0  # life gained or lost by you: never reason enough to use an ability, but it sets off triggers
     for key, verb in (("gain", "gain"), ("lose", "lose")):
         life = re.search(r"\byou " + verb + r" (\d+) life", effect)
         if life:
@@ -392,7 +410,8 @@ def _effects_in(effect: str) -> dict:
 
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
-                or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all"))
+                or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
+                or e["treasure"] or e["tempt"] or e["discover"])
 
 
 def _scaling(descriptor: str):
@@ -470,7 +489,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                      "on_gain": [], "end_step_life": False, "opp_upkeep": 0, "opp_upkeep_red": False, "opp_lost": [],
                      "attack_sacrifice": None, "emblem_death": None, "draw_on_loss": False, "tribe_mill_cast": None, "opp_cast": None,
                      "army_tempts": False, "tempt_wheel": 0, "cascade": 0,
-                     "copy_prepared": False, "prepare_when": None, "prepare": None, "turns_back": 0}
+                     "copy_prepared": False, "prepare_when": None, "prepare": None, "turns_back": 0,
+                     "each_turn_treasure": 0, "each_turn_tempt": 0, "connect_treasure": 0, "on_tempt": [], "has_cascade": 0}
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
     equip_bonus = equip_haste = equip_cost = 0
     equip_double = False
@@ -509,6 +529,20 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
             continue
         if _COPY_PREPARED_RE.match(ln) and is_permanent:
             profile["copy_prepared"] = True
+            continue
+        keywords_here = [part.strip() for part in re.split(r"[,;] ", ln.split(" (")[0])]
+        if "cascade" in keywords_here:  # cascade printed on the card itself
+            profile["has_cascade"] += keywords_here.count("cascade")
+            continue
+        connect = _CONNECT_TREASURE_RE.match(ln)
+        if connect and is_permanent:
+            profile["connect_treasure"] += _num(connect.group(1))
+            continue
+        tempted_by = _ON_TEMPT_RE.match(ln)
+        if tempted_by and is_permanent and not _TEMPT_WHEEL_RE.match(ln):
+            effects = _effects_in(tempted_by.group(1))
+            if _has_effect(effects) and not tempted_by.group(1).startswith(("if ", "you may pay")):
+                profile["on_tempt"].append(_boosted(effects, red))
             continue
         temple = _TEMPLE_BACK_RE.search(ln)
         if temple:
@@ -796,6 +830,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
             if equipped:
                 effects["draw"] = 0
             hoard = _POWER_TREASURE_RE.search(ln)
+            if hoard:
+                effects["treasure"] = 0
             price = re.search(r"you may pay ((?:\{[^}]+\})+)\. (?:if|when) you do", ln)
             cost = sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", price.group(1))) if price else 0
             if (_has_effect(effects) or scaled or equipped) and (price or ("if you do" not in ln and "you may pay" not in ln)):
@@ -819,6 +855,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                 profile["each_turn_scaling"] = _find_scaling(ln, red) or profile["each_turn_scaling"]
             profile["each_turn_mill"] += _effects_in(ln)["mill"]
             profile["each_turn_gain"] += _effects_in(ln)["gain"]
+            if not re.match(r"at [^,]*, if ", ln):
+                profile["each_turn_treasure"] += _effects_in(ln)["treasure"]
+                profile["each_turn_tempt"] += _effects_in(ln)["tempt"]
             counters = _counters_in(ln)
             if counters and not re.match(r"at [^,]*, if ", ln):
                 when = "end" if "end step" in ln else "combat" if "of combat" in ln else "start"
@@ -831,10 +870,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
         profile["mill"] += here["mill"]
         profile["gain"] += here["gain"]
         profile["lose"] += here["lose"]
-        if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or here["heartwood"]) and not profile["mass_polymorph"]:
+        extras = {k: here[k] for k in ("heartwood", "treasure", "tempt", "discover")}
+        if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(extras.values())) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"],
-                                                    "group_draw": here["group_draw"], "counters": here["counters"],
-                                                    "heartwood": here["heartwood"]}, red))
+                                                    "group_draw": here["group_draw"], "counters": here["counters"], **extras}, red))
         tok = _tokens_in(ln)
         if tok and "until end of turn" not in ln:
             profile["tokens"].append(tok)
@@ -882,7 +921,7 @@ def _useful(profile: dict) -> bool:
             "extra_draws", "enters_counters", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
             "discount", "life_pips", "mana", "dies_to", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem_death", "draw_on_loss", "tribe_mill_cast",
-            "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back")
+            "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "on_tempt", "has_cascade")
     return bool((profile["creature"] and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -1022,6 +1061,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     commander_in_hand = False      # no commander tax from there (The Scarab God)
     gained = lost = 0              # your life gained and lost this turn
     gain_depth = 0
+    tempted = 0                    # times the Ring has tempted you
     red_noncombat = 0              # red noncombat damage this turn (what turns Temple of Power back)
     emblem_deaths: list[dict] = []  # death triggers that stay for good (Sephiroth's emblem)
     flip_deaths: dict[int, int] = {}  # death triggers resolved this turn, for cards that turn over on the fourth
@@ -1130,6 +1170,22 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def treasure(turn: int, amount: int = 1) -> None:
         """Mana of any color that can be spent once, from the next turn on (a Treasure, a Lotus)."""
         table.battlefield.append({"makes": set("WUBRG"), "amount": amount, "ready_turn": turn + 1, "land": False, "once": True})
+
+    def treasures(turn: int, count: int) -> None:
+        for _ in range(min(count * 2 ** sum(1 for p in permanents if p["profile"]["token_boost"]), 20)):
+            treasure(turn)
+
+    def tempt(turn: int) -> None:
+        """The Ring tempts you: the ring-bearer gains an ability (it applies in combat), and whatever watches for it."""
+        nonlocal tempted
+        tempted += 1
+        for perm in list(permanents):
+            draws = perm["profile"]["tempt_wheel"]
+            if draws and len(table.hand) < draws:  # Sauron: trade a thin hand for four new cards
+                discard(len(table.hand))
+                table.draw(draws)
+            for t in perm["profile"]["on_tempt"]:
+                apply_effects(t, turn, perm["creature"])
 
     def gain_life(amount: int) -> None:
         nonlocal gained, gain_depth
@@ -1565,6 +1621,8 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             life_paid += paid_life
             lost += paid_life
         type_line = card.get("type_line") or ""
+        for _ in range((card.get("profile") or {}).get("has_cascade", 0)):
+            cascade(card.get("mv", 0), turn)
         waiting = command_zone()
         eminence = [({"creature": None}, t) for t in waiting["on_cast"] if t.get("eminence")] if waiting else []
         for source, t in trigger_sources("on_cast") + eminence:
@@ -1598,6 +1656,9 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """Ramp and draw spells the mana table cast on its own also count for cast triggers."""
         for card in table.cast_log:
             on_spell_cast(card, turn, paid_here=False)
+            treasures(turn, card.get("treasure", 0))
+            for _ in range(card.get("tempt", 0)):
+                tempt(turn)
             if not card.get("permanent", True):
                 yard.append(card)
         table.cast_log.clear()
@@ -1710,6 +1771,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """Rough worth of one ability use, in damage: tokens as future attackers, drain as table damage, an emblem as a lot."""
         return (sum(t[0] * t[1] for t in a["tokens"]) * 1.5 + a["each"] * 2 + a["one"] + a["draw"] * 1.5
                 + (artifact_count() if a["pump"] == "artifacts" else a["pump"]) + a["emblem"] * 8 + 1.5 * a.get("heartwood", 0)
+                + a.get("treasure", 0) + 2 * a.get("tempt", 0) + (3 if a.get("discover") else 0)
                 + (4 if a["polymorph"] else 0) + a["assimilate"] * 6 + a["mill"] * 0.1
                 + (a["group_draw"]["cards"] * (2 + 2 * len(draw_punishers)) if a["group_draw"] else 0)
                 + counter_worth(a["counters"]) + (a["raise"]["power"] if a.get("raise") else 0)
@@ -1755,6 +1817,11 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                                       "artifact": card["kind"] == "rock"})
         elif card.get("draw"):
             table.draw(card["draw"]["net"])
+            treasures(turn, card.get("treasure", 0))
+            for _ in range(card.get("tempt", 0)):
+                tempt(turn)
+        elif not card.get("permanent", True):
+            yard.append(card)
 
     def cascade(limit: int, turn: int) -> None:
         at = next((i for i, c in enumerate(table.library) if c.get("kind") != "land" and c.get("mv", 0) < limit), None)
@@ -1788,6 +1855,11 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if a["draw"]:
             table.draw(a["draw"])
         discard(a.get("discard", 0))
+        treasures(turn, a.get("treasure", 0))
+        for _ in range(a.get("tempt", 0)):
+            tempt(turn)
+        if a.get("discover"):
+            cascade(a["discover"] + 1, turn)  # a nonland card with mana value N or less
         for _ in range(a.get("heartwood", 0)):
             table.battlefield.append({"makes": {"R", "G"}, "amount": 1, "ready_turn": turn + 1, "land": False, "artifact": True})
         emblem_bonus += a["emblem"]
@@ -1830,6 +1902,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         value += (6 if p["discount"] else 0) + (4 if p["mana"] else 0) + (4 if p["life_pips"] else 0)
         value += (3 if p["attack_sacrifice"] else 0) + (6 if p["tribe_mill_cast"] else 0) + (6 if p["cascade"] else 0)
         value += (5 if p["opp_cast"] else 0) + (4 if p["draw_on_loss"] else 0)
+        value += 4 * p["has_cascade"] + 2 * (p["each_turn_treasure"] + p["each_turn_tempt"]) + p["connect_treasure"] + len(p["on_tempt"])
         value += (3 if p["prepare"] else 0) + (6 if p["copy_prepared"] else 0)
         value += 3 * len(p["on_gain"]) + (5 if p["end_step_life"] else 0) + 6 * p["opp_upkeep"] + (4 if p["opp_lost"] else 0)
         if p["loyalty"]:
@@ -1985,6 +2058,10 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             table_turn = turn
             break
         become_prepared("upkeep")
+        for perm in list(permanents):
+            treasures(turn, perm["profile"]["each_turn_treasure"])
+            for _ in range(perm["profile"]["each_turn_tempt"]):
+                tempt(turn)
         make_tokens(each_turn_tokens, turn)
         for perm in list(permanents):
             gain_life(perm["profile"]["each_turn_gain"])
@@ -2281,12 +2358,9 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                             yard.remove(best)
                             free_cast(best, turn)
             attackers = [c for c in attackers if any(c is x for x in creatures)]  # some may have been sacrificed
-            if any("Army" in c["subtypes"] for c in attackers):
-                for perm in [p for p in permanents if p["profile"]["army_tempts"]]:
-                    new = max((p["profile"]["tempt_wheel"] for p in permanents), default=0)
-                    if new and len(table.hand) < new:
-                        discard(len(table.hand))
-                        table.draw(new)
+            if tempted >= 2 and attackers:  # the ring-bearer attacks: draw, then discard
+                table.draw(1)
+                discard(1)
             attack_damage = sum(swing(c) for c in attackers)
             for _ in range(1 + extra_triggers("attack") if cheat else 0):
                 options = [c for c in table.hand if c.get("profile") and c["profile"]["creature"]
@@ -2309,6 +2383,14 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     sources = paid
                     extra += 1
             attack_damage *= 1 + min(extra, 4)
+        if attackers:  # combat damage dealt: nothing here blocks
+            if any("Army" in c["subtypes"] for c in attackers):
+                for perm in [p for p in permanents if p["profile"]["army_tempts"]]:
+                    tempt(turn)
+            if tempted >= 4:
+                deal_each(RING_LIFE)
+            treasures(turn, sum(p["profile"]["connect_treasure"] for p in permanents
+                                if p["creature"] is None or any(p["creature"] is c for c in attackers)))
         for c in attackers:
             if c.get("lifelink") or global_lifelink:
                 gain_life((power_of(c) + pump * (2 if c["ds"] else 1) + pumped.get(id(c), 0)) * (1 + min(extra, 4)))
@@ -2502,6 +2584,8 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
             plain = {**card["profile"], "etb_special": [x for x in card["profile"]["etb_special"]
                                                          if x["polymorph"] or x["assimilate"] or x["group_draw"]]}
             if not _useful(plain):
+                for extra in ("treasure", "tempt"):
+                    card[extra] = sum(x.get(extra, 0) for x in card["profile"]["etb_special"])
                 card["profile"] = None  # a card-draw or protection spell that also hands out counters is kept for the former
         card["reanimate"] = (("mass" if re.search(r"\b(?:all|each) (?:other )?creature cards?", text) else "single") if reanimates else None)
         labels_here = real_tutor_labels({labels.get(t, t) for t in tags_by_name.get(normalize_name(e.name), ())}, _TUTOR_LABELS, e.name)

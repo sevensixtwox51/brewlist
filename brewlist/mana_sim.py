@@ -24,6 +24,8 @@ from .deck_builder import _BASIC_FOR_COLOR, _color_pips, _land_produces, _net_ca
 
 _ADD_RE = re.compile(r"\{T\}[^.\n]*: Add ([^.\n]*)", re.I)
 _SYMBOL_RE = re.compile(r"\{([^}]+)\}")
+# what a card says about the tokens it makes isn't the card's own mana ability
+_TOKEN_TEXT_RE = re.compile(r'\([^)]*\)|"[^"]*sacrifice this token[^"]*"', re.I)
 _ENTERS_TAPPED_RE = re.compile(r"enters(?: the battlefield)? tapped", re.I)
 _CONDITIONAL_TAPPED_RE = re.compile(r"unless|if you control|if you don't|you may pay|if an opponent|if you have|if you reveal", re.I)
 _LAND_RAMP_RE = re.compile(r"search your library for [^.]*\bland\b[^.]*(?:put|onto)[^.]*onto the battlefield", re.I)
@@ -71,7 +73,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
         amount = 1
         return {**base, "kind": "land", "makes": makes, "amount": amount, "tapped": tapped}
     if mv <= 3:
-        match = _ADD_RE.search(text)
+        match = _ADD_RE.search(_TOKEN_TEXT_RE.sub("", text))
         if match and category in ("Artifacts", "Creatures", "Enchantments"):
             symbols = _SYMBOL_RE.findall(match.group(1))
             amount = sum(1 for s in symbols if s in "WUBRGC" or "/" in s)
