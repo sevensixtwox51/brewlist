@@ -2228,8 +2228,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             dead = [c for c in yard if c.get("creature")]
             if not dead:
                 break
-            returning = dead if spell["reanimate"] == "mass" else [max(dead, key=lambda c: c["profile"]["power"] if c.get("profile") else 0)]
-            if sum(c["profile"]["power"] for c in returning if c.get("profile")) < spell["mv"]:
+            revived = dead if spell["reanimate"] == "mass" else [max(dead, key=lambda c: c["profile"]["power"] if c.get("profile") else 0)]
+            if sum(c["profile"]["power"] for c in revived if c.get("profile")) < spell["mv"]:
                 continue  # not worth the turn's mana: wait for something bigger in the graveyard
             paid = pay_for(spell, sources)
             if paid is None:
@@ -2239,7 +2239,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             cast_count += 1
             on_spell_cast(spell, turn)
             yard.append(spell)
-            for back in returning:
+            for back in revived:
                 yard.remove(back)
                 if back.get("profile"):
                     deal_each(resolve(back, turn))
