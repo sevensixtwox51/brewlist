@@ -77,6 +77,14 @@ time it is cast, twice.
   - prowess, exalted, mobilize, extort and storm; flashback and escape cast again from the graveyard; extra turns
     (as another untap, card and attack); the monarch's extra card; infect, toxic and poison counters (10 kills);
     investigate (Clues cracked with spare mana), connive and explore
+  - damage on attacking (Raid Bombardment, Ingris), on becoming tapped (Hawkeye's Bow), creatures hitting a player with
+    their own power (Terror of the Peaks, Pain for All as it lands, Hellhole Flailer to finish), and Whiplash's drain
+  - damage reflected from your own creature (Pain for All): burn that may hit a creature is aimed there when that does
+    more, damage that only hits creatures is used for it, and a sweeper like Blasphemous Act is cast when what comes
+    back is 8 or more or finishes someone
+  - one-shot mana (Dark Ritual, Pyretic Ritual, Culling the Weak, Jeska's Will with the opponent assumed to hold four
+    cards): spent when it lets something else be cast, or for the cast trigger. Mana that depends on the opponents'
+    lands or artifacts (Mana Geyser, Dragon's Desire) or may only be spent on some spells isn't counted
 What it ignores: abilities with other costs (discard, exile, removing counters), choices and targeting, and combos
 that need a card the deck can't find on its own. A deck that wins in a way it can't read shows a slow or
 missing clock -- the panel says so when most games never kill.
@@ -144,9 +152,32 @@ _PUMP_SELF_RE = re.compile(r"~ gets? \+(\d+)/\+0 until end of turn")
 _WIN_FEATURES = ("win the game", "loses the game", "infinite damage", "infinite lifeloss", "infinite combat")
 _CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell|a (?:white|blue|black|red|green) spell), (.*)")
 _LANDFALL_RE = re.compile(r"^whenever a land (?:you control )?enters(?: the battlefield)?(?: under your control)?, (.*)")
-_BURN_RE = re.compile(r"\bdeals (\d+) damage to (?:any target|any other target|target (?:player|opponent))")
+_BURN_RE = re.compile(r"\bdeals (\d+) damage (?:to (?:any target|any other target|target (?:player|opponent))|divided as you choose among [^.]*?\btargets)")
 _FLOOR_RE = re.compile(r"if a red source you control would deal an amount of noncombat damage less than ~'s power to an opponent")
 _NOT_TOKEN_TYPES = {"white", "blue", "black", "red", "green", "colorless", "and", "legendary", "tapped"}
+# "whenever a creature you control [with power 2 or less] attacks" (Raid Bombardment, Ingris Stingerquill, HYDRA Infiltration)
+_ATTACKER_HIT_RE = re.compile(
+    r"^whenever a creature you control(?: with power (\d+) or (less|greater))? attacks( alone)?, "
+    r"(?:(?:that creature|it|~) deals (\d+) damage to (each opponent|the player|defending player|that player)"
+    r"|(target opponent|defending player|each opponent) loses (\d+) life)")
+# Hawkeye's Bow, and creatures with "whenever ~ becomes tapped": attacking taps them unless they have vigilance
+_TAP_HIT_RE = re.compile(r"^whenever (?:equipped creature|~) becomes tapped, (?:it|~) deals (\d+) damage to (each opponent|target player|any target|target opponent)")
+_TAP_PAID_HIT_RE = re.compile(r"whenever ~ becomes tapped, you may pay \{1\}[\s\S]*?~ deals (\d+) damage to target player")
+# creatures biting a player with their own power: Terror of the Peaks, Warstorm Surge, Be'lakor; Pain for All as it lands
+_ENTER_BITE_RE = re.compile(r"whenever (a|another) (?:other )?(creature|demon|dragon|elemental|goblin)(?: you control)? enters[^,]*, "
+                            r"(?:it|~|this \w+) deals damage equal to (?:its|that creature's) power to (?:any target|target (?:player|opponent))")
+_AURA_BITE_RE = re.compile(r"^when ~ enters, enchanted creature deals damage equal to its power to (?:any (?:other )?target|target (?:player|opponent))")
+# damage to your own creature that comes back at the opponents (Pain for All), and the things of yours that can cause it
+_REFLECT_RE = re.compile(r"^whenever (?:enchanted creature|~) is dealt damage, (?:it|~) deals that much damage to (each opponent|target opponent|any target|target player)")
+_CREATURE_BURN_RE = re.compile(r"~ deals (\d+) damage to target creature(?: or planeswalker)?\.")
+_SWEEP_RE = re.compile(r"(?:~|it) deals (\d+) damage to each (?:non-([a-z]+) )?creature( without flying)?(?: and planeswalker)?\.")
+_FLING_RE = re.compile(r"^((?:\{[^}]+\})+), sacrifice ~: (?:it|~) deals damage equal to its power to (?:any target|target (?:player|opponent))")
+_GEAR_DRAIN_RE = re.compile(r"^whenever ~ attacks, if [^,]*equipped, each opponent loses x life[^.]*where x is the number of equipment attached")
+_PER_CREATURE_LESS = "~ costs {1} less to cast for each creature on the battlefield"
+# one-shot mana: a whole line (or mode) of an instant or sorcery that just adds mana
+_RITUAL_RE = re.compile(r"^(?:• )?add ((?:\{[wubrgc]\})+)\.$")
+_HAND_RITUAL_RE = re.compile(r"^(?:• )?add \{([wubrg])\} for each card in target opponent's hand\.$")
+RITUAL_OPPONENT_HAND = 4  # Jeska's Will: how many cards an opponent is assumed to be holding
 _MILL_RE = re.compile(r"(?:^|, |\. |: |and |then |each player |you )mills? (a|one|two|three|four|five|six|seven|\d+) cards?")
 _POLYMORPH_RE = re.compile(r"(?:exile|put|destroy)s? [^.]*creature[^.]*\. [^\n]*?until (?:you|they) reveals? a (creature or planeswalker|creature) card[^\n]*onto the battlefield")
 _MASS_POLYMORPH_RE = re.compile(r"exile all creatures you control[^\n]*until you reveal that many creature cards")
@@ -421,7 +452,7 @@ def _effects_in(effect: str) -> dict:
         out["poison"] = _num(poisoned.group(1)) if poisoned else 0
     # life gained or lost by you: never reason enough to use an ability, but it sets off triggers
     for key, verb in (("gain", "gain"), ("lose", "lose")):
-        life = re.search(r"\byou " + verb + r" (\d+) life", effect)
+        life = re.search(r"\byou (?:draw (?:a|an|one|two|three|\d+) cards? and )?" + verb + r" (\d+) life", effect)
         if life:
             out[key] = int(life.group(1))
     group = _GROUP_DRAW_RE.search(effect)
@@ -435,12 +466,15 @@ def _effects_in(effect: str) -> dict:
     if each:
         out["each"] = int(next(g for g in each.groups() if g))
         out["each_damage"] = "damage" in each.group(0)
-    one = re.search(r"deals (\d+) damage to (?:any target|target (?:player|opponent)(?: or planeswalker)?)|target (?:player|opponent) loses (\d+) life", effect)
+    one = re.search(r"deals (\d+) damage (?:to (?:any target|target (?:player|opponent)(?: or planeswalker)?)|divided as you choose among [^.]*?\btargets)"
+                    r"|target (?:player|opponent) (?:loses (\d+) life|sacrifices [^.]*? and loses (\d+) life)", effect)
     if one:
         out["one"] = int(next(g for g in one.groups() if g))
         out["one_damage"] = "damage" in one.group(0)
+        out["one_any"] = "any target" in one.group(0) or "divided" in one.group(0)
     draw = _DRAW_N_RE.search(effect)
-    if draw and "each player" not in effect and "target player" not in effect and "target opponent" not in effect:
+    yours = re.search(r"\byou draw (?:a|an|one|two|three|four|\d+) cards?", effect)
+    if draw and "each player" not in effect and (yours or ("target player" not in effect and "target opponent" not in effect)):
         out["draw"] = _num(draw.group(1))
         if re.search(r"then put a card from your hand on the (?:top|bottom)", effect):
             out["draw"] = max(0, out["draw"] - 1)
@@ -593,6 +627,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
         kept.append(ln)
     lines = kept
     lines = [ln for ln in lines if ln]
+    paid_tap = _TAP_PAID_HIT_RE.search(low)
     is_creature = "Creature" in type_line
     is_permanent = categorize(type_line) not in ("Instants", "Sorceries")
     red = "R" in (entry.mana_cost or info.get("mana_cost") or "")
@@ -616,7 +651,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                      "each_turn_treasure": 0, "each_turn_tempt": 0, "connect_treasure": 0, "on_tempt": [], "has_cascade": 0,
                      "toughness": 0, "keywords": frozenset(), "team_kw": frozenset(),
                      "storm": False, "extort": 0, "toxic": 0, "mobilize": 0, "annihilator": 0,
-                     "grants": [], "empower": 0, "devotion_gate": None, "fleeting": None, "shrunk": 0, "walls_attack": False, "flash": False}
+                     "grants": [], "empower": 0, "devotion_gate": None, "fleeting": None, "shrunk": 0, "walls_attack": False, "flash": False,
+                     "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
+                     "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
+                     "per_creature_less": False, "burn_any": False}
+    if paid_tap and is_creature:
+        profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
     equip_bonus = equip_haste = 0
     equip_cost = equip_legend = equip_base = None    # None: not printed ("equip {0}" is a real, free cost)
@@ -968,6 +1008,43 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
         if ping:
             profile["ping"] += int(ping.group(1))
             profile["ping_red"] = red
+        attacker = _ATTACKER_HIT_RE.match(ln)
+        if attacker and is_permanent and not ping:
+            power, side, alone, damage, who, loser, life = attacker.groups()
+            profile["attack_hits"].append({
+                "amount": int(damage or life), "each": (who or loser) == "each opponent", "alone": bool(alone),
+                "max_power": int(power) if side == "less" else None, "min_power": int(power) if side == "greater" else None,
+                "by_attacker": ln.split(", ", 1)[1].startswith(("that creature", "it ")), "damage": bool(damage)})
+            continue
+        tapped = _TAP_HIT_RE.match(ln)
+        if tapped and is_permanent:
+            profile["tap_hits"].append({"amount": int(tapped.group(1)), "each": tapped.group(2) == "each opponent", "cost": 0})
+            continue
+        bite = _ENTER_BITE_RE.match(ln)
+        if bite and is_permanent:
+            profile["enter_bite"] = {"other": bite.group(1) == "another", "type": None if bite.group(2) == "creature" else bite.group(2).capitalize(),
+                                     "by_entering": " it deals" in bite.group(0)}
+            continue
+        if is_aura and _AURA_BITE_RE.match(ln):
+            profile["aura_bite"] = True
+            continue
+        reflect = _REFLECT_RE.match(ln)
+        if reflect and is_permanent:
+            profile["reflect"] = "each" if reflect.group(1) == "each opponent" else "one"
+            continue
+        fling = _FLING_RE.match(ln)
+        if fling and is_creature:
+            profile["fling"] = sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", fling.group(1)))
+            continue
+        if not is_permanent:
+            pinged, swept = _CREATURE_BURN_RE.search(ln), _SWEEP_RE.search(ln)
+            if pinged and not profile["creature_burn"]:  # tiers and modes: the first is the cheapest
+                profile["creature_burn"] = int(pinged.group(1))
+            if swept:
+                profile["sweep"] = {"amount": int(swept.group(1)), "spares": (swept.group(2) or "").capitalize() or None,
+                                    "ground": bool(swept.group(3))}
+            if ln.startswith(_PER_CREATURE_LESS):
+                profile["per_creature_less"] = True
         if is_equipment or is_aura:
             equip = _EQUIP_RE.match(ln)
             if equip:
@@ -1000,6 +1077,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
             profile["global_lifelink"] = True
         if "creatures you control have haste" in ln or "creatures you control gain haste" in ln and not triggered:
             profile["global_haste"] = True
+        if is_creature and _GEAR_DRAIN_RE.match(ln):  # Whiplash
+            profile["gear_drain"] = True
+            continue
         if ln.startswith(("whenever ~ attacks", "whenever ~ and at least", "whenever ~ enters or attacks")):
             cheat = _CHEAT_RE.search(ln)
             if cheat:
@@ -1019,6 +1099,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                                              "treasures": (int(hoard.group(1)), _num(hoard.group(2))) if hoard else None})
             if not ln.startswith("whenever ~ enters or attacks"):
                 continue
+            # "target opponent ... loses 3 life" happens on entering too (damage worded as burn is picked up below)
+            if effects["one"] and not _BURN_RE.search(ln):
+                profile["etb_special"].append(_boosted({**_effects_in(""), "one": effects["one"], "one_damage": effects["one_damage"],
+                                                        "draw": effects["draw"], "gain": effects["gain"]}, red))
         if _EACH_TURN_RE.match(ln):
             sacrifice = _SACRIFICE_RE.search(ln)
             if sacrifice:
@@ -1067,6 +1151,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
         burn = _BURN_RE.search(ln)  # a spell's own line or an enters trigger: aimed at a player
         if burn and not (is_permanent and not triggered):
             profile["burn"] = max(profile["burn"], int(burn.group(1)))  # modes and kickers: one use, the plain amount
+            profile["burn_any"] = "target (" not in burn.group(0) and not re.search(r"to target (?:player|opponent)", burn.group(0))
             profile["burn_red"] = red
         for rx in _SCALING_RES:
             scaled = rx.search(ln)
@@ -1092,11 +1177,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
     if any(_has_effect(a) for a in loyalty_abilities):  # at least one ability the clock understands
         raw = (stats.get(normalize_name(name)) or {}).get("l")
         profile["loyalty"] = {"start": int(raw) if raw is not None and str(raw).isdigit() else 4, "abilities": loyalty_abilities}
-    if is_equipment and (equip_bonus or equip_haste or equip_double or living_weapon or equip_base or equip_combat):
+    if is_equipment and (equip_bonus or equip_haste or equip_double or living_weapon or equip_base or equip_combat or profile["tap_hits"]):
         plain = equip_cost if equip_cost is not None else equip_legend if equip_legend is not None else 3
         profile["equipment"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double,
                                 "equip": plain, "legend": equip_legend, "less_power": equip_less_power, "base": equip_base,
-                                "combat": equip_combat or None, "living_weapon": living_weapon, "kw": _granted_keywords(lines)}
+                                "combat": equip_combat or None, "living_weapon": living_weapon, "kw": _granted_keywords(lines),
+                                "tap_hits": profile["tap_hits"]}
     if is_aura and (equip_bonus or equip_haste or equip_double):
         profile["aura"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double, "kw": _granted_keywords(lines)}
     if profile["shrunk"]:  # Patched Plaything cast from hand
@@ -1125,7 +1211,8 @@ def _useful(profile: dict) -> bool:
             "discount", "life_pips", "mana", "dies_to", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
             "grants", "empower", "devotion_gate", "walls_attack",
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem_death", "draw_on_loss", "tribe_mill_cast",
-            "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator")
+            "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
+            "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain")
     return bool((profile["creature"] and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -1319,16 +1406,30 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     combo_one = [False]            # whether the combo waiting to go off only takes out one opponent
     commander_cast = None
     cast_count = 0
+    mono_red = deck_colors == {"R"}
+    turn_card_red = [mono_red]     # whether what is entering now is a red source
 
-    def hit(amount: int, red_damage: bool) -> int:
-        """Noncombat damage after a floor on the battlefield (Ojer Axonil): a smaller red hit becomes that creature's power."""
-        nonlocal red_noncombat
+    def creature_red(c: dict) -> bool:
+        """Whether a creature is a red source: its card, or for a token the only color the deck has."""
+        profile = (c.get("card") or {}).get("profile")
+        return bool(profile["red"]) if profile else mono_red
+
+    def floored(amount: int, red_damage: bool) -> int:
+        """What noncombat damage to an opponent comes to with a floor on the battlefield (Ojer Axonil): a smaller red hit
+        becomes that creature's power."""
         if amount <= 0 or not red_damage:
             return amount
         floor = max((power_of(p["creature"]) // (2 if p["creature"]["ds"] else 1)
                      for p in permanents if p["profile"]["floor"] and p["creature"] is not None), default=0)
-        red_noncombat += max(amount, floor)
         return max(amount, floor)
+
+    def hit(amount: int, red_damage: bool) -> int:
+        """floored(), for damage actually being dealt."""
+        nonlocal red_noncombat
+        dealt = floored(amount, red_damage)
+        if amount > 0 and red_damage:
+            red_noncombat += dealt
+        return dealt
 
     def extra_triggers(event: str, kinds: set = frozenset({"creature"})) -> int:
         """How many more times a triggered ability goes off for this event (Isshin, Teysa Karlov, Yarok)."""
@@ -1493,6 +1594,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             gain_life(perm["profile"]["creature_gain"])
         kinds = {"creature", "artifact"} if "Artifact" in subtypes else {"creature"}
         deal_each(sum(hit(*p) for p in etb_pings) * (1 + extra_triggers("etb", kinds)))  # Impact Tremors / Purphoros: each creature entering hurts
+        for perm in list(permanents):  # Terror of the Peaks, Warstorm Surge: the newcomer's power, at one player
+            bite = perm["profile"]["enter_bite"]
+            if not bite or (bite["type"] and bite["type"] not in subtypes):
+                continue
+            if bite["other"] and perm["profile"]["creature"] and perm["creature"] is None:  # that is itself arriving
+                continue
+            red = (turn_card_red[0] if bite["by_entering"] else perm["profile"]["red"])
+            for _ in range(1 + extra_triggers("etb", kinds)):
+                aim(power, red, turn_now)
         for perm in list(permanents):  # Cathars' Crusade
             for counters in perm["profile"]["creature_enters"]:
                 for _ in range(1 + extra_triggers("etb", kinds)):
@@ -1734,10 +1844,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if card["draw"]["engine"]:
                 table.engines += 1
         if profile["creature"]:
+            turn_card_red[0] = profile["red"]
             made = new_creature(profile["power"], profile["subtypes"], profile["double_strike"],
                                 turn if (profile["haste"] or global_haste) else turn + 1, token=bool(card.get("is_token")),
                                 tough=profile["toughness"], kw=profile["keywords"])
             made["card"] = card
+            if profile["reflect"]:
+                made["reflect"] = profile["reflect"]
             made["grows"] = profile["self_scaling"]
             if card is commander:
                 made["cmd"] = True
@@ -1748,6 +1861,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             add_counters(made, profile["enters_counters"])
             if profile["attach_equipment"]:
                 attach_best(made, turn)
+            turn_card_red[0] = mono_red
         make_tokens(profile["tokens"] * times, turn)
         ec = profile["extra_combat"]
         if ec and ec["when"] == "now":
@@ -1764,6 +1878,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             carrier = best_carrier(turn)
             if carrier is not None:
                 attach({**aura, "on": None, "equip": 0}, carrier, turn)
+        if (profile["aura_bite"] or (profile["reflect"] and not profile["creature"])) and creatures:
+            # Pain for All: on a creature that can't die if there is one, otherwise whatever hits hardest
+            bearer = max(creatures, key=lambda c: ("indestructible" in keywords_of(c), power_of(c), toughness_of(c)))
+            if profile["reflect"]:
+                bearer["reflect"] = profile["reflect"]
+            if profile["aura_bite"]:  # "to any other target"
+                for _ in range(times):
+                    deal_one(hit(power_of(bearer) // (2 if bearer["ds"] else 1), creature_red(bearer)))
         lost += profile["lose"]
         if profile["empower"]:
             empower_jace(profile["empower"] * times)
@@ -1773,10 +1895,18 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if profile["scaling"]:
                 gain += hit(scaling_value(profile["scaling"]), profile["scaling_red"])
             if profile["burn"]:
-                deal_one(hit(profile["burn"], profile["burn_red"]))
+                if profile["burn_any"]:
+                    aim(profile["burn"], profile["burn_red"], turn)
+                else:
+                    deal_one(hit(profile["burn"], profile["burn_red"]))
             mill(profile["mill"])
             for special in profile["etb_special"]:
                 apply_effects(special, turn, permanents[-1]["creature"] if card["permanent"] and permanents else None)
+        if profile["creature_burn"] and (mirror := reflector_for(profile["creature_burn"], 0)):
+            hurt(mirror, profile["creature_burn"], turn)
+        if profile["sweep"] and sweep_worth(profile["sweep"]):
+            for c in sorted(swept(profile["sweep"]), key=lambda c: not c.get("reflect")):  # the mirrors count first
+                hurt(c, profile["sweep"]["amount"], turn)
         sacrifice = profile["attack_sacrifice"]
         if sacrifice and sacrifice["enter"] and card["permanent"]:
             offer_sacrifice(permanents[-1], sacrifice["many"], turn)
@@ -1826,6 +1956,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         nonlocal cast_count
         for perm in sorted((p for p in permanents if p.get("prepared")), key=lambda p: -p["profile"]["prepare"]["mv"]):
             spell = perm["profile"]["prepare"]
+            if spell.get("ritual") and not (spell["profile"] or spell["cards"] or spell["ramp"] or spell["regrow"] or spell["wheel"]):
+                continue
             if perm not in permanents or (spell["wheel"] and not draw_punishers and len(table.hand) > 2):
                 continue
             if spell["regrow"] and not any(c.get("creature") for c in yard):
@@ -2086,7 +2218,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def has_trigger(card: dict, event: str) -> bool:
         """Whether a card has a trigger of the kind a doubler repeats."""
-        keys = {"attack": ("on_attack", "ping", "cheat"), "death": ("death",), "etb": ("tokens", "drain", "scaling", "burn", "etb_ping", "landfall"),
+        keys = {"attack": ("on_attack", "ping", "cheat", "attack_hits"), "death": ("death",), "etb": ("tokens", "drain", "scaling", "burn", "etb_ping", "landfall", "enter_bite", "aura_bite"),
                 "cast": ("on_cast",)}[event]
         profile = card.get("profile")
         return bool(profile and any(profile[k] for k in keys) and (event != "etb" or card.get("permanent")))
@@ -2198,7 +2330,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if a["each"]:
             deal_each(hit(a["each"], a["each_red"]))
         if a["one"]:
-            deal_one(hit(a["one"], a["one_red"]))
+            if a.get("one_any"):
+                aim(a["one"], a["one_red"], turn)
+            else:
+                deal_one(hit(a["one"], a["one_red"]))
         if a["draw"]:
             table.draw(a["draw"])
         discard(a.get("discard", 0))
@@ -2254,6 +2389,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         value += 1.5 * eq.get("bonus", 0) + (2 if eq.get("haste") else 0) + (3 if p["extra_combat"] else 0) + 4 * p["ping"] + 4 * p["etb_ping"]
         value += 5 if p["scaling"] else 0
         value += 0.4 * p["burn"] + (10 if p["floor"] else 0)
+        value += sum((4 if t["each"] else 2) * t["amount"] for t in p["attack_hits"])
+        value += sum((4 if t["each"] else 2) * t["amount"] for t in p["tap_hits"])
+        value += (8 if p["enter_bite"] else 0) + (4 if p["aura_bite"] else 0) + (8 if p["reflect"] else 0)
+        value += 0.4 * p["creature_burn"] + (p["sweep"]["amount"] if p["sweep"] else 0) + (2 if p["gear_drain"] else 0)
         # a trigger is worth what it does times how often it would fire: about 1.5 spells a turn, of which the matching
         # share of the deck, and a land drop most turns
         value += sum(effect_value(t) * 1.5 * spell_share[t["spell"]] for t in p["on_cast"])
@@ -2307,6 +2446,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     or (d["types"] and not any(w in (card.get("type_line") or "") for w in d["types"]))):
                 continue
             mv = max(sum(pips.values()), mv - d["less"])
+        if (card.get("profile") or {}).get("per_creature_less"):  # Blasphemous Act
+            mv = max(sum(pips.values()), mv - len(creatures))
         for color, n in life_pips(pips).items():
             pips[color] -= n
             mv -= n
@@ -2314,6 +2455,157 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def pay_for(card: dict, sources: list, tax: int = 0) -> list | None:
         return _pay(sources, *cost_of(card, tax), noncreature=not card.get("creature"))
+
+    def survives(c: dict, amount: int) -> bool:
+        return "indestructible" in keywords_of(c) or amount < toughness_of(c)
+
+    def reflector_for(amount: int, instead: int) -> dict | None:
+        """A creature of yours worth damaging because the damage comes back at the opponents: more than `instead` (what the
+        same source would do aimed at a player), and it either lives through it or somebody doesn't."""
+        for c in creatures:
+            if not c.get("reflect"):
+                continue
+            back = floored(amount, creature_red(c))
+            total = back * (len(standing()) if c["reflect"] == "each" else 1)
+            if total > instead and (survives(c, amount) or any(back >= foe["life"] for foe in standing())):
+                return c
+        return None
+
+    def hurt(c: dict, amount: int, turn: int) -> None:
+        """Your own damage on your own creature: what it reflects, and whether that is the end of it."""
+        if not any(c is x for x in creatures):
+            return
+        lives = survives(c, amount)
+        if c.get("reflect"):
+            back = hit(amount, creature_red(c))
+            (deal_each if c["reflect"] == "each" else deal_one)(back)
+        if not lives:
+            remove_creature(c, turn)
+
+    def aim(amount: int, red_damage: bool, turn: int) -> None:
+        """Damage that may go to any target: at a player, or at your reflecting creature when that does more."""
+        mirror = reflector_for(amount, floored(amount, red_damage))
+        if mirror is None:
+            deal_one(hit(amount, red_damage))
+        else:
+            hurt(mirror, amount, turn)
+
+    def swept(sweep: dict) -> list[dict]:
+        return [c for c in creatures if not (sweep["spares"] and sweep["spares"] in c["subtypes"])
+                and not (sweep["ground"] and "flying" in keywords_of(c))]
+
+    def sweep_worth(sweep: dict) -> bool:
+        """A damage sweeper is only a play here when a reflector turns it on the opponents, hard enough to be worth the board."""
+        mirrors = [c for c in swept(sweep) if c.get("reflect")]
+        back = max((floored(sweep["amount"], creature_red(c)) for c in mirrors), default=0)
+        return back >= 8 or any(0 < back >= foe["life"] for foe in standing())
+
+    def idle_without_mirror(profile: dict) -> bool:
+        """A spell that only damages your side (as far as a goldfish goes), with nothing to make that pay right now."""
+        if not (profile["creature_burn"] or profile["sweep"]) or _useful({**profile, "creature_burn": 0, "sweep": None}):
+            return False
+        if profile["sweep"] and sweep_worth(profile["sweep"]):
+            return False
+        return not (profile["creature_burn"] and reflector_for(profile["creature_burn"], 0))
+
+    def rituals_ready() -> list[tuple[dict, dict | None]]:
+        """(spell, the prepared creature offering it or None) for the one-shot mana that could be cast now."""
+        held = [(c, None) for c in table.hand if c.get("ritual")]
+        offered = [(p["profile"]["prepare"], p) for p in permanents if p.get("prepared") and p["profile"]["prepare"].get("ritual")]
+        return sorted(held + offered, key=lambda x: (x[0]["mv"] - len(x[0]["ritual"]["makes"]), x[0]["mv"]))
+
+    def cast_ritual(spell: dict, perm: dict | None, turn: int, sources: list) -> list | None:
+        """Casts it, and returns the mana there is afterwards; None when it can't be."""
+        nonlocal cast_count
+        victim = None
+        if spell["ritual"]["sacrifice"]:
+            victim = next((c for c in creatures if c["token"]), None)
+            if victim is None:
+                return None
+        paid = pay_for(spell, sources)
+        if paid is None:
+            return None
+        if victim is not None:
+            remove_creature(victim, turn)
+        if perm is None:
+            table.hand.remove(spell)
+            yard.append(spell)
+            if spell.get("draw"):  # Jeska's Will also exiles cards to play
+                table.draw(spell["draw"]["net"])
+        else:
+            perm["prepared"] = False
+        cast_count += 1
+        on_spell_cast(spell, turn)
+        return paid + [set(m) for m in spell["ritual"]["makes"]]
+
+    def ritual_into(card: dict, turn: int, sources: list, tax: int = 0) -> list:
+        """The mana to cast `card` with, after as much one-shot mana as it takes. Unchanged when that still isn't enough."""
+        trial, chosen = sources, []
+        for spell, perm in rituals_ready():
+            if spell is card or (spell["ritual"]["sacrifice"] and not any(c["token"] for c in creatures)):
+                continue
+            paid = pay_for(spell, trial)
+            if paid is None:
+                continue
+            trial = paid + [set(m) for m in spell["ritual"]["makes"]]
+            chosen.append((spell, perm))
+            if pay_for(card, trial, tax) is not None:
+                for each_spell, each_perm in chosen:
+                    after = cast_ritual(each_spell, each_perm, turn, sources)
+                    sources = sources if after is None else after
+                break
+        return sources
+
+    def attack_extras(attackers: list, sources: list) -> tuple[list, int]:
+        """What attacking sets off beyond combat damage: Raid Bombardment's triggers for whatever matches, and damage for
+        becoming tapped (not with vigilance). Deals the each-opponent part; returns (mana left, damage at one player)."""
+        aimed = 0
+        times = 1 + extra_triggers("attack")
+        for perm in list(permanents):
+            for t in perm["profile"]["attack_hits"]:
+                if t["alone"] and len(attackers) != 1:
+                    continue
+                for c in attackers:
+                    size = power_of(c) // (2 if c["ds"] else 1)
+                    if (t["max_power"] is not None and size > t["max_power"]) or (t["min_power"] is not None and size < t["min_power"]):
+                        continue
+                    red = t["damage"] and (creature_red(c) if t["by_attacker"] else perm["profile"]["red"])
+                    for _ in range(times):
+                        if t["each"]:
+                            deal_each(hit(t["amount"], red))
+                        else:
+                            aimed += hit(t["amount"], red)
+        for c in attackers:
+            if ((c.get("card") or {}).get("profile") or {}).get("gear_drain"):
+                for _ in range(times):
+                    deal_each(sum(1 for item in equipment if item["on"] is c))
+        for c in attackers:
+            if "vigilance" in keywords_of(c):
+                continue
+            own = (c.get("card") or {}).get("profile") or {}
+            taps = [t for t in own.get("tap_hits", []) if not own.get("equipment")]
+            taps += [t for item in equipment if item["on"] is c for t in item.get("tap_hits", [])]
+            for t in taps:
+                if t["cost"]:
+                    paid = _pay(sources, {}, t["cost"])
+                    if paid is None:
+                        continue
+                    sources = paid
+                amount = hit(t["amount"], creature_red(c))
+                if t["each"]:
+                    deal_each(amount)
+                else:
+                    aimed += amount
+        return sources, aimed
+
+    def cast_spare_rituals(turn: int, sources: list) -> list:
+        """With something watching for the cast (Guttersnipe, Firebrand Archer), a ritual is worth casting for that alone."""
+        for spell, perm in rituals_ready():
+            kinds = {"a spell", "a noncreature spell", "an instant or sorcery spell"}
+            if any(t["spell"] in kinds and (t["each"] or t["one"]) for _, t in trigger_sources("on_cast")):
+                after = cast_ritual(spell, perm, turn, sources)
+                sources = sources if after is None else after
+        return sources
 
     def commander_and_permanent_mana(turn: int) -> list:
         """Mana from permanents the mana table doesn't know about, the commander above all."""
@@ -2594,7 +2886,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             sources = link.answers(turn, sources)
         # commander first, then the best damage per mana
         if commander and commander_cast is None and commander["profile"]:
-            paid = pay_for(commander, sources, 0 if commander_in_hand else commander_tax)
+            tax = 0 if commander_in_hand else commander_tax
+            if pay_for(commander, sources, tax) is None:
+                sources = ritual_into(commander, turn, sources, tax)
+            paid = pay_for(commander, sources, tax)
             if paid is not None:
                 sources, commander_cast, commander_in_hand = paid, turn, False
                 on_spell_cast(commander, turn)
@@ -2604,7 +2899,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
         castable = [c for c in table.hand if c.get("profile")]
         # best value per mana, one-shot burn last: it takes the mana left once the permanents are down (and their triggers see it)
-        castable.sort(key=lambda c: (c["profile"]["storm"], wheels(c), bool(c["profile"]["burn"] and not c["permanent"]), -castable_value(c)))
+        # a sweeper that will come back at the opponents goes first, before the mana is spent on things it would destroy
+        castable.sort(key=lambda c: (not (c["profile"]["sweep"] and sweep_worth(c["profile"]["sweep"])), c["profile"]["storm"], wheels(c),
+                                     bool((c["profile"]["burn"] or c["profile"]["creature_burn"] or c["profile"]["sweep"])
+                                          and not c["permanent"]), -castable_value(c)))
         pump = 0
         for c in castable:
             p = c["profile"]
@@ -2622,15 +2920,21 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue  # giving opponents cards is only a plan once it hurts them
             if p["pump"] and len([x for x in creatures if x["ready"] <= turn]) < 2:
                 continue
-            if (p["aura"]) and not creatures:
+            if (p["aura"] or p["aura_bite"] or (p["reflect"] and not p["creature"])) and not creatures:
                 continue
             if p["doubles"] and not p["creature"] and not any(
                     has_trigger(x, p["doubles"]["event"]) for x in [*(y for y in table.hand if y is not c), *(q["card"] for q in permanents)]):
                 continue  # nothing to double yet
             if p["outlet"] and not p["creature"] and not outlet_plan(p["outlet"], None, turn)[0]:
                 continue  # an outlet that is only an outlet waits until there is something worth feeding it
+            if idle_without_mirror(p):
+                continue
             if p["mass_polymorph"] and (len(weak_creatures()) < 2 or any(power_of(x) > 3 for x in creatures if not x.get("cmd"))):
                 continue
+            if pay_for(c, sources) is None:
+                sources = ritual_into(c, turn, sources)
+                if c not in table.hand:
+                    continue
             paid = pay_for(c, sources)
             if paid is None:
                 continue
@@ -2648,6 +2952,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             deal_each(resolve(c, turn))
             for _ in range(copies):  # one copy for each spell cast before it this turn
                 deal_each(resolve({**c, "is_copy": True}, turn))
+        sources = cast_spare_rituals(turn, sources)
         sources = cast_prepared(turn, sources)
         # Muldrotha: one permanent spell of each type from the graveyard each turn
         if any(p["profile"]["recast"] for p in permanents):
@@ -2782,6 +3087,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             sources = paid
             deal_each(1)
             gain_life(opponents)
+        for perm in [p for p in permanents if p["profile"]["fling"] and p["creature"] is not None]:
+            size = power_of(perm["creature"]) // (2 if perm["creature"]["ds"] else 1)
+            if any(size >= foe["life"] for foe in standing()):
+                paid = _pay(sources, {}, perm["profile"]["fling"])
+                if paid is not None:
+                    sources = paid
+                    deal_one(size)
+                    kill_permanent(perm, turn)
         while clues:
             paid = _pay(sources, {}, 2)
             if paid is None:
@@ -2871,6 +3184,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 attackers = [c for c in attackers if any(c is x for x in creatures)]
                 attack_damage = through
             attack_damage += sum(hit(*p) for p in attack_pings) * len(attackers) * (1 + extra_triggers("attack"))
+            sources, aimed = attack_extras(attackers, sources)
+            attack_damage += aimed
             extra = extra_combat_once + extra_turns
             granted = 0     # extra combats from permanents' own triggers, at most two a turn
             solo = {}       # id(creature) -> combats only it gets (it untaps only itself, or Genji Glove's wearer)
@@ -3103,6 +3418,23 @@ def _back_profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
     return _profile(face, {"oracle_text": back["x"]}, {normalize_name(back["n"]): {"p": back.get("p")}})
 
 
+def _ritual_of(type_line: str, text: str) -> dict | None:
+    """{"makes": [one set of colors per mana], "sacrifice": needs a creature} for an instant or sorcery that adds mana
+    (Dark Ritual, Jeska's Will, a charm with a mana mode); None otherwise. Mana with strings on what it may be spent on
+    isn't counted."""
+    if not ("Instant" in type_line or "Sorcery" in type_line) or "spend this mana only" in text.lower():
+        return None
+    for line in re.sub(r"\([^)]*\)", "", text).lower().split("\n"):
+        plain = _RITUAL_RE.match(line.strip())
+        hand = _HAND_RITUAL_RE.match(line.strip())
+        if not plain and not hand:
+            continue
+        makes = ([set("WUBRG") & {sym.upper()} for sym in re.findall(r"\{([wubrgc])\}", plain.group(1))] if plain
+                 else [{hand.group(1).upper()} for _ in range(RITUAL_OPPONENT_HAND)])
+        return {"makes": makes, "sacrifice": "as an additional cost to cast this spell, sacrifice a creature" in text.lower()}
+    return None
+
+
 def _prepared_spell(entry: CardEntry, stats: dict, punishes: bool) -> dict | None:
     """The spell a prepare creature lets you cast a copy of, or None when it does nothing the clock follows."""
     face = (stats.get(normalize_name(entry.name)) or {}).get("b")
@@ -3122,8 +3454,9 @@ def _prepared_spell(entry: CardEntry, stats: dict, punishes: bool) -> dict | Non
              "devo": pips, "creature": False, "permanent": False, "kind": "spell", "profile": profile, "is_copy": True,
              "cards": 0 if wheel else _num(drawn.group(1)) if drawn else 1 if "search your library for a card" in text else 0,
              "ramp": bool(re.search(r"search your library for [^.]*land card[^.]*onto the battlefield", text)),
-             "regrow": "return target creature card from your graveyard to your hand" in text, "wheel": wheel}
-    return spell if profile or spell["cards"] or spell["ramp"] or spell["regrow"] or wheel else None
+             "regrow": "return target creature card from your graveyard to your hand" in text, "wheel": wheel,
+             "ritual": _ritual_of(face["tl"], face["x"])}
+    return spell if profile or spell["cards"] or spell["ramp"] or spell["regrow"] or wheel or spell["ritual"] else None
 
 
 def _only_to_graveyard(text: str) -> bool:
@@ -3208,11 +3541,12 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
         text = (info.get("oracle_text") or "").lower()
         if re.search(r"\b(?:investigates?|connives?)\b", text):  # the reminder's "draw a card" is counted when it happens
             card["draw"] = _draw_info(e, re.sub(r"\([^)]*\)", "", info.get("oracle_text") or ""))
+        card["ritual"] = _ritual_of(type_line, info.get("oracle_text") or "") if card["kind"] == "spell" else None
         card["protect"] = bool("Instant" in type_line and card["mv"] <= 3 and "you control" in text and _PROTECT_RE.search(text))
         reanimates = _REANIMATE_RE.search(text) if card["kind"] == "spell" and "Creature" not in type_line else None
         if card["profile"] and not card["permanent"] and (card.get("draw") or card["protect"]):
-            plain = {**card["profile"], "etb_special": [x for x in card["profile"]["etb_special"]
-                                                         if x["polymorph"] or x["assimilate"] or x["group_draw"]]}
+            plain = {**card["profile"], "creature_burn": 0, "sweep": None, "etb_special": [
+                x for x in card["profile"]["etb_special"] if x["polymorph"] or x["assimilate"] or x["group_draw"]]}
             if not _useful(plain):
                 for extra in ("treasure", "tempt", "investigate", "monarch", "poison"):
                     card[extra] = sum(x.get(extra, 0) for x in card["profile"]["etb_special"])

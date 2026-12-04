@@ -139,7 +139,10 @@ tile). A saved brew can be run through the same report a compared deck gets.
   **Resilience** check, and **Synergy Packages**. **Print Battle Card** makes a
   one-page summary for the table. The Turn Clock reads card text by patterns,
   so a **Not counted** box quotes any of your commander's abilities it played
-  the games without
+  the games without. It covers, among much else, cast, landfall, attack and
+  tap triggers, damage reflected off your own creature (Pain for All with
+  burn or Blasphemous Act) and rituals. The opponents have no board in it, so
+  mana or damage that counts their cards (Mana Geyser) is left out
 - **Duel** (in Analyze) plays your deck against a real one: another of your
   saved decks, or EDHREC's typical deck for any commander. Both sides cast,
   attack and block, use their targeted removal and board wipes, and may answer

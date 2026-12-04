@@ -223,11 +223,11 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
     # every card read once, then swaps are just list surgery
     deck, commander, colors, combos, _ = clock._prepare(entries, combos_found)
     pool, _, _, _, _ = clock._prepare(pool_entries, [])
-    useful = [c for c in pool if c["kind"] in ("rock", "dork", "landramp") or c.get("profile") or c.get("draw") or c.get("tutor")]
+    useful = [c for c in pool if c["kind"] in ("rock", "dork", "landramp") or c.get("profile") or c.get("draw") or c.get("tutor") or c.get("ritual")]
     basics = {c["name"]: c for c in deck if "Basic" in c["type_line"]}
     useful += list(basics.values())
     blank = {**next(c for c in deck if c["kind"] != "land"), "name": "", "kind": "spell", "mv": 99, "pips": {}, "devo": {},
-             "type_line": "Sorcery", "creature": False, "permanent": False, "profile": None, "draw": None, "tutor": None,
+             "type_line": "Sorcery", "creature": False, "permanent": False, "profile": None, "draw": None, "tutor": None, "ritual": None,
              "protect": False, "reanimate": None, "again": None, "treasure": 0, "tempt": 0, "investigate": 0, "monarch": 0, "poison": 0}
 
     def with_card(at: int, card: dict) -> list[dict]:
