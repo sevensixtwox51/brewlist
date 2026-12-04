@@ -15,11 +15,14 @@ below). Set PORT to force a specific one instead.
 
 from __future__ import annotations
 
+import atexit
 import datetime as _dt
 import hashlib
 import json
 import os
 import socket
+import subprocess
+import sys
 import threading
 import time
 import base64
@@ -48,6 +51,7 @@ from brewlist.brewlist_core import (
     deck_wotc_bracket,
     ensure_price_index,
     flavor_names_in_cache,
+    game_changers_in_index,
     printing_info_fetch_running,
     printing_progress,
     rebuild_price_index_isolated,
@@ -72,6 +76,8 @@ from brewlist.brewlist_core import (
 from brewlist.mana_sim import land_count_curve, simulate_mana
 from brewlist.synergy import deck_synergy_packages
 from brewlist.turn_clock import simulate_resilience, simulate_turn_clock
+from brewlist import fastest
+from brewlist.fastest_page import render_fastest_page
 from brewlist import duel
 from brewlist.deck_builder import (
     deck_pitch_draft,
@@ -1086,6 +1092,7 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
     <a href="/" class="btn ghost small">&#9881; Collection &amp; Settings</a>
     <a href="/collection" class="btn ghost small" title="Where your collection is deep and where it is thin">&#128202; Collection insights</a>
     <a href="/research" class="btn ghost small" title="Pick any commander: how it's built, what you own of it, and what it's weak to">&#128269; Commander research</a>
+    <a href="/fastest" class="btn ghost small" title="Which deck from your cards finishes the whole table soonest, in the bracket you pick">&#9876; Fastest table kill</a>
   </div>
   <form class="compare-panel" id="compare-form">
     <div class="compare-title">
@@ -6480,6 +6487,161 @@ def commander_research_page():
     return render_research_page(PAGE_STYLE, header_html, footer_html, SHUTDOWN_BTN_SCRIPT + SERVER_WATCH_SCRIPT)
 
 
+# --------------------------------------------------------------------------
+# Fastest table kill (/fastest): the search runs for minutes on several cores, so it is a process of its own
+# (brewlist/fastest.py); this keeps track of it and reads what it saves.
+# --------------------------------------------------------------------------
+
+_FAST_LOCK = threading.Lock()
+_FAST_JOB: dict = {"running": False, "bracket": None, "done": 0, "total": 0, "stage": "", "error": None}
+_FAST_PROC: subprocess.Popen | None = None
+
+
+def _fast_key_path() -> str:
+    return os.path.join(DATA_DIR, "fastest_keys.json")
+
+
+def _fast_keys() -> dict:
+    try:
+        with open(_fast_key_path(), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _fast_result(bracket: str) -> dict | None:
+    try:
+        with open(fastest.results_path(DATA_DIR, bracket), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def _fast_watch(proc: subprocess.Popen) -> None:
+    log = logging.getLogger("brewlist")
+    ok, error, tail = False, None, []
+    for line in proc.stdout:
+        line = line.strip()
+        try:
+            message = json.loads(line) if line.startswith("{") else None
+        except ValueError:
+            message = None
+        if message is None:
+            tail = (tail + [line])[-15:]
+        elif "p" in message:
+            with _FAST_LOCK:
+                _FAST_JOB.update(done=message["p"][0], total=message["p"][1], stage=message["p"][2])
+        else:
+            ok, error = bool(message.get("ok")), message.get("error")
+    code = proc.wait()
+    with _FAST_LOCK:
+        if _FAST_PROC is not proc:    # stopped
+            return
+        failed = None if ok else error or f"it ended unexpectedly (code {code})"
+        _FAST_JOB.update(running=False, error=failed)
+    if failed:
+        log.error("FASTEST failed: %s\n%s", failed, "\n".join(tail))
+    else:
+        log.info("FASTEST done")
+
+
+def _fast_stop() -> None:
+    global _FAST_PROC
+    with _FAST_LOCK:
+        proc, _FAST_PROC = _FAST_PROC, None
+        _FAST_JOB.update(running=False, error=None)
+    if proc and proc.poll() is None:
+        proc.terminate()
+
+
+atexit.register(_fast_stop)
+
+
+@app.route("/fastest", methods=["GET"])
+def fastest_page():
+    header_html, footer_html = _page_chrome("Which deck from your cards finishes the table soonest.", None)
+    return render_fastest_page(PAGE_STYLE, header_html, footer_html, SHUTDOWN_BTN_SCRIPT + SERVER_WATCH_SCRIPT)
+
+
+@app.route("/fastest/data", methods=["GET"])
+def fastest_data():
+    bracket = request.args.get("bracket", "3")
+    if bracket not in fastest.BRACKETS:
+        abort(400)
+    with _FAST_LOCK:
+        job = dict(_FAST_JOB)
+    result = _fast_result(bracket)
+    if result:
+        gameplay = gameplay_data_in_index()
+
+        def with_layout(card: dict) -> dict:
+            return {**card, "layout": (gameplay.get(normalize_name(card["name"])) or {}).get("layout")}
+
+        for r in result["results"]:
+            r["commander"] = with_layout(r["commander"])
+            r["cards"] = [with_layout(c) for c in r["cards"]]
+            r["lookup"] = {c["name"]: c for c in r["cards"]}
+            for name in r["removed"]:     # cut cards aren't in the list any more
+                info = gameplay.get(normalize_name(name)) or {}
+                r["lookup"][name] = {"name": name, "scryfall_id": info.get("scryfall_id")}
+    stale = bool(result) and _fast_keys().get(bracket) != _packing_key()
+    return jsonify(job=job, result=result, stale=stale, has_collection=os.path.isfile(COLLECTION_PATH))
+
+
+@app.route("/fastest/start", methods=["POST"])
+def fastest_start():
+    global _FAST_PROC
+    bracket = (request.get_json(silent=True) or {}).get("bracket")
+    if bracket not in fastest.BRACKETS:
+        abort(400)
+    if not os.path.isfile(COLLECTION_PATH):
+        return jsonify(error="No ManaBox collection on file yet."), 400
+    if not game_changers_in_index():
+        return jsonify(error="The card database isn't built yet. Open Collection & Settings first."), 400
+    with _FAST_LOCK:
+        if _FAST_JOB["running"]:
+            return jsonify(started=False)
+        keys = {**_fast_keys(), bracket: _packing_key()}
+        with open(_fast_key_path(), "w", encoding="utf-8") as f:
+            json.dump(keys, f)
+        _FAST_PROC = subprocess.Popen(
+            [sys.executable, "-m", "brewlist.fastest", bracket, DATA_DIR], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", cwd=APP_DIR,
+        )
+        _FAST_JOB.update(running=True, bracket=bracket, done=0, total=0, stage="Starting", error=None)
+        threading.Thread(target=_fast_watch, args=(_FAST_PROC,), daemon=True).start()
+    logging.getLogger("brewlist").info("FASTEST started, bracket %s", bracket)
+    return jsonify(started=True)
+
+
+@app.route("/fastest/stop", methods=["POST"])
+def fastest_stop():
+    _fast_stop()
+    return jsonify(stopped=True)
+
+
+@app.route("/fastest/save", methods=["POST"])
+def fastest_save():
+    """Saves one of the search's decks as a brew and says where to open it."""
+    body = request.get_json(silent=True) or {}
+    bracket, key = body.get("bracket"), body.get("key")
+    if bracket not in fastest.BRACKETS:
+        abort(400)
+    found = next((r for r in (_fast_result(bracket) or {}).get("results", []) if r["key"] == key), None)
+    if not found:
+        return jsonify(error="That deck isn't in the results any more. Reload the page."), 404
+    deck_id = f"brew-{uuid.uuid4().hex[:12]}"
+    name = found["commander"]["name"]
+    mix = auto_deck_mix(name, gameplay_data_in_index().get(normalize_name(name)), None)["mix"]  # what the search built toward
+    save_project(
+        deck_id, type="brew", deck_name=f"{name.split(',')[0].split(' //')[0]} fastest ({bracket})",
+        format="commander", target_format="standard", commander=found["commander"], cards=found["cards"], mix_targets=mix,
+        intended_bracket=bracket, preferred_theme_tag_ids=[], preferred_theme_label="", edhrec_theme="", excluded_set_codes=[],
+        excluded_card_names=[], ai_summary="", further_optimizations=[], maybeboard=[], pitch="", house_rules="",
+    )
+    return jsonify(deck_id=deck_id)
+
+
 @app.route("/research/search", methods=["GET"])
 def commander_research_search():
     owned_ids = _owned_print_ids()
@@ -8462,6 +8624,7 @@ def _idle_exit_watcher(poll_seconds: float = 15.0) -> None:
         if left is not None and left <= 0:
             idle = time.time() - _last_activity
             print(f"Nothing has used Brewlist for {int(idle // 60)} min -- shutting down (BREWLIST_IDLE_EXIT_MINUTES).")
+            _fast_stop()    # os._exit runs no cleanup, and a search would otherwise carry on alone
             os._exit(0)
 
 
@@ -8493,6 +8656,7 @@ def shutdown():
 
     def _die():
         logging.getLogger("brewlist").info("STOP pid=%s (Shut Down button)", os.getpid())
+        _fast_stop()
         os._exit(0)
 
     threading.Timer(0.2, _die).start()

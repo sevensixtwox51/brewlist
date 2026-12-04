@@ -25,6 +25,9 @@ and checks any [Moxfield](https://moxfield.com) or
 - **Research a commander**: **Commander research** looks at any commander,
   owned or not: how people build it, how much of that build you own and what
   it costs to finish, and what the build is weak to.
+- **Find your fastest deck**: **Fastest table kill** searches your collection
+  for the deck that finishes all three opponents soonest, in the bracket you
+  pick.
 
 Available two ways: a **web app** (upload a CSV, build or paste a URL, done —
 no terminal needed) and the original **CLI** (menu-driven, generates
@@ -47,8 +50,8 @@ estimated bracket (hover for how it was worked out, and your intended bracket
 if it differs). The first visit fills these in one at a time by sending each
 deck's card names to Commander Spellbook; after that they're remembered, and
 asked again when you change a deck or after a month. Links across the top open **Collection & Settings**,
-**Collection insights** and **Commander research**. The app is dark by default
-and switches to light with your system.
+**Collection insights**, **Commander research** and **Fastest table kill**.
+The app is dark by default and switches to light with your system.
 
 ![Decks page: Compare panel, Brew and Comparison tiles](screenshots/decks.png)
 
@@ -382,6 +385,42 @@ so only the first look at one that isn't saved yet needs the internet.
 
 ![Commander research: Teysa Karlov's deck types, what you own of the typical Aristocrats build and what it costs to finish](screenshots/commander-research.png)
 
+## Fastest table kill
+
+The **Fastest table kill** link on the Decks page opens `/fastest`. Pick a
+bracket (1-2, 3, or 4+ with no limits) and it searches for the deck you can
+build from your own cards that finishes all three opponents soonest on the
+Turn Clock:
+
+1. every commander you own gets the deck Suggest would build, and a short
+   goldfish;
+2. the best 40 are rebuilt with the combos you own the pieces for and played
+   again;
+3. in the best six, cards are swapped for others you own for as long as the
+   kill keeps coming sooner, then checked against the bracket (anything that
+   pushed a deck over it is left out and the deck redone) and measured on new
+   shuffles.
+
+Each result shows how often the whole table is dead by turns 8 and 10, the
+typical turn, what was swapped and what the deck did before swapping, and how
+it holds up against a board wipe and removal. **Save as a deck and open it**
+puts it in your saved decks. A search takes several minutes and uses up to
+four processor cores and a few GB of memory; results are kept per bracket
+until you search again, with a note when your collection has changed since.
+
+Combos and brackets come from Commander Spellbook, which turns away bursts of
+questions and sometimes errors, so the search asks at a gentle pace and
+retries. If it still can't
+be asked, the results say so, and a deck marked "Bracket not checked" may be
+over the bracket you picked.
+
+Read "fastest" literally. Opponents block and remove nothing, so draw, removal
+and protection that don't bring a kill sooner can be swapped out. It searches
+a lot of decks, not all of them: the 40 that get a second look are chosen
+before combos are counted, so a deck that only wins by combo can be missed.
+And the simulator reads card text by patterns: if a result leans on a card in
+a way that looks wrong, it may well be.
+
 ## Requirements
 
 - Python 3.9+ (developed and tested on 3.14)
@@ -553,7 +592,8 @@ excluded from version control (`.gitignore`). Nothing leaves your
 machine except the calls to Moxfield's, Archidekt's, Scryfall's,
 MTGJSON's, EDHREC's, and (for Commander decks) Commander Spellbook's
 public APIs/pages needed to fetch decklists, prices, combos, and
-commander popularity/synergy data.
+commander popularity/synergy data. Fastest table kill sends Commander Spellbook
+the card names of the candidate decks it builds.
 
 ## Sideways cards
 
@@ -651,6 +691,7 @@ The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and
 | `brewlist/collection_health.py` | The collection health score on that page: reads the saved commander ratings and the roles-by-color counts, and blends them into one number. |
 | `brewlist/matchups.py` | The Matchups section of Analyze: what a deck is weak to and strong against (read-only, local data). |
 | `brewlist/research.py`, `brewlist/research_page.py` | The Commander research page: the calculations (read-only, built on EDHREC's saved data and the Matchups analysis) and its page. |
+| `brewlist/fastest.py`, `brewlist/fastest_page.py` | Fastest table kill: the search (run as its own process, on several cores) and its page. |
 | `brewlist/price_history.py` | Keeps the daily price history of the printings you own (from MTGJSON) and works out the value-over-time series and card price changes. |
 | `brewlist/tilt.py` | The held-in-hand tilt, glare and foil band shared by the builder and compare-report lightboxes. |
 | `brewlist/searchsyntax.py` | The Scryfall-style search language (`t:`, `o:`, `mv`, `c:`, `id:`, `s:`, `is:`, `-`, `or`) and the **?** examples popover shared by the builder and Browse. |

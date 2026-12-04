@@ -2180,19 +2180,48 @@ def _commander_spellbook_deck_payload(entries: list[CardEntry]) -> dict:
     return {"main": main, "commanders": commanders}
 
 
+# A long job that asks many times in a row (the fastest-deck search) sets these: a call that waits for its turn to ask, and
+# how long to wait before each retry when the service is busy or failing. A page request does neither.
+SPELLBOOK_GATE = None
+SPELLBOOK_RETRY_WAITS: tuple = ()
+_SPELLBOOK_BUSY = (429, 500, 502, 503, 504)
+_spellbook_gave_up = False  # after a question fails every retry, the next ones get one try until one is answered
+
+
 def _commander_spellbook_post(endpoint: str, payload: dict) -> dict | None:
-    try:
-        req = urllib.request.Request(
-            f"{COMMANDER_SPELLBOOK_API}/{endpoint}",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json", "User-Agent": "brewlist/1.0 (personal use)"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, json.JSONDecodeError, ValueError, OSError) as e:
-        logging.getLogger("brewlist").warning("Commander Spellbook %s failed: %s", endpoint, e.__class__.__name__ + (f" {e.code}" if isinstance(e, urllib.error.HTTPError) else ""))
-        return None
+    global _spellbook_gave_up
+    for wait in (*(() if _spellbook_gave_up else SPELLBOOK_RETRY_WAITS), None):
+        if SPELLBOOK_GATE is not None:
+            SPELLBOOK_GATE()
+        asked = None
+        try:
+            answer = _commander_spellbook_send(endpoint, payload)
+            _spellbook_gave_up = False
+            return answer
+        except urllib.error.HTTPError as e:
+            failed, again = f"HTTPError {e.code}", e.code in _SPELLBOOK_BUSY
+            asked = e.headers.get("Retry-After") if e.headers else None
+        except TimeoutError:
+            failed, again = "TimeoutError", True
+        except (urllib.error.URLError, json.JSONDecodeError, ValueError, OSError) as e:
+            failed, again = e.__class__.__name__, False
+        if not again or wait is None:
+            _spellbook_gave_up = again and bool(SPELLBOOK_RETRY_WAITS)
+            break
+        time.sleep(min(int(asked), 120) if asked and asked.isdigit() else wait)
+    logging.getLogger("brewlist").warning("Commander Spellbook %s failed: %s", endpoint, failed)
+    return None
+
+
+def _commander_spellbook_send(endpoint: str, payload: dict) -> dict:
+    req = urllib.request.Request(
+        f"{COMMANDER_SPELLBOOK_API}/{endpoint}",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "User-Agent": "brewlist/1.0 (personal use)"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return json.loads(resp.read().decode("utf-8"))
 
 
 def _simplify_combo(raw: dict, deck_names: set[str] | None = None) -> dict:
@@ -2223,6 +2252,9 @@ def _simplify_combo(raw: dict, deck_names: set[str] | None = None) -> dict:
         "uses": uses,
         "requires": requires,
         "produces": produces,
+        "notes": raw.get("notablePrerequisites") or "",
+        # pieces that have to be on their other side first (Kefka, Ruler of Ruin)
+        "back_faces": [u["card"]["name"] for u in raw.get("uses", []) if u.get("usedFace") == 2],
         "url": f"https://commanderspellbook.com/combo/{combo_id}/" if combo_id else None,
         "popularity": raw.get("popularity") or 0,
     }

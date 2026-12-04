@@ -1,0 +1,473 @@
+"""Fastest table kill: which Commander deck you can build from your collection finishes all three opponents soonest on the
+Turn Clock, within a bracket you pick.
+
+Three stages, each narrower and slower than the last:
+  1. every commander you own: Suggest's own deck for it, a short goldfish
+  2. the best SECOND_LOOK: rebuilt with the Commander Spellbook combos you own pieces for, a longer goldfish
+  3. the best TUNE_COUNT: cards swapped for others you own while the goldfish keeps getting faster, then checked against
+     the bracket and measured again on shuffles the swapping never saw
+
+It is a search, not a proof: "strongest" here means fastest against opponents who block and remove nothing, among the
+decks the search tried. Interaction and card draw that don't speed up a kill are fair game for cutting, which is why each
+result also says how it holds up against a board wipe and removal.
+
+Runs in a process of its own (it keeps several cores busy for minutes):  python3 -m brewlist.fastest <bracket> <data dir>
+Progress goes to stdout, one JSON object per line; results are saved to <data dir>/fastest_<bracket>.json as they arrive.
+"""
+from __future__ import annotations
+
+import json
+import os
+import random
+import signal
+import sys
+import time
+from datetime import datetime, timezone
+from functools import partial
+from multiprocessing import get_context
+
+from . import brewlist_core as core
+from .brewlist_core import (
+    CardEntry, commander_eligible, estimate_deck_bracket, estimate_wotc_bracket, find_deck_combos, game_changers_in_index,
+    gameplay_data_in_index, load_collection, normalize_name, EXTRA_TURN_LOW_QUANTITY_MAX, WOTC_BRACKET_GAME_CHANGER_MAX,
+)
+from .deck_builder import (
+    _filter_candidates, auto_deck_mix, brew_to_card_entries, card_copy_limit, owned_collection_gameplay_view, suggest_builder_cards,
+)
+from . import turn_clock as clock
+
+BRACKETS = ("1-2", "3", "4+")
+_RANK = {"1-2": 0, "3": 1, "4+": 2}
+SCREEN_GAMES = 300
+SECOND_LOOK = 40
+SECOND_GAMES = 600
+TUNE_COUNT = 6
+TUNE_SECONDS = 180
+FINAL_GAMES = 2000
+MIN_GAIN = 0.04     # turns: a swap must be at least this much better on both sets of training shuffles
+_TRAIN_SEEDS = (11, 23)
+SPELLBOOK_SPACING = 2.0           # seconds between questions to Commander Spellbook, across all the search's processes
+SPELLBOOK_RETRIES = (15, 30, 60)  # ...and the waits when it still says too many
+_CARD_FIELDS = ("name", "scryfall_id", "type_line", "color_identity", "cmc", "mana_cost", "category", "set_code", "collector_number")
+
+
+def results_path(data_dir: str, bracket: str) -> str:
+    return os.path.join(data_dir, f"fastest_{bracket.replace('+', 'plus').replace('-', '')}.json")
+
+
+def workers() -> int:
+    return max(1, min(4, (os.cpu_count() or 2) - 1))     # each one holds the card database (several hundred MB)
+
+
+# --------------------------------------------------------------------------
+# One process's view of the collection
+# --------------------------------------------------------------------------
+
+_STATE: dict = {}
+
+
+def _spellbook_turn(lock, last) -> None:
+    """Waits until this process may ask Commander Spellbook something: it is a small volunteer service and turns away
+    a burst of questions."""
+    with lock:
+        wait = last.value + SPELLBOOK_SPACING - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        last.value = time.time()
+
+
+def _load(data_dir: str, spellbook: tuple | None = None) -> None:
+    if spellbook:
+        core.SPELLBOOK_GATE = partial(_spellbook_turn, *spellbook)
+        core.SPELLBOOK_RETRY_WAITS = SPELLBOOK_RETRIES
+    gameplay = gameplay_data_in_index()
+    view = owned_collection_gameplay_view(load_collection(os.path.join(data_dir, "collection.csv")), gameplay)
+    rows = {normalize_name(r["name"]): r for r in view}
+    commanders = {k: r for k, r in rows.items() if commander_eligible(r["type_line"], r.get("oracle_text"))
+                  and (r.get("legalities") or {}).get("commander") in (None, "Legal")}
+    _STATE.update(gameplay=gameplay, view=view, rows=rows, commanders=commanders, game_changers=game_changers_in_index())
+
+
+def _card_dict(row: dict, quantity: int = 1) -> dict:
+    return {**{k: row.get(k) for k in _CARD_FIELDS}, "quantity": quantity}
+
+
+def _entries(commander: dict, cards: list[dict]) -> list[CardEntry]:
+    gameplay = _STATE["gameplay"]
+    entries = brew_to_card_entries({"commander": commander, "cards": cards})
+    for e in entries:
+        info = gameplay.get(normalize_name(e.name)) or {}
+        if e.section != "commander":
+            e.cmc = info.get("cmc") or 0
+    return entries
+
+
+def _build(key: str, bracket: str, banned: set[str], combos: bool) -> tuple[dict, list[dict]] | None:
+    """(commander, cards) the way Suggest would build it from owned cards; None when the collection can't fill it."""
+    row = _STATE["commanders"][key]
+    commander = _card_dict(row)
+    wip = brew_to_card_entries({"commander": commander, "cards": []})
+    mix = auto_deck_mix(row["name"], _STATE["gameplay"].get(key), None)["mix"]
+    suggestions = suggest_builder_cards(
+        wip, _STATE["view"], "commander", None, target_size=100, commander_color_identity=row.get("color_identity"),
+        max_suggestions=100, mix_targets=mix, gameplay=_STATE["gameplay"], intended_bracket=bracket,
+        excluded_card_names=banned or None, use_combos=combos,
+    )
+    cards = []
+    for s in suggestions:
+        if not s.get("owned", True):
+            continue
+        known = _STATE["rows"].get(normalize_name(s["name"])) or {}
+        cards.append({**{k: s.get(k, known.get(k)) for k in _CARD_FIELDS}, "quantity": s.get("quantity", 1)})
+    cards = _within_game_changers(key, cards, bracket)
+    if sum(c["quantity"] for c in cards) != 99:
+        return None
+    return commander, cards
+
+
+def _within_game_changers(key: str, cards: list[dict], bracket: str) -> list[dict]:
+    """Swaps Game Changers beyond the bracket's allowance for a basic land the deck already runs."""
+    cap = {"1-2": WOTC_BRACKET_GAME_CHANGER_MAX[2], "3": WOTC_BRACKET_GAME_CHANGER_MAX[3]}.get(bracket)
+    if cap is None:
+        return cards
+    left = cap - (1 if key in _STATE["game_changers"] else 0)
+    basic = next((c for c in cards if "Basic" in (c.get("type_line") or "")), None)
+    kept = []
+    for c in cards:
+        if normalize_name(c["name"]) in _STATE["game_changers"]:
+            if left > 0:
+                left -= 1
+            elif basic is not None:
+                basic["quantity"] += c["quantity"]
+                continue
+        kept.append(c)
+    return kept
+
+
+def _combos_in(entries: list[CardEntry]) -> list[dict] | None:
+    found = find_deck_combos(entries)
+    return None if found is None else found.get("included") or []
+
+
+def _score(result: dict) -> float:
+    return round(sum(result["table_by_turn"].values()), 1)
+
+
+# --------------------------------------------------------------------------
+# Stages 1 and 2
+# --------------------------------------------------------------------------
+
+def _screen(job: tuple) -> tuple[str, float | None]:
+    key, bracket = job
+    try:
+        built = _build(key, bracket, set(), combos=False)
+        if not built:
+            return key, None
+        result = clock.simulate_turn_clock(_entries(*built), games=SCREEN_GAMES)
+        return key, _score(result) if result else None
+    except Exception as e:  # noqa: BLE001 -- one odd commander never stops the rest
+        print(f"screen {key}: {e!r}", file=sys.stderr)
+        return key, None
+
+
+def _second(job: tuple) -> dict | None:
+    key, bracket = job
+    try:
+        built = _build(key, bracket, set(), combos=True)
+        if not built:
+            return None
+        entries = _entries(*built)
+        combos = _combos_in(entries)
+        usable = [c for c in combos or [] if bracket != "1-2" or len(c.get("uses") or []) > 2]
+        result = clock.simulate_turn_clock(entries, games=SECOND_GAMES, combos_included=usable)
+        return {"key": key, "commander": built[0], "cards": built[1], "score": _score(result), "unchecked": combos is None}
+    except Exception as e:  # noqa: BLE001
+        print(f"second {key}: {e!r}", file=sys.stderr)
+        return None
+
+
+# --------------------------------------------------------------------------
+# Stage 3: swapping cards
+# --------------------------------------------------------------------------
+
+def _fitness(deck: list[dict], commander: dict, colors: set, combos: list, seed: int, games: int) -> float:
+    """Turns saved against the horizon, averaged over fixed shuffles: mostly for the whole table, a little for the first
+    opponent so that decks which rarely finish the table still have something to climb."""
+    horizon = clock.MAX_TURN + 1
+    total = 0.0
+    for i in range(games):
+        r = clock._play(deck, commander, colors, combos, random.Random(seed * 1_000_003 + i))
+        total += horizon - (r["table_turn"] or horizon) + 0.25 * (horizon - (r["kill_turn"] or horizon))
+    return total / games
+
+
+def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: set[str], combos_found: list[dict],
+                deadline: float) -> list[dict]:
+    """Hill climb: put an owned card in the place of one of the deck's weakest, keep it when the kill comes sooner."""
+    rows, gameplay, game_changers = _STATE["rows"], _STATE["gameplay"], _STATE["game_changers"]
+    cap = {"1-2": WOTC_BRACKET_GAME_CHANGER_MAX[2], "3": WOTC_BRACKET_GAME_CHANGER_MAX[3]}.get(bracket, 999)
+    entries = _entries(commander_card, cards)
+    pool_rows = _filter_candidates(brew_to_card_entries({"commander": commander_card, "cards": []}), _STATE["view"], "commander", None,
+                                   commander_card.get("color_identity"), bracket, None, banned or None)
+    pool_rows = [r for r in pool_rows if "Land" not in (r.get("type_line") or "").split("//")[0]]
+    pool_entries = _entries(commander_card, [_card_dict(r) for r in pool_rows])
+
+    # every card read once, then swaps are just list surgery
+    deck, commander, colors, combos, _ = clock._prepare(entries, combos_found)
+    pool, _, _, _, _ = clock._prepare(pool_entries, [])
+    useful = [c for c in pool if c["kind"] in ("rock", "dork", "landramp") or c.get("profile") or c.get("draw") or c.get("tutor")]
+    basics = {c["name"]: c for c in deck if "Basic" in c["type_line"]}
+    useful += list(basics.values())
+    blank = {**next(c for c in deck if c["kind"] != "land"), "name": "", "kind": "spell", "mv": 99, "pips": {}, "devo": {},
+             "type_line": "Sorcery", "creature": False, "permanent": False, "profile": None, "draw": None, "tutor": None,
+             "protect": False, "reanimate": None, "again": None, "treasure": 0, "tempt": 0, "investigate": 0, "monarch": 0, "poison": 0}
+
+    def with_card(at: int, card: dict) -> list[dict]:
+        trial = deck[:]
+        trial[at] = card
+        return trial
+
+    def allowed(card: dict, at: int) -> bool:
+        name = card["name"]
+        if name in basics:
+            return deck[at]["name"] != name
+        info = gameplay.get(normalize_name(name)) or {}
+        limit = card_copy_limit(info.get("type_line"), info.get("oracle_text"))
+        held = sum(1 for c in deck if c["name"] == name)
+        owned = int((rows.get(normalize_name(name)) or {}).get("quantity") or 1)
+        if held >= min(owned, limit if limit is not None else owned):
+            return False
+        if normalize_name(name) in game_changers:
+            others = sum(1 for i, c in enumerate(deck) if i != at and normalize_name(c["name"]) in game_changers)
+            if others + (normalize_name(commander["name"]) in game_changers) >= cap:
+                return False
+        return True
+
+    def fit(trial: list[dict], seed: int, games: int) -> float:
+        return _fitness(trial, commander, colors, combos, seed, games)
+
+    current = {seed: fit(deck, seed, 500) for seed in _TRAIN_SEEDS}
+    shortlist = useful
+    for _round in range(25):
+        if time.time() > deadline:
+            break
+        spells = [i for i, c in enumerate(deck) if c["kind"] != "land"]
+        spells.sort(key=lambda i: -fit(with_card(i, blank), _TRAIN_SEEDS[0], 80))   # the least missed come first
+        weak = spells[:6]
+        spare_basic = next((i for i, c in enumerate(deck) if "Basic" in c["type_line"]), None)
+        if spare_basic is not None:
+            weak.append(spare_basic)    # so a land can become a spell
+        scored = []
+        for card in shortlist:
+            if time.time() > deadline:
+                break
+            at = weak[0]
+            if allowed(card, at):
+                scored.append((fit(with_card(at, card), _TRAIN_SEEDS[0], 80), len(scored), card))
+        scored.sort(key=lambda x: (-x[0], x[1]))
+        if _round == 0 and len(scored) > 150:
+            shortlist = [c for _, _, c in scored[:150]]
+        improved = 0
+        for _, _, card in scored[:24]:
+            if time.time() > deadline or not weak:
+                break
+            for at in weak[:3] + weak[-1:]:
+                if not allowed(card, at):
+                    continue
+                trial = with_card(at, card)
+                first = fit(trial, _TRAIN_SEEDS[0], 500)
+                if first < current[_TRAIN_SEEDS[0]] + MIN_GAIN:
+                    continue
+                second = fit(trial, _TRAIN_SEEDS[1], 500)
+                if second < current[_TRAIN_SEEDS[1]] + MIN_GAIN:
+                    continue
+                deck, current = trial, {_TRAIN_SEEDS[0]: first, _TRAIN_SEEDS[1]: second}
+                weak.remove(at)
+                improved += 1
+                break
+        if not improved:
+            break
+
+    counts: dict[str, int] = {}
+    for c in deck:
+        counts[c["name"]] = counts.get(c["name"], 0) + 1
+    before = {c["name"]: c for c in cards}
+    return [{**(before.get(name) or _card_dict(rows[normalize_name(name)])), "quantity": n} for name, n in counts.items()]
+
+
+def _bracket_problems(commander: dict, entries: list[CardEntry], combos: list[dict], bracket: str) -> tuple[str | None, set[str]]:
+    """(the app's bracket estimate or None when Commander Spellbook can't be asked, the cards to leave out if it is higher
+    than the one asked for)."""
+    estimate = estimate_deck_bracket(entries)
+    if estimate is None:
+        return None, set()
+    flags = {normalize_name(e.name): estimate["cards"].get(normalize_name(e.name)) or {} for e in entries}
+    changers = [n for n in flags if n in _STATE["game_changers"]]
+    denial = [n for n, f in flags.items() if f.get("massLandDenial")]
+    turns = [n for n, f in flags.items() if f.get("extraTurn")]
+    pairs = [c["uses"] for c in combos if len(c.get("uses") or []) <= 2]
+    found = estimate_wotc_bracket(len(changers), bool(pairs), bool(denial), len(turns))
+    if found is None or _RANK[found[0]] <= _RANK[bracket]:
+        return found[0] if found else None, set()
+    bad = set(denial)
+    bad |= set(turns if bracket == "1-2" else turns[EXTRA_TURN_LOW_QUANTITY_MAX:])
+    cap = WOTC_BRACKET_GAME_CHANGER_MAX[2 if bracket == "1-2" else 3]
+    bad |= set(changers[cap:])
+    if bracket == "1-2":
+        cmd = normalize_name(commander["name"])
+        for uses in pairs:
+            names = [normalize_name(n) for n in uses]
+            bad.add(next((n for n in reversed(names) if n != cmd), names[0]))
+    return found[0], bad
+
+
+def _tune(job: tuple) -> dict | None:
+    """One finalist, start to finish: get the plain build inside the bracket, swap cards, check the bracket again (leaving
+    out whatever pushed it over and swapping again), measure."""
+    candidate, bracket = job
+    key = candidate["key"]
+    try:
+        banned: set[str] = set()
+        commander, cards = candidate["commander"], candidate["cards"]
+        for _ in range(4):
+            entries = _entries(commander, cards)
+            combos = _combos_in(entries)
+            estimate, bad = _bracket_problems(commander, entries, combos or [], bracket)
+            if not bad:
+                break
+            banned |= bad
+            built = None if normalize_name(commander["name"]) in banned else _build(key, bracket, banned, combos=True)
+            if not built:
+                return None
+            commander, cards = built
+        else:
+            return None     # still over the bracket: not a deck to show for it
+        start, start_entries, start_combos, start_estimate = cards, entries, combos, estimate
+
+        for _ in range(2):
+            cards = _tune_cards(commander, start, bracket, banned, start_combos or [], time.time() + TUNE_SECONDS)
+            entries = _entries(commander, cards)
+            combos = _combos_in(entries)
+            estimate, bad = _bracket_problems(commander, entries, combos or [], bracket)
+            if not bad:
+                break
+            banned |= bad
+        else:
+            cards, entries, combos, estimate = start, start_entries, start_combos, start_estimate
+
+        base = clock.simulate_turn_clock(start_entries, games=FINAL_GAMES, combos_included=start_combos or [])
+        final = clock.simulate_turn_clock(entries, games=FINAL_GAMES, combos_included=combos or [])
+        if _score(base) > _score(final):      # the swapping didn't survive new shuffles: keep the plain build
+            cards, entries, combos, estimate, final = start, start_entries, start_combos, start_estimate, base
+        tough = clock.simulate_resilience(entries, games=1200, combos_included=combos or [])
+        plain = {c["name"] for c in start}
+        tuned = {c["name"] for c in cards}
+        return {
+            "key": key, "commander": commander, "cards": sorted(cards, key=lambda c: c["name"]), "score": _score(final),
+            "clock": _summary(final), "base": _summary(base),
+            "added": sorted(tuned - plain), "removed": sorted(plain - tuned),
+            "interaction": {"baseline": tough["baseline"], "both": tough["both"]} if tough else None,
+            "bracket": estimate, "combos": [c.get("uses") for c in (combos or [])][:6], "combos_checked": combos is not None,
+            "game_changers": sorted(c["name"] for c in [commander, *cards] if normalize_name(c["name"]) in _STATE["game_changers"]),
+        }
+    except Exception as e:  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
+        print(f"tune {key}: {e!r}", file=sys.stderr)
+        return None
+
+
+def _summary(result: dict) -> dict:
+    return {
+        "table_by_8": result["table_by_turn"][8], "table_by_10": result["table_by_turn"][10], "table_by_12": result["table_by_turn"][12],
+        "table_median": result["table_median_turn"], "first_median": result["median_turn"],
+        "combo_kill_rate": result["combo_kill_rate"], "games": result["games"],
+    }
+
+
+# --------------------------------------------------------------------------
+# The run
+# --------------------------------------------------------------------------
+
+def _save(path: str, data: dict) -> None:
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    os.replace(tmp, path)
+
+
+def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) -> dict:
+    started = time.time()
+    _load(data_dir)
+    keys = list(_STATE["commanders"])
+    if bracket == "1-2":
+        keys = [k for k in keys if k not in _STATE["game_changers"]]
+    keys = sorted(keys)[:commanders_limit]
+    out = {"bracket": bracket, "started": datetime.now(timezone.utc).isoformat(), "commanders": len(keys), "finished": False, "results": []}
+
+    # card powers and loyalties not in the app's cache yet are fetched once here, not by every process at once
+    wanted = [r["name"] for r in _STATE["view"] if any(t in r["type_line"] for t in ("Creature", "Planeswalker"))]
+    emit(0, 1, "Reading your cards")
+    clock.ensure_card_stats(wanted)
+
+    context = get_context("spawn")
+    spellbook = (context.Lock(), context.Value("d", 0.0, lock=False))
+    with context.Pool(workers(), initializer=_load, initargs=(data_dir, spellbook)) as pool:
+        scores: dict[str, float] = {}
+        emit(0, len(keys), "Trying every commander you own")
+        for i, (key, score) in enumerate(pool.imap_unordered(_screen, [(k, bracket) for k in keys]), 1):
+            if score is not None:
+                scores[key] = score
+            emit(i, len(keys), "Trying every commander you own")
+        best = sorted(scores, key=lambda k: (-scores[k], k))[:SECOND_LOOK]
+        out["buildable"] = len(scores)
+
+        second = []
+        emit(0, len(best), "Second look, with your combos")
+        for i, found in enumerate(pool.imap_unordered(_second, [(k, bracket) for k in best]), 1):
+            if found:
+                second.append(found)
+            emit(i, len(best), "Second look, with your combos")
+        second.sort(key=lambda c: (-c["score"], c["key"]))
+        out["unchecked"] = sum(c["unchecked"] for c in second)  # decks ranked here without their combos
+
+        finalists = second[:TUNE_COUNT]
+        stage = "Swapping cards to make the best ones faster (a few minutes each)"
+        emit(0, len(finalists), stage)
+        for i, result in enumerate(pool.imap_unordered(_tune, [(c, bracket) for c in finalists]), 1):
+            if result:
+                out["results"].append(result)
+                out["results"].sort(key=lambda r: -r["score"])
+                _save(results_path(data_dir, bracket), out)
+            emit(i, len(finalists), stage)
+
+    out.update(finished=True, seconds=round(time.time() - started), when=datetime.now(timezone.utc).isoformat())
+    _save(results_path(data_dir, bracket), out)
+    return out
+
+
+def main() -> int:
+    bracket, data_dir = sys.argv[1], sys.argv[2]
+    if bracket not in BRACKETS:
+        print(json.dumps({"error": "Unknown bracket."}), flush=True)
+        return 1
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))     # Stop: let the pool close its processes
+    channel = sys.stdout
+    sys.stdout = sys.stderr     # nothing else may write on the progress channel
+
+    def emit(done, total, stage):
+        print(json.dumps({"p": [done, total, stage]}), file=channel, flush=True)
+
+    try:
+        run(bracket, data_dir, emit)
+    except Exception as e:  # noqa: BLE001 -- whatever went wrong is the page's error message
+        import traceback
+        traceback.print_exc()
+        print(json.dumps({"error": str(e) or e.__class__.__name__}), file=channel, flush=True)
+        return 1
+    print(json.dumps({"ok": True}), file=channel, flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

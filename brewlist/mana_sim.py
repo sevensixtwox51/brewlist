@@ -22,7 +22,6 @@ import re
 from .brewlist_core import CardEntry, categorize, gameplay_data_in_index, is_land, normalize_name
 from .deck_builder import _BASIC_FOR_COLOR, _color_pips, _land_produces, _net_cards_drawn
 
-_ADD_RE = re.compile(r"\{T\}[^.\n]*: Add ([^.\n]*)", re.I)
 _SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 # what a card says about the tokens it makes isn't the card's own mana ability
 _TOKEN_TEXT_RE = re.compile(r'\([^)]*\)|"[^"]*sacrifice this token[^"]*"', re.I)
@@ -42,16 +41,86 @@ TURNS = 8
 SEED = 20260519
 
 
+# mana that comes with strings the simulations can't check: a condition, a spending restriction, or only once
+_CONDITIONAL_MANA_RE = re.compile(
+    r"spend this mana only(?! to cast a noncreature spell)|activate only if|among legendary|for each charge counter", re.I)
+_NO_UNTAP_RE = re.compile(r"doesn't untap during your untap step", re.I)
+_TAP_ADD_RE = re.compile(r"^(?:[A-Za-z' \-]{3,24} \u2014 )?((?:[^:\n.\"]*)\{T\}[^:\n\"]*): Add ([^.\n]*)", re.I)
+_ONE_SHOT_COST_RE = re.compile(r"sacrifice|remove|discard|exile|untapped", re.I)
+
+
+def repeatable_mana(text: str) -> tuple[int, set[str]] | None:
+    """(mana gained per turn, colors) from a nonland permanent's own tap ability, or None when it has none that works turn
+    after turn without strings: a Signet's {1} is taken off what it adds, a filter that gains nothing isn't ramp."""
+    if _NO_UNTAP_RE.search(text):
+        return None
+    best, colors = 0, set()
+    for line in _TOKEN_TEXT_RE.sub("", text).split("\n"):
+        match = _TAP_ADD_RE.match(line.strip())
+        if not match or _ONE_SHOT_COST_RE.search(match.group(1)) or _CONDITIONAL_MANA_RE.search(line):
+            continue
+        what = match.group(2)
+        low = what.lower()
+        symbols = _SYMBOL_RE.findall(what)
+        amount = sum(1 for s in symbols if s in "WUBRGC" or "/" in s)
+        any_color = "any color" in low or "any one color" in low or "mana of any" in low or "any combination" in low
+        if " or " in low:
+            amount = min(amount, 1)
+        said = 2 if low.startswith("two mana") else 3 if low.startswith("three mana") else 0
+        if said:
+            amount = said
+        elif any_color or not amount:
+            amount = max(amount, 1 if "mana" in low else 0)
+        paid = sum(int(s) if s.isdigit() else 1 for s in _SYMBOL_RE.findall(match.group(1)) if s.upper() not in ("T", "Q"))
+        if amount - paid <= 0:
+            continue
+        best = max(best, amount - paid)
+        colors |= set(_BASIC_FOR_COLOR) if any_color else {s for s in symbols if s in _BASIC_FOR_COLOR}
+    return (best, colors) if best else None
+
+
+_PAID_WITH_SACRIFICE_RE = re.compile(r"as an additional cost to cast this spell, sacrifice", re.I)
+_CONDITIONAL_DRAW_RE = re.compile(
+    r"[^.:\n]*\bdraws? [^.\n]*?\bcards? if [^.\n]*\.|[^.:\n]*\bif it's [^.\n]*\bdraws? [^.\n]*\."
+    r"|[^.:\n]*\bdraws? x cards?\b[^.\n]*\bwhere x is the number of [^.\n]*\.")
+_DISCARD_FIRST_RE = re.compile(r"discard (a card|two cards)\. if you do, draw (two|three) cards")  # one card better than it says
+_REFILL_RE = re.compile(r"[^.\n]*\bdiscard [^.\n]*, then draw that many[^.\n]*\.")
+_LOOT_RE = re.compile(r"[^.:\n]*\bdraws? (a card|two cards)\b[^.\n]*, then discards? \1\b[^.\n]*\."
+                      r"|[^.:\n]*\bdiscard (a card|two cards)\. if you do, draw \2\.")
+
+
+def _free_draw_text(text: str) -> str:
+    """The rules text with the draws the simulations would otherwise get for nothing taken out: abilities that cost more
+    than tapping, ones that hand the card to an opponent, draws that need a condition, and discard-then-redraw."""
+    low = re.sub(r"\([^)]*\)", "", text.lower())  # a reminder's "at the beginning of your upkeep" is no engine
+    if "pay 4 life or put the card on top" in low:  # Sylvan Library's extras cost life
+        return ""
+    kept = []
+    for line in low.split("\n"):
+        cost = re.match(r'([^:."]*):', line)
+        if cost and cost.group(1).split(" \u2014 ")[-1].strip() != "{t}":
+            continue
+        if ("gains control of" in line or "you may sacrifice" in line  # a draw that costs a creature
+                or re.search(r"at the beginning of .*\bif (?!you do)", line)):
+            continue
+        line = _CONDITIONAL_DRAW_RE.sub("", _LOOT_RE.sub("", _REFILL_RE.sub("", line)))
+        line = _DISCARD_FIRST_RE.sub(lambda m: "draw a card" if m.group(2) == "two" else "draw two cards", line)
+        kept.append(line.replace("exile the top two cards of your library. choose one of them", "exile the top card of your library"))
+    return "\n".join(kept)
+
+
 def _draw_info(entry: CardEntry, text: str) -> dict | None:
     """The card-draw a card gives, as {"net": cards, "engine": repeats every turn}, or None. Net counts
     cards drawn minus cards discarded (Faithless Looting is 0). Only draw the player controls counts as an
     engine: "at the beginning of your ..." and {T} abilities, not opponents' actions we can't see in a goldfish."""
     if is_land(entry.type_line):
         return None
+    sacrificed = 1 if _PAID_WITH_SACRIFICE_RE.search(text) else 0  # Village Rites is a card up, not two
+    text = _free_draw_text(text)
     result = _net_cards_drawn({"oracle_text": text, "type_line": entry.type_line})
-    if not result or result[0] < 1:
+    if not result or result[0] - sacrificed < 1:
         return None
-    net, repeatable = result
+    net, repeatable = result[0] - sacrificed, result[1]
     low = text.lower()
     engine = repeatable and ("at the beginning of your" in low or "{t}:" in low)
     if repeatable and not engine:
@@ -73,20 +142,16 @@ def _classify(entry: CardEntry, info: dict) -> dict:
         amount = 1
         return {**base, "kind": "land", "makes": makes, "amount": amount, "tapped": tapped}
     if mv <= 3:
-        match = _ADD_RE.search(_TOKEN_TEXT_RE.sub("", text))
-        if match and category in ("Artifacts", "Creatures", "Enchantments"):
-            symbols = _SYMBOL_RE.findall(match.group(1))
-            amount = sum(1 for s in symbols if s in "WUBRGC" or "/" in s)
-            if "any color" in match.group(1).lower() or "one mana of any" in match.group(1).lower():
-                amount, makes = max(amount, 1), set(_BASIC_FOR_COLOR)
-            else:
-                makes = {s for s in symbols if s in _BASIC_FOR_COLOR}
-            if amount:
-                tapped = bool(_ENTERS_TAPPED_RE.search(text)) and not _CONDITIONAL_TAPPED_RE.search(text)
-                kind = "dork" if "Creature" in entry.type_line else "rock"
-                return {**base, "kind": kind, "makes": makes, "amount": amount, "tapped": tapped}
+        found = repeatable_mana(text) if category in ("Artifacts", "Creatures", "Enchantments") else None
+        if found:
+            tapped = bool(_ENTERS_TAPPED_RE.search(text)) and not _CONDITIONAL_TAPPED_RE.search(text)
+            kind = "dork" if "Creature" in entry.type_line else "rock"
+            return {**base, "kind": kind, "makes": found[1], "amount": found[0], "tapped": tapped}
     if mv <= 4 and _LAND_RAMP_RE.search(text) and "Land" not in entry.type_line:
-        return {**base, "kind": "landramp", "amount": 1, "extra_land_to_hand": bool(_LANDS_IN_HAND_RE.search(text))}
+        fetch = next((ln for ln in text.split("\n") if _LAND_RAMP_RE.search(ln)), "")
+        cost = re.match(r'([^:."]*):', fetch)
+        extra = sum(int(s) if s.isdigit() else 1 for s in _SYMBOL_RE.findall(cost.group(1)) if s not in ("T", "Q")) if cost else 0
+        return {**base, "kind": "landramp", "mv": mv + extra, "amount": 1, "extra_land_to_hand": bool(_LANDS_IN_HAND_RE.search(text))}
     return base
 
 
@@ -99,7 +164,7 @@ def own_mana(text: str) -> dict | None:
     """What a "{T}: Add ..." or "{0}: Add ..." line makes: {"colors", "amount" (a number, or "power"), "tap",
     "noncreature_only"}; None when there is no such line or the amount depends on something else."""
     match = _OWN_MANA_RE.search(text or "")
-    if not match:
+    if not match or _CONDITIONAL_MANA_RE.search(text) or _NO_UNTAP_RE.search(text):
         return None
     what = match.group(2).lower()
     symbols = [s.upper() for s in _SYMBOL_RE.findall(what)]
@@ -110,6 +175,8 @@ def own_mana(text: str) -> dict | None:
         amount = "power"
     elif re.search(r"\bx\b|equal to|for each", what):
         return None
+    elif what.startswith(("two mana", "three mana")):
+        amount = 2 if what.startswith("two") else 3
     elif " or " in what:
         amount = 1
     else:

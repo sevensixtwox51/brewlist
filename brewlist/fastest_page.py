@@ -1,0 +1,241 @@
+"""The Fastest table kill page (/fastest): pick a bracket, run the search (fastest.py), read the ranked decks, open one in the
+builder.
+
+Pure presentation. app.py supplies the shared page shell (style, header, footer, scripts) and the routes the page calls.
+"""
+from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
+
+FASTEST_STYLE = LANDSCAPE_CSS + """
+.fk-back { margin: 8px 0 16px; }
+.fk-panel { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:12px; padding:16px 18px 18px; margin-bottom:18px; }
+.fk-panel h2 { font-family:var(--serif); font-weight:600; font-size:1.3rem; color:var(--accent); margin:0 0 6px; }
+.fk-sub { color:var(--text-dim); font-size:0.85rem; margin:0 0 12px; max-width:80ch; }
+.fk-brackets { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 6px; }
+.fk-brackets button { cursor:pointer; text-align:left; padding:9px 14px; border-radius:10px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-size:0.95rem; }
+.fk-brackets button small { display:block; color:var(--text-dim); font-size:0.74rem; margin-top:2px; }
+.fk-brackets button:hover { border-color:var(--accent); }
+.fk-brackets button.on { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, var(--bg)); }
+@media (max-width:600px) { .fk-brackets button { flex:1 1 100%; } }
+.fk-run { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px; }
+.fk-progress { margin-top:12px; }
+.fk-progress .progress-track { height:8px; border-radius:99px; background:var(--bg); border:1px solid var(--card-border); overflow:hidden; }
+.fk-progress .progress-fill { height:100%; }
+.fk-progress p { margin:6px 0 0; font-size:0.82rem; color:var(--text-dim); }
+.fk-note { font-size:0.85rem; color:var(--gold); margin:0 0 12px; }
+.fk-deck { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:12px; padding:16px; margin-bottom:14px; display:flex; gap:18px; flex-wrap:wrap; }
+.fk-deck:first-of-type { border-color:var(--accent); }
+.fk-art { position:relative; width:170px; flex:0 0 170px; align-self:flex-start; }
+.fk-art img { width:100%; aspect-ratio:5/7; display:block; border-radius:6.5%; background:var(--bg); box-shadow:0 4px 14px rgba(0,0,0,0.55); }
+.fk-body { flex:1 1 360px; min-width:0; }
+.fk-body h3 { font-family:var(--serif); font-size:1.35rem; margin:0 0 4px; }
+.fk-body h3 .fk-rank { color:var(--accent); margin-right:8px; }
+.fk-tags { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px; }
+.fk-tag { font-size:0.72rem; font-weight:700; padding:2px 9px; border-radius:999px; border:1px solid var(--card-border); color:var(--text-dim); }
+.fk-stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(135px, 1fr)); gap:8px; margin:0 0 10px; }
+.fk-stat { border:1px solid var(--card-border); border-radius:9px; padding:8px 10px; background:var(--bg); }
+.fk-stat b { display:block; font-family:var(--serif); font-size:1.45rem; line-height:1.1; color:var(--accent); font-variant-numeric:tabular-nums; }
+.fk-stat span { display:block; font-size:0.72rem; color:var(--text-dim); line-height:1.3; margin-top:2px; }
+.fk-line { font-size:0.84rem; margin:0 0 6px; line-height:1.55; }
+.fk-line .lbl { color:var(--text-dim); margin-right:4px; }
+.fk-chip { display:inline-block; padding:0 8px; margin:0 4px 4px 0; border-radius:999px; border:1px solid var(--card-border); background:var(--bg); cursor:default; }
+.fk-chip:hover { border-color:var(--accent); color:var(--accent); }
+.fk-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.fk-cards { flex:1 1 100%; display:grid; grid-template-columns:repeat(auto-fill, minmax(118px, 1fr)); gap:10px; }
+.fk-card { position:relative; min-width:0; }
+.fk-card img { width:100%; aspect-ratio:5/7; display:block; border-radius:6.5%; background:var(--bg); }
+.fk-card .qty { position:absolute; left:6px; bottom:6px; background:rgba(0,0,0,0.8); font-size:0.72rem; font-weight:700; padding:1px 7px; border-radius:999px; }
+.fk-flip { position:absolute; top:7%; right:7%; z-index:2; width:28px; height:28px; border-radius:999px; border:1px solid var(--card-border); background:rgba(0,0,0,0.78); color:var(--text); cursor:pointer; padding:0; font-size:0.95rem; line-height:1; }
+.fk-flip:hover { color:var(--accent); border-color:var(--accent); }
+#fk-zoom { position:fixed; z-index:500; display:none; pointer-events:none; width:300px; border-radius:14px; box-shadow:0 10px 34px rgba(0,0,0,0.75); background:#000; }
+#fk-zoom.show { display:block; }
+#fk-zoom img { display:block; width:100%; border-radius:14px; }
+#fk-zoom:has(img.land) { width:430px; }
+@media (max-width: 560px) { .fk-art { margin:0 auto; } }
+"""
+
+FASTEST_BODY = """
+  <div class="fk-back"><a href="/decks" class="btn ghost small">&larr; Decks</a></div>
+  <div class="fk-panel">
+    <h2>Fastest table kill</h2>
+    <p class="fk-sub">Which deck you can build from your own cards finishes all three opponents soonest. It tries every commander you own, takes a second look at the best ones with your combos, then swaps cards in the top six for as long as they keep getting faster. Takes several minutes; you can leave the page and come back.</p>
+    <p class="fk-sub">Pick a bracket:</p>
+    <div class="fk-brackets" id="fk-brackets">
+      <button type="button" data-b="1-2">Bracket 1-2<small>No Game Changers, no two-card combos, no extra turns</small></button>
+      <button type="button" data-b="3">Bracket 3<small>Up to 3 Game Changers, no mass land denial</small></button>
+      <button type="button" data-b="4+">Bracket 4+<small>No limits</small></button>
+    </div>
+    <div class="fk-run">
+      <button type="button" class="btn" id="fk-go">Find my fastest deck</button>
+      <button type="button" class="btn ghost small" id="fk-stop" hidden>Stop</button>
+    </div>
+    <div class="fk-progress" id="fk-progress" hidden>
+      <div class="progress-track"><div class="progress-fill" id="fk-fill"></div></div>
+      <p id="fk-stage"></p>
+    </div>
+  </div>
+  <div id="fk-results"></div>
+  <p class="fk-sub">What &ldquo;strongest&rdquo; means here: fastest in the Turn Clock, where opponents start at 40 life and block or remove nothing. Card draw, removal and protection that don&rsquo;t bring a kill sooner may be swapped out, so check the &ldquo;against interaction&rdquo; figure. It is a search among the decks it tried, not proof that nothing faster exists, and the simulator does not follow every card&rsquo;s text (Analyze in the builder lists what it skips for the commander). Card names are sent to Commander Spellbook to find combos and check the bracket.</p>
+  <div id="fk-zoom"><img alt=""></div>
+"""
+
+FASTEST_SCRIPT = LANDSCAPE_JS + r"""
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const imgUrl = (id, face) => id ? 'https://cards.scryfall.io/normal/' + (face || 'front') + '/' + id[0] + '/' + id[1] + '/' + id + '.jpg' : '';
+const FLIPS = ['transform', 'modal_dfc'];
+const $ = (id) => document.getElementById(id);
+let bracket = localStorage.getItem('brewlist-fastest-bracket') || '3';
+let data = null, timer = null, shownKey = '';
+const open = new Set();    // decks whose card list is expanded
+
+function pic(card, cls, extra) {
+  const flip = card.scryfall_id && FLIPS.includes(card.layout) ? '<button type="button" class="fk-flip" title="Show the other face">&#8635;</button>' : '';
+  return '<div class="' + cls + '" data-id="' + esc(card.scryfall_id || '') + '" data-face="front"><img loading="lazy" alt="' + esc(card.name) + '" src="' + imgUrl(card.scryfall_id) + '">' + flip + (extra || '') + '</div>';
+}
+function chips(names, cards) {
+  return names.map((n) => '<span class="fk-chip" data-id="' + esc((cards[n] || {}).scryfall_id || '') + '" data-face="front">' + esc(n) + '</span>').join('');
+}
+const turn = (t) => t == null ? 'after 12' : 'turn ' + t;
+function stat(value, label) { return '<div class="fk-stat"><b>' + esc(value) + '</b><span>' + esc(label) + '</span></div>'; }
+
+function deckHtml(r, i) {
+  const c = r.clock, b = r.base, lookup = r.lookup;
+  const tags = ['<span class="fk-tag">' + (r.bracket ? 'Estimated bracket ' + esc(r.bracket) : 'Bracket not checked (Commander Spellbook unreachable)') + '</span>'];
+  if (r.game_changers.length) tags.push('<span class="fk-tag" title="' + esc(r.game_changers.join(', ')) + '">' + r.game_changers.length + ' Game Changer' + (r.game_changers.length > 1 ? 's' : '') + '</span>');
+  if (!r.combos_checked) tags.push('<span class="fk-tag">Combos not checked</span>');
+  else if (r.combos.length) tags.push('<span class="fk-tag" title="' + esc(r.combos.map((u) => u.join(' + ')).join('\n')) + '">' + r.combos.length + ' combo' + (r.combos.length > 1 ? 's' : '') + ' in the deck</span>');
+  const tough = r.interaction ? '<p class="fk-line"><span class="lbl">Against interaction:</span>one opponent is dead by turn 10 in ' + r.interaction.both.by_10 + '% of games with a board wipe and removal, ' + r.interaction.baseline.by_10 + '% without.</p>' : '';
+  const swaps = r.added.length
+    ? '<p class="fk-line"><span class="lbl">Swapped in:</span>' + chips(r.added, lookup) + '</p><p class="fk-line"><span class="lbl">Swapped out:</span>' + chips(r.removed, lookup) + '</p>'
+      + '<p class="fk-line"><span class="lbl">Before swapping:</span>table dead by turn 10 in ' + b.table_by_10 + '% of games (now ' + c.table_by_10 + '%).</p>'
+    : '<p class="fk-line"><span class="lbl">No swap made it faster:</span>this is the deck Suggest builds.</p>';
+  const isOpen = open.has(r.key);
+  const list = isOpen ? '<div class="fk-cards">' + r.cards.map((card) => pic(card, 'fk-card', card.quantity > 1 ? '<span class="qty">&times;' + card.quantity + '</span>' : '')).join('') + '</div>' : '';
+  return '<div class="fk-deck" data-key="' + esc(r.key) + '">' + pic(r.commander, 'fk-art')
+    + '<div class="fk-body"><h3><span class="fk-rank">#' + (i + 1) + '</span>' + esc(r.commander.name) + '</h3><div class="fk-tags">' + tags.join('') + '</div>'
+    + '<div class="fk-stats">' + stat(c.table_by_8 + '%', 'whole table dead by turn 8') + stat(c.table_by_10 + '%', 'whole table dead by turn 10')
+    + stat(turn(c.table_median), 'typical game: table dead') + stat(turn(c.first_median), 'typical game: first opponent dead') + '</div>'
+    + tough + swaps
+    + '<div class="fk-actions"><button type="button" class="btn small" data-act="save">Save as a deck and open it</button>'
+    + '<button type="button" class="btn ghost small" data-act="cards">' + (isOpen ? 'Hide the cards' : 'Show all 99 cards') + '</button></div></div>' + list + '</div>';
+}
+
+function renderResults() {
+  const box = $('fk-results'), res = data && data.result;
+  if (!res) { box.innerHTML = ''; return; }
+  const running = data.job.running && data.job.bracket === bracket;
+  let notes = '';
+  if (data.stale && !running) notes += '<p class="fk-note">Your collection or the card database has changed since this was worked out. Search again for an up-to-date answer.</p>';
+  if (res.unchecked) notes += '<p class="fk-note">Commander Spellbook could not be asked about the combos in ' + res.unchecked + ' of the decks, so a combo deck may be ranked too low. Search again later for a complete answer.</p>';
+  if (!res.finished && !running) notes += '<p class="fk-note">This search was stopped before it finished.</p>';
+  const when = res.finished && res.when ? '<p class="fk-sub">Bracket ' + esc(res.bracket) + ', worked out ' + new Date(res.when).toLocaleString() + ': ' + res.buildable + ' of your ' + res.commanders + ' commanders could be built to 100 cards.</p>' : '';
+  box.innerHTML = notes + when + (res.results.length ? res.results.map(deckHtml).join('') : '<div class="fk-panel"><p class="fk-sub">' + (running ? 'The first decks appear here as they finish.' : 'No deck made it through. Your collection may not fill 100 cards for any commander in this bracket.') + '</p></div>');
+}
+
+function render() {
+  document.querySelectorAll('#fk-brackets button').forEach((b) => b.classList.toggle('on', b.dataset.b === bracket));
+  if (!data) return;
+  const job = data.job, mine = job.running && job.bracket === bracket, other = job.running && !mine;
+  $('fk-go').disabled = job.running || !data.has_collection;
+  $('fk-go').textContent = !data.has_collection ? 'Upload your collection first' : mine ? 'Searching…' : other ? 'Searching bracket ' + job.bracket + '…' : data.result ? 'Search again' : 'Find my fastest deck';
+  $('fk-stop').hidden = !job.running;
+  $('fk-progress').hidden = !job.running && !job.error;
+  $('fk-fill').style.width = job.total ? (100 * job.done / job.total).toFixed(1) + '%' : '0%';
+  $('fk-stage').textContent = job.running ? job.stage + (job.total > 1 ? ' (' + job.done + ' of ' + job.total + ')' : '') : job.error ? 'The search failed: ' + job.error : '';
+  const key = JSON.stringify([bracket, data.stale, job.running, data.result && data.result.results.map((r) => r.key + r.score), data.result && data.result.when]);
+  if (key !== shownKey) { shownKey = key; renderResults(); }
+}
+
+async function refresh() {
+  clearTimeout(timer);
+  const asked = bracket;
+  try {
+    const d = await (await fetch('/fastest/data?bracket=' + encodeURIComponent(asked))).json();
+    if (asked !== bracket) return;
+    data = d; render();
+    if (d.job.running) timer = setTimeout(refresh, 1500);
+  } catch (e) { timer = setTimeout(refresh, 4000); }
+}
+
+async function post(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || 'The server could not do that.');
+  return d;
+}
+
+$('fk-brackets').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  bracket = b.dataset.b; localStorage.setItem('brewlist-fastest-bracket', bracket); data = null; shownKey = ''; open.clear();
+  $('fk-results').innerHTML = ''; render(); refresh();
+});
+$('fk-go').addEventListener('click', async () => {
+  $('fk-go').disabled = true;
+  try { await post('/fastest/start', { bracket }); } catch (e) { alert(e.message); }
+  shownKey = ''; refresh();
+});
+$('fk-stop').addEventListener('click', async () => { try { await post('/fastest/stop'); } catch (e) { alert(e.message); } shownKey = ''; refresh(); });
+
+$('fk-results').addEventListener('click', async (e) => {
+  const flip = e.target.closest('.fk-flip');
+  if (flip) {
+    const box = flip.parentElement, face = box.dataset.face === 'back' ? 'front' : 'back';
+    box.dataset.face = face; box.querySelector('img').src = imgUrl(box.dataset.id, face); hideZoom();
+    return;
+  }
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const key = btn.closest('.fk-deck').dataset.key;
+  if (btn.dataset.act === 'cards') { open.has(key) ? open.delete(key) : open.add(key); renderResults(); return; }
+  btn.disabled = true;
+  try { location.href = '/builder?id=' + encodeURIComponent((await post('/fastest/save', { bracket, key })).deck_id); }
+  catch (err) { alert(err.message); btn.disabled = false; }
+});
+
+// ---------- hover: enlarge any card ----------
+const zoomEl = $('fk-zoom'), zoomImg = zoomEl.querySelector('img');
+bwUpright(zoomImg);
+let zoomSrc = null;
+function hideZoom() { zoomSrc = null; zoomEl.classList.remove('show'); }
+document.addEventListener('mousemove', (e) => {
+  const t = e.target.closest && !e.target.closest('.fk-flip') ? e.target.closest('[data-id]') : null;
+  if (!t || !t.dataset.id) { if (zoomSrc) hideZoom(); return; }
+  const src = imgUrl(t.dataset.id, t.dataset.face);
+  if (src !== zoomSrc) { zoomSrc = src; zoomImg.src = src; zoomEl.classList.add('show'); }
+  const pad = 22, w = zoomEl.offsetWidth || 300, h = zoomEl.offsetHeight || 420;
+  let x = e.clientX + pad, y = e.clientY - h / 2;
+  if (x + w > window.innerWidth - 8) x = e.clientX - w - pad;
+  y = Math.max(8, Math.min(y, window.innerHeight - h - 8));
+  zoomEl.style.left = Math.max(8, x) + 'px'; zoomEl.style.top = y + 'px';
+});
+document.addEventListener('scroll', hideZoom, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideZoom(); });
+render();
+refresh();
+"""
+
+
+def render_fastest_page(page_style: str, header_html: str, footer_html: str, shared_scripts: str) -> str:
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/static/logo.svg">
+<title>Brewlist -- Fastest table kill</title>
+<style>{page_style}</style>
+<style>{FASTEST_STYLE}</style>
+</head>
+<body>
+<main class="wide">
+  {header_html}
+  {FASTEST_BODY}
+  {footer_html}
+</main>
+<script>
+{FASTEST_SCRIPT}
+{shared_scripts}
+</script>
+</body>
+</html>
+"""
