@@ -251,6 +251,7 @@ class Table:
             (set(p["makes"]) for p in self.battlefield if p["ready_turn"] <= turn for _ in range(p["amount"])),
             key=len,
         )
+        self.battlefield = [p for p in self.battlefield if not (p.get("once") and p["ready_turn"] <= turn)]
         return sources[self.produced - self.pool:]
 
     def lands_seen(self) -> int:
