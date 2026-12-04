@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 from flask import Flask, Response, abort, jsonify, request, send_file
 
 from brewlist.brewlist_core import (
+    BRACKET_RULES_VERSION,
     PRICE_INDEX_PATH,
     commander_eligible,
     scryfall_image_versions,
@@ -205,7 +206,7 @@ _BRACKET_KEEP_SECONDS = 30 * 86400
 
 
 def _bracket_record(value, sig: str, keep: float = _BRACKET_KEEP_SECONDS) -> dict:
-    return {"value": list(value) if value else None, "sig": sig, "until": time.time() + keep}
+    return {"value": list(value) if value else None, "sig": sig, "rules": BRACKET_RULES_VERSION, "until": time.time() + keep}
 
 
 def _deck_signature(project: dict) -> str:
@@ -222,7 +223,7 @@ def _known_bracket(project: dict) -> tuple[list | None, bool]:
     if project.get("type") == "brew" and not (project.get("commander") and project.get("cards")):
         return None, False
     record = project.get("bracket") or {}
-    if record.get("sig") != _deck_signature(project):
+    if record.get("sig") != _deck_signature(project) or record.get("rules") != BRACKET_RULES_VERSION:
         return None, True       # never estimated, or the cards changed since: don't show an outdated number
     return record.get("value"), time.time() >= (record.get("until") or 0)
 
@@ -6214,7 +6215,7 @@ function renderTurnClock(clock) {{
     const tip = 'In ' + pct + '% of ' + clock.games + ' simulated games the deck has dealt ' + clock.life + ' damage to one do-nothing opponent by turn ' + t + '.';
     return `<div class="shape-row" title="${{escapeHtml(tip)}}"><span class="shape-label">By turn ${{t}}</span>`
       + `<div class="shape-bar-track"><div class="shape-bar near" style="width:${{pct}}%"></div></div>`
-      + `<span class="shape-count" style="white-space:nowrap;min-width:150px;" title="${{escapeHtml('Chance the deck has killed all ' + clock.opponents + ' opponents (' + clock.life * clock.opponents + ' damage spread across them) by turn ' + t + '.')}}">${{pct}}% &middot; table ${{clock.table_by_turn[t]}}%</span></div>`;
+      + `<span class="shape-count" style="white-space:nowrap;min-width:150px;" title="${{escapeHtml('Chance the deck has killed all ' + clock.opponents + ' opponents by turn ' + t + '.')}}">${{pct}}% &middot; table ${{clock.table_by_turn[t]}}%</span></div>`;
   }}).join('');
   const never = clock.kill_rate < 60;
   const missed = clock.not_counted || [];
@@ -6228,13 +6229,13 @@ function renderTurnClock(clock) {{
       '', 'The turn by which half of the simulated games have dealt ' + clock.life + ' damage to one do-nothing opponent.'),
     statTile(clock.table_median_turn ? 'Turn ' + clock.table_median_turn : clock.table_kill_rate + '%', 'Whole table dead',
       clock.table_median_turn ? 'all ' + clock.opponents + ' opponents, in half of games' : 'of games by turn ' + clock.max_turn + ' (all ' + clock.opponents + ' opponents)', '',
-      'Chance the deck kills all ' + clock.opponents + ' opponents (' + clock.life * clock.opponents + ' damage spread across them).'),
+      'Chance the deck kills all ' + clock.opponents + ' opponents: each needs ' + clock.life + ' damage, 21 from your commander, or 10 poison.'),
     statTile(clock.kill_rate + '%', 'Games that kill', 'one opponent by turn ' + clock.max_turn, '', 'Share of simulated games that kill an opponent within ' + clock.max_turn + ' turns.'),
     clock.combos ? statTile(clock.combo_kill_rate + '%', 'End by combo', clock.combos + ' assembled game-ending combo' + (clock.combos === 1 ? '' : 's'), '', 'Share of games that end with an assembled combo.') : '',
   ]);
   document.getElementById('turn-clock-heading').style.display = '';
   document.getElementById('turn-clock').innerHTML =
-    `<p class="hint" style="margin:0 0 10px;">${{clock.games.toLocaleString()}} simulated games against opponents at ${{clock.life}} life who block nothing and remove nothing. Commander damage (21) counts as a kill.</p>`
+    `<p class="hint" style="margin:0 0 10px;">${{clock.games.toLocaleString()}} simulated games. Opponents start at ${{clock.life}} life and block or remove nothing. 21 commander damage, 10 poison or a winning combo also kills.</p>`
     + tiles
     + bars
     + missedBox

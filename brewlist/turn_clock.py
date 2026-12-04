@@ -8,7 +8,8 @@ It reads rules text with a set of patterns, not a full rules engine, so it is a 
 builds, not a prediction of a real table. What it understands:
   - creatures: printed power (Scryfall), summoning sickness, haste, double strike, and the tokens a
     creature or spell makes when it enters or at a beginning-of-turn trigger
-  - equipment (equip costs, +N/+N, haste, double strike, living weapon) and auras (+N/+N, haste)
+  - equipment (equip costs, +N/+N, base power, haste, double strike, extra combats, living weapon; moved when its wearer
+    can't attack, and kept on the commander in a deck with 6 or more Equipment and Auras) and auras (+N/+N, haste)
   - static team boosts ("creatures you control get +1/+1", "each other Vampire you control gets +1/+1")
     and one-turn team pumps cast on the attack
   - direct damage and life loss to each opponent (ETB, spells, beginning-of-turn triggers), including
@@ -21,7 +22,7 @@ builds, not a prediction of a real table. What it understands:
     infinite damage or life loss, an outright win, infinite combat -- once every piece is castable
   - card draw: spells cast with the mana the damage plays leave, engines drawing every turn, ETB draws on creatures
   - the whole table: three opponents at 40, attackers hit one at a time, each-opponent effects hit all three
-  - commander damage: 21 from the commander alone ends one opponent
+  - commander damage: 21 from the commander alone ends one opponent, counted for each of the three separately
   - tutors: cast for their mana, fetching the one missing piece of the nearest combo, else the best damage card
 Resilience (simulate_resilience) reruns the clock with a board wipe on turn 6 (survived if a protection spell is in hand,
 reversed by reanimation), with spot removal taking the best creature 40% of turns, both together, and with the commander removed each
@@ -103,6 +104,7 @@ MAX_TURN = 12
 LIFE = 40
 OPPONENTS = 3
 COMMANDER_DAMAGE = 21
+VOLTRON_PIECES = 6   # Equipment and Auras in a deck before it is played as one that suits up its commander
 WIPE_TURN = 6
 SPOT_CHANCE = 0.4
 
@@ -122,6 +124,7 @@ _COMBAT_KEYWORDS = ("flying", "reach", "first strike", "double strike", "trample
 _TEAM_KEYWORDS_RE = re.compile(r"^(?:other )?creatures you control (?:get [+0-9/x]+ and )?have ([^.\"]+?)(?:\.|$)")
 _ABILITY_WORD_RE = re.compile(r"^[a-z' ]{3,24} — ")
 _EQUIP_RE = re.compile(r"^equip(?: [a-z ]+?)? ((?:\{[^}]+\})+)")
+_EQUIP_BASE_RE = re.compile(r"equipped creature has base power and toughness (\d+)/(\d+)")
 _EQUIP_BONUS_RE = re.compile(r"(?:equipped|enchanted) creature gets \+(\d+)/\+(\d+)")
 _SCALING_RES = (
     re.compile(r"(?:each opponent|target opponent|target player) loses x life[^.]*?where x is ([^.]*)"),
@@ -525,8 +528,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                      "toughness": 0, "keywords": frozenset(), "team_kw": frozenset(),
                      "storm": False, "extort": 0, "toxic": 0, "mobilize": 0, "annihilator": 0}
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
-    equip_bonus = equip_haste = equip_cost = 0
-    equip_double = False
+    equip_bonus = equip_haste = 0
+    equip_cost = equip_legend = equip_base = None    # None: not printed ("equip {0}" is a real, free cost)
+    equip_double = equip_combat = equip_less_power = False
     living_weapon = False
     if is_creature:
         raw = (stats.get(normalize_name(name)) or {}).get("p")
@@ -852,9 +856,17 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
         if is_equipment or is_aura:
             equip = _EQUIP_RE.match(ln)
             if equip:
-                equip_cost = sum(int(sym) if sym.isdigit() else 1 for sym in re.findall(r"\{([^}]+)\}", equip.group(1)))
-            elif ln.startswith("equip"):
-                equip_cost = equip_cost or 3
+                price = sum(int(sym) if sym.isdigit() else 1 for sym in re.findall(r"\{([^}]+)\}", equip.group(1)))
+                if ln.startswith("equip legendary"):
+                    equip_legend = price
+                elif ln.startswith("equip {") or equip_cost is None:  # the plain cost beats "equip Hero {3}" and the like
+                    equip_cost = price
+                equip_less_power = equip_less_power or "less to activate, where x is the power of the creature" in ln
+            base = _EQUIP_BASE_RE.search(ln)
+            if base:
+                equip_base = (int(base.group(1)), int(base.group(2)))
+            if ln.startswith("whenever equipped creature attacks") and "there is an additional combat phase" in ln:
+                equip_combat = "all" if "untap each attacking creature" in ln else "equipped"
             bonus = _EQUIP_BONUS_RE.search(ln)
             if bonus:
                 equip_bonus += int(bonus.group(1))
@@ -958,9 +970,11 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
     if any(_has_effect(a) for a in loyalty_abilities):  # at least one ability the clock understands
         raw = (stats.get(normalize_name(name)) or {}).get("l")
         profile["loyalty"] = {"start": int(raw) if raw is not None and str(raw).isdigit() else 4, "abilities": loyalty_abilities}
-    if is_equipment and (equip_bonus or equip_haste or equip_double or living_weapon):
+    if is_equipment and (equip_bonus or equip_haste or equip_double or living_weapon or equip_base or equip_combat):
+        plain = equip_cost if equip_cost is not None else equip_legend if equip_legend is not None else 3
         profile["equipment"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double,
-                                "equip": equip_cost or 3, "living_weapon": living_weapon, "kw": _granted_keywords(lines)}
+                                "equip": plain, "legend": equip_legend, "less_power": equip_less_power, "base": equip_base,
+                                "combat": equip_combat or None, "living_weapon": living_weapon, "kw": _granted_keywords(lines)}
     if is_aura and (equip_bonus or equip_haste or equip_double):
         profile["aura"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double, "kw": _granted_keywords(lines)}
     return profile if _useful(profile) else None
@@ -1167,6 +1181,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     damage = 0          # dealt to one opponent
     table_damage = 0    # dealt across all three (an each-opponent effect hits every one of them)
     cmd_damage = 0      # combat damage the commander has dealt to one opponent
+    # Each opponent for the whole-table figure: what is left of their life, of the 21 commander damage and of the 10 poison.
+    # The commander (and its poison) goes at the first one standing, other single-target damage at the last, so they
+    # don't waste each other's work.
+    pod = [{"life": LIFE, "cmd": COMMANDER_DAMAGE, "poison": POISON_KILL} for _ in range(1 if link else OPPONENTS)]
+    voltron = sum(1 for c in deck if c.get("profile") and (c["profile"]["equipment"] or c["profile"]["aura"])) >= VOLTRON_PIECES
     kill_turn = None
     table_turn = None
     combo_turn = None
@@ -1214,6 +1233,23 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         nonlocal poison, table_poison
         poison += amount
         table_poison += amount * (opponents if each else 1)
+        if each:
+            for foe in standing():
+                foe["poison"] -= amount
+        else:
+            spread("poison", amount, reversed(standing()))
+
+    def standing() -> list[dict]:
+        return [f for f in pod if f["life"] > 0 and f["cmd"] > 0 and f["poison"] > 0]
+
+    def spread(what: str, amount: int, order) -> None:
+        """Damage or counters aimed at one player at a time: what one doesn't need goes to the next."""
+        for foe in list(order):
+            if amount <= 0:
+                break
+            used = min(amount, foe[what])
+            foe[what] -= used
+            amount -= used
 
     def proliferate() -> None:
         if poison:
@@ -1450,16 +1486,51 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if c.get("grows"):  # bigger with what is in the graveyard (Coram; "+1/+1 for each creature card")
             dead = [x["profile"]["power"] for x in yard if x.get("creature") and x.get("profile")]
             bonus += max(dead, default=0) if c["grows"] == "greatest" else len(dead)
-        return max(0, c["power"] + bonus) * (2 if c["ds"] else 1)
+        base = c["base"][0] if c.get("base") else c["power"]
+        return max(0, base + bonus) * (2 if c["ds"] else 1)
 
     def attach(item: dict, creature: dict, turn: int) -> None:
         if item.get("on") is creature:
             return
+        detach(item)
         creature["bonus"] += item["bonus"]
         item["on"] = creature
-        creature["ds"] = creature["ds"] or item["double"]
+        item["gave_ds"] = False
+        if item["double"] and not creature["ds"]:
+            creature["ds"] = item["gave_ds"] = True
+        if item.get("base"):
+            creature["base"] = item["base"]
         if item["haste"]:
             creature["ready"] = min(creature["ready"], turn)
+
+    def detach(item: dict) -> None:
+        """Take an Equipment off the creature wearing it, and with it what it gave."""
+        holder = item.get("on")
+        if holder is None:
+            return
+        item["on"] = None
+        others = [x for x in equipment if x["on"] is holder]
+        holder["bonus"] -= item["bonus"]
+        if item.pop("gave_ds", False):
+            heir = next((x for x in others if x["double"]), None)
+            if heir:
+                heir["gave_ds"] = True
+            else:
+                holder["ds"] = False
+        if item.get("base"):
+            holder["base"] = next((x["base"] for x in others if x.get("base")), None)
+
+    def gear_carrier(turn: int):
+        """Who should wear the Equipment: in a deck built around it (6 or more), the commander when it can attack."""
+        if voltron:
+            boss = next((c for c in creatures if c.get("cmd") and c["ready"] <= turn), None)
+            if boss:
+                return boss
+        return best_carrier(turn)
+
+    def equip_price(item: dict, creature: dict) -> int:
+        price = item["legend"] if item.get("legend") is not None and creature.get("cmd") else item["equip"]
+        return max(0, price - power_of(creature)) if item.get("less_power") else price
 
     def best_carrier(turn: int):
         able = [c for c in creatures if c["ready"] <= turn]
@@ -1688,12 +1759,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         nonlocal damage, table_damage
         damage += amount
         table_damage += amount * opponents
+        for foe in standing():
+            foe["life"] -= amount
 
     def deal_one(amount: int) -> None:
         """Damage aimed at a single player."""
         nonlocal damage, table_damage
         damage += amount
         table_damage += amount
+        spread("life", amount, reversed(standing()))
 
     def opponents_draw(cards: int, extra: int) -> None:
         """Each opponent draws `cards`, `extra` of them beyond the one in their draw step (Nekusar and friends)."""
@@ -1804,7 +1878,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         each, one = sum(d["each"] for d in sources_of_damage), sum(d["one"] for d in sources_of_damage)
         if each + one > 0:
             spare.sort(key=power_of)
-            if table_damage + (each * OPPONENTS + one) * len(spare) >= LIFE * OPPONENTS:
+            if (each * len(standing()) + one) * len(spare) >= sum(f["life"] for f in standing()):
                 return spare, True
             if damage < LIFE <= damage + (each + one) * len(spare):
                 return spare[:-(-(LIFE - damage) // (each + one))], True
@@ -2125,7 +2199,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return casts, left
 
     def toughness_of(c: dict) -> int:
-        return c["tough"] + power_of(c) // (2 if c["ds"] else 1) - c["power"]
+        base = c.get("base") or (c["power"], c["tough"])
+        return base[1] + power_of(c) // (2 if c["ds"] else 1) - base[0]
 
     def keywords_of(c: dict) -> set:
         out = set(c["kw"])
@@ -2431,13 +2506,20 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if paid is not None:
                     sources = paid
                     transform(perm)
-        # equip: move each unattached piece of equipment onto the best creature we can pay for
+        # equip: put loose Equipment on the carrier, and move a piece over when whoever has it can't attack (or, in a
+        # voltron deck, isn't the commander). A living weapon stays with its germ.
         for item in equipment:
-            if item["on"] is None and creatures:
-                paid = _pay(sources, {}, item["equip"])
-                if paid is not None:
-                    sources = paid
-                    attach(item, best_carrier(turn), turn)
+            carrier = gear_carrier(turn) if creatures else None
+            holder = item["on"]
+            if carrier is None or holder is carrier:
+                continue
+            if holder is not None and (item.get("living_weapon") or carrier["ready"] > turn
+                                       or not (holder["ready"] > turn or (voltron and carrier.get("cmd")))):
+                continue
+            paid = _pay(sources, {}, equip_price(item, carrier))
+            if paid is not None:
+                sources = paid
+                attach(item, carrier, turn)
         # planeswalkers: one loyalty ability each. Save up for a big ultimate when there is one; otherwise the most
         # valuable ability the loyalty can pay for without spending the planeswalker on something small
         for perm in [p for p in permanents if p["profile"]["loyalty"]]:
@@ -2624,16 +2706,33 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         break
                     sources = paid
                     extra += 1
+            solo = {}  # id(creature) -> combats only it gets (Genji Glove untaps just its wearer)
+            for item in equipment:
+                wearer = item["on"]
+                if item.get("combat") and any(wearer is c for c in attackers):
+                    if item["combat"] == "all":
+                        extra += 1
+                    elif not link:
+                        solo[id(wearer)] = solo.get(id(wearer), 0) + 1
             attack_damage *= 1 + min(extra, 4)
+            attack_damage += sum(swing(c) * solo.get(id(c), 0) for c in attackers if "infect" not in keywords_of(c))
+        else:
+            solo = {}
+
+        def times(c: dict) -> int:
+            return 1 + min(extra, 4) + solo.get(id(c), 0)
+
         extra_turns = 0
         if not link:  # poison from what got through (the referee counts it in a duel)
             for c in attackers:
                 words = keywords_of(c)
+                if c.get("cmd"):
+                    continue  # counted with its commander damage below, against the same opponent
                 if "infect" in words:
-                    add_poison(min(swing(c), POISON_KILL) * (1 + min(extra, 4)), False)
+                    add_poison(min(swing(c), POISON_KILL) * times(c), False)
                 elif "toxic" in words:
                     perm = next((p for p in permanents if p["creature"] is c), None)
-                    add_poison((perm["profile"]["toxic"] if perm else 1) * (1 + min(extra, 4)), False)
+                    add_poison((perm["profile"]["toxic"] if perm else 1) * times(c), False)
         connected = bool(attackers) and (not link or through > 0)
         if connected:  # combat damage dealt: without a duel nothing blocks
             if any("Army" in c["subtypes"] for c in attackers):
@@ -2645,7 +2744,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                                 if p["creature"] is None or any(p["creature"] is c for c in attackers)))
         for c in [] if link else attackers:
             if c.get("lifelink") or global_lifelink:
-                gain_life((power_of(c) + pump * (2 if c["ds"] else 1) + pumped.get(id(c), 0)) * (1 + min(extra, 4)))
+                gain_life((power_of(c) + pump * (2 if c["ds"] else 1) + pumped.get(id(c), 0)) * times(c))
         for c in [c for c in attackers if c["decayed"]]:  # sacrificed at end of combat
             remove_creature(c, turn)
         for perm in list(permanents):  # "at the beginning of your end step, you may sacrifice a Zombie. If you do, draw"
@@ -2682,6 +2781,26 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         each_turn_drain = sum(hit(*d) for d in each_turn_drains)
         damage += attack_damage + each_turn_drain
         table_damage += attack_damage + each_turn_drain * opponents  # attackers hit one opponent at a time
+        for foe in standing():
+            foe["life"] -= each_turn_drain
+        by_commander = 0  # life the commander's hits took
+        for c in [] if link else [c for c in attackers if c.get("cmd")]:
+            words, hit_for = keywords_of(c), swing(c)
+            perm = next((p for p in permanents if p["creature"] is c), None)
+            toxic = (perm["profile"]["toxic"] if perm else 1) if "toxic" in words else 0
+            for _ in range(times(c)):  # one combat, one opponent: nothing carries over to the next
+                venom = min(hit_for, POISON_KILL) if "infect" in words else toxic
+                poison += venom
+                table_poison += venom
+                if standing():
+                    foe = standing()[0]
+                    foe["cmd"] -= hit_for
+                    foe["poison"] -= venom
+                    if "infect" not in words:
+                        foe["life"] -= hit_for
+                if "infect" not in words:
+                    by_commander += hit_for
+        spread("life", max(0, attack_damage - by_commander), reversed(standing()))
         sources = use_outlets(turn, sources)
         if any(p["profile"]["draw_on_loss"] for p in permanents):
             table.draw(min(table_damage - theirs_at_start, 20))
@@ -2709,7 +2828,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return_returning(turn)
         table.settle(turn, mana_at_start - len(sources), len(extra_mana))
         if attackers:
-            cmd_damage += (through_cmd if link else sum(swing(c) for c in attackers if c.get("cmd"))) * (1 + min(extra, 4))
+            cmd_damage += through_cmd * (1 + min(extra, 4)) if link else sum(swing(c) * times(c) for c in attackers if c.get("cmd"))
         if link:
             last_sources[:] = sources
             if link.beaten():  # their one opponent is dead
@@ -2717,7 +2836,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         else:
             if kill_turn is None and (damage >= LIFE or cmd_damage >= COMMANDER_DAMAGE or poison >= POISON_KILL):
                 kill_turn = turn
-            if table_turn is None and table_damage / LIFE + table_poison / POISON_KILL >= OPPONENTS:
+            if table_turn is None and not standing():
                 table_turn = turn
         if table_turn:
             break

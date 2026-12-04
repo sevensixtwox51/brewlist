@@ -128,9 +128,11 @@ tile). A saved brew can be run through the same report a compared deck gets.
 ### Analyze, save and export
 
 - **Analyze Deck** shows a **Rule 0 summary** (colors, bracket, Game Changers,
-  mass land denial, extra turns), combos, the mana curve and a sample hand,
+  mass land denial, extra turns; a one-time ultimate like Liliana, Dreadhorde
+  General's isn't counted as land denial), combos, the mana curve and a sample hand,
   colored sources against Karsten's numbers, a **mana simulation**, a **Turn
-  Clock** (how fast the deck kills an opponent who does nothing), a
+  Clock** (how fast the deck kills an opponent who does nothing, and all three
+  of them; 21 commander damage counts against each separately), a
   **Resilience** check, and **Synergy Packages**. **Print Battle Card** makes a
   one-page summary for the table. The Turn Clock reads card text by patterns,
   so a **Not counted** box quotes any of your commander's abilities it played

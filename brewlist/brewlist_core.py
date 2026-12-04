@@ -39,7 +39,7 @@ __all__ = [
     "EXTRA_STORE_LABELS", "PICKABLE_STORE_LABELS",
     "commander_legality_in_index", "deck_is_commander_format",
     "find_deck_combos", "estimate_deck_bracket", "BRACKET_TAG_LABELS", "scryfall_prices_in_index",
-    "estimate_wotc_bracket", "WOTC_BRACKET_LABELS", "deck_wotc_bracket",
+    "estimate_wotc_bracket", "WOTC_BRACKET_LABELS", "deck_wotc_bracket", "BRACKET_RULES_VERSION",
     "budget_alt_data_in_index", "BUDGET_ALT_MIN_PRICE",
     "PRICE_INDEX_PATH", "PRICE_INDEX_MAX_AGE_DAYS",
     "categorize", "shopping_group", "shopping_group_rank",
@@ -2273,6 +2273,13 @@ def find_deck_combos(entries: list[CardEntry], max_almost: int = 8) -> dict | No
     return {"included": included, "almost_included": almost, "almost_total": almost_total}
 
 
+# Cards Commander Spellbook flags as mass land denial that Brewlist doesn't count (normalized names). WotC's wording is
+# cards that "regularly" destroy or deny four or more lands per player (Introducing Commander Brackets Beta); Liliana,
+# Dreadhorde General only does it with her -9 ultimate, once, after turns of building up.
+NOT_MASS_LAND_DENIAL = {"liliana, dreadhorde general"}
+BRACKET_RULES_VERSION = 2   # bump when the estimate's rules change, so remembered brackets are worked out again
+
+
 def estimate_deck_bracket(entries: list[CardEntry]) -> dict | None:
     """Queries Commander Spellbook for its own power/style tag for this deck
     (see BRACKET_TAG_LABELS) plus per-card mass-land-denial/extra-turn flags
@@ -2287,7 +2294,7 @@ def estimate_deck_bracket(entries: list[CardEntry]) -> dict | None:
         name = (c.get("card") or {}).get("name")
         if name:
             cards[normalize_name(name)] = {
-                "massLandDenial": bool(c.get("massLandDenial")),
+                "massLandDenial": bool(c.get("massLandDenial")) and normalize_name(name) not in NOT_MASS_LAND_DENIAL,
                 "extraTurn": bool(c.get("extraTurn")),
             }
     return {"tag": data["bracketTag"], "cards": cards, "combo_count": len(data.get("combos") or [])}
