@@ -173,11 +173,11 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
     const colorTile = '<div class="stat-tile span2" title="Chance each color is available by turn 4"><div class="stat-colors">' + Object.entries(sim.color_by_turn_4).map(([c, p]) => SOURCE_COLOR_HEX[c] ? '<span class="stat-color"><img class="mana-icon" src="/static/mana/' + c + '.svg" alt="' + c + '"><b class="' + good(p, 94, 85) + '">' + p + '%</b></span>' : '').join('') + '</div><div class="stat-label">Color available by turn 4</div></div>';
     return '<div class="hint">' + sim.games.toLocaleString() + ' simulated games of just the mana game (' + sim.lands + ' lands, ' + sim.ramp + ' mana rocks, dorks and land-fetching spells, plus card draw): the chance of having at least as much mana as the turn number.</div>'
       + tiles([
-        sim.commander ? tile(sim.commander.on_curve + '%', 'Commander on curve', 'mana value ' + sim.commander.mv + ' &middot; within two turns of that: ' + sim.commander.within_two + '%', good(sim.commander.on_curve, 80, 65), sim.commander.name + ' can be cast on curve in ' + sim.commander.on_curve + '% of games.') : '',
+        sim.commander ? tile(sim.commander.on_curve + '%', 'Commander on curve', 'mana value ' + sim.commander.mv + (sim.commander.life ? ' (paying ' + sim.commander.life + ' life)' : '') + ' &middot; within two turns of that: ' + sim.commander.within_two + '%', good(sim.commander.on_curve, 80, 65), sim.commander.name + ' can be cast on curve in ' + sim.commander.on_curve + '% of games.') : '',
         tile(sim.avg_opening_lands, 'Opening lands', 'average &middot; ' + sim.mulligan_rate + '% mulligan', '', ''),
         tile(sim.stuck_on_two_turn_4 + '%', 'Stuck on turn 4', 'with two mana or less', sim.stuck_on_two_turn_4 <= 3 ? 'good' : (sim.stuck_on_two_turn_4 <= 8 ? 'ok' : 'bad'), ''),
         colorTile,
-      ]) + curve + '<div class="hint">Mana only: no spells are cast but ramp.</div>';
+      ]) + curve + '<div class="hint">Mana only: no spells are cast but ramp.' + (sim.commander_mana ? ' ' + escapeHtml(sim.commander_mana) : '') + '</div>';
   }
   function landCurveHtml(curve) {
     const wanted = new Set([curve.current - 4, curve.current - 2, curve.current, curve.current + 2, curve.current + 4]);

@@ -29,6 +29,12 @@ _CONDITIONAL_TAPPED_RE = re.compile(r"unless|if you control|if you don't|you may
 _LAND_RAMP_RE = re.compile(r"search your library for [^.]*\bland\b[^.]*(?:put|onto)[^.]*onto the battlefield", re.I)
 _LANDS_IN_HAND_RE = re.compile(r"(?:put|puts) (?:the other|one of them|it|that card|them)[^.]*into your hand|and the other into your hand", re.I)
 
+# a commander's own mana: "{T}: Add {U} or {R}. Spend this mana only to cast a noncreature spell." / Vivi's "{0}: Add X
+# mana ..., where X is ~'s power"
+_OWN_MANA_RE = re.compile(r"^(\{t\}|\{0\}): add ([^.\n]*)(\. spend this mana only to cast a noncreature spell)?", re.I | re.M)
+_PHYREXIAN_RE = re.compile(r"\{[WUBRG]/P\}")
+LIFE_PIPS_PER_SPELL = 2  # black pips K'rrik is assumed to pay with life on each spell
+
 GAMES_DEFAULT = 2000
 TURNS = 8
 SEED = 20260519
@@ -80,6 +86,40 @@ def _classify(entry: CardEntry, info: dict) -> dict:
     if mv <= 4 and _LAND_RAMP_RE.search(text) and "Land" not in entry.type_line:
         return {**base, "kind": "landramp", "amount": 1, "extra_land_to_hand": bool(_LANDS_IN_HAND_RE.search(text))}
     return base
+
+
+def own_mana(text: str) -> dict | None:
+    """What a "{T}: Add ..." or "{0}: Add ..." line makes: {"colors", "amount" (a number, or "power"), "tap",
+    "noncreature_only"}; None when there is no such line or the amount depends on something else."""
+    match = _OWN_MANA_RE.search(text or "")
+    if not match:
+        return None
+    what = match.group(2).lower()
+    symbols = [s.upper() for s in _SYMBOL_RE.findall(what)]
+    colors = {s for s in symbols if s in _BASIC_FOR_COLOR}
+    if "any color" in what or "any one color" in what or "any combination of colors" in what:
+        colors = set(_BASIC_FOR_COLOR)
+    if re.search(r"equal to [^.]*\bpower\b|where x is [^.]*(?:~'s|its|this creature's) power", what) and "greatest" not in what:
+        amount = "power"
+    elif re.search(r"\bx\b|equal to|for each", what):
+        return None
+    elif " or " in what:
+        amount = 1
+    else:
+        amount = sum(1 for s in symbols if s in _BASIC_FOR_COLOR or s == "C") or (2 if what.startswith("two mana") else 3 if what.startswith("three mana") else 1)
+    return {"colors": colors, "amount": amount, "tap": match.group(1).lower() == "{t}", "noncreature_only": bool(match.group(3))}
+
+
+def castable_cost(cost: str, mv: int) -> tuple[str, int, int]:
+    """(cost without Phyrexian symbols, mana left to pay, life paid): a commander like K'rrik is cast by paying life."""
+    paid = len(_PHYREXIAN_RE.findall(cost or ""))
+    return _PHYREXIAN_RE.sub("", cost or ""), mv - paid, 2 * paid
+
+
+def _commander_info(e: CardEntry, info: dict) -> dict:
+    cost, mv, life = castable_cost(e.mana_cost or info.get("mana_cost") or "", int(e.cmc or info.get("cmc") or 0))
+    text = (info.get("oracle_text") or "").replace(e.name.split(",")[0], "~")
+    return {"mv": mv, "mana_cost": cost, "name": e.name, "life": life, "own_mana": own_mana(text)}
 
 
 def _can_pay_pips(pips: dict[str, int], sources: list[set[str]]) -> bool:
@@ -227,10 +267,13 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], rng: 
     colors_by_turn: list[set[str]] = []
     commander_cast_turn = None
     cmd_pips = {col: int(round(n)) for col, n in _color_pips(commander["mana_cost"]).items()} if commander else {}
+    own = commander.get("own_mana") if commander else None
     for turn in range(1, TURNS + 1):
         produced = table.begin_turn(turn)
-        mana_by_turn.append(produced)
-        colors_by_turn.append(table.colors_ready(turn))
+        # the commander's own mana, from the turn after it arrives (an amount set by its power can't be known here)
+        extra = own["amount"] if own and own["amount"] != "power" and commander_cast_turn is not None else 0
+        mana_by_turn.append(produced + extra)
+        colors_by_turn.append(table.colors_ready(turn) | (own["colors"] if extra else set()))
         if commander and commander_cast_turn is None and produced >= commander["mv"]:
             sources = [p["makes"] for p in table.battlefield if p["ready_turn"] <= turn for _ in range(p["amount"])]
             if _can_pay_pips(cmd_pips, sources):
@@ -251,7 +294,7 @@ def simulate_mana(entries: list[CardEntry], games: int = GAMES_DEFAULT) -> dict 
         info = gameplay.get(normalize_name(e.name)) or {}
         if e.section == "commander":
             if commander is None:
-                commander = {"mv": int(e.cmc or info.get("cmc") or 0), "mana_cost": e.mana_cost or info.get("mana_cost") or "", "name": e.name}
+                commander = _commander_info(e, info)
             deck_colors |= set(_color_pips(e.mana_cost or info.get("mana_cost")))
             continue
         card = _classify(e, info)
@@ -287,7 +330,15 @@ def simulate_mana(entries: list[CardEntry], games: int = GAMES_DEFAULT) -> dict 
             "name": commander["name"], "mv": mv,
             "on_curve": pct(sum(1 for r in runs if r["commander_turn"] is not None and r["commander_turn"] <= mv)),
             "within_two": pct(sum(1 for r in runs if r["commander_turn"] is not None and r["commander_turn"] <= mv + 2)),
+            "life": commander["life"],
         }
+        own = commander["own_mana"]
+        if own:
+            name = commander["name"].split(" // ")[0]
+            out["commander_mana"] = (
+                f"{name}'s mana grows with its power, which only the Turn Clock follows, so it isn't counted here." if own["amount"] == "power"
+                else f"Includes {own['amount']} mana from {name} once it is out"
+                     + (" (noncreature spells only)." if own["noncreature_only"] else "."))
     return out
 
 
@@ -300,7 +351,7 @@ def _deck_and_commander(entries: list[CardEntry]):
         info = gameplay.get(normalize_name(e.name)) or {}
         if e.section == "commander":
             if commander is None:
-                commander = {"mv": int(e.cmc or info.get("cmc") or 0), "mana_cost": e.mana_cost or info.get("mana_cost") or "", "name": e.name}
+                commander = _commander_info(e, info)
             deck_colors |= set(_color_pips(e.mana_cost or info.get("mana_cost")))
             continue
         card = _classify(e, info)

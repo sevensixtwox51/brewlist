@@ -50,6 +50,9 @@ time it is cast, twice.
   - +1/+1 counters, kept apart from anthems: on enter, attack, cast (including "a black spell"), each-turn and
     creature-enters triggers, amass, proliferate (planeswalker loyalty too), counter and token doublers, and "whenever you
     put counters on" payoffs
+  - mana and costs: a commander's own mana (Vivi's by its power, the Emperor's for noncreature spells only), cost reducers
+    ("Goblin spells you cast cost {1} less", eminence from the command zone), K'rrik paying life for black mana, Phyrexian
+    commander costs, and cast triggers on one kind of spell (Edgar's Vampires)
   - cheating cards into play from the top of the library (Jace, Polymorph effects) in place of a small creature or token,
     and The Borg Queen's assimilate (counted as a typical 3-power creature)
   - repeatable abilities that cost only mana and {T}: token makers, pingers, firebreathing, card draw -- spending the mana the
@@ -71,7 +74,8 @@ from types import SimpleNamespace
 from .brewlist_core import PROJECT_DIR, CardEntry, categorize, gameplay_data_in_index, normalize_name
 from .deck_builder import _card_tag_index, _color_pips, real_tutor_labels
 from .brewlist_core import budget_alt_data_in_index
-from .mana_sim import SEED, Table, _classify, _opening_hand  # noqa: F401 -- _opening_hand re-exported for tests
+from .mana_sim import (LIFE_PIPS_PER_SPELL, SEED, Table, _classify, _opening_hand, castable_cost,  # noqa: F401 -- _opening_hand re-exported for tests
+                       own_mana)
 
 CARD_STATS_PATH = os.path.join(PROJECT_DIR, "data", "card_stats.json")
 
@@ -163,6 +167,13 @@ _TOKEN_BOOST_RE = re.compile(r"^if (?:an effect would create |you would create )
 _ON_COUNTERS_RE = re.compile(r"^whenever (?:you put )?one or more (?:\+1/\+1 )?counters (?:on|are put on) (?:a|an) ([a-z, ]+?) you control[^,]*, (.*)")
 _ENTERS_PUT_RE = re.compile(r"^whenever (?:a|another) (?:other )?creature (?:you control )?enters(?: the battlefield)?(?: under your control)?, "
                             r"(put [^.]*\+1/\+1 counters?[^.]*)")
+# cost reducers ("Goblin spells you cast cost {1} less", the Ur-Sphinx from the command zone), paying life for mana
+# (K'rrik), and cast triggers on one kind of spell (Edgar's Vampires)
+_DISCOUNT_RE = re.compile(r"^(?:as long as ~ is (?:in the command zone|on the battlefield)[^,]*, )?(other )?([a-z, ]*?) ?spells(?: you cast)? "
+                          r"cost \{(\d+)\} less(?: to cast)?\.?$")
+_LIFE_PIPS_RE = re.compile(r"^for each \{([wubrg])\} in a cost, you may pay 2 life")
+_KIND_CAST_RE = re.compile(r"^whenever you cast (?:a|an|another) ([a-z]+) spell, (if ~ is in the command zone or on the battlefield, )?(.*)")
+LIFE_PIPS_BUDGET = 20  # life you are assumed willing to pay for mana over a game, besides casting K'rrik
 ASSIMILATED_POWER = 3  # an opponent's creature we know nothing about (it also gets a +1/+1 counter)
 _EACH_TURN_RE = re.compile(r"^at the beginning of (?:(?:your|each) (?:upkeep|end step|combat|precombat main phase|postcombat main phase)|combat on your turn)", re.I)
 
@@ -388,7 +399,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                      "scaling": None, "extra_combat": None, "ping": 0, "etb_ping": 0, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
-                     "creature_enters": []}
+                     "creature_enters": [], "discount": None, "life_pips": None, "mana": None}
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
     equip_bonus = equip_haste = equip_cost = 0
     equip_double = False
@@ -430,6 +441,21 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                 loyalty_abilities.append({"cost": cost, **_boosted(effects, red)})
             continue
         raw_line, ln = ln, _ABILITY_WORD_RE.sub("", ln)
+        discount = _DISCOUNT_RE.match(ln)
+        if discount and is_permanent:
+            words = [w for w in re.findall(r"[a-z]+", discount.group(2)) if w not in ("and", "or")]
+            profile["discount"] = {"less": int(discount.group(3)), "other": bool(discount.group(1)), "eminence": "command zone" in ln,
+                                   "colors": [_COLOR_WORDS[w] for w in words if w in _COLOR_WORDS], "noncreature": "noncreature" in words,
+                                   "types": [w.capitalize() for w in words if w not in _COLOR_WORDS and w != "noncreature"]}
+            continue
+        life = _LIFE_PIPS_RE.match(ln)
+        if life and is_permanent:
+            profile["life_pips"] = life.group(1).upper()
+            continue
+        mana_line = own_mana(ln) if is_permanent else None
+        if mana_line:
+            profile["mana"] = mana_line
+            continue
         enters = _ENTERS_COUNTERS_RE.match(ln)
         if enters and is_creature:
             profile["enters_counters"] += _num(enters.group(1))
@@ -527,6 +553,13 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
             continue
         cast = _CAST_TRIGGER_RE.match(ln)
         land = _LANDFALL_RE.match(ln)
+        kind = None if cast else _KIND_CAST_RE.match(ln)
+        if kind and is_permanent:
+            effect = kind.group(3).split(". ")[0]
+            effects = _effects_in(effect)
+            if _has_effect(effects) and not effect.startswith(("if ", "you may pay")):
+                profile["on_cast"].append({"spell": "kind:" + kind.group(1).capitalize(), "eminence": bool(kind.group(2)), **_boosted(effects, red)})
+            continue
         if (cast or land) and is_permanent:
             effect = (cast.group(2) if cast else land.group(1)).split(". ")[0]
             effects = _effects_in(effect)
@@ -648,7 +681,8 @@ def _useful(profile: dict) -> bool:
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "anthem", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "outlet", "draw_punish",
-            "extra_draws", "enters_counters", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters")
+            "extra_draws", "enters_counters", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
+            "discount", "life_pips", "mana")
     return bool((profile["creature"] and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -715,13 +749,21 @@ def _not_counted(entry: CardEntry, info: dict, stats: dict, profile: dict | None
 
 # -- paying costs ----------------------------------------------------------------------------------------------------
 
-def _pay(sources: list[set], pips: dict[str, int], mv: int) -> list[set] | None:
+class _NoncreatureMana(set):
+    """A source whose mana may only be spent on noncreature spells (The Emperor of Palamecia)."""
+
+
+def _pay(sources: list[set], pips: dict[str, int], mv: int, noncreature: bool = False) -> list[set] | None:
     """Mana sources left after paying a spell (colored pips from distinct sources that make the color, the rest
     generic from the least flexible sources), or None when it can't be paid."""
+    off_limits = [] if noncreature else [x for x in sources if isinstance(x, _NoncreatureMana)]
+    if off_limits:
+        sources = [x for x in sources if not isinstance(x, _NoncreatureMana)]
     if mv > len(sources):
         return None
     needed = [col for col, n in pips.items() for _ in range(n)]
-    order = sorted(range(len(sources)), key=lambda j: len(sources[j]))
+    # restricted mana goes first, then the sources that can do the least
+    order = sorted(range(len(sources)), key=lambda j: (not isinstance(sources[j], _NoncreatureMana), len(sources[j])))
     used: set[int] = set()
 
     def assign(i: int) -> bool:
@@ -739,7 +781,7 @@ def _pay(sources: list[set], pips: dict[str, int], mv: int) -> list[set] | None:
         return None
     rest = [sources[j] for j in order if j not in used]
     generic = mv - len(needed)
-    return rest[generic:] if generic > 0 else rest
+    return (rest[generic:] if generic > 0 else rest) + off_limits
 
 
 # -- one game --------------------------------------------------------------------------------------------------------
@@ -767,6 +809,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     commander_tax = 0
     emblem_bonus = 0
     pw_loyalty: dict[int, int] = {}
+    life_paid = 0  # spent instead of black mana (K'rrik)
     spent_abilities: set[tuple[int, int]] = set()  # once-a-game abilities already used
     counter_depth = 0
     turn_now = 0
@@ -1143,10 +1186,21 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def trigger_sources(key: str) -> list[tuple[dict, dict]]:
         return [(p, t) for p in permanents for t in p["profile"][key]]
 
-    def on_spell_cast(card: dict, turn: int) -> None:
-        """Cast triggers of what is already on the battlefield (call before the spell itself resolves)."""
+    def on_spell_cast(card: dict, turn: int, paid_here: bool = True) -> None:
+        """Cast triggers of what is already on the battlefield (call before the spell itself resolves). `paid_here`: the
+        clock paid for it, so any life paid for its mana comes off the budget."""
+        nonlocal life_paid
+        if paid_here:
+            life_paid += 2 * sum(life_pips(card.get("pips", {})).values())
         type_line = card.get("type_line") or ""
-        for source, t in trigger_sources("on_cast"):
+        waiting = command_zone()
+        eminence = [({"creature": None}, t) for t in waiting["on_cast"] if t.get("eminence")] if waiting else []
+        for source, t in trigger_sources("on_cast") + eminence:
+            if t["spell"].startswith("kind:"):
+                if t["spell"][5:] not in type_line:
+                    continue
+                apply_effects(t, turn, source["creature"])
+                continue
             color = _COLOR_WORDS.get(t["spell"].split()[1])
             if color and not card.get("devo", {}).get(color):
                 continue
@@ -1167,7 +1221,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def table_casts(turn: int) -> None:
         """Ramp and draw spells the mana table cast on its own also count for cast triggers."""
         for card in table.cast_log:
-            on_spell_cast(card, turn)
+            on_spell_cast(card, turn, paid_here=False)
             if not card.get("permanent", True):
                 yard.append(card)
         table.cast_log.clear()
@@ -1243,6 +1297,9 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         "a spell": 1.0,
         "a noncreature spell": sum(1 for c in nonland if not c.get("creature")) / len(nonland),
         "an instant or sorcery spell": sum(1 for c in nonland if re.search(r"Instant|Sorcery", c.get("type_line") or "")) / len(nonland),
+        **{"kind:" + word: sum(1 for c in nonland if word in (c.get("type_line") or "")) / len(nonland)
+           for c0 in [commander or {}, *nonland] for t0 in (c0.get("profile") or {}).get("on_cast", []) if t0["spell"].startswith("kind:")
+           for word in [t0["spell"][5:]]},
         **{f"a {word} spell": sum(1 for c in nonland if c.get("devo", {}).get(letter)) / len(nonland) for word, letter in _COLOR_WORDS.items()},
     }
 
@@ -1322,6 +1379,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         value += 12 * sum(d["amount"] for d in p["draw_punish"]) + (3 + 3 * len(draw_punishers)) * p["extra_draws"]
         value += 1.5 * p["enters_counters"] + sum(counter_worth(c) for c in p["each_turn_counters"] + p["creature_enters"])
         value += sum(effect_value(t) for t in p["on_counters"]) * 2 + (3 if p["token_boost"] else 0) + (3 if p["counter_boost"] else 0)
+        value += (6 if p["discount"] else 0) + (4 if p["mana"] else 0) + (4 if p["life_pips"] else 0)
         if p["loyalty"]:
             value += max(effect_value(a) for a in p["loyalty"]["abilities"]) * 3
         value += sum(effect_value(a) for a in p["activated"]) * 2
@@ -1331,6 +1389,62 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             value += 12 * doubled_share("death") + p["outlet"]["each"] + p["outlet"]["one"]  # nothing a tutor should chase on its own
         return value / max(1, card["mv"])
 
+    def command_zone() -> dict | None:
+        """The commander's profile while it is still in the command zone (eminence works from there)."""
+        return commander["profile"] if commander and commander_cast is None else None
+
+    def life_pips(pips: dict) -> dict:
+        """{color: symbols} of a cost that would be paid with life instead."""
+        out: dict = {}
+        left = (LIFE_PIPS_BUDGET - life_paid) // 2
+        for p in permanents:
+            color = p["profile"]["life_pips"]
+            n = min(pips.get(color, 0), LIFE_PIPS_PER_SPELL, left) if color and color not in out else 0
+            if n:
+                out[color] = n
+                left -= n
+        return out
+
+    def cost_of(card: dict, tax: int = 0) -> tuple[dict, int]:
+        """(colored pips, total mana) to cast a card now, after cost reducers and paying life for mana."""
+        pips, mv = dict(card["pips"]), card["mv"] + tax
+        discounts = [(p["profile"]["discount"], p["card"]) for p in permanents if p["profile"]["discount"]]
+        waiting = command_zone()
+        if waiting and waiting["discount"] and waiting["discount"]["eminence"]:
+            discounts.append((waiting["discount"], commander))
+        for d, source in discounts:
+            if ((d["other"] and card is source) or (d["noncreature"] and card.get("creature"))
+                    or (d["colors"] and not any(card.get("devo", {}).get(c) for c in d["colors"]))
+                    or (d["types"] and not any(w in (card.get("type_line") or "") for w in d["types"]))):
+                continue
+            mv = max(sum(pips.values()), mv - d["less"])
+        for color, n in life_pips(pips).items():
+            pips[color] -= n
+            mv -= n
+        return pips, max(0, mv)
+
+    def pay_for(card: dict, sources: list, tax: int = 0) -> list | None:
+        return _pay(sources, *cost_of(card, tax), noncreature=not card.get("creature"))
+
+    def commander_and_permanent_mana(turn: int) -> list:
+        """Mana from permanents the mana table doesn't know about, the commander above all."""
+        extra = []
+        for perm in permanents:
+            own = perm["profile"]["mana"]
+            body = perm["creature"]
+            if not own or (own["tap"] and body is not None and body["ready"] > turn):
+                continue
+            n = own["amount"]
+            if n == "power":
+                n = power_of(body) // (2 if body["ds"] else 1) if body is not None else 0
+            if own["tap"] and body is not None:
+                if power_of(body) > 2 * n:
+                    continue  # worth more attacking
+                body["tapped"] = turn
+            kind = _NoncreatureMana if own["noncreature_only"] else set
+            extra += [kind(own["colors"]) for _ in range(min(n, 20))]
+        return extra
+
     def combo_pieces(combo: dict, turn: int, sources: list):
         """(cards to cast, sources left) when every piece is on the battlefield or castable this turn, else None."""
         casts: list[dict] = []
@@ -1339,7 +1453,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if piece in on_battlefield or piece in table.played:
                 continue
             if commander and commander_cast is None and piece in commander["keys"]:
-                paid = _pay(left, commander["pips"], commander["mv"] + commander_tax)
+                paid = pay_for(commander, left, commander_tax)
                 if paid is None:
                     return None
                 left = paid
@@ -1348,7 +1462,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             card = next((c for c in table.hand if piece in _name_keys(c.get("name", ""))), None)
             if card is None:
                 return None
-            paid = _pay(left, card["pips"], card["mv"]) if card["kind"] != "land" else left
+            paid = pay_for(card, left) if card["kind"] != "land" else left
             if paid is None:
                 return None
             left = paid
@@ -1360,7 +1474,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         milled.clear()
         lands_before = sum(1 for p in table.battlefield if p["land"])
         table.begin_turn(turn)
-        sources = table.mana_sources(turn)
+        sources = table.mana_sources(turn) + commander_and_permanent_mana(turn)
         entered = sum(1 for p in table.battlefield if p["land"]) - lands_before
         if not entered and any(p["profile"]["recast"] or p["profile"]["yard_lands"] for p in permanents):
             land = next((c for c in yard if c.get("kind") == "land"), None)  # a land drop from the graveyard
@@ -1379,7 +1493,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if wipe_turn and turn == wipe_turn and not wiped:
             wiped = True
             guard = next((c for c in table.hand if c.get("protect")), None)
-            paid = _pay(sources, guard["pips"], guard["mv"]) if guard and creatures else None
+            paid = pay_for(guard, sources) if guard and creatures else None
             if paid is not None:  # a protection spell in hand: the board survives
                 sources = paid
                 table.hand.remove(guard)
@@ -1456,7 +1570,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 target = tutor_target(card)
                 if target is None:
                     continue
-                paid = _pay(sources, card["pips"], card["mv"])
+                paid = pay_for(card, sources)
                 if paid is None:
                     continue
                 sources = paid
@@ -1483,7 +1597,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             returning = dead if spell["reanimate"] == "mass" else [max(dead, key=lambda c: c["profile"]["power"] if c.get("profile") else 0)]
             if sum(c["profile"]["power"] for c in returning if c.get("profile")) < spell["mv"]:
                 continue  # not worth the turn's mana: wait for something bigger in the graveyard
-            paid = _pay(sources, spell["pips"], spell["mv"])
+            paid = pay_for(spell, sources)
             if paid is None:
                 continue
             sources = paid
@@ -1497,7 +1611,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     deal_each(resolve(back, turn))
         # commander first, then the best damage per mana
         if commander and commander_cast is None and commander["profile"]:
-            paid = _pay(sources, commander["pips"], commander["mv"] + commander_tax)
+            paid = pay_for(commander, sources, commander_tax)
             if paid is not None:
                 sources, commander_cast = paid, turn
                 on_spell_cast(commander, turn)
@@ -1537,7 +1651,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue  # an outlet that is only an outlet waits until there is something worth feeding it
             if p["mass_polymorph"] and (len(weak_creatures()) < 2 or any(power_of(x) > 3 for x in creatures if not x.get("cmd"))):
                 continue
-            paid = _pay(sources, c["pips"], c["mv"])
+            paid = pay_for(c, sources)
             if paid is None:
                 continue
             sources = paid
@@ -1552,7 +1666,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for kind in ("Artifact", "Creature", "Enchantment", "Planeswalker"):
                 options = sorted((c for c in yard if c.get("profile") and kind in (c.get("type_line") or "")), key=lambda c: -castable_value(c))
                 for c in options:
-                    paid = _pay(sources, c["pips"], c["mv"])
+                    paid = pay_for(c, sources)
                     if paid is None or (c["profile"]["aura"] and not creatures):
                         continue
                     sources = paid
@@ -1696,7 +1810,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if not land["tapped"]:
                     sources = sources + [set(land["makes"])]
             for c in sorted((c for c in fresh if c.get("profile")), key=lambda c: -castable_value(c)):
-                paid = _pay(sources, c["pips"], c["mv"])
+                paid = pay_for(c, sources)
                 if paid is None or (c["profile"]["aura"] and not creatures):
                     continue
                 sources = paid
@@ -1790,7 +1904,9 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
                 "permanent": categorize(type_line) not in ("Instants", "Sorceries")}
         if e.section == "commander":
             if commander is None:
-                commander = {**base, "profile": profile, "mv": int(e.cmc or info.get("cmc") or 0), "kind": "spell", "keys": _name_keys(e.name),
+                mana_cost, to_pay, _ = castable_cost(cost, int(e.cmc or info.get("cmc") or 0))
+                commander = {**base, "profile": profile, "mv": to_pay, "kind": "spell", "keys": _name_keys(e.name),
+                             "pips": {col: max(1, int(-(-n // 1))) for col, n in _color_pips(mana_cost).items()},
                              "not_counted": _not_counted(e, info, stats, profile)}
             else:
                 commander["not_counted"].append({"card": e.name.split(" // ")[0], "text": "The whole card: only one commander is simulated."})

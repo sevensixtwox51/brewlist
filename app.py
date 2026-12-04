@@ -5780,7 +5780,7 @@ function renderManaSim(sim) {{
     + Object.entries(sim.color_by_turn_4).map(([c, p]) => (SOURCE_COLOR_HEX[c] ? `<span class="stat-color"><img class="mana-icon" src="/static/mana/${{c}}.svg" alt="${{c}}"><b class="${{good(p, 94, 85)}}">${{p}}%</b></span>` : '')).join('')
     + `</div><div class="stat-label">Colour available by turn 4</div></div>`;
   const tiles = statTilesHtml([
-    sim.commander ? statTile(sim.commander.on_curve + '%', 'Commander on curve', 'mana value ' + sim.commander.mv + ' &middot; within two turns of that: ' + sim.commander.within_two + '%', good(sim.commander.on_curve, 80, 65),
+    sim.commander ? statTile(sim.commander.on_curve + '%', 'Commander on curve', 'mana value ' + sim.commander.mv + (sim.commander.life ? ' (paying ' + sim.commander.life + ' life)' : '') + ' &middot; within two turns of that: ' + sim.commander.within_two + '%', good(sim.commander.on_curve, 80, 65),
       sim.commander.name + ' can be cast on curve in ' + sim.commander.on_curve + '% of games.') : '',
     statTile(sim.avg_opening_lands, 'Opening lands', 'average &middot; ' + sim.mulligan_rate + '% of games mulligan (the first is free)', '', 'Opening hands average ' + sim.avg_opening_lands + ' lands.'),
     statTile(sim.stuck_on_two_turn_4 + '%', 'Stuck on turn 4', 'with two mana or less', sim.stuck_on_two_turn_4 <= 3 ? 'good' : (sim.stuck_on_two_turn_4 <= 8 ? 'ok' : 'bad'), 'Games with two mana or less on turn 4.'),
@@ -5790,7 +5790,7 @@ function renderManaSim(sim) {{
   document.getElementById('mana-sim').innerHTML =
     `<p class="hint" style="margin:0 0 10px;">${{sim.games.toLocaleString()}} simulated games of just the mana game (${{sim.lands}} lands, ${{sim.ramp}} mana rocks, dorks and land-fetching spells, plus your card draw): chance of having at least as much mana as the turn number.</p>`
     + tiles + curve
-    + `<p class="hint" style="margin:10px 0 0;">Mana only &mdash; no spells are cast but ramp. It plays lands that enter tapped as tapped; checked against Karsten&rsquo;s land-only table with untapped basics, it agrees to within a point.</p>`;
+    + `<p class="hint" style="margin:10px 0 0;">Mana only &mdash; no spells are cast but ramp.${{sim.commander_mana ? ' ' + escapeHtml(sim.commander_mana) : ''}} It plays lands that enter tapped as tapped; checked against Karsten&rsquo;s land-only table with untapped basics, it agrees to within a point.</p>`;
 }}
 
 // Synergy packages (synergy.deck_synergy_packages): what the deck is built around, as enablers (cards that
