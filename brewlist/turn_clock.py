@@ -113,6 +113,10 @@ _CHEAT_RE = re.compile(r"put (?:an? )?([a-z, ]+?) (?:creature )?cards? from your
 _KEYWORDS = {"flying", "first strike", "double strike", "haste", "trample", "vigilance", "menace", "lifelink", "deathtouch",
              "reach", "indestructible", "hexproof", "flash", "defender", "infect", "wither", "prowess", "skulk", "fear", "intimidate"}
 _OPPONENT_TOKEN_RE = re.compile(r"(?:its|that|their) controller creates|(?:target|that) (?:player|opponent) creates|each (?:opponent|other player) creates|defending player creates|enchanted [a-z]+'s controller", re.I)
+# keywords that matter once there is a board on the other side
+_COMBAT_KEYWORDS = ("flying", "reach", "first strike", "double strike", "trample", "vigilance", "menace", "lifelink", "deathtouch",
+                    "indestructible", "hexproof", "shroud", "defender")
+_TEAM_KEYWORDS_RE = re.compile(r"^(?:other )?creatures you control (?:get [+0-9/x]+ and )?have ([^.\"]+?)(?:\.|$)")
 _ABILITY_WORD_RE = re.compile(r"^[a-z' ]{3,24} — ")
 _EQUIP_RE = re.compile(r"^equip(?: [a-z ]+?)? ((?:\{[^}]+\})+)")
 _EQUIP_BONUS_RE = re.compile(r"(?:equipped|enchanted) creature gets \+(\d+)/\+(\d+)")
@@ -244,15 +248,18 @@ ASSIMILATED_POWER = 3  # an opponent's creature we know nothing about (it also g
 _EACH_TURN_RE = re.compile(r"^at the beginning of (?:(?:your|each) (?:upkeep|end step|combat|precombat main phase|postcombat main phase)|combat on your turn)", re.I)
 
 
-def _tokens_in(ln: str) -> tuple[int, int, frozenset, bool] | None:
-    """(count, power, creature types, decayed) of the creature tokens a line makes for ITS controller, or None."""
+def _tokens_in(ln: str) -> tuple[int, int, frozenset, bool, int, frozenset] | None:
+    """(count, power, creature types, decayed, toughness, keywords) of the creature tokens a line makes for ITS controller, or None."""
     if _OPPONENT_TOKEN_RE.search(ln):
         return None
     tok = _TOKEN_RE.search(ln)
     if not tok or int(tok.group(2)) <= 0:  # a 0/0 token (amass, counters) isn't a real attacker here
         return None
     types = frozenset(w.capitalize() for w in re.findall(r"[a-z]+", tok.group(4).lower()) if w not in _NOT_TOKEN_TYPES)
-    return _num(tok.group(1)), int(tok.group(2)), types, "decayed" in ln[tok.end():tok.end() + 40]
+    tail = ln[tok.end():tok.end() + 60].split(".")[0]
+    toughness = int(tok.group(0).split("/")[1].split()[0])
+    return (_num(tok.group(1)), int(tok.group(2)), types, "decayed" in tail[:40], toughness,
+            frozenset(k for k in _COMBAT_KEYWORDS if tail.lstrip().startswith("with ") and k in tail))
 
 
 def _num(word: str) -> int:
@@ -490,7 +497,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                      "attack_sacrifice": None, "emblem_death": None, "draw_on_loss": False, "tribe_mill_cast": None, "opp_cast": None,
                      "army_tempts": False, "tempt_wheel": 0, "cascade": 0,
                      "copy_prepared": False, "prepare_when": None, "prepare": None, "turns_back": 0,
-                     "each_turn_treasure": 0, "each_turn_tempt": 0, "connect_treasure": 0, "on_tempt": [], "has_cascade": 0}
+                     "each_turn_treasure": 0, "each_turn_tempt": 0, "connect_treasure": 0, "on_tempt": [], "has_cascade": 0,
+                     "toughness": 0, "keywords": frozenset(), "team_kw": frozenset()}
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
     equip_bonus = equip_haste = equip_cost = 0
     equip_double = False
@@ -511,6 +519,11 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
         profile["haste"] = "haste" in keywords
         profile["double_strike"] = "double strike" in keywords
         profile["lifelink"] = "lifelink" in keywords
+        unblockable = {"unblockable"} if any(ln.startswith("~ can't be blocked") and "except" not in ln and " by " not in ln for ln in lines) else set()
+        cannot_block = {"can't block"} if any(ln.startswith("~ can't block") for ln in lines) else set()
+        profile["keywords"] = frozenset({k for k in keywords if k in _COMBAT_KEYWORDS} | unblockable | cannot_block)
+        printed = (stats.get(normalize_name(name)) or {}).get("t")
+        profile["toughness"] = int(printed) if printed is not None and str(printed).isdigit() else max(1, profile["power"])
     is_planeswalker = "Planeswalker" in type_line
     loyalty_abilities = []
     whole = " ".join(lines)
@@ -816,6 +829,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
             living_weapon = True
         if activated:
             continue
+        shared = _TEAM_KEYWORDS_RE.match(ln)
+        if shared and is_permanent and not triggered and "until end of turn" not in ln:
+            profile["team_kw"] = profile["team_kw"] | {k for k in _COMBAT_KEYWORDS if k in shared.group(1)}
         if "creatures you control have lifelink" in ln and not triggered:
             profile["global_lifelink"] = True
         if "creatures you control have haste" in ln or "creatures you control gain haste" in ln and not triggered:
@@ -906,10 +922,20 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
         profile["loyalty"] = {"start": int(raw) if raw is not None and str(raw).isdigit() else 4, "abilities": loyalty_abilities}
     if is_equipment and (equip_bonus or equip_haste or equip_double or living_weapon):
         profile["equipment"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double,
-                                "equip": equip_cost or 3, "living_weapon": living_weapon}
+                                "equip": equip_cost or 3, "living_weapon": living_weapon, "kw": _granted_keywords(lines)}
     if is_aura and (equip_bonus or equip_haste or equip_double):
-        profile["aura"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double}
+        profile["aura"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double, "kw": _granted_keywords(lines)}
     return profile if _useful(profile) else None
+
+
+def _granted_keywords(lines: list[str]) -> frozenset:
+    """The combat keywords an Equipment or Aura gives its creature."""
+    out: set[str] = set()
+    for ln in lines:
+        granted = re.search(r"(?:equipped|enchanted) creature (?:gets [^.]*? and )?(?:has|gains) ([^.\"]+)", ln)
+        if granted:
+            out |= {k for k in _COMBAT_KEYWORDS if k in granted.group(1)}
+    return frozenset(out)
 
 
 def _useful(profile: dict) -> bool:
@@ -1034,7 +1060,20 @@ def _name_keys(name: str) -> set[str]:
 
 def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combos: list[dict], rng: random.Random,
           scenario: str | dict | None = None) -> dict:
-    """One goldfish game. `scenario` is None or a dict of what the opponents do: {"wipe": turn} (every creature dies at the
+    """One goldfish game, start to finish (see _game)."""
+    game = _game(deck, commander, deck_colors, combos, rng, scenario)
+    while True:
+        try:
+            next(game)
+        except StopIteration as done:
+            return done.value
+
+
+def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combos: list[dict], rng: random.Random,
+          scenario: str | dict | None = None, link=None):
+    """One game, a turn at a time: yields after each of your turns and returns the result. With `link` (duel.py) there is
+    one opponent with a board: it hears about this side, picks attackers, resolves blocks and casts removal.
+    `scenario` is None or a dict of what the opponents do: {"wipe": turn} (every creature dies at the
     start of that turn unless a protection spell is in hand), {"spot": p} (from turn 3, each turn with chance p your best
     creature is removed), {"cmd": n} (the commander is removed at the end of each of the first n turns it is cast).
     "wipe" and "commander" are shorthand for the first and third."""
@@ -1057,6 +1096,9 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     turn_now = 0
     wiped = False
     removals_left = plan.get("cmd", 0)
+    opponents = 1 if link else OPPONENTS
+    life_banked = LIFE             # your own life, before this turn's gains and payments (only a duel reads it)
+    last_sources: list = []        # mana left open at the end of your last turn
     returning: list[dict] = []     # cards coming back at the next end step (Avacyn)
     commander_in_hand = False      # no commander tax from there (The Scarab God)
     gained = lost = 0              # your life gained and lost this turn
@@ -1208,8 +1250,10 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 apply_effects(t, turn_now, perm["creature"])
         gain_depth -= 1
 
-    def new_creature(power: int, subtypes: set, ds: bool, ready: int, token: bool = True, decayed: bool = False) -> dict:
-        c = {"power": power, "subtypes": subtypes, "ds": ds, "ready": ready, "bonus": 0, "counters": 0, "token": token, "decayed": decayed}
+    def new_creature(power: int, subtypes: set, ds: bool, ready: int, token: bool = True, decayed: bool = False,
+                     tough: int | None = None, kw: frozenset = frozenset()) -> dict:
+        c = {"power": power, "subtypes": subtypes, "ds": ds, "ready": ready, "bonus": 0, "counters": 0, "token": token, "decayed": decayed,
+             "tough": power if tough is None else tough, "kw": kw}
         creatures.append(c)
         for perm in list(permanents):  # "whenever another creature enters, you gain 1 life"
             gain_life(perm["profile"]["creature_gain"])
@@ -1422,7 +1466,9 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.engines += 1
         if profile["creature"]:
             made = new_creature(profile["power"], profile["subtypes"], profile["double_strike"],
-                                turn if (profile["haste"] or global_haste) else turn + 1, token=bool(card.get("is_token")))
+                                turn if (profile["haste"] or global_haste) else turn + 1, token=bool(card.get("is_token")),
+                                tough=profile["toughness"], kw=profile["keywords"])
+            made["card"] = card
             made["grows"] = profile["self_scaling"]
             if card is commander:
                 made["cmd"] = True
@@ -1479,10 +1525,10 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def make_tokens(tokens: list, turn: int) -> None:
         doubled = 2 ** sum(1 for p in permanents if p["profile"]["token_boost"])
-        for count, power, types, decayed in tokens:
+        for count, power, types, decayed, tough, kw in tokens:
             count *= doubled
             for _ in range(min(count, 12)):
-                new_creature(power, set(types), False, token_ready(turn), decayed=decayed)
+                new_creature(power, set(types), "double strike" in kw, token_ready(turn), decayed=decayed, tough=tough, kw=kw)
 
     def mill(n: int) -> None:
         if n:
@@ -1583,14 +1629,15 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if back["emblem_death"]:
             emblem_deaths.append(back["emblem_death"])
         if perm["creature"] is not None:
-            perm["creature"].update(power=back["power"], subtypes=back["subtypes"], ds=back["double_strike"])
+            perm["creature"].update(power=back["power"], subtypes=back["subtypes"], ds=back["double_strike"],
+                                    tough=back["toughness"], kw=back["keywords"])
         refresh()
 
     def deal_each(amount: int) -> None:
         """Damage or life loss to each opponent: it counts once against one opponent and three times across the table."""
         nonlocal damage, table_damage
         damage += amount
-        table_damage += amount * OPPONENTS
+        table_damage += amount * opponents
 
     def deal_one(amount: int) -> None:
         """Damage aimed at a single player."""
@@ -1994,12 +2041,41 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             casts.append(card)
         return casts, left
 
-    for turn in range(1, MAX_TURN + 1):
+    def toughness_of(c: dict) -> int:
+        return c["tough"] + power_of(c) // (2 if c["ds"] else 1) - c["power"]
+
+    def keywords_of(c: dict) -> set:
+        out = set(c["kw"])
+        for p in permanents:
+            out |= p["profile"]["team_kw"]
+        for item in equipment:
+            if item["on"] is c:
+                out |= item.get("kw", frozenset())
+        if c.get("lifelink") or global_lifelink:
+            out.add("lifelink")
+        if c["ds"]:
+            out.add("double strike")
+        return out
+
+    if link:  # what the other side and the referee need from this one
+        link.bind(SimpleNamespace(
+            creatures=creatures, permanents=permanents, table=table, yard=yard, commander=commander, equipment=equipment,
+            power_of=power_of, toughness_of=toughness_of, keywords_of=keywords_of, remove_creature=remove_creature,
+            gain_life=gain_life, pay_for=pay_for, cast_cost=cost_of, on_spell_cast=on_spell_cast, refresh=refresh,
+            damage=lambda: damage, commander_damage=lambda: cmd_damage, net_life=lambda: life_banked + gained - lost,
+            held=lambda: last_sources, turn=lambda: turn_now))
+        yield
+
+    for turn in range(1, (link.max_turn if link else MAX_TURN) + 1):
         turn_now = turn
         theirs_at_start = table_damage
         milled.clear()
+        life_banked += gained - lost
         gained = lost = 0
         used_this_turn.clear()
+        if link:
+            for c in creatures:
+                c["away"] = False  # untap
         flip_deaths.clear()
         red_noncombat = 0
         lands_before = sum(1 for p in table.battlefield if p["land"])
@@ -2031,12 +2107,13 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if damage > before_theirs:  # they lost life on their own turns (Valgavoth), once for each opponent
                 for perm in list(permanents):
                     for t in perm["profile"]["opp_lost"]:
-                        for _ in range(OPPONENTS):
+                        for _ in range(opponents):
                             apply_effects(t, turn, perm["creature"])
             for perm in list(permanents):  # Sauron: assumed one spell from each opponent a turn cycle
                 if perm["profile"]["opp_cast"]:
-                    for _ in range(OPPONENTS):
+                    for _ in range(opponents):
                         apply_counters(perm["profile"]["opp_cast"], turn - 1, perm["creature"])
+            life_banked += gained - lost
             gained = lost = 0  # what happened on their turns isn't "this turn"
             used_this_turn.clear()
         if wipe_turn and turn == wipe_turn and not wiped:
@@ -2166,6 +2243,8 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 yard.remove(back)
                 if back.get("profile"):
                     deal_each(resolve(back, turn))
+        if link:  # answer the other board first
+            sources = link.answers(turn, sources)
         # commander first, then the best damage per mana
         if commander and commander_cast is None and commander["profile"]:
             paid = pay_for(commander, sources, 0 if commander_in_hand else commander_tax)
@@ -2325,6 +2404,8 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             sources = sources[spent:]
             table_casts(turn)
         attackers = [c for c in creatures if c["ready"] <= turn and c.get("tapped") != turn]
+        if link:
+            attackers = link.choose_attackers(attackers)
         attack_damage = 0
 
         def swing(c: dict) -> int:
@@ -2361,7 +2442,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if tempted >= 2 and attackers:  # the ring-bearer attacks: draw, then discard
                 table.draw(1)
                 discard(1)
-            attack_damage = sum(swing(c) for c in attackers)
+            attack_damage = 0 if link else sum(swing(c) for c in attackers)
             for _ in range(1 + extra_triggers("attack") if cheat else 0):
                 options = [c for c in table.hand if c.get("profile") and c["profile"]["creature"]
                            and ({t.lower() for t in c["profile"]["subtypes"]} & cheat)]
@@ -2370,9 +2451,18 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 best = max(options, key=lambda c: c["profile"]["power"])
                 table.hand.remove(best)
                 card = {**best, "profile": {**best["profile"], "haste": True}}
-                entering = new_creature(best["profile"]["power"], best["profile"]["subtypes"], best["profile"]["double_strike"], turn, token=False)
-                attack_damage += swing(entering)
+                entering = new_creature(best["profile"]["power"], best["profile"]["subtypes"], best["profile"]["double_strike"], turn, token=False,
+                                        tough=best["profile"]["toughness"], kw=best["profile"]["keywords"])
+                if link:
+                    attackers = attackers + [entering]
+                else:
+                    attack_damage += swing(entering)
                 deal_each(resolve({**card, "profile": {**card["profile"], "creature": False}}, turn, creature=entering))
+            through = through_cmd = 0
+            if link:  # blocks, deaths on both sides, lifelink
+                through, through_cmd = link.combat(attackers, swing)
+                attackers = [c for c in attackers if any(c is x for x in creatures)]
+                attack_damage = through
             attack_damage += sum(hit(*p) for p in attack_pings) * len(attackers) * (1 + extra_triggers("attack"))
             extra = extra_combat_once
             for cost in extra_combat_costs:  # Aggravated Assault style: pay again and again
@@ -2383,7 +2473,8 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     sources = paid
                     extra += 1
             attack_damage *= 1 + min(extra, 4)
-        if attackers:  # combat damage dealt: nothing here blocks
+        connected = bool(attackers) and (not link or through > 0)
+        if connected:  # combat damage dealt: without a duel nothing blocks
             if any("Army" in c["subtypes"] for c in attackers):
                 for perm in [p for p in permanents if p["profile"]["army_tempts"]]:
                     tempt(turn)
@@ -2391,7 +2482,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 deal_each(RING_LIFE)
             treasures(turn, sum(p["profile"]["connect_treasure"] for p in permanents
                                 if p["creature"] is None or any(p["creature"] is c for c in attackers)))
-        for c in attackers:
+        for c in [] if link else attackers:
             if c.get("lifelink") or global_lifelink:
                 gain_life((power_of(c) + pump * (2 if c["ds"] else 1) + pumped.get(id(c), 0)) * (1 + min(extra, 4)))
         for c in [c for c in attackers if c["decayed"]]:  # sacrificed at end of combat
@@ -2429,7 +2520,7 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             table_casts(turn)
         each_turn_drain = sum(hit(*d) for d in each_turn_drains)
         damage += attack_damage + each_turn_drain
-        table_damage += attack_damage + each_turn_drain * OPPONENTS  # attackers hit one opponent at a time
+        table_damage += attack_damage + each_turn_drain * opponents  # attackers hit one opponent at a time
         sources = use_outlets(turn, sources)
         if any(p["profile"]["draw_on_loss"] for p in permanents):
             table.draw(min(table_damage - theirs_at_start, 20))
@@ -2455,11 +2546,16 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return_returning(turn)
         table.settle(turn, mana_at_start - len(sources), len(extra_mana))
         if attackers:
-            cmd_damage += sum(swing(c) for c in attackers if c.get("cmd")) * (1 + min(extra, 4))
-        if kill_turn is None and (damage >= LIFE or cmd_damage >= COMMANDER_DAMAGE):
-            kill_turn = turn
-        if table_turn is None and table_damage >= LIFE * OPPONENTS:
-            table_turn = turn
+            cmd_damage += (through_cmd if link else sum(swing(c) for c in attackers if c.get("cmd"))) * (1 + min(extra, 4))
+        if link:
+            last_sources[:] = sources
+            if link.beaten():  # their one opponent is dead
+                kill_turn = table_turn = turn
+        else:
+            if kill_turn is None and (damage >= LIFE or cmd_damage >= COMMANDER_DAMAGE):
+                kill_turn = turn
+            if table_turn is None and table_damage >= LIFE * OPPONENTS:
+                table_turn = turn
         if table_turn:
             break
         if removals_left and commander_cast == turn:
@@ -2467,6 +2563,8 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if cmd_perm:
                 kill_permanent(cmd_perm, turn)
                 removals_left -= 1
+        if link:
+            yield
     return {"kill_turn": kill_turn, "table_turn": table_turn, "commander_turn": commander_cast, "cast": cast_count,
             "damage": damage, "combo_kill": combo_fired and kill_turn is not None}
 
