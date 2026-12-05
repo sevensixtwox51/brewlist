@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import random
 import re
+from contextlib import contextmanager
 
 from .brewlist_core import gameplay_data_in_index, normalize_name
 from .deck_builder import _BASIC_FOR_COLOR, brew_to_card_entries
@@ -192,6 +193,8 @@ class Seat:
         self.stats = {"removed": 0, "wiped": 0, "blocked_deaths": 0, "commander_removed": 0, "wipes_cast": 0, "answers_cast": 0,
                       "protected": 0, "goaded": 0}
         self.result: dict | None = None
+        self.together = False
+        self.owed = 0  # sacrifices waiting for the deaths that happen together to be over
         self.game = _game(deck, commander, colors, combos, rng, link=self)
         next(self.game)  # binds self.side and stops before turn 1
 
@@ -217,6 +220,40 @@ class Seat:
             if any(profile[k] for k in _ENGINE_KEYS):
                 worth += 3
         return worth
+
+    def died(self, creature) -> None:
+        """One of this side's creatures died, by any means: the other side's death triggers hear of it."""
+        self.foe.side.they_lost(creature)
+
+    def edict(self, count: int) -> None:
+        """Grave Pact: the other side sacrifices `count` creatures, the ones it would miss least."""
+        if self.together:
+            self.owed += count
+            return
+        foe = self.foe
+        for _ in range(count):
+            if not foe.side.creatures:
+                break
+            foe._take(min(foe.side.creatures, key=foe.value), "sacrifice")
+            foe.stats["removed"] += 1
+
+    @contextmanager
+    def at_once(self):
+        """Creatures dying together, on either side: a wipe, or one round of combat. What the deaths make someone
+        sacrifice happens afterwards."""
+        seats = (self, self.foe)
+        for seat in seats:
+            seat.together = True
+            seat.side.together(True)
+        try:
+            yield
+        finally:
+            for seat in seats:
+                seat.together = False
+                seat.side.together(False)
+            for seat in seats:
+                owed, seat.owed = seat.owed, 0
+                seat.edict(owed)
 
     def life(self) -> int:
         return self.side.net_life() - self.foe.side.damage()
@@ -295,13 +332,15 @@ class Seat:
 
     def _wipe(self, how: dict) -> None:
         foe = self.foe
-        if not foe._protects():
-            for c in [c for c in foe.side.creatures if foe._can_hit(c, how, False, 0)]:
+        guarded = foe._protects()
+        with self.at_once():
+            theirs = [] if guarded else [c for c in foe.side.creatures if foe._can_hit(c, how, False, 0)]
+            mine = [] if how["one_sided"] else [c for c in self.side.creatures if self._can_hit(c, how, False, 0)]
+            for c in theirs:
                 if any(c is x for x in foe.side.creatures):
                     foe._take(c, how["mode"])
                     foe.stats["wiped"] += 1
-        if not how["one_sided"]:
-            for c in [c for c in self.side.creatures if self._can_hit(c, how, False, 0)]:
+            for c in mine:
                 if any(c is x for x in self.side.creatures):
                     self._take(c, how["mode"])
         self.stats["wipes_cast"] += 1
@@ -584,14 +623,15 @@ class Seat:
                     side.add_poison(perm["profile"]["toxic"] if perm and perm["profile"]["toxic"] else 1)
         side.gain_life(my_life)
         foe.side.gain_life(their_life)
-        for c in their_dead:
-            if any(c is x for x in foe.side.creatures):
-                foe._take(c, "destroy")
-                foe.stats["blocked_deaths"] += 1
-        for c in mine_dead:
-            if any(c is x for x in side.creatures):
-                self._take(c, "destroy")
-                self.stats["blocked_deaths"] += 1
+        with self.at_once():
+            for c in their_dead:
+                if any(c is x for x in foe.side.creatures):
+                    foe._take(c, "destroy")
+                    foe.stats["blocked_deaths"] += 1
+            for c in mine_dead:
+                if any(c is x for x in side.creatures):
+                    self._take(c, "destroy")
+                    self.stats["blocked_deaths"] += 1
         if through and foe.side.monarch():
             foe.side.crown(False)
             side.crown(True)
@@ -607,6 +647,7 @@ class Seat:
 
     def play_turn(self) -> bool:
         """One turn; False when this side's game is over (it won, or ran out of turns)."""
+        self.foe.side.new_turn()  # "the fourth time this turn" counts afresh for them too
         try:
             next(self.game)
         except StopIteration as done:

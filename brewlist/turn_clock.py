@@ -219,7 +219,11 @@ _MILL_RE = re.compile(r"(?:^|, |\. |: |and |then |each player |you )mills? (a|on
 _POLYMORPH_RE = re.compile(r"(?:exile|put|destroy)s? [^.]*creature[^.]*\. [^\n]*?until (?:you|they) reveals? a (creature or planeswalker|creature) card[^\n]*onto the battlefield")
 _MASS_POLYMORPH_RE = re.compile(r"exile all creatures you control[^\n]*until you reveal that many creature cards")
 _RECAST_RE = re.compile(r"cast a permanent spell of each permanent type from your graveyard")
-_DEATH_RE = re.compile(r"^whenever (~ or )?(?:a|an|another) (nontoken )?([a-z]+(?:(?:, (?:or )?| or )[a-z]+)*)(?: you control)? dies[^,]*, (.*)")
+# whose deaths: "you control" your own; "an opponent controls" theirs; neither, anyone's (only a duel has the other side)
+_DEATH_RE = re.compile(r"^whenever (~ or )?(?:a|an|another) (nontoken )?([a-z]+(?:(?:, (?:or )?| or )[a-z]+)*)"
+                       r"( you control| an opponent controls| your opponents control| you don't control)? dies([^,]*), (.*)")
+_PACT_RE = re.compile(r"^each (?:opponent|other player) sacrifices a creature(?: of their choice)?\.$")  # Grave Pact
+_THAT_PLAYER_LOSES_RE = re.compile(r"^that player loses (\d+) life\.$")  # Massacre Wurm: whose creature it was
 _OWN_DEATH_RE = re.compile(r"^when(?:ever)? ~ (?:dies|is put into a graveyard from the battlefield)(?: or is (?:put into exile|exiled)[^,]*)?, (.*)")
 # a repeatable sacrifice outlet: "Sacrifice a creature: ...", "{1}{B}, Sacrifice a creature: ...", "Pay 1 life, Sacrifice another creature: ..."
 _OUTLET_COST_RE = re.compile(r"sacrifice (?:an?|another) (?:artifact or |enchantment or )?([a-z]+)(?: or [a-z]+)?$")
@@ -805,7 +809,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "dies_to": None, "returns_dead": False, "copies": None, "attach_equipment": False,
                      "lifelink": False, "global_lifelink": False, "gain": 0, "lose": 0, "creature_gain": 0, "each_turn_gain": 0,
                      "on_gain": [], "end_step_life": False, "opp_upkeep": 0, "opp_upkeep_red": False, "opp_lost": [],
-                     "attack_sacrifice": None, "emblem_death": None, "draw_on_loss": False, "tribe_mill_cast": None, "opp_cast": None,
+                     "attack_sacrifice": None, "emblem_death": None, "pact": None, "draw_on_loss": False, "tribe_mill_cast": None, "opp_cast": None,
                      "army_tempts": False, "tempt_wheel": 0, "cascade": 0,
                      "copy_prepared": False, "prepare_when": None, "prepare": None, "turns_back": 0,
                      "each_turn_treasure": 0, "each_turn_tempt": 0, "connect_treasure": 0, "ring_draw": 0, "connect_draw": 0, "on_tempt": [], "has_cascade": 0,
@@ -1096,14 +1100,23 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         death = _DEATH_RE.match(ln)
         if death and is_permanent:
             kinds = [k for k in re.findall(r"[a-z]+", death.group(3)) if k != "or"]
-            effect = death.group(4)
+            effect = death.group(6)
+            controller = (death.group(4) or "").strip()
+            whose = "own" if controller == "you control" else "theirs" if controller else "any"
+            if death.group(5):  # "dies during your turn" and the like: not followed, so never off the other side's deaths
+                whose = "own" if whose != "theirs" else None
             nondecayed = effect.startswith("if it didn't have decayed, ")
             effect = effect.removeprefix("if it didn't have decayed, ")
             effects = _effects_in(effect)
-            if _has_effect(effects) and not effect.startswith(("if ", "you may pay")):
-                profile["death"].append({"self": bool(death.group(1)), "nontoken": bool(death.group(2)),
-                                         "type": "creature" if "creature" in kinds or "permanent" in kinds else "|".join(kinds),
-                                         "nondecayed": nondecayed, **_boosted(effects, red)})
+            bled = whose == "theirs" and _THAT_PLAYER_LOSES_RE.match(effect)
+            if bled:
+                effects["one"] = int(bled.group(1))
+            trigger = {"whose": whose, "self": bool(death.group(1)), "nontoken": bool(death.group(2)),
+                       "type": "creature" if "creature" in kinds or "permanent" in kinds else "|".join(kinds), "nondecayed": nondecayed}
+            if whose == "own" and _PACT_RE.match(effect):
+                profile["pact"] = trigger  # only means something with creatures on the other side
+            elif whose and (_has_effect(effects) or effects.get("gain")) and not effect.startswith(("if ", "you may pay")):
+                profile["death"].append({**trigger, **_boosted(effects, red)})
             continue
         if not is_planeswalker and is_permanent and ":" in ln and not ln.startswith(("when", "whenever", "at the beginning")):
             costs = [c.strip() for c in ln.split(":", 1)[0].split(",")]
@@ -1471,7 +1484,7 @@ def _useful(profile: dict) -> bool:
             "extra_draws", "enters_counters", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
             "discount", "life_pips", "mana", "dies_to", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
             "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters",
-            "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem_death", "draw_on_loss", "tribe_mill_cast",
+            "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem_death", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
             "haste_who", "punisher", "chapters", "hoard_saga")
@@ -1641,6 +1654,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     tempted = 0                    # times the Ring has tempted you
     red_noncombat = 0              # red noncombat damage this turn (what turns Temple of Power back)
     emblem_deaths: list[dict] = []  # death triggers that stay for good (Sephiroth's emblem)
+    frozen: list | None = None      # duel: the death watchers as they stood, while creatures die together
     flip_deaths: dict[int, int] = {}  # death triggers resolved this turn, for cards that turn over on the fourth
     used_this_turn: set[tuple[int, int]] = set()  # "only once each turn" life triggers
     chapter_pump: list[int] = []    # team pumps from Saga chapters this turn
@@ -1934,15 +1948,24 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def death_watchers() -> list[tuple[dict, dict]]:
         """(permanent, death trigger) for every death trigger on the battlefield, once per time it will go off."""
+        if frozen is not None:
+            return frozen
         emblems = [({"creature": None}, d) for d in emblem_deaths]
         return ([(p, d) for p in permanents for d in p["profile"]["death"]] + emblems) * (1 + extra_triggers("death"))
+
+    def own_watchers() -> list[tuple[dict, dict]]:
+        """The ones your own creatures' deaths can set off."""
+        return [(p, d) for p, d in death_watchers() if d.get("whose") != "theirs"]
 
     def dies_matches(d: dict, creature: dict) -> bool:
         return d["type"] == "creature" or any(k.capitalize() in creature["subtypes"] for k in d["type"].split("|"))
 
-    def creature_died(dead: dict, turn: int, watchers: list, own: dict | None = None) -> None:
-        """Death triggers for one creature. `own`: the permanent that died, whose "~ or another" triggers see itself."""
+    def creature_died(dead: dict, turn: int, watchers: list, own: dict | None = None, theirs: bool = False) -> None:
+        """Death triggers for one creature. `own`: the permanent that died, whose "~ or another" triggers see itself.
+        `theirs`: it was the other side's creature (a duel)."""
         for perm, d in watchers:
+            if (d.get("only") or d.get("whose") == "own") if theirs else d.get("whose") == "theirs":
+                continue
             if own is not None and perm is own and not d["self"]:
                 continue
             if d.get("only") and perm is not own:  # "when ~ dies"
@@ -1955,14 +1978,39 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             flip = perm.get("profile", {}).get("transform")
             if flip and "deaths" in flip and perm in permanents:
                 flip_deaths[id(perm)] = flip_deaths.get(id(perm), 0) + 1
-                if flip_deaths[id(perm)] >= flip["deaths"]:
+                if flip_deaths[id(perm)] >= flip["deaths"] and frozen is None:
                     transform(perm)
+        if link and not theirs:
+            link.died(dead)  # the other side's "a creature dies" sees it too
+            holders = [p for p in permanents if p is not own and p["profile"]["pact"]]
+            if own is not None and own["profile"]["pact"] and own["profile"]["pact"]["self"]:
+                holders.append(own)
+            forced = sum(1 for p in holders if dies_matches(p["profile"]["pact"], dead)
+                         and not (p["profile"]["pact"]["nontoken"] and dead["token"]))
+            if forced:
+                link.edict(forced * (1 + extra_triggers("death")))
+
+    def they_lost(dead: dict) -> None:
+        creature_died(dead, turn_now, death_watchers(), theirs=True)
+
+    def together(on: bool) -> None:
+        """Around deaths that happen at once: everything watching beforehand sees all of them, and a card that turns over
+        on its fourth does so only if it is still there afterwards."""
+        nonlocal frozen
+        if on:
+            frozen = death_watchers()
+            return
+        frozen = None
+        for perm in permanents[:]:
+            flip = perm["profile"]["transform"]
+            if flip and "deaths" in flip and flip_deaths.get(id(perm), 0) >= flip["deaths"]:
+                transform(perm)
 
     def offer_sacrifice(perm: dict, many: bool, turn: int) -> None:
         """"You may sacrifice another creature. If you do, draw": tokens and small creatures, when deaths pay off or
         cards are running short."""
         spare = [c for c in creatures if c is not perm["creature"] and not c.get("cmd") and (c["token"] or power_of(c) <= 2)]
-        if not spare or not (len(table.hand) <= 2 or any(d["each"] or d["one"] for _, d in death_watchers())):
+        if not spare or not (len(table.hand) <= 2 or any(d["each"] or d["one"] for _, d in own_watchers())):
             return
         spare.sort(key=lambda c: (not c["token"], power_of(c)))
         for victim in spare[:8 if many else 1]:
@@ -2538,7 +2586,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """What this creature dying would set off, in the same rough units as effect_value."""
         own = next((p for p in permanents if p["creature"] is creature), None)
         total = 0.0
-        for perm, d in death_watchers():
+        for perm, d in own_watchers():
             if (d.get("only") and perm is not own) or (perm is own and not d["self"]):
                 continue
             if not dies_matches(d, creature):
@@ -2557,10 +2605,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         when what its death sets off, plus what the outlet gives, beats its next attacks. As a finisher, feed everything that
         kills the whole table, or just enough to kill the opponent being attacked."""
         kind = outlet["type"].capitalize()
-        watching = [q["creature"] for q, d in death_watchers() if not d.get("only")]
+        watching = [q["creature"] for q, d in own_watchers() if not d.get("only")]
         spare = [c for c in creatures if (outlet["type"] in ("creature", "permanent") or kind in c["subtypes"]) and not c.get("cmd")
                  and c is not body and not any(c is w for w in watching)]
-        sources_of_damage = [d for _, d in death_watchers() if not d.get("only")] + [outlet]
+        sources_of_damage = [d for _, d in own_watchers() if not d.get("only")] + [outlet]
         each, one = sum(d["each"] for d in sources_of_damage), sum(d["one"] for d in sources_of_damage)
         if each + one > 0:
             spare.sort(key=power_of)
@@ -3194,6 +3242,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             creatures=creatures, permanents=permanents, table=table, yard=yard, commander=commander, equipment=equipment,
             power_of=power_of, strike_of=strike_of, toughness_of=toughness_of, keywords_of=keywords_of, remove_creature=remove_creature,
             gain_life=gain_life, pay_for=pay_for, cast_cost=cost_of, on_spell_cast=on_spell_cast, refresh=refresh,
+            they_lost=they_lost, together=together, new_turn=flip_deaths.clear,
             damage=lambda: damage, commander_damage=lambda: cmd_damage, net_life=lambda: life_banked + gained - lost,
             held=lambda: last_sources, turn=lambda: turn_now, cast_from_hand=cast_from_hand, monarch=lambda: monarch, crown=crown,
             poison=lambda: poison, add_poison=lambda n: add_poison(n, False), commander_out=lambda: commander_cast is not None))
@@ -3427,6 +3476,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     continue
             if p["extra_draws"] and not p["creature"] and not p["draw_punish"] and not draw_punishers:
                 continue  # giving opponents cards is only a plan once it hurts them
+            if not link and p["pact"] and not _useful({**p, "pact": None}):
+                continue  # nobody to make sacrifice
             if p["pump"] and len([x for x in creatures if x["ready"] <= turn]) < 2:
                 continue
             if (p["aura"] or p["aura_bite"] or (p["reflect"] and not p["creature"])) and not creatures:
@@ -3816,7 +3867,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             spare = [c for c in creatures if (offer["type"] == "creature" or kind in c["subtypes"]) and not c.get("cmd")
                      and c is not perm["creature"] and (c["token"] or power_of(c) <= 2)]
             # worth losing an attacker only when deaths pay off or the hand is running out
-            if spare and (len(table.hand) <= 2 or any(d["each"] or d["one"] for _, d in death_watchers())):
+            if spare and (len(table.hand) <= 2 or any(d["each"] or d["one"] for _, d in own_watchers())):
                 remove_creature(min(spare, key=lambda c: (not c["token"], c["decayed"], power_of(c))), turn)
                 apply_effects(offer, turn)
         if any(p["profile"]["cast_milled"] for p in permanents):  # Coram: a land and a spell from what was milled this turn

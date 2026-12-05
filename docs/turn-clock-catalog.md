@@ -128,6 +128,8 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Landfall | `landfall` | Spitfire Lagac | basics |
 | Enter-the-battlefield and spell effects | `etb_special` | The Borg Queen | commander_rules |
 | Creatures dying | `death` | Blood Artist | commander_rules, doublers |
+| Whose creature died (your own, an opponent's, or anyone's); only a duel has the other side's | `death` | Blood Artist; Zulaport Cutthroat; Yahenni, Undying Partisan; Massacre Wurm | death_both_sides |
+| Your creature dies, each opponent sacrifices one (duel only) | `pact` | Dictate of Erebos; Grave Pact | death_both_sides |
 | Sacrifice outlets | `outlet` | Viscera Seer | sacrifice_outlets |
 | Sacrificing on a trigger | `sacrifice`, `attack_sacrifice` | Wilhelt, the Rotcleaver; Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel | commander_rules, more_commanders |
 | Abilities paid with spare mana | `activated` | Shivan Dragon | commander_returns, damage_routes |
@@ -253,6 +255,8 @@ These are under-read or wrong today. Fix by family.
 - Color- or type-restricted one-turn pumps (except "non-X").
 - Dethrone counters.
 - Land searches that wait for an attack, a death or a condition, or only trade land for land, give nothing.
+- Deaths: Skullclamp, "whenever one or more creatures die" (Morbid Opportunist) and triggers with a condition on the
+  creature (a color, a counter, flying, "dealt damage by") give nothing.
 - A Case's solved ability, and abilities had only while you control something, are never switched on.
 - A poison counter given partway through a sentence (Vraska's Fall).
 
