@@ -5847,6 +5847,13 @@ const analyzeModal = document.getElementById('analyze-modal');
 const analyzeBtn = document.getElementById('analyze-btn');
 const printBattleCardBtn = document.getElementById('print-battle-card-btn');
 
+// Analyze again only when the deck it would read has changed (or a part of the last one didn't load).
+let analyzedDeck = null;   // the deck the panel below was made from
+function analysisKey() {{
+  return JSON.stringify([brew.format, brew.mix_targets, brew.commander && [brew.commander.name, brew.commander.scryfall_id],
+    brew.cards.map(c => [c.name, c.quantity, c.scryfall_id]).sort()]);
+}}
+function analysisFailed(seq) {{ if (seq === analyzeRequestSeq) analyzedDeck = null; }}
 function closeAnalyzeModal() {{ analyzeModal.classList.remove('show'); }}
 document.getElementById('analyze-modal-close').addEventListener('click', closeAnalyzeModal);
 analyzeModal.addEventListener('click', (e) => {{ if (e.target === analyzeModal) closeAnalyzeModal(); }});
@@ -5855,15 +5862,16 @@ document.addEventListener('keydown', (e) => {{ if (e.key === 'Escape' && analyze
 analyzeBtn.addEventListener('click', () => {{
   if (!brew.cards.length && !brew.commander) {{
     analyzeRequestSeq++; // invalidate any still-in-flight request from before the deck was emptied
+    analyzedDeck = null;
     analyzeBusy.pending.clear();
     renderAnalyzeBusy();
     showError('Add some cards first.');
     return;
   }}
-  lastAnalyzeData = null;
+  const unchanged = analysisKey() === analyzedDeck;
+  if (!unchanged) {{ lastAnalyzeData = null; lastPitchDraft = ''; }}
   pitchBox.value = brew.pitch || '';
   houseRulesBox.value = brew.house_rules || '';
-  lastPitchDraft = '';
   analyzeModal.classList.add('show');
   document.getElementById('analyze-modal-title').textContent = brew.deck_name || document.getElementById('deck-name').value || 'Analyze Deck';
   const hero = document.getElementById('analyze-hero');
@@ -5886,6 +5894,8 @@ analyzeBtn.addEventListener('click', () => {{
   document.getElementById('further-optimizations-block').style.display = furtherOpts.length ? 'block' : 'none';
   document.getElementById('further-optimizations-list').innerHTML = furtherOpts.map(t => `<li>&#10003; ${{escapeHtml(t)}}</li>`).join('');
   renderMaybeboard();
+  if (unchanged) return;   // everything below still holds, a duel's result included
+  analyzedDeck = analysisKey();
   renderDeckAnalysis();
   drawSampleHand();
   document.getElementById('analyze-badges').innerHTML = '';
@@ -5924,6 +5934,7 @@ analyzeBtn.addEventListener('click', () => {{
     .then(data => {{
       if (requestSeq !== analyzeRequestSeq) return; // a newer analyze request has since started -- discard this stale response
       analyzeStage(requestSeq, 'stats', false);
+      if (data.error || data.spellbook_unavailable) analysisFailed(requestSeq);
       if (data.error) {{ showError(data.error); ['clock', 'resilience'].forEach(k => analyzeStage(requestSeq, k, false)); return; }}
       lastAnalyzeData = data;
       document.getElementById('analyze-badges').innerHTML = statBadges(data).map(b =>
@@ -5939,6 +5950,7 @@ analyzeBtn.addEventListener('click', () => {{
     }})
     .catch(() => {{
       if (requestSeq !== analyzeRequestSeq) return;
+      analysisFailed(requestSeq);
       Object.keys(ANALYZE_STAGES).forEach(k => analyzeStage(requestSeq, k, false));
       showError('Could not reach the server.');
     }});
@@ -5988,11 +6000,11 @@ function runManaSim(requestSeq) {{
     .then(sim => {{
       if (requestSeq !== analyzeRequestSeq) return;
       analyzeStage(requestSeq, 'mana', false);
-      if (!sim || sim.error) {{ analyzeStage(requestSeq, 'land', false); return; }}
+      if (!sim || sim.error) {{ analysisFailed(requestSeq); analyzeStage(requestSeq, 'land', false); return; }}
       renderManaSim(sim);
       loadLandCurve(requestSeq);
     }})
-    .catch(() => {{ analyzeStage(requestSeq, 'mana', false); analyzeStage(requestSeq, 'land', false); }});
+    .catch(() => {{ analysisFailed(requestSeq); analyzeStage(requestSeq, 'mana', false); analyzeStage(requestSeq, 'land', false); }});
 }}
 function loadLandCurve(requestSeq) {{
   fetch('/builder/land-curve', {{
@@ -6003,7 +6015,7 @@ function loadLandCurve(requestSeq) {{
     .then(curve => {{
       if (requestSeq !== analyzeRequestSeq) return;
       analyzeStage(requestSeq, 'land', false);
-      if (!curve || curve.error) return;
+      if (!curve || curve.error) {{ analysisFailed(requestSeq); return; }}
       const wanted = new Set([curve.current - 4, curve.current - 2, curve.current, curve.current + 2, curve.current + 4]);
       const rows = curve.rows.filter(r => wanted.has(r.lands)).map(r =>
         `<tr><td>${{r.lands}} lands${{r.lands === curve.current ? ' <span class="hint" style="margin:0;">(yours)</span>' : ''}}</td><td>${{r.four_on_four}}%</td><td>${{r.five_on_five}}%</td><td>${{r.flood}}%</td></tr>`).join('');
@@ -6016,7 +6028,7 @@ function loadLandCurve(requestSeq) {{
         `<p class="hint" style="margin:12px 0 4px;"><b>Land count</b> &mdash; the same deck with more or fewer lands (${{curve.games.toLocaleString()}} games each). Around ${{curve.current}} lands, each extra land adds about <b>${{gain}}</b> points of four-mana-on-turn-4 odds and about <b>${{cost}}</b> points of flood odds.</p>`
         + `<table class="land-curve" style="width:100%;font-size:13px;border-collapse:collapse;"><thead><tr style="text-align:left;"><th>Lands</th><th title="Chance of at least four mana on turn 4">4 on T4</th><th title="Chance of at least five mana on turn 5">5 on T5</th><th title="Chance of 8 or more lands in your first 14 cards">Flood</th></tr></thead><tbody>${{rows}}</tbody></table>`);
     }})
-    .catch(() => analyzeStage(requestSeq, 'land', false));
+    .catch(() => {{ analysisFailed(requestSeq); analyzeStage(requestSeq, 'land', false); }});
 }}
 // A headline number with a label and a line of detail -- the stat tiles at the top of the Analyze panels.
 // `cls` colors the number: good / ok / bad (judged against a standard) or nothing (neutral).
@@ -6091,12 +6103,12 @@ function runTurnClock(requestSeq) {{
     .then(clock => {{
       if (requestSeq !== analyzeRequestSeq) return;
       analyzeStage(requestSeq, 'clock', false);
-      if (!clock || clock.error) {{ analyzeStage(requestSeq, 'resilience', false); return; }}
+      if (!clock || clock.error) {{ analysisFailed(requestSeq); analyzeStage(requestSeq, 'resilience', false); return; }}
       renderTurnClock(clock);
       loadResilience(requestSeq);
       offerDuel(requestSeq);
     }})
-    .catch(() => {{ analyzeStage(requestSeq, 'clock', false); analyzeStage(requestSeq, 'resilience', false); }});
+    .catch(() => {{ analysisFailed(requestSeq); analyzeStage(requestSeq, 'clock', false); analyzeStage(requestSeq, 'resilience', false); }});
 }}
 function loadMatchups(requestSeq) {{
   fetch('/builder/matchups', {{
@@ -6107,10 +6119,10 @@ function loadMatchups(requestSeq) {{
     .then(res => {{
       if (requestSeq !== analyzeRequestSeq) return;
       analyzeStage(requestSeq, 'matchups', false);
-      if (!res || res.error) return;
+      if (!res || res.error) {{ analysisFailed(requestSeq); return; }}
       renderMatchups(res);
     }})
-    .catch(() => analyzeStage(requestSeq, 'matchups', false));
+    .catch(() => {{ analysisFailed(requestSeq); analyzeStage(requestSeq, 'matchups', false); }});
 }}
 function muImg(id) {{ return scryfallImg(id, 'normal'); }}
 {MATCHUPS_JS}
@@ -6124,11 +6136,11 @@ function loadTokens(requestSeq) {{
     .then(res => {{
       if (requestSeq !== analyzeRequestSeq) return;
       analyzeStage(requestSeq, 'tokens', false);
-      if (!res || res.error) return;
+      if (!res || res.error) {{ analysisFailed(requestSeq); return; }}
       document.getElementById('tokens-heading').style.display = '';
       document.getElementById('tokens').innerHTML = tokensHtml(res);
     }})
-    .catch(() => analyzeStage(requestSeq, 'tokens', false));
+    .catch(() => {{ analysisFailed(requestSeq); analyzeStage(requestSeq, 'tokens', false); }});
 }}
 // The builder's own wrapper: draw the panel into the Analyze modal.
 function renderMatchups(res) {{
@@ -6175,10 +6187,10 @@ function loadResilience(requestSeq) {{
     .then(res => {{
       if (requestSeq !== analyzeRequestSeq) return;
       analyzeStage(requestSeq, 'resilience', false);
-      if (!res || res.error) return;
+      if (!res || res.error) {{ analysisFailed(requestSeq); return; }}
       renderResilience(res);
     }})
-    .catch(() => analyzeStage(requestSeq, 'resilience', false));
+    .catch(() => {{ analysisFailed(requestSeq); analyzeStage(requestSeq, 'resilience', false); }});
 }}
 // Duel (duel.py): on demand, since it needs an opponent picked.
 const DUEL_TYPICAL = '__typical__';
