@@ -1321,6 +1321,19 @@ def _granted_keywords(lines: list[str]) -> frozenset:
     return frozenset(out)
 
 
+def _search_ability(text: str) -> int | None:
+    """For a permanent whose only search is an activated ability: the mana that activation costs (0 for one it can't be
+    paid with mana alone: None). Wishclaw Talisman's search is {1} on top of casting it."""
+    lines = [ln for ln in re.sub(r"\([^)]*\)", "", text).lower().split("\n") if "search your library" in ln]
+    costs = [re.match(r'([^:."]*\{[^}]+\}[^:."]*):', ln) for ln in lines]
+    if not lines or not all(costs):
+        return 0  # searches as it is cast or enters
+    cost = costs[0].group(1)
+    if re.search(r"\bsacrifice (?!this )|\bdiscard\b|\btap \w+ untapped|three clues|100 charge|\{x\}", cost):
+        return None  # paid with things the game doesn't give up
+    return sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", cost) if x not in ("t", "q"))
+
+
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
     keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "equipment",
@@ -1673,6 +1686,21 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def treasures(turn: int, count: int) -> None:
         for _ in range(min(count * 2 ** sum(1 for p in permanents if p["profile"]["token_boost"]), 20)):
             treasure(turn)
+
+    def draw_fodder(kind: str):
+        """For a draw spell paid with a sacrifice: a function that gives up a small token creature, a creature whose death
+        is worth more than its attacks, or a Treasure when an artifact will do; None when there is nothing to give."""
+        victim = None
+        if "creature" in kind:
+            victim = min((c for c in creatures if c["token"] and not c.get("cmd") and power_of(c) <= 2), key=power_of, default=None)
+            victim = victim or next((c for c in creatures if not c.get("cmd")
+                                     and death_value(c, turn_now) > power_of(c) * OUTLET_ATTACKS), None)
+        if victim is not None:
+            return lambda: remove_creature(victim, turn_now)
+        spare = next((p for p in table.battlefield if p.get("once")), None) if "artifact" in kind else None
+        return (lambda: table.battlefield.remove(spare)) if spare is not None else None
+
+    table.fodder = draw_fodder
 
     def tempt(turn: int) -> None:
         """The Ring tempts you: the ring-bearer gains an ability (it applies in combat), and whatever watches for it."""
@@ -3072,7 +3100,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 target = tutor_target(card)
                 if target is None:
                     continue
-                paid = pay_for(card, sources)
+                paid = pay_for(card, sources, card["tutor"]["activate"])
                 if paid is None:
                     continue
                 sources = paid
@@ -3772,14 +3800,14 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
             card["lose_life"] = int(pays.group(1)) if pays else 0
         if card["profile"] and card.get("draw") and any(a["draw"] and a["tap"] for a in card["profile"]["activated"]):
             tapped_away = re.sub(r"(?m)^\{T\}: Draw (?:a|two|three|four) cards?\b.*$", "", info.get("oracle_text") or "")
-            card["draw"] = _draw_info(e, tapped_away) if tapped_away != (info.get("oracle_text") or "") else card["draw"]
+            card["draw"] = _draw_info(e, tapped_away, info.get("mana_cost") or "") if tapped_away != (info.get("oracle_text") or "") else card["draw"]
         if card["profile"] and card["profile"]["outlet"] and not card["profile"]["creature"]:
             card["draw"] = None  # an outlet's "draw a card" happens when something is fed to it, not when it lands
         if card["profile"] and draws_for_all:
             card["draw"] = None  # played through the group draw itself, which the opponents feel too
         text = (info.get("oracle_text") or "").lower()
         if re.search(r"\b(?:investigates?|connives?)\b", text):  # the reminder's "draw a card" is counted when it happens
-            card["draw"] = _draw_info(e, re.sub(r"\([^)]*\)", "", info.get("oracle_text") or ""))
+            card["draw"] = _draw_info(e, re.sub(r"\([^)]*\)", "", info.get("oracle_text") or ""), info.get("mana_cost") or "")
         if card["profile"] and card["profile"]["chapters"]:
             card["draw"] = None  # drawn by the chapter that says so
         card["ritual"] = _ritual_of(type_line, info.get("oracle_text") or "") if card["kind"] == "spell" else None
@@ -3795,6 +3823,9 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
         printed = info.get("oracle_text") or ""
         low_printed = printed.lower()
         back_again = _FLASHBACK_RE.search(low_printed) or _ESCAPE_RE.search(low_printed)
+        price = low_printed[back_again.end():].split("\n")[0].split("(")[0] if back_again and back_again.re is _FLASHBACK_RE else ""
+        if price.startswith(",") and not re.match(r", pay \d+ life", price):
+            back_again = None  # "Flashback—{1}{U}, Discard a card": that price isn't paid here, so it isn't cast again
         if back_again and card["kind"] == "spell":  # flashback or escape: castable again from the graveyard
             symbols = re.findall(r"\{([^}]+)\}", back_again.group(1))
             card["again"] = {"pips": {x.upper(): symbols.count(x) for x in "wubrg" if x in symbols},
@@ -3803,11 +3834,13 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
         card["reanimate"] = (("mass" if re.search(r"\b(?:all|each) (?:other )?creature cards?", text) else "single") if reanimates else None)
         labels_here = real_tutor_labels({labels.get(t, t) for t in tags_by_name.get(normalize_name(e.name), ())}, _TUTOR_LABELS, e.name)
         card["tutor"] = None
-        if (labels_here and card["kind"] == "spell" and "Creature" not in type_line and not _only_to_graveyard(low_printed)
+        search = _search_ability(low_printed) if card["permanent"] else 0
+        if (search is not None and labels_here and card["kind"] == "spell" and "Creature" not in type_line and not _only_to_graveyard(low_printed)
                 and "additional cost to cast this spell, sacrifice" not in low_printed):
             types = {"Creature"} if labels_here == {"tutor-creature"} else {"Artifact"} if labels_here == {"tutor-artifact"} else None
             limit = re.search(r"search your library[^.]*?card with mana value (\d+) or less", low_printed)
-            card["tutor"] = {"types": _searched_types(low_printed) or types, "max_mv": int(limit.group(1)) if limit else None}
+            card["tutor"] = {"types": _searched_types(low_printed) or types, "max_mv": int(limit.group(1)) if limit else None,
+                             "activate": search}  # mana for the ability that does the searching
         deck.extend([dict(card) for _ in range(e.quantity)])
     return deck, commander, deck_colors, _combos_for(combos_included), estimated
 

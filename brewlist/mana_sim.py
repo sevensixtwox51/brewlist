@@ -9,7 +9,9 @@ decks fairly rather than predicting exact table results):
   - the player is on the draw on turn 1 (draws a card), as Karsten's tables assume
   - the first mulligan is free (multiplayer Commander); London mulligans after that
   - a land is "keepable" in a 7-card hand at 2-5 lands (ramp that costs 2 or less counts as half a land)
-  - card draw is played (cheapest first, with the mana ramp leaves) so a deck with a lot of it finds its lands sooner
+  - card draw is played (cheapest first, with the mana ramp leaves) so a deck with a lot of it finds its lands sooner;
+    "draw X" spells get what's left after that. A draw paid for by sacrificing something needs a creature or Treasure
+    to give up, so only the Turn Clock casts those
   - validated: with 41 untapped basics it reproduces Karsten's published land-only table to within a point at turns 4-6
   - lands that enter tapped only when unconditional ("enters tapped"); conditional ones count as untapped
   - ramp spells are paid with mana from any source; colors only matter for the commander and land choice
@@ -85,39 +87,86 @@ _CONDITIONAL_DRAW_RE = re.compile(
     r"|[^.:\n]*\bdraws? x cards?\b[^.\n]*\bwhere x is the number of [^.\n]*\.")
 _DISCARD_FIRST_RE = re.compile(r"discard (a card|two cards)\. if you do, draw (two|three) cards")  # one card better than it says
 _REFILL_RE = re.compile(r"[^.\n]*\bdiscard [^.\n]*, then draw that many[^.\n]*\.")
+# "Draw a card. If this spell was cast from a graveyard, draw two cards instead.": the bigger draw has to be earned
+_UPGRADE_RE = re.compile(r"[^.:\n]*\bif (?![^.\n]*\bwould\b)[^.\n]*\bdraws? (?:a|one|two|three|four|five|six|seven|that many) "
+                         r"(?:more )?cards? instead\b[^.\n]*\.")
+# "When this creature enters, if you attacked this turn, draw": the condition isn't checked ("if you cast it" always holds)
+_CONDITIONAL_TRIGGER_RE = re.compile(r"(?:^|\u2014 )when(?:ever)? [^,.\n]*, if (?!you do|you cast it)[^\n]*(?:\bdraws? |exile the top)")
+# draws paid for in permanents or a hand the simulations don't give up
+_PRICED_DRAW_RE = re.compile(r"\bsacrifices? (?:any number of|one or more) [^\n]*(?:draws? (?:that many|a card for each))"
+                             r"|you may discard your hand[^.\n]*\bdraws? cards equal to")
+_TRIGGERED_LINE_RE = re.compile(r"(?:^|\u2014 )(?:when(?:ever)? (?![^,\n]*\benters)|at the beginning of )")
 _LOOT_RE = re.compile(r"[^.:\n]*\bdraws? (a card|two cards)\b[^.\n]*, then discards? \1\b[^.\n]*\."
                       r"|[^.:\n]*\bdiscard (a card|two cards)\. if you do, draw \2\.")
 
 
 def _free_draw_text(text: str) -> str:
     """The rules text with the draws the simulations would otherwise get for nothing taken out: abilities that cost more
-    than tapping, ones that hand the card to an opponent, draws that need a condition, and discard-then-redraw."""
+    than tapping, ones that hand the card to an opponent, draws that need a condition or a price (a sacrifice, a bigger
+    "instead" version, one mode of a repeating trigger), and discard-then-redraw."""
     low = re.sub(r"\([^)]*\)", "", text.lower())  # a reminder's "at the beginning of your upkeep" is no engine
     if "pay 4 life or put the card on top" in low:  # Sylvan Library's extras cost life
         return ""
     kept = []
+    header = ""  # the line a "choose one" bullet belongs to
     for line in low.split("\n"):
+        if not line.startswith("\u2022"):
+            header = line
+        elif _TRIGGERED_LINE_RE.search(header):
+            continue  # Gollum: each time it triggers, drawing is only one of the things it might do
+        if _CONDITIONAL_TRIGGER_RE.search(line) or _PRICED_DRAW_RE.search(line):
+            continue
         cost = re.match(r'([^:."]*):', line)
         if cost and cost.group(1).split(" \u2014 ")[-1].strip() != "{t}":
             continue
         if ("gains control of" in line or "you may sacrifice" in line  # a draw that costs a creature
                 or re.search(r"at the beginning of .*\bif (?!you do)", line)):
             continue
-        line = _CONDITIONAL_DRAW_RE.sub("", _LOOT_RE.sub("", _REFILL_RE.sub("", line)))
+        line = _UPGRADE_RE.sub("", _CONDITIONAL_DRAW_RE.sub("", _LOOT_RE.sub("", _REFILL_RE.sub("", line))))
         line = _DISCARD_FIRST_RE.sub(lambda m: "draw a card" if m.group(2) == "two" else "draw two cards", line)
         kept.append(line.replace("exile the top two cards of your library. choose one of them", "exile the top card of your library"))
     return "\n".join(kept)
 
 
 _PAID_WITH_DISCARD_RE = re.compile(r"as an additional cost to cast this spell, discard (a|one|two|three) cards?", re.I)
+_SACRIFICED_RE = re.compile(r"as an additional cost to cast this spell, sacrifice ([^.\n]*)", re.I)
+# "Draw X cards" for you (or a player you pick, which is you): as many as the mana you put into X
+_X_DRAW_RE = re.compile(r"(?:^|[.,\u2022\u2014] |\band |\bthen |\btarget player |\byou )draws? x cards\b(?![^.\n]*\bwhere x)", re.M)
 
 
-def _draw_info(entry: CardEntry, text: str) -> dict | None:
+def _x_draw(entry: CardEntry, cost: str, low: str) -> dict | None:
+    """For a card with {X} in its cost that draws X: {"x": how many {X}, "less": cards discarded back} for an instant or
+    sorcery. A permanent's X draw gets None: nothing here puts mana into its X."""
+    symbols = cost.split("//")[0].count("{X}")
+    if not symbols or not re.search(r"Instant|Sorcery", entry.type_line) or not _X_DRAW_RE.search(low):
+        return None
+    if re.search(r"\beach player\b[^.\n]*\bdraws x\b|then discards? x cards|for each card drawn this way, discard", low):
+        return None  # everyone draws, or the cards go straight back
+    back = re.search(r"draws? x cards, then discards? (a|one|two|three) cards?", low)
+    return {"x": symbols, "less": {"two": 2, "three": 3}.get(back.group(1), 1) if back else 0}
+
+
+def _draw_info(entry: CardEntry, text: str, cost: str = "") -> dict | None:
     """The card-draw a card gives, as {"net": cards, "engine": repeats every turn}, or None. Net counts
     cards drawn minus cards discarded (Faithless Looting is 0). Only draw the player controls counts as an
-    engine: "at the beginning of your ..." and {T} abilities, not opponents' actions we can't see in a goldfish."""
+    engine: "at the beginning of your ..." and {T} abilities, not opponents' actions we can't see in a goldfish.
+    A "draw X" spell also has "x" (its {X} symbols) and "less"; a draw paid for with a sacrifice has "sacrifice"."""
     if is_land(entry.type_line):
         return None
+    cost = cost or getattr(entry, "mana_cost", None) or ""  # a deck from the builder carries no cost: pass the card's
+    if "{X}" in cost:
+        low = re.sub(r"\([^)]*\)", "", text.lower())
+        scaled = _x_draw(entry, cost, low)
+        if scaled:
+            return {"net": 0, "engine": False, **scaled}
+        text = "\n".join(re.sub(r"[^.\n]*\bdraws? x cards\b[^.\n]*\.", "", ln) for ln in low.split("\n"))  # X is 0
+    given_up = _SACRIFICED_RE.search(text)
+    fodder = None
+    if given_up:
+        what = given_up.group(1).lower()
+        if "creature" not in what and "artifact" not in what:
+            return None  # a land or an enchantment: nothing here picks one to give up
+        fodder = "artifact" if "creature" not in what else "creature or artifact" if "artifact" in what else "creature"
     sacrificed = 1 if _PAID_WITH_SACRIFICE_RE.search(text) else 0  # Village Rites is a card up, not two
     thrown = _PAID_WITH_DISCARD_RE.search(text)  # Tormenting Voice: the discarded card is part of the price
     sacrificed += {"two": 2, "three": 3}.get(thrown.group(1).lower(), 1) if thrown else 0
@@ -130,7 +179,7 @@ def _draw_info(entry: CardEntry, text: str) -> dict | None:
     engine = repeatable and ("at the beginning of your" in low or "{t}:" in low)
     if repeatable and not engine:
         return None
-    return {"net": min(net, 3), "engine": engine}
+    return {"net": min(net, 3), "engine": engine, **({"sacrifice": fodder} if fodder else {})}
 
 
 def _classify(entry: CardEntry, info: dict) -> dict:
@@ -139,7 +188,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
     category = categorize(entry.type_line)
     text = info.get("oracle_text") or ""
     mv = int(entry.cmc or info.get("cmc") or 0)
-    base = {"kind": "spell", "mv": mv, "makes": set(), "amount": 0, "tapped": False, "draw": _draw_info(entry, text)}
+    base = {"kind": "spell", "mv": mv, "makes": set(), "amount": 0, "tapped": False, "draw": _draw_info(entry, text, info.get("mana_cost") or "")}
     if category in ("Lands", "Basic Lands"):
         tapped = bool(_ENTERS_TAPPED_RE.search(text)) and not _CONDITIONAL_TAPPED_RE.search(text)
         makes = _land_produces({"type_line": entry.type_line, "oracle_text": text})
@@ -254,6 +303,7 @@ class Table:
         self.played: set[str] = set()  # normalized names of lands and ramp already on the battlefield
         self.auto_draw = True  # cast pure card-draw spells with mana left over after ramp (the Turn Clock turns this off)
         self.engines = 0       # extra cards drawn every turn by draw engines on the battlefield
+        self.fodder = None     # set by the Turn Clock: fodder(kind) gives a function that sacrifices one, or None
         self.cast_log: list[dict] = []  # ramp and draw spells cast here, for the Turn Clock's cast triggers
         self.land_played: dict | None = None  # the card played as this turn's land drop
         self.produced = 0   # mana the table can make this turn
@@ -271,20 +321,36 @@ class Table:
 
     def cast_draw_spells(self, budget: int) -> int:
         """Casts the cheapest card-draw cards in hand that fit `budget` mana, newest cards drawn included;
-        returns the mana spent. Engines (a permanent that draws every turn) are cast and then draw each turn."""
+        returns the mana spent. Engines (a permanent that draws every turn) are cast and then draw each turn.
+        "Draw X" spells come last and take what is left, once that makes X at least 2."""
         spent = 0
         while True:
-            options = [c for c in self.hand if c.get("draw") and not c.get("profile") and c["kind"] == "spell" and c["mv"] <= budget - spent]
+            options = []
+            for c in self.hand:
+                draw = c.get("draw")
+                if not draw or c.get("profile") or c["kind"] != "spell" or c["mv"] + 2 * draw.get("x", 0) > budget - spent:
+                    continue
+                if draw.get("sacrifice") and not (self.fodder and self.fodder(draw["sacrifice"])):
+                    continue
+                options.append(c)
             if not options:
                 return spent
-            card = min(options, key=lambda c: (c["mv"], -c["draw"]["net"]))
+            card = min(options, key=lambda c: ("x" in c["draw"], c["mv"], -c["draw"]["net"]))
+            give_up = self.fodder(card["draw"]["sacrifice"]) if card["draw"].get("sacrifice") else None
             self.hand.remove(card)
+            if give_up:
+                give_up()  # after the spell has left the hand: a death trigger can change the hand
             self.cast_log.append(card)
             spent += card["mv"]
             self._mark_played(card)
             if card["draw"]["engine"]:
                 self.engines += 1
-            self.draw(card["draw"]["net"])
+            if "x" in card["draw"]:
+                x = (budget - spent) // card["draw"]["x"]
+                spent += x * card["draw"]["x"]
+                self.draw(x - card["draw"]["less"])
+            else:
+                self.draw(card["draw"]["net"])
 
     def begin_turn(self, turn: int) -> int:
         hand, battlefield, deck_colors = self.hand, self.battlefield, self.deck_colors

@@ -198,7 +198,8 @@ Added by `_prepare`, not part of the board profile.
 
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
-| Tutors (nearest combo piece, else best damage card) | `tutor` | Demonic Tutor | none yet |
+| Card draw spells, with what they cost: "draw X" takes the mana left over, a sacrifice needs something to give up | `draw` | Divination; Village Rites; Finale of Revelation | draw_prices |
+| Tutors (nearest combo piece, else best damage card), plus an artifact's activation cost | `tutor` | Demonic Tutor; Wishclaw Talisman | draw_prices |
 | Flashback and escape | `again` | Think Twice | keywords |
 | Reanimation (used by the resilience runs) | `reanimate` | Reanimate | reanimation |
 | Protection spells (used by the resilience runs) | `protect` | Heroic Intervention | none yet |
@@ -215,12 +216,16 @@ These are under-read or wrong today. Fix by family.
 - **Defenders attacking.** "Assigns combat damage equal to its toughness" is not modeled at all, so a 0-power wall
   attacks for 0 (High Alert, Ghalta the Immovable). Arcades, the Strategist's "as though *it* didn't have defender" is
   not recognized. Wakestone Gargoyle's `{1}{W}` ability is read as free and permanent.
-- **Gollum's modal draw** is over-read (a search found Gollum, Riddle Master drawing a card it hadn't earned).
 - **Old tribal wording** "Other Goblins get +1/+1", without "you control" (Goblin King), is not read.
 - **X counters** on entering (Walking Ballista) are not read.
 
 **Not modeled**
 
+- Draws that need something first give nothing: "when this enters, if ...", the bigger "instead" version, one mode of a
+  repeating trigger (Gollum, Riddle Master), drawing for permanents sacrificed or for damage dealt (God-Eternal Bontu,
+  Knollspine Dragon), and X on a permanent.
+- A flashback that also costs a card or a permanent is not cast again. Neither is an artifact's search paid with a card
+  or a creature. Wishclaw Talisman going to an opponent is ignored.
 - Opponents don't block, remove or interact (the Duel and the resilience runs cover part of this).
 - Mana that depends on opponents' boards (Mana Geyser, Dragon's Desire) or may only be spent on some spells.
 - Jeska's Will assumes the opponent holds four cards.
