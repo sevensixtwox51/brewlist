@@ -208,7 +208,7 @@ class Seat:
 
     def value(self, c) -> float:
         side = self.side
-        worth = side.power_of(c) + 0.5 * max(0, side.toughness_of(c)) + 0.5 * len(side.keywords_of(c))
+        worth = side.strike_of(c) + 0.5 * max(0, side.toughness_of(c)) + 0.5 * len(side.keywords_of(c))
         perm = self.perm_of(c)
         if perm:
             profile = perm["profile"]
@@ -395,7 +395,7 @@ class Seat:
             if not attacker_dead:
                 for b in blockers:
                     if b not in dead and acts(side.keywords_of(b)):
-                        power = side.power_of(b) // (2 if b["ds"] else 1)
+                        power = side.strike_of(b) // (2 if b["ds"] else 1)
                         blows += power
                         if power and "deathtouch" in side.keywords_of(b):
                             marked_a = max(marked_a, toughness)
@@ -489,7 +489,7 @@ class Seat:
         foe = self.foe
         if "menace" in self.side.keywords_of(a):
             return False
-        hit = self.side.power_of(a)
+        hit = self.side.strike_of(a)
         for b in foe.untapped():
             if not foe._can_block(b, a):
                 continue
@@ -504,19 +504,19 @@ class Seat:
         side, foe = self.side, self.foe
         goaded = [c for c in attackers if c.get("goaded")]
         blockers = foe.untapped()
-        ordered = sorted(attackers, key=side.power_of, reverse=True)
+        ordered = sorted(attackers, key=side.strike_of, reverse=True)
         stoppable = [a for a in ordered if any(foe._can_block(b, a) for b in blockers)][:len(blockers)]
-        unstoppable = sum(side.power_of(a) for a in attackers) - sum(side.power_of(a) for a in stoppable)
+        unstoppable = sum(side.strike_of(a) for a in attackers) - sum(side.strike_of(a) for a in stoppable)
         if unstoppable >= foe.life():
             return list(attackers)  # lethal through everything they can do
         swarm = len(attackers) >= 2 * max(1, len(blockers)) and unstoppable * 3 >= foe.life()  # too many to stop: all go
         chosen = []
         for a in attackers:
-            if side.power_of(a) <= 0 and not (self.perm_of(a) or {}).get("profile", {}).get("on_attack"):
+            if side.strike_of(a) <= 0 and not (self.perm_of(a) or {}).get("profile", {}).get("on_attack"):
                 continue
             if swarm or a.get("goaded") or not self._bad_attack(a):
                 chosen.append(a)
-        theirs = sorted((foe.side.power_of(c) for c in foe.side.creatures), reverse=True)
+        theirs = sorted((foe.side.strike_of(c) for c in foe.side.creatures), reverse=True)
         if sum(theirs) >= self.life():  # keep enough home to survive the swing back
             def exposed() -> int:
                 home = sum(1 for c in side.creatures if not c["decayed"]

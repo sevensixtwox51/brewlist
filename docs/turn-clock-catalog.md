@@ -107,7 +107,12 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Mobilize | `mobilize` | Voice of Victory | keywords |
 | Toxic | `toxic` | Jawbone Duelist | keywords |
 | Annihilator | `annihilator` | Ulamog's Crusher | more_commanders |
-| Defenders may attack (see gaps) | `walls_attack` | High Alert | none yet |
+| Creatures with defender may attack: all, Walls, or modified ones | `walls_attack` | High Alert; Rolling Stones; Guardians of Oboro | defenders |
+| A defender that may attack once its own condition holds | `own_attack` | Drowsing Tyrannodon; Demon Wall | defenders |
+| Mana that lets defenders attack for a turn, paid at combat | `unwall` | Wakestone Gargoyle; Assault Formation; Walking Wall | defenders |
+| Combat damage equal to toughness (Equipment and Auras carry it to their wearer) | `toughness_hits` | High Alert; Arcades, the Strategist; Doran, the Siege Tower | defenders |
+| An anthem that raises power and toughness by different amounts | `anthem_gap` | Battleground Geist | none yet |
+| When a creature with defender enters | `wall_enters` | Arcades, the Strategist; Wingmantle Chaplain | defenders |
 | A God that is a creature only with enough devotion | `devotion_gate` | Purphoros, God of the Forge | none yet |
 | Gone at end of turn | `fleeting` | Ball Lightning | none yet |
 | Enters with -1/-1 counters | `shrunk` | Heirloom Auntie | none yet |
@@ -213,14 +218,15 @@ These are under-read or wrong today. Fix by family.
 
 **Wrong or half-read**
 
-- **Defenders attacking.** "Assigns combat damage equal to its toughness" is not modeled at all, so a 0-power wall
-  attacks for 0 (High Alert, Ghalta the Immovable). Arcades, the Strategist's "as though *it* didn't have defender" is
-  not recognized. Wakestone Gargoyle's `{1}{W}` ability is read as free and permanent.
 - **Old tribal wording** "Other Goblins get +1/+1", without "you control" (Goblin King), is not read.
 - **X counters** on entering (Walking Ballista) are not read.
 
 **Not modeled**
 
+- Defenders whose condition the game can't check stay home (graveyard counts, scrying, Gates, an artifact entering,
+  a spell of one color), as do abilities paid with energy, lands or Merfolk, Dark Maze, and The Kingpin of Crime's,
+  Bill the Pony's and Plagon's toughness damage.
+- Under a toughness rule, a "+X/+0 until end of turn" adds nothing, and so does a "+X/+X" one (an Overrun).
 - Draws that need something first give nothing: "when this enters, if ...", the bigger "instead" version, one mode of a
   repeating trigger (Gollum, Riddle Master), drawing for permanents sacrificed or for damage dealt (God-Eternal Bontu,
   Knollspine Dragon), and X on a permanent.

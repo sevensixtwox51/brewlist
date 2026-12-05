@@ -605,6 +605,77 @@ def _boosted(effects: dict, red: bool) -> dict:
 _REMINDER_RE = re.compile(r" ?\([^()]*\)")
 _REMINDER_IS_EFFECT_RE = re.compile(r"\b(?:fabricate|job select|for mirrodin|endures?|recruits?)\b")
 _MANA_COST_RE = re.compile(r"(?:\{[^}]+\})+")
+# -- defenders, and creatures that hit with their toughness ----------------------------------------------------------
+_PAST_DEFENDER_RE = re.compile(r"can attack(?: this turn)? as though (?:it|they) (?:didn't|doesn't) have defender|\bloses defender\b")
+_TOUGHNESS_HIT_RE = re.compile(r"assigns? combat damage equal to (?:its|their) toughness rather than (?:its|their) power")
+# who a lasting "can attack as though ... defender" names
+_PAST_DEFENDER_WHO = (("each creature you control with defender", "all"), ("creatures you control", "all"),
+                      ("wall creatures", "wall"), ("modified creatures you control", "modified"))
+_WALL_ENTERS_RE = re.compile(r"^whenever (another|a) creature you control with defender enters(?: the battlefield)?, (.*)")
+# conditions the game can check on a creature that lets only itself attack; any other condition: it stays home
+_OWN_PASS = (
+    (r"control a creature with power 4 or greater", "big_friend"), (r"~'s power is 5 or greater", "big_self"),
+    (r"~ has (?:a|a \+1/\+1) counter on it", "countered"), (r"~ has three or more \+1/\+1 counters on it", "three_counters"),
+    (r"~ is enchanted or equipped", "geared"), (r"control three or more artifacts", "artifacts"),
+    (r"have no cards in hand", "no_hand"), (r"cast a noncreature spell this turn", "noncreature"),
+    (r"instant or sorcery spell", "instant"), (r"whenever a land you control enters", "landfall"),
+)
+
+
+def _wall_rules(low: str) -> dict:
+    """What a card says about defender and toughness as combat damage, from its lowercased text (`~` for its own name):
+    "walls_attack" (which creatures may attack although they have defender), "own_attack" (the condition under which
+    this one may), "unwall" (mana that lets them for a turn), "toughness_hits" (who deals combat damage equal to
+    toughness), and "gear_walls" / "gear_toughness" for what an Equipment or Aura gives its wearer."""
+    out = {"walls_attack": None, "own_attack": None, "unwall": None, "toughness_hits": None, "gear_walls": False,
+           "gear_toughness": None}
+    for ln in _QUOTED_OR_REMINDER_RE.sub("", low).split("\n"):
+        ln = ln.strip()
+        passes, hits = _PAST_DEFENDER_RE.search(ln), _TOUGHNESS_HIT_RE.search(ln)
+        if not passes and not hits:
+            continue
+        triggered = bool(re.match(r"(?:[a-z' ]{3,24} \u2014 )?(?:when|whenever|at the beginning)", ln))
+        if ":" in ln and not triggered:  # an ability you pay for, this turn only
+            cost, effect = ln.split(":", 1)
+            parts = [c.strip() for c in cost.split("\u2014")[-1].split(",")]
+            if (not passes or "{x}" in cost or "{e}" in cost or "exile it" in effect
+                    or not all(_MANA_COST_RE.fullmatch(c) for c in parts)):
+                continue
+            symbols = re.findall(r"\{([^}]+)\}", cost)
+            pump = re.search(r"gets \+(\d+)/", effect)
+            total = re.search(r"total power (\d+) or greater", effect)
+            out["unwall"] = {
+                "who": "all" if "creatures you control with defender" in effect else "one" if "target creature" in effect else "self",
+                "mana": sum(int(x) if x.isdigit() else 1 for x in symbols if x not in ("t", "q")),
+                "pips": {col.upper(): symbols.count(col) for col in "wubrg" if col in symbols},
+                "pump": int(pump.group(1)) if pump else 0, "total": int(total.group(1)) if total else 0,
+                "toughness": bool(hits), "haste": "gains haste" in effect}
+            continue
+        if passes:
+            who = next((rule for start, rule in _PAST_DEFENDER_WHO if ln.startswith(start)), None)
+            if who and not triggered and "as long as" not in ln:
+                out["walls_attack"] = who
+            elif "equipped creature has defender, it can attack" in ln:
+                out["gear_walls"] = True
+            elif "~" in ln:
+                out["own_attack"] = next((cond for rx, cond in _OWN_PASS if re.search(rx, ln)), out["own_attack"])
+        if hits and not triggered and "until end of turn" not in ln and "this turn" not in ln:
+            head = ln[:hits.start()]
+            if "creature you control with toughness greater than its power" in head:
+                out["toughness_hits"] = "bigger"
+            elif "creature you control with defender" in head:
+                out["toughness_hits"] = "defender"
+            elif re.search(r"(?:^|, )each creature(?: you control)? $", head):
+                out["toughness_hits"] = "all"
+            elif head.strip() == "~":
+                out["toughness_hits"] = "self"
+            elif "equipped creature's toughness is greater than its power" in head:
+                out["gear_toughness"] = "bigger"
+            elif re.match(r"enchanted creature gets \+\d+/\+\d+ and $", head):
+                out["gear_toughness"] = "all"
+    return out
+
+
 _DEVOTION_GATE_RE = re.compile(r"as long as your devotion to (\w+)(?: and (\w+))? is less than (\w+), ~ isn't a creature")
 _QUOTED_OR_REMINDER_RE = re.compile(r'"[^"]*"|\([^)]*\)')
 
@@ -714,7 +785,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "each_turn_treasure": 0, "each_turn_tempt": 0, "connect_treasure": 0, "on_tempt": [], "has_cascade": 0,
                      "toughness": 0, "keywords": frozenset(), "team_kw": frozenset(),
                      "storm": False, "extort": 0, "toxic": 0, "mobilize": 0, "annihilator": 0,
-                     "grants": [], "empower": 0, "devotion_gate": None, "fleeting": None, "shrunk": 0, "walls_attack": False, "flash": False,
+                     "grants": [], "empower": 0, "devotion_gate": None, "fleeting": None, "shrunk": 0, "walls_attack": None, "flash": False,
+                     "own_attack": None, "unwall": None, "toughness_hits": None, "anthem_gap": 0, "wall_enters": [],
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
@@ -722,7 +794,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
-    equip_bonus = equip_haste = 0
+    equip_bonus = equip_haste = equip_tough = 0
     equip_cost = equip_legend = equip_base = None    # None: not printed ("equip {0}" is a real, free cost)
     equip_double = equip_combat = equip_less_power = False
     living_weapon = False
@@ -756,7 +828,11 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     gate = _DEVOTION_GATE_RE.search(whole)
     if gate and is_creature:
         profile["devotion_gate"] = ([_COLOR_WORDS[w] for w in gate.groups()[:2] if w in _COLOR_WORDS], _num(gate.group(3)))
-    profile["walls_attack"] = is_permanent and "as though they didn't have defender" in " ".join(lines)
+    walls = _wall_rules(low)
+    if is_permanent:
+        profile["walls_attack"], profile["toughness_hits"] = walls["walls_attack"], walls["toughness_hits"]
+        profile["unwall"] = walls["unwall"]
+        profile["own_attack"] = walls["own_attack"] if is_creature else None
     profile["recast"] = is_permanent and bool(_RECAST_RE.search(whole))
     profile["yard_lands"] = is_permanent and "you may play lands from your graveyard" in whole
     profile["mass_polymorph"] = bool(_MASS_POLYMORPH_RE.search(whole))
@@ -957,6 +1033,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if tempt and is_permanent:
             profile["tempt_wheel"] = _num(tempt.group(1))
             continue
+        walled = _WALL_ENTERS_RE.match(ln)
+        if walled and is_permanent:
+            effects = _effects_in(walled.group(2))
+            if _has_effect(effects):
+                profile["wall_enters"].append({"other": walled.group(1) == "another", **_boosted(effects, red)})
+            continue
         cascade = _CASCADE_RE.match(ln)
         if cascade and is_permanent:
             profile["cascade"] = int(cascade.group(1))
@@ -998,7 +1080,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["outlet"] = profile["outlet"] or {"type": victim.group(1), "mana": mana, "tap": "{t}" in ln.split(":")[0],
                                                           **_boosted(_effects_in(effect), red)}
                 continue
-        if not is_planeswalker and ":" in _QUOTED_OR_REMINDER_RE.sub("", ln) and not ln.startswith(("when", "whenever", "at the beginning")) and not ln.startswith(("equip", "cycling", "channel")):
+        if (not is_planeswalker and ":" in _QUOTED_OR_REMINDER_RE.sub("", ln) and not ln.startswith(("when", "whenever", "at the beginning"))
+                and not ln.startswith(("equip", "cycling", "channel")) and not _PAST_DEFENDER_RE.search(ln)):
             cost_part, effect_part = ln.split(":", 1)
             payable = all(_MANA_COST_RE.fullmatch(c.strip()) for c in cost_part.split(",")) and "{x}" not in cost_part and "{e}" not in cost_part
             if (payable and not effect_part.strip().startswith("add ") and "exiled with" not in effect_part
@@ -1135,6 +1218,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             bonus = _EQUIP_BONUS_RE.search(ln)
             if bonus:
                 equip_bonus += int(bonus.group(1))
+                equip_tough += int(bonus.group(2)) - int(bonus.group(1))
             if re.search(r"(?:equipped|enchanted) creature [^.]*\bhaste\b", ln):
                 equip_haste = 1
             if re.search(r"(?:equipped|enchanted) creature [^.]*double strike", ln):
@@ -1256,6 +1340,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             else:  # only some creatures (colorless, legendary, one color or type ...)
                 profile["type_anthem"] = (who, int(anthem.group(1)))
             profile["anthem_other"] = profile["anthem_other"] or other
+            profile["anthem_gap"] = int(anthem.group(2)) - int(anthem.group(1))
         elif anthem and "until end of turn" in ln and not is_permanent and (who is None or who[0].startswith("not_")):
             profile["pump"] += int(anthem.group(1))
         tribe = _TRIBE_ANTHEM_RE.search(ln)
@@ -1264,14 +1349,17 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     if any(_has_effect(a) for a in loyalty_abilities):  # at least one ability the clock understands
         raw = (stats.get(normalize_name(name)) or {}).get("l")
         profile["loyalty"] = {"start": int(raw) if raw is not None and str(raw).isdigit() else 4, "abilities": loyalty_abilities}
-    if is_equipment and (equip_bonus or equip_haste or equip_double or living_weapon or equip_base or equip_combat or profile["tap_hits"]):
+    gear_rules = {"walls": walls["gear_walls"], "toughness_hits": walls["gear_toughness"], "tough": equip_tough}
+    if is_equipment and (equip_bonus or equip_haste or equip_double or living_weapon or equip_base or equip_combat or profile["tap_hits"]
+                         or walls["gear_walls"] or walls["gear_toughness"]):
         plain = equip_cost if equip_cost is not None else equip_legend if equip_legend is not None else 3
         profile["equipment"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double,
                                 "equip": plain, "legend": equip_legend, "less_power": equip_less_power, "base": equip_base,
                                 "combat": equip_combat or None, "living_weapon": living_weapon, "kw": _granted_keywords(lines),
-                                "tap_hits": profile["tap_hits"]}
-    if is_aura and (equip_bonus or equip_haste or equip_double):
-        profile["aura"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double, "kw": _granted_keywords(lines)}
+                                "tap_hits": profile["tap_hits"], **gear_rules}
+    if is_aura and (equip_bonus or equip_haste or equip_double or walls["gear_toughness"]):
+        profile["aura"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double, "kw": _granted_keywords(lines),
+                           **gear_rules}
     if profile["shrunk"]:  # Patched Plaything cast from hand
         profile["power"] = max(0, profile["power"] - profile["shrunk"])
         profile["toughness"] = max(0, profile["toughness"] - profile["shrunk"])
@@ -1342,7 +1430,7 @@ def _useful(profile: dict) -> bool:
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "outlet", "draw_punish",
             "extra_draws", "enters_counters", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
             "discount", "life_pips", "mana", "dies_to", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
-            "grants", "empower", "devotion_gate", "walls_attack",
+            "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters",
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem_death", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
@@ -1484,6 +1572,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     equipment: list[dict] = []     # {"bonus", "haste", "double", "equip", "on"}
     on_battlefield: set[str] = set()
     permanents: list[dict] = []    # {"card", "profile", "creature": its creature dict or None, "commander"}
+    cast_kinds: set[str] = set()   # "noncreature" / "instant": what has been cast this turn
+    gaps: list[tuple] = []         # (toughness minus power, which creatures, source to skip) of the anthems out
+    entered = 0                    # lands that came in this turn
     yard: list[dict] = []          # your graveyard: spells cast, permanents that were destroyed, cards milled
     milled: list[dict] = []        # the cards milled this turn
     commander_tax = 0
@@ -1754,6 +1845,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             red = (turn_card_red[0] if bite["by_entering"] else perm["profile"]["red"])
             for _ in range(1 + extra_triggers("etb", kinds)):
                 aim(sum(1 for x in creatures if bite["count"] in x["subtypes"]) if bite.get("count") else power, red, turn_now)
+        for perm in list(permanents):  # Arcades draws for each wall
+            if "defender" not in kw or (perm["profile"]["creature"] and perm["creature"] is None):  # or that is itself arriving
+                continue
+            for t in perm["profile"]["wall_enters"]:
+                if not (t["other"] and perm["creature"] is c):
+                    apply_effects(t, turn_now, perm["creature"])
         for perm in list(permanents):  # Cathars' Crusade
             for counters in perm["profile"]["creature_enters"]:
                 for _ in range(1 + extra_triggers("etb", kinds)):
@@ -1768,9 +1865,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         draw_punishers[:] = [d for p in profiles for d in p["draw_punish"]]
         extra_draws = sum(p["extra_draws"] for p in profiles)
         boosts.clear()
+        gaps.clear()
         for perm in permanents:
             p = perm["profile"]
             skip = perm if p["anthem_other"] else None
+            if p["anthem_gap"]:
+                gaps.append((p["anthem_gap"], p["type_anthem"][0] if p["type_anthem"] else None, skip))
             if p["anthem"]:
                 boosts.append((p["anthem"], None, skip))
             if p["type_anthem"]:
@@ -2002,7 +2102,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def best_carrier(turn: int):
         able = [c for c in creatures if c["ready"] <= turn]
         pool = able or creatures
-        return max(pool, key=power_of) if pool else None
+        return max(pool, key=lambda c: (may_attack(c), strike_of(c))) if pool else None
 
     def scaling_value(kind: tuple) -> int:
         what, arg = kind
@@ -2323,6 +2423,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         clock paid for it, so any life paid for its mana comes off the budget."""
         nonlocal life_paid, lost, spells_this_turn
         spells_this_turn += 1
+        if not card.get("creature"):
+            cast_kinds.add("noncreature")
+        if re.search(r"Instant|Sorcery", card.get("type_line") or ""):
+            cast_kinds.add("instant")
         if not card.get("creature"):  # prowess
             for c in creatures:
                 if "prowess" in keywords_of(c):
@@ -2625,7 +2729,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def castable_value(card: dict) -> float:
         p = card["profile"]
         eq = p["equipment"] or p["aura"] or {}
-        value = p["power"] + sum(t[0] * t[1] for t in p["tokens"]) + p["drain"] + 3 * (p["anthem"] + (p["tribe_anthem"] or ("", 0))[1])
+        by_toughness = any(q["profile"]["toughness_hits"] for q in permanents) or bool((command_zone() or {}).get("toughness_hits"))
+        value = (p["toughness"] if by_toughness and p["creature"] else p["power"]) + sum(t[0] * t[1] for t in p["tokens"]) + p["drain"] + 3 * (p["anthem"] + (p["tribe_anthem"] or ("", 0))[1])
         value += 2 * (p["type_anthem"] or ("", 0))[1] + 0.5 * sum(effect_value(a) for a in p["on_attack"] + p["etb_special"])
         value += 0.5 * sum(effect_value(d) for d in p["death"]) + (2 if p["recast"] else 0) + (2 if p["sacrifice"] else 0)
         value += (3 if p["self_scaling"] else 0) + (3 if p["cast_milled"] else 0)
@@ -2633,6 +2738,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         value += 1.5 * eq.get("bonus", 0) + (2 if eq.get("haste") else 0) + (3 if p["extra_combat"] else 0) + 4 * p["ping"] + 4 * p["etb_ping"]
         value += 5 if p["scaling"] else 0
         value += 0.4 * p["burn"] + (10 if p["floor"] else 0)
+        value += (5 if p["walls_attack"] or p["toughness_hits"] else 0) + (2 if p["unwall"] else 0) + (3 if p["wall_enters"] else 0)
         value += sum((4 if t["each"] else 2) * t["amount"] for t in p["attack_hits"])
         value += sum((4 if t["each"] else 2) * t["amount"] for t in p["tap_hits"])
         value += (8 if p["enter_bite"] else 0) + (4 if p["aura_bite"] else 0) + (8 if p["reflect"] else 0)
@@ -2906,6 +3012,78 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         base = c.get("base") or (c["power"], c["tough"])
         return base[1] + power_of(c) // (2 if c["ds"] else 1) - base[0]
 
+    def damage_toughness(c: dict) -> int:
+        """Toughness as it would be dealt in combat: bonuses that add more or less toughness than power counted."""
+        extra = sum(n for n, who, skip in gaps if (skip is None or skip["creature"] is not c) and is_one_of(c, who))
+        extra += sum(item.get("tough", 0) for item in equipment if item["on"] is c)
+        return max(0, toughness_of(c) + extra)
+
+    def hits_with_toughness(c: dict) -> bool:
+        """Whether this creature deals combat damage equal to its toughness (Arcades, High Alert, Doran)."""
+        def applies(rule: str | None) -> bool:
+            return rule == "all" or (rule == "bigger" and damage_toughness(c) > power_of(c) // (2 if c["ds"] else 1))
+        for perm in permanents:
+            rule = perm["profile"]["toughness_hits"]
+            if applies(rule) or (rule == "self" and perm["creature"] is c) or (rule == "defender" and "defender" in keywords_of(c)):
+                return True
+        return c.get("by_toughness") == turn_now or any(item["on"] is c and applies(item.get("toughness_hits")) for item in equipment)
+
+    def strike_of(c: dict) -> int:
+        """The combat damage a creature deals."""
+        return damage_toughness(c) * (2 if c["ds"] else 1) if hits_with_toughness(c) else power_of(c)
+
+    def may_attack(c: dict) -> bool:
+        """Whether defender, if it has it, lets it attack."""
+        if "defender" not in keywords_of(c) or c.get("unwalled") == turn_now:
+            return True
+        worn = [item for item in equipment if item["on"] is c]
+        for perm in permanents:
+            rule = perm["profile"]["walls_attack"]
+            if rule == "all" or (rule == "wall" and "Wall" in c["subtypes"]) or (rule == "modified" and (c["counters"] or worn)):
+                return True
+        if any(item.get("walls") for item in worn):
+            return True
+        own = next((p["profile"]["own_attack"] for p in permanents if p["creature"] is c), None)
+        if own == "big_friend":
+            return any(power_of(x) // (2 if x["ds"] else 1) >= 4 for x in creatures)
+        if own == "big_self":
+            return power_of(c) // (2 if c["ds"] else 1) >= 5
+        if own in ("countered", "three_counters"):
+            return c["counters"] >= (3 if own == "three_counters" else 1)
+        if own == "artifacts":
+            return artifact_count() >= 3
+        if own == "no_hand":
+            return not table.hand
+        if own == "landfall":
+            return entered > 0
+        return bool(own == "geared" and worn) or own in cast_kinds
+
+    def pay_past_defender(turn: int, sources: list, asleep: list, pumped: dict) -> list:
+        """Before attacking: pay what lets creatures with defender attack this turn (Wakestone Gargoyle, Walking Wall)."""
+        for perm in list(permanents):
+            ability = perm["profile"]["unwall"]
+            if not ability or (ability["total"] and sum(power_of(x) // (2 if x["ds"] else 1) for x in creatures) < ability["total"]):
+                continue
+            stuck = [c for c in creatures if (c["ready"] <= turn or ability["haste"]) and c.get("tapped") != turn
+                     and not any(c is x for x in asleep) and not may_attack(c)
+                     and (ability["who"] != "self" or c is perm["creature"])]
+            worth = lambda c: damage_toughness(c) if ability["toughness"] or hits_with_toughness(c) else power_of(c) + ability["pump"]
+            stuck = sorted((c for c in stuck if worth(c) > 0), key=worth, reverse=True)
+            groups = [stuck] if ability["who"] == "all" and stuck else [[c] for c in stuck]
+            for group in groups:
+                paid = _pay(sources, ability["pips"], ability["mana"])
+                if paid is None:
+                    break
+                sources = paid
+                for c in group:
+                    c["unwalled"] = turn
+                    c["ready"] = min(c["ready"], turn)
+                    if ability["toughness"]:
+                        c["by_toughness"] = turn
+                    if ability["pump"]:
+                        pumped[id(c)] = pumped.get(id(c), 0) + ability["pump"] * (2 if c["ds"] else 1)
+        return sources
+
     def keywords_of(c: dict) -> set:
         out = set(c["kw"])
         for p in permanents:
@@ -2942,7 +3120,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     if link:  # what the other side and the referee need from this one
         link.bind(SimpleNamespace(
             creatures=creatures, permanents=permanents, table=table, yard=yard, commander=commander, equipment=equipment,
-            power_of=power_of, toughness_of=toughness_of, keywords_of=keywords_of, remove_creature=remove_creature,
+            power_of=power_of, strike_of=strike_of, toughness_of=toughness_of, keywords_of=keywords_of, remove_creature=remove_creature,
             gain_life=gain_life, pay_for=pay_for, cast_cost=cost_of, on_spell_cast=on_spell_cast, refresh=refresh,
             damage=lambda: damage, commander_damage=lambda: cmd_damage, net_life=lambda: life_banked + gained - lost,
             held=lambda: last_sources, turn=lambda: turn_now, cast_from_hand=cast_from_hand, monarch=lambda: monarch, crown=crown,
@@ -2962,6 +3140,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         flip_deaths.clear()
         red_noncombat = 0
         spells_this_turn = 0
+        cast_kinds.clear()
         for c in creatures:
             c["temp"] = 0  # prowess and exalted wear off
         lands_before = sum(1 for p in table.battlefield if p["land"])
@@ -3291,7 +3470,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if (id(perm), id(a)) in spent_abilities:
                 continue
             if a["tap"]:
-                if id(perm) in turned or body is not None and (body["ready"] > turn or effect_value(a) < power_of(body)):
+                if id(perm) in turned or body is not None and (body["ready"] > turn or effect_value(a) < strike_of(body)):
                     continue
                 repeats = 1
             else:
@@ -3365,23 +3544,28 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 c["ready"] = min(c["ready"], turn)
         each_turn_counters("combat", turn)
         extra = 0
+        asleep = [p["creature"] for p in permanents if p["profile"]["devotion_gate"]
+                  and devotion_to(p["profile"]["devotion_gate"][0]) < p["profile"]["devotion_gate"][1]]
+        sources = pay_past_defender(turn, sources, asleep, pumped)
         flexible = any(p["profile"]["cast_milled"] for p in permanents)  # hold the mana: attacking may mill something to cast
         if not flexible:
             spent = table.cast_draw_spells(len(sources))  # card draw with the mana the damage plays left over
             sources = sources[spent:]
             table_casts(turn)
-        asleep = [p["creature"] for p in permanents if p["profile"]["devotion_gate"]
-                  and devotion_to(p["profile"]["devotion_gate"][0]) < p["profile"]["devotion_gate"][1]]
-        walls = any(p["profile"]["walls_attack"] for p in permanents)  # Arcades
         attackers = [c for c in creatures if c["ready"] <= turn and c.get("tapped") != turn and not any(c is x for x in asleep)
-                     and (walls or "defender" not in keywords_of(c))]
+                     and may_attack(c)]
         if link:
             attackers = link.choose_attackers(attackers)
         attack_damage = 0
 
+        def dealt(c: dict) -> int:
+            if hits_with_toughness(c):  # a +X/+0 until end of turn does nothing for it
+                return strike_of(c)
+            return power_of(c) + pump * (2 if c["ds"] else 1) + pumped.get(id(c), 0)
+
         def swing(c: dict) -> int:
             """One attacker's combat damage: it hits one player, so anything past a full life total is wasted."""
-            return min(LIFE, power_of(c) + pump * (2 if c["ds"] else 1) + pumped.get(id(c), 0))
+            return min(LIFE, dealt(c))
 
         if attackers:
             if len(attackers) == 1:  # exalted
@@ -3519,7 +3703,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                                 if p["creature"] is None or any(p["creature"] is c for c in attackers)))
         for c in [] if link else attackers:
             if c.get("lifelink") or global_lifelink:
-                gain_life((power_of(c) + pump * (2 if c["ds"] else 1) + pumped.get(id(c), 0)) * times(c))
+                gain_life(dealt(c) * times(c))
         for c in [c for c in attackers if c["decayed"]]:  # sacrificed at end of combat
             remove_creature(c, turn)
         for perm in list(permanents):  # "at the beginning of your end step, you may sacrifice a Zombie. If you do, draw"
@@ -3756,6 +3940,8 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
     labels = budget_alt["tag_labels"]
     punishes = any(_DRAW_PUNISH_RE.search(line) for e in entries
                    for line in ((gameplay.get(normalize_name(e.name)) or {}).get("oracle_text") or "").lower().split("\n"))
+    by_toughness = any(_TOUGHNESS_HIT_RE.search(((gameplay.get(normalize_name(e.name)) or {}).get("oracle_text") or "").lower())
+                       for e in entries)
     deck: list[dict] = []
     commander = None
     deck_colors: set[str] = set()
@@ -3765,6 +3951,9 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
         cost = e.mana_cost or info.get("mana_cost") or ""
         deck_colors |= set(_color_pips(cost))
         profile = _profile(e, info, stats)
+        if not profile and by_toughness and "Creature" in (e.type_line or info.get("type_line") or ""):
+            plain = _profile(e, info, stats, keep=True)
+            profile = plain if plain["toughness"] > 0 else None
         draws_for_all = bool(profile and (profile["extra_draws"] or any(a.get("group_draw") for a in profile["etb_special"] + profile["activated"])))
         if draws_for_all and not punishes:
             profile = _without_group_draw(profile)
