@@ -19,7 +19,7 @@ for n in ("Fblthp, Impossibly Lost", "Nutrient Block", "Thalia and The Gitrog Mo
 check('Fblthp draws two when an opponent is first hit', rules('Fblthp, Impossibly Lost')['connect_draw'] == 2)
 check('Call of the Ring: a card for 2 life when a Ring-bearer is chosen', rules('Call of the Ring')['ring_draw'] == 2)
 check('an upkeep draw starts next turn', draw('Doomsday Excruciator').get('later') is True, draw('Doomsday Excruciator'))
-check('an end step draw starts this turn', not draw('The Arkenstone // Seek the Heart').get('later'))
+check('an end step draw is first usable next turn', draw('The Arkenstone // Seek the Heart').get('later') is True)
 check('Reckless Impulse: gone after next turn', draw('Reckless Impulse').get('until') == 1, draw('Reckless Impulse'))
 check("Jeska's Will: gone this turn, and a ritual draws only with the commander",
       draw("Jeska's Will").get('until') == 0 and draw("Jeska's Will").get('commander') is True, draw("Jeska's Will"))

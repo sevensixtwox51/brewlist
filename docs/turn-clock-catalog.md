@@ -216,6 +216,7 @@ Added by `_prepare`, not part of the board profile.
 | Reanimation (used by the resilience runs) | `reanimate` | Reanimate | reanimation |
 | Protection spells (used by the resilience runs) | `protect` | Heroic Intervention | none yet |
 | One-shot mana | `ritual` | Dark Ritual; Jeska's Will | damage_routes |
+| Land ramp, only when casting the card (and paying its own cost, a Lander's {2} included) puts a land down; mana permanents and their other {T} abilities share one tap | `kind` | Cultivate; Sami's Curiosity; Relic of Sauron | ramp |
 
 Bookkeeping fields that aren't abilities: `creature`, `power`, `toughness`, `subtypes`, `keywords`, `red`, `estimated`.
 
@@ -251,6 +252,8 @@ These are under-read or wrong today. Fix by family.
 - Removal that also draws is cast for the card even with nothing of the opponents' to hit.
 - Color- or type-restricted one-turn pumps (except "non-X").
 - Dethrone counters.
+- Land searches that wait for an attack, a death or a condition, or only trade land for land, give nothing.
+- A Case's solved ability, and abilities had only while you control something, are never switched on.
 - A poison counter given partway through a sentence (Vraska's Fall).
 
 **Other**

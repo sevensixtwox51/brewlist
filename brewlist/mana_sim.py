@@ -29,7 +29,7 @@ _SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 _TOKEN_TEXT_RE = re.compile(r'\([^)]*\)|"[^"]*sacrifice this token[^"]*"', re.I)
 _ENTERS_TAPPED_RE = re.compile(r"enters(?: the battlefield)? tapped", re.I)
 _CONDITIONAL_TAPPED_RE = re.compile(r"unless|if you control|if you don't|you may pay|if an opponent|if you have|if you reveal", re.I)
-_LAND_RAMP_RE = re.compile(r"search your library for [^.]*\bland\b[^.]*(?:put|onto)[^.]*onto the battlefield", re.I)
+_LAND_RAMP_RE = re.compile(r"search your library for [^.]*\b(?:land|plains|island|swamp|mountain|forest)\b[^.]*(?:put|onto)[^.]*onto the battlefield", re.I)
 _LANDS_IN_HAND_RE = re.compile(r"(?:put|puts) (?:the other|one of them|it|that card|them)[^.]*into your hand|and the other into your hand", re.I)
 
 # a commander's own mana: "{T}: Add {U} or {R}. Spend this mana only to cast a noncreature spell." / Vivi's "{0}: Add X
@@ -127,8 +127,9 @@ def _free_draw_text(text: str, permanent: bool = False) -> str:
             header = line
         elif _TRIGGERED_LINE_RE.search(header):
             continue  # Gollum: each time it triggers, drawing is only one of the things it might do
-        if _CONDITIONAL_TRIGGER_RE.search(line) or _PRICED_DRAW_RE.search(line):
+        if _CONDITIONAL_TRIGGER_RE.search(line) or _PRICED_DRAW_RE.search(line) or line.startswith("solved \u2014"):
             continue
+        line = re.sub(r"[^.]*\bdraws? that many cards\b[^.]*\.?", "", line)  # how many isn't something we know
         if permanent and not _arrives_with(line):
             continue
         cost = re.match(r'([^:."]*):', line)
@@ -208,11 +209,13 @@ def _draw_info(entry: CardEntry, text: str, cost: str = "") -> dict | None:
             extra["until"] = 1
         elif "this turn" in said or "until end of turn" in said:
             extra["until"] = 0
-    if engine and any(re.search(r"at the beginning of your (?:upkeep|draw step)", line) or ("{t}:" in line and "Creature" in front)
+    if engine and any(re.search(r"at the beginning of your (?:upkeep|draw step|end step)", line) or ("{t}:" in line and "Creature" in front)
                       for line in drawing):
         extra["later"] = True
     if not permanent and any(_BUFFS_A_CREATURE_RE.search(line) for line in printed.split("\n") if not line.startswith("\u2022")):
         extra["creature"] = True
+    if re.search(r"greatest power among (?:other |non-human )?creatures you control", printed):
+        extra["creature"] = True  # with none, that is no cards
     if "if you control a commander as you cast this spell, you may choose both" in printed:
         extra["commander"] = True
     return {"net": min(net, 3), "engine": engine, **extra}
@@ -237,12 +240,57 @@ def _classify(entry: CardEntry, info: dict) -> dict:
             tapped = bool(_ENTERS_TAPPED_RE.search(text)) and not _CONDITIONAL_TAPPED_RE.search(text)
             kind = "dork" if "Creature" in entry.type_line else "rock"
             return {**base, "kind": kind, "makes": found[1], "amount": found[0], "tapped": tapped}
-    if mv <= 4 and _LAND_RAMP_RE.search(text) and "Land" not in entry.type_line:
-        fetch = next((ln for ln in text.split("\n") if _LAND_RAMP_RE.search(ln)), "")
-        cost = re.match(r'([^:."]*):', fetch)
-        extra = sum(int(s) if s.isdigit() else 1 for s in _SYMBOL_RE.findall(cost.group(1)) if s not in ("T", "Q")) if cost else 0
+    front = entry.type_line.split("//")[0]
+    short = entry.name.split(" // ")[0].lower()
+    extra = (_land_ramp(text, not re.search(r"Instant|Sorcery", front), (short, short.split(",")[0]))
+             if mv <= 4 and "Land" not in entry.type_line else None)
+    if extra is not None:
         return {**base, "kind": "landramp", "mv": mv + extra, "amount": 1, "extra_land_to_hand": bool(_LANDS_IN_HAND_RE.search(text))}
     return base
+
+
+_LANDER_RE = re.compile(r"\bcreate a lander token\b")
+LANDER_COST = 2  # "{2}, {T}, Sacrifice this token: Search your library for a basic land card ..."
+
+
+def _land_ramp(text: str, permanent: bool, names: tuple) -> int | None:
+    """The mana a card asks on top of its own cost to put a land onto the battlefield (a Lander token's {2}, a "{3},
+    Sacrifice this creature:" ability), or None when casting it doesn't lead to one: the search waits for an attack, a
+    death or an opponent, hangs on a condition, costs another card or permanent, or only trades land for land."""
+    header = ""
+    for line in text.lower().split("\n"):
+        if not line.startswith("\u2022"):
+            header = line
+        plain = re.sub(r'\([^)]*\)|"[^"]*"', "", line)
+        for name in names:
+            plain = plain.replace(name, "this card")
+        lander = _LANDER_RE.search(plain)
+        search = _LAND_RAMP_RE.search(plain)
+        if not (lander or search) or "that many land cards" in plain or "up to x " in plain:
+            continue
+        cost = re.match(r'([^:."]*):', plain)
+        extra = LANDER_COST if lander and not search else 0
+        if cost:
+            parts = [p.strip() for p in cost.group(1).split(" \u2014 ")[-1].split(",")]
+            if not all(re.fullmatch(r"(?:\{[^}]+\})+|sacrifice (?:this \w+|~)", p) for p in parts):
+                continue
+            extra += sum(int(s) if s.isdigit() else 1 for p in parts for s in _SYMBOL_RE.findall(p) if s not in ("t", "q"))
+            return extra
+        before = plain[:(search or lander).start()]
+        if re.search(r"\bif (?!you do\b)[^.]*$", before):
+            continue  # only the sentence that does it: a kicker's "instead" comes after
+        if permanent:
+            trigger = header if line.startswith("\u2022") else plain
+            chapter = re.match(r"([ivx]+)(?:, [ivx]+)* \u2014 ", trigger)
+            if chapter and chapter.group(1) != "i" or not _arrives_with(trigger):
+                continue
+        elif lander and not search and "target" in plain:
+            continue  # the Lander comes after something done to a target
+        spree = re.match(r"\+ ((?:\{[^}]+\})+) \u2014 ", plain)
+        if spree:
+            extra += sum(int(s) if s.isdigit() else 1 for s in _SYMBOL_RE.findall(spree.group(1)))
+        return extra
+    return None
 
 
 def is_artifact_card(card: dict) -> bool:

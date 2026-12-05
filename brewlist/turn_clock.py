@@ -254,6 +254,7 @@ _COUNTER_TARGET_RE = re.compile(r"\bput " + _N + r" \+1/\+1 counters? on (?:each
 _PROLIFERATE_RE = re.compile(r"(?<![a-z])proliferate(?P<twice> twice)?(?! x)(?![a-z])")
 _AMASS_RE = re.compile(r"\bamass (?:([a-z]+) )?(\d+|one|two|three|four|five)\b")
 # conditions on an activated ability that a goldfish can't check: leave the whole ability alone
+_HAS_WHILE_RE = re.compile(r'^as long as you control [^,]*, ~ has "')
 _UNMET_RE = re.compile(r"activate only if|\bif (?:you discarded|it's|you win|that card|you control)")
 # Ball Lightning is sacrificed at the end step, Fleeting Effigy goes back to hand
 _FLEETING_RE = re.compile(r"^at the beginning of (?:the|your) end step, (sacrifice|return) (?:~|this creature)(?: to its owner's hand)?\.")
@@ -781,7 +782,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         kept.append(ln)
     lines = kept
-    lines = [ln for ln in lines if ln]
+    # a Case's solved ability, and one that is only had while you control something, aren't there on arrival
+    lines = [ln for ln in lines if ln and not ln.startswith("solved \u2014 ") and not _HAS_WHILE_RE.match(ln)]
     saga = "Saga" in type_line and "Land" not in type_line
     if saga:
         lines = [ln for ln in lines if not re.match(r"(?:[ivx]+)(?:, [ivx]+)* \u2014 ", ln)]
@@ -1106,7 +1108,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if not is_planeswalker and is_permanent and ":" in ln and not ln.startswith(("when", "whenever", "at the beginning")):
             costs = [c.strip() for c in ln.split(":", 1)[0].split(",")]
             victim = next((m for c in costs if (m := _OUTLET_COST_RE.match(c))), None)
-            if victim and victim.group(1) not in _NOT_VICTIMS and all(_OUTLET_COST_RE.match(c) or re.fullmatch(r"(?:\{[^}]+\})+|pay \d+ life", c) for c in costs):
+            if victim and victim.group(1) not in _NOT_VICTIMS and "activate only if" not in ln and all(_OUTLET_COST_RE.match(c) or re.fullmatch(r"(?:\{[^}]+\})+|pay \d+ life", c) for c in costs):
                 effect = ln.split(":", 1)[1]
                 mana = sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", ln.split(":")[0]) if x not in ("t", "q"))
                 profile["outlet"] = profile["outlet"] or {"type": victim.group(1), "mana": mana, "tap": "{t}" in ln.split(":")[0],
@@ -1173,7 +1175,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                                        "mv_tokens": {"power": int(sized.group(1)), "types": types, "haste": bool(sized.group("haste"))}})
             continue
         if (cast or land) and is_permanent:
-            effect = (cast.group(2) if cast else land.group(1)).split(". ")[0]
+            said = (cast.group(2) if cast else land.group(1)).split(". ")
+            effect = said[0]
+            if len(said) > 1 and said[1].startswith("then discard "):  # Muse Seeker: the card goes straight back
+                effect += ". " + said[1].split(" unless ")[0].rstrip(".")
             effects = _effects_in(effect)
             if _has_effect(effects) and not effect.startswith(("if ", "you may pay")):
                 trigger = _boosted(effects, red)
@@ -3014,6 +3019,20 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 sources = sources if after is None else after
         return sources
 
+    def unused_for_tapping(perm, sources: list, turn: int) -> list | None:
+        """The mana left once `perm` isn't tapped for its own, for a {T} ability; None when that mana was already spent."""
+        own = perm["profile"]["mana"]
+        if not own or not own["tap"] or (perm["creature"] is not None and perm["creature"].get("tapped") != turn):
+            return sources
+        amount = own["amount"] if own["amount"] != "power" else 1
+        rest = list(sources)
+        for _ in range(amount):
+            mine = next((i for i, s in enumerate(rest) if set(s) == set(own["colors"])), None)
+            if mine is None:
+                return None
+            del rest[mine]
+        return rest
+
     def commander_and_permanent_mana(turn: int) -> list:
         """Mana from permanents the mana table doesn't know about, the commander above all."""
         extra = []
@@ -3549,7 +3568,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     break
                 if a.get("raise") and not raisable():
                     break
-                paid = _pay(sources, a.get("pips", {}), a["mana"]) if a["mana"] else sources
+                free = unused_for_tapping(perm, sources, turn) if a["tap"] else sources
+                if free is None:
+                    break  # it was tapped for the mana that has been spent
+                paid = _pay(free, a.get("pips", {}), a["mana"]) if a["mana"] else free
                 if paid is None:
                     break
                 sources = paid
