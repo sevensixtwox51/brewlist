@@ -1,12 +1,13 @@
 """Fastest table kill: which Commander deck you can build from your collection finishes all three opponents soonest on the
 Turn Clock, within a bracket you pick.
 
-Three stages, each narrower and slower than the last:
+Four stages, each narrower and slower than the last:
   1. every commander you own: Suggest's own deck for it, a short goldfish
   2. the best SECOND_LOOK: rebuilt with the Commander Spellbook combos you own pieces for, a longer goldfish
-  3. the best TUNE_COUNT: cards swapped for others you own while the goldfish keeps getting faster, going over the whole
-     collection again until a full pass finds nothing, then checked against the bracket and measured again on shuffles the
-     swapping never saw
+  3. the best TUNE_COUNT: cards swapped for others you own while the goldfish keeps getting faster, one pass over the
+     collection each, then checked against the bracket and measured again on shuffles the swapping never saw
+  4. the fastest DEEPEN_COUNT of those: pass after pass until a full one finds nothing. Only the leaders get this, to
+     keep the search to a reasonable time, so a deck further down might still have caught up
 
 A 4+ search also takes each finalist's bracket 3 deck, swaps it as a bracket 3 search would and then carries on with 4+
 cards, and keeps whichever route is faster. Swapping only ever finds the best deck near where it started, and without
@@ -48,9 +49,11 @@ SCREEN_GAMES = 300
 SECOND_LOOK = 40
 SECOND_GAMES = 600
 TUNE_COUNT = 10
-TUNE_SECONDS = 3600               # these two only stop a runaway: swapping runs until nothing makes the deck faster, so a
+DEEPEN_COUNT = 4                  # ...of which the fastest are gone over until nothing makes them faster
+TUNE_SECONDS = 3600               # these two only stop a runaway: a pass ends when nothing makes the deck faster, so a
 TUNE_PASSES = 12                  # busy computer can't cut one deck short of another
-TUNE_TYPICAL = 1200               # paces the progress bar: one deck's swapping, all passes
+PASS_TYPICAL = 600                # these two pace the progress bar: one pass over one deck,
+DEEPEN_TYPICAL = 900              # and the further passes over a leader
 FINAL_GAMES = 2000
 MIN_GAIN = 0.04     # turns: a swap must be at least this much better on both sets of training shuffles
 _TRAIN_SEEDS = (11, 23)
@@ -229,8 +232,9 @@ def _fitness(deck: list[dict], commander: dict, colors: set, combos: list, seed:
 
 
 def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: set[str], combos_found: list[dict],
-                deadline: float, beat=lambda swaps: None) -> list[dict]:
-    """Hill climb: put an owned card in the place of one of the deck's weakest, keep it when the kill comes sooner."""
+                deadline: float, beat=lambda swaps: None, memo: dict | None = None) -> list[dict]:
+    """Hill climb: put an owned card in the place of one of the deck's weakest, keep it when the kill comes sooner.
+    `memo` holds what earlier passes over this commander played."""
     rows, gameplay, game_changers = _STATE["rows"], _STATE["gameplay"], _STATE["game_changers"]
     cap = {"1-2": WOTC_BRACKET_GAME_CHANGER_MAX[2], "3": WOTC_BRACKET_GAME_CHANGER_MAX[3]}.get(bracket, 999)
     entries = _entries(commander_card, cards)
@@ -271,13 +275,18 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
         return True
 
     swaps, told = 0, 0.0
+    memo = {} if memo is None else memo
+    with_combos = json.dumps(combos_found, sort_keys=True)
 
     def fit(trial: list[dict], seed: int, games: int) -> float:
         nonlocal told
         if time.time() - told >= 1:     # every simulation passes through here, so this is the sign of life
             told = time.time()
             beat(swaps)
-        return _fitness(trial, commander, colors, combos, seed, games)
+        key = (tuple(c["name"] for c in trial), seed, games, with_combos)
+        if key not in memo:     # the shuffles are fixed, so the same deck plays the same games again
+            memo[key] = _fitness(trial, commander, colors, combos, seed, games)
+        return memo[key]
 
     current = {seed: fit(deck, seed, 500) for seed in _TRAIN_SEEDS}
     shortlist = useful
@@ -334,14 +343,15 @@ def _made_of(cards: list[dict]) -> Counter:
 
 
 def _swap_until_stuck(commander: dict, cards: list[dict], bracket: str, banned: set[str], combos: list[dict],
-                      beat=lambda number, swaps: None) -> list[dict]:
-    """Swapping, over and over until a whole pass changes nothing. One pass narrows the collection to the cards that
+                      beat=lambda number, swaps: None, passes: int = TUNE_PASSES) -> list[dict]:
+    """Swapping, over and over until a whole pass changes nothing (or `passes` have been made). One pass narrows the collection to the cards that
     looked good beside the deck it started with; the next ranks all of it again beside the deck as it is now, with any
     combo the last pass completed."""
     changed = 0
-    for number in range(1, TUNE_PASSES + 1):
+    played: dict = {}
+    for number in range(1, passes + 1):
         better = _tune_cards(commander, cards, bracket, banned, combos, time.time() + TUNE_SECONDS,
-                             lambda swaps: beat(number, changed + swaps))
+                             lambda swaps: beat(number, changed + swaps), played)
         moved = sum((_made_of(better) - _made_of(cards)).values())
         if not moved:
             break
@@ -377,14 +387,14 @@ def _bracket_problems(commander: dict, entries: list[CardEntry], combos: list[di
     return found[0], bad
 
 
-def _tune(job: tuple) -> dict | None:
+def _tune(job: tuple) -> tuple[dict, dict | None] | None:
     candidate, bracket, slot = job
-    result = None
+    found = None
     try:
-        result = _tune_deck(candidate, bracket, slot)
-        return result
+        found = _tune_deck(candidate, bracket, slot)
+        return found
     finally:
-        _tell(slot, "Done" if result else "Left out: could not be finished inside this bracket", 1.0)
+        _tell(slot, "Done" if found else "Left out: could not be finished inside this bracket", 1.0)
 
 
 def _inside(key: str, commander: dict, cards: list[dict], bracket: str) -> dict | None:
@@ -404,9 +414,11 @@ def _inside(key: str, commander: dict, cards: list[dict], bracket: str) -> dict 
     return None     # still over the bracket: not a deck to show for it
 
 
-def _climb(start: dict, bracket: str, slot: int, doing: str, part: int, parts: int) -> dict:
-    """`start` after swapping, kept inside the bracket (the start itself if the swapping can't stay there). `part` of
-    `parts`: which of this deck's rounds of swapping, for the progress bar."""
+def _climb(start: dict, bracket: str, slot: int, doing: str, part: int, parts: int, passes: int = 1,
+           typical: float = PASS_TYPICAL) -> dict:
+    """`start` after up to `passes` of swapping, kept inside the bracket (the start itself if the swapping can't stay
+    there). `part` of `parts`: which of this deck's rounds of swapping, for the progress bar, and `typical` how long one
+    round takes."""
     commander, banned = start["commander"], set(start["banned"])
     for attempt in range(2):
         began = time.time()
@@ -415,10 +427,10 @@ def _climb(start: dict, bracket: str, slot: int, doing: str, part: int, parts: i
         def beat(number: int, swaps: int, began=began, label=label, attempt=attempt) -> None:
             again = f", pass {number}" if number > 1 else ""
             found = f": {swaps} faster swap{'' if swaps == 1 else 's'} so far" if swaps else ""
-            share = 1.0 if attempt else min(1.0, (time.time() - began) / TUNE_TYPICAL)
+            share = 1.0 if attempt else min(1.0, (time.time() - began) / typical)
             _tell(slot, label + again + found, 0.05 + 0.75 * (part + share) / parts)
 
-        cards = _swap_until_stuck(commander, start["cards"], bracket, banned, start["combos"] or [], beat)
+        cards = _swap_until_stuck(commander, start["cards"], bracket, banned, start["combos"] or [], beat, passes)
         entries = _entries(commander, cards)
         combos = _combos_in(entries)
         estimate, bad = _bracket_problems(commander, entries, combos or [], bracket)
@@ -428,9 +440,30 @@ def _climb(start: dict, bracket: str, slot: int, doing: str, part: int, parts: i
     return start
 
 
-def _tune_deck(candidate: dict, bracket: str, slot: int) -> dict | None:
-    """One finalist, start to finish: get the plain build inside the bracket, swap cards, check the bracket again (leaving
-    out whatever pushed it over and swapping again), measure. In 4+, by way of the bracket 3 deck as well."""
+def _measure(deck: dict) -> dict:
+    return clock.simulate_turn_clock(deck["entries"], games=FINAL_GAMES, combos_included=deck["combos"] or [])
+
+
+def _result(key: str, begun: dict, best: dict, base: dict, final: dict) -> dict:
+    """What the page shows for one commander: `best` and how it differs from `begun`, with both goldfished (`base`, `final`)."""
+    commander, cards, entries, combos, estimate = (best[k] for k in ("commander", "cards", "entries", "combos", "estimate"))
+    tough = clock.simulate_resilience(entries, games=1200, combos_included=combos or [])
+    plain = {c["name"] for c in begun["cards"]}
+    tuned = {c["name"] for c in cards}
+    return {
+        "key": key, "commander": commander, "cards": sorted(cards, key=lambda c: c["name"]), "score": _score(final),
+        "clock": _summary(final), "base": _summary(base),
+        "added": sorted(tuned - plain), "removed": sorted(plain - tuned),
+        "interaction": {"baseline": tough["baseline"], "both": tough["both"]} if tough else None,
+        "bracket": estimate, "combos": [c.get("uses") for c in (combos or [])][:6], "combos_checked": combos is not None,
+        "game_changers": sorted(c["name"] for c in [commander, *cards] if normalize_name(c["name"]) in _STATE["game_changers"]),
+    }
+
+
+def _tune_deck(candidate: dict, bracket: str, slot: int) -> tuple[dict, dict | None] | None:
+    """One finalist's first stage: get the plain build inside the bracket, give it a pass of swaps, check the bracket again
+    (leaving out whatever pushed it over and swapping again), measure. In 4+, by way of the bracket 3 deck as well.
+    Returns (its result, where further passes would carry on from: None when the pass changed nothing)."""
     key = candidate["key"]
     try:
         _tell(slot, "Checking the bracket", 0.02)
@@ -439,11 +472,14 @@ def _tune_deck(candidate: dict, bracket: str, slot: int) -> dict | None:
             return None
         within = _inside(key, *candidate["within"], "3") if candidate.get("within") else None
         parts = 3 if within else 1
-        routes = [(start, _climb(start, bracket, slot, "Swapping cards", 0, parts))]   # (where it began, where it got to)
+        # each route: (where it began, what its last round of swapping was given, where that got to)
+        routes = [(start, start, _climb(start, bracket, slot, "Swapping cards", 0, parts))]
+        swapped = list(routes)      # the routes whose last round was under the rules of this search
         if within:
             three = _climb(within, "3", slot, "Swapping its bracket 3 deck", 1, parts)
-            routes.append((within, three))
-            routes.append((within, _climb(three, bracket, slot, "Carrying on with 4+ cards", 2, parts)))
+            routes.append((within, within, three))
+            routes.append((within, three, _climb(three, bracket, slot, "Carrying on with 4+ cards", 2, parts)))
+            swapped.append(routes[-1])
 
         _tell(slot, "Measuring on fresh games", 0.82)
         measured: dict[tuple, dict] = {}
@@ -451,31 +487,52 @@ def _tune_deck(candidate: dict, bracket: str, slot: int) -> dict | None:
         def measure(deck: dict) -> dict:
             made_of = (deck["commander"]["name"], tuple(sorted(_made_of(deck["cards"]).items())))
             if made_of not in measured:
-                measured[made_of] = clock.simulate_turn_clock(deck["entries"], games=FINAL_GAMES, combos_included=deck["combos"] or [])
+                measured[made_of] = _measure(deck)
             return measured[made_of]
 
         # the fastest on fresh games, a starting deck included: swapping doesn't always survive new shuffles
-        choices = [(begun, deck) for begun, reached in routes for deck in (reached, begun)]
+        choices = [(begun, deck) for begun, _, reached in routes for deck in (reached, begun)]
         begun, best = max(choices, key=lambda c: _score(measure(c[1])))
-        commander, cards, entries, combos, estimate = (best[k] for k in ("commander", "cards", "entries", "combos", "estimate"))
         base, final = measure(begun), measure(best)
+        # further passes carry on from the faster of the decks still moving
+        moving = [(b, reached) for b, given, reached in swapped if _made_of(reached["cards"]) != _made_of(given["cards"])]
+        further = None
+        if moving:
+            on_from, reached = max(moving, key=lambda m: _score(measure(m[1])))
+            further = {"begun": on_from, "reached": reached}
         _tell(slot, "Testing against a board wipe and removal", 0.94)
-        tough = clock.simulate_resilience(entries, games=1200, combos_included=combos or [])
-        plain = {c["name"] for c in begun["cards"]}
-        tuned = {c["name"] for c in cards}
-        return {
-            "key": key, "commander": commander, "cards": sorted(cards, key=lambda c: c["name"]), "score": _score(final),
-            "clock": _summary(final), "base": _summary(base),
-            "added": sorted(tuned - plain), "removed": sorted(plain - tuned),
-            "interaction": {"baseline": tough["baseline"], "both": tough["both"]} if tough else None,
-            "bracket": estimate, "combos": [c.get("uses") for c in (combos or [])][:6], "combos_checked": combos is not None,
-            "game_changers": sorted(c["name"] for c in [commander, *cards] if normalize_name(c["name"]) in _STATE["game_changers"]),
-        }
+        return _result(key, begun, best, base, final), further
     except Exception as e:  # noqa: BLE001
         import traceback
         traceback.print_exc()
         print(f"tune {key}: {e!r}", file=sys.stderr)
         return None
+
+
+def _leaders(found: list[tuple[dict, dict | None]]) -> list[tuple[dict, dict]]:
+    """Which finalists get further passes: the fastest DEEPEN_COUNT of those a pass was still changing."""
+    moving = [f for f in found if f[1] is not None]
+    return sorted(moving, key=lambda f: (-f[0]["score"], f[0]["key"]))[:DEEPEN_COUNT]
+
+
+def _deepen(job: tuple) -> dict:
+    """A leader's second stage: passes until one changes nothing. Keeps the first stage's deck unless this one is faster
+    on fresh games."""
+    result, further, bracket, slot = job
+    try:
+        reached = _climb(further["reached"], bracket, slot, "Going over it again", 0, 1, TUNE_PASSES, DEEPEN_TYPICAL)
+        _tell(slot, "Measuring on fresh games", 0.82)
+        final = _measure(reached)
+        if _score(final) > result["score"]:
+            _tell(slot, "Testing against a board wipe and removal", 0.94)
+            result = _result(result["key"], further["begun"], reached, _measure(further["begun"]), final)
+    except Exception as e:  # noqa: BLE001 -- the first stage's deck still stands
+        import traceback
+        traceback.print_exc()
+        print(f"deepen {result['key']}: {e!r}", file=sys.stderr)
+    finally:
+        _tell(slot, "Done", 1.0)
+    return result
 
 
 def _summary(result: dict) -> dict:
@@ -533,32 +590,50 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) 
         second.sort(key=lambda c: (-c["score"], c["key"]))
         out["unchecked"] = sum(c["unchecked"] for c in second)  # decks ranked here without their combos
 
-        finalists = second[:TUNE_COUNT]
-        stage = "Swapping cards to make the best decks faster, the long part"
-        decks = [{"name": c["commander"]["name"], "step": "Waiting for its turn", "share": 0.0} for c in finalists]
+        def swapping(work, jobs: list[tuple], names: list[str], stage: str, keep) -> None:
+            """Runs `work` on each job (its place in the progress list added) and hands what comes back to `keep`."""
+            decks = [{"name": n, "step": "Waiting for its turn", "share": 0.0} for n in names]
 
-        def hear() -> None:
-            while not reports.empty():
-                slot, step, share = reports.get()
-                decks[slot].update(step=step, share=round(max(decks[slot]["share"], share), 3))
+            def hear() -> None:
+                while not reports.empty():
+                    slot, step, share = reports.get()
+                    decks[slot].update(step=step, share=round(max(decks[slot]["share"], share), 3))
 
-        pending = pool.imap_unordered(_tune, [(c, bracket, i) for i, c in enumerate(finalists)])
-        done = 0
-        emit(done, len(finalists), stage, decks)
-        while done < len(finalists):
-            try:
-                result = pending.next(timeout=1)
-            except NotYet:
+            pending = pool.imap_unordered(work, [(*job, slot) for slot, job in enumerate(jobs)])
+            done = 0
+            emit(done, len(jobs), stage, decks)
+            while done < len(jobs):
+                try:
+                    found = pending.next(timeout=1)
+                except NotYet:
+                    hear()
+                    emit(done, len(jobs), stage, decks)
+                    continue
                 hear()
-                emit(done, len(finalists), stage, decks)
-                continue
-            hear()
-            done += 1
-            if result:
-                out["results"].append(result)
-                out["results"].sort(key=lambda r: -r["score"])
-                _save(results_path(data_dir, bracket), out)
-            emit(done, len(finalists), stage, decks)
+                done += 1
+                keep(found)
+                emit(done, len(jobs), stage, decks)
+
+        def show(result: dict) -> None:
+            out["results"] = [r for r in out["results"] if r["key"] != result["key"]] + [result]
+            out["results"].sort(key=lambda r: -r["score"])
+            _save(results_path(data_dir, bracket), out)
+
+        tuned: list[tuple[dict, dict | None]] = []
+
+        def first_pass(found: tuple | None) -> None:
+            if found:
+                tuned.append(found)
+                show(found[0])
+
+        finalists = second[:TUNE_COUNT]
+        swapping(_tune, [(c, bracket) for c in finalists], [c["commander"]["name"] for c in finalists],
+                 "Swapping cards to make the best decks faster, the long part", first_pass)
+        leaders = _leaders(tuned)
+        if leaders:
+            swapping(_deepen, [(result, further, bracket) for result, further in leaders],
+                     [result["commander"]["name"] for result, _ in leaders],
+                     "Going over the fastest decks again until nothing makes them faster", show)
 
     out.update(finished=True, seconds=round(time.time() - started), when=datetime.now(timezone.utc).isoformat())
     _save(results_path(data_dir, bracket), out)

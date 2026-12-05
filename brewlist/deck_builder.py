@@ -3309,7 +3309,10 @@ def suggest_builder_cards(
 
         non_land_costs = [c.get("mana_cost") for c in ordered if role_of(c["name"], c["category"]) != "Lands"]
         non_land_mvs = [int(c.get("cmc") or 0) for c in ordered if role_of(c["name"], c["category"]) != "Lands"]
-        sources = {col: 0.0 for col in deck_colors}
+        # in WUBRG order, not the set's: that changes from one run of the app to the next, and the order basics are added
+        # in is the order the deck is listed (and shuffled by the simulators) in
+        in_order = [col for col in _BASIC_FOR_COLOR if col in deck_colors]
+        sources = {col: 0.0 for col in in_order}
         tapped_lands = 0
         for c in ordered:
             if role_of(c["name"], c["category"]) == "Lands":
@@ -3330,7 +3333,7 @@ def suggest_builder_cards(
         for cost in non_land_costs:
             for col, n in _color_pips(cost).items():
                 pips_by_color[col] = pips_by_color.get(col, 0.0) + n
-        weights = {col: pips_by_color.get(col, 0.0) + 1.0 for col in deck_colors}  # +1 keeps a pip-light splash alive
+        weights = {col: pips_by_color.get(col, 0.0) + 1.0 for col in in_order}  # +1 keeps a pip-light splash alive
         total_w = sum(weights.values())
         land_total = role_targets.get("Lands") or 37
         # A source count proportional to pip share leaves the minor colour of
@@ -3338,10 +3341,10 @@ def suggest_builder_cards(
         # got 2 Islands and 11 blue sources against 33 black, so blue cards
         # were on time only 62% of the time by turn 2. A colour with a real
         # number of cards needs a minimum of sources whatever its pip share.
-        colour_cards = {col: sum(1 for cost in non_land_costs if col in _color_pips(cost)) for col in deck_colors}
-        main_colours = [col for col in deck_colors if colour_cards[col] >= _MIN_CARDS_FOR_SOURCE_FLOOR]
+        colour_cards = {col: sum(1 for cost in non_land_costs if col in _color_pips(cost)) for col in in_order}
+        main_colours = [col for col in in_order if colour_cards[col] >= _MIN_CARDS_FOR_SOURCE_FLOOR]
         floor_share = {1: 0.0, 2: 0.38, 3: 0.32}.get(len(main_colours), 0.28)
-        source_floor = {col: (round(land_total * floor_share) if col in main_colours else 0) for col in deck_colors}
+        source_floor = {col: (round(land_total * floor_share) if col in main_colours else 0) for col in in_order}
         # Karsten's requirement per color for the cards actually picked, so a color whose spells are hard to cast on
         # time gets sources even when it has few pips (Aerid: 15 Mountain, 6 Forest left green 9 short of its 33).
         karsten_need = source_needs_for_cards(list(zip(non_land_mvs, non_land_costs)))
@@ -3391,20 +3394,20 @@ def suggest_builder_cards(
             tapped_lands += 1 if tapped else 0
             for col in made:
                 sources[col] += 1
-        deficit = {col: max(0.0, _target(col) - sources[col]) for col in deck_colors}
+        deficit = {col: max(0.0, _target(col) - sources[col]) for col in in_order}
         if sum(deficit.values()) <= 0:
             deficit = dict(weights)
         # Step 1: cover each color's source shortfall; step 2: split what's left
         # of the land slots by how many pips each color has.
-        caps = {col: basics_available.get(col, 0) for col in deck_colors}
+        caps = {col: basics_available.get(col, 0) for col in in_order}
         import math as _math
         first_n = min(lands_gap, sum(_math.ceil(d) for d in deficit.values()))
         alloc, _ = _allocate_counts(first_n, deficit, caps)
         rest, _ = _allocate_counts(
             lands_gap - sum(alloc.values()), weights,
-            {col: caps[col] - alloc[col] for col in deck_colors},
+            {col: caps[col] - alloc[col] for col in in_order},
         )
-        alloc = {col: alloc[col] + rest[col] for col in deck_colors}
+        alloc = {col: alloc[col] + rest[col] for col in in_order}
         basic_picks = [(basics_by_color[col], n) for col, n in alloc.items() if n > 0]
         placed_per_role["Lands"] = placed_per_role.get("Lands", 0) + sum(n for _, n in basic_picks)
 

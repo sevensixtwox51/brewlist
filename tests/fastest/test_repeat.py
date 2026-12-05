@@ -17,6 +17,7 @@ def deck(*names):
 
 
 asked = []  # (the deck, the combos) each pass was given
+memos = []  # ...and what it was given to remember games in
 fastest._entries = lambda commander, cards: cards
 fastest._combos_in = lambda entries: [{"uses": [c["name"] for c in entries]}]
 
@@ -24,10 +25,12 @@ fastest._combos_in = lambda entries: [{"uses": [c["name"] for c in entries]}]
 def run(passes, found=None):
     """`passes`: the deck each pass in turn comes back with."""
     asked.clear()
+    memos.clear()
     given = iter(passes)
 
-    def tune(commander, cards, bracket, banned, combos, deadline, beat):
+    def tune(commander, cards, bracket, banned, combos, deadline, beat, memo):
         asked.append((cards, combos))
+        memos.append(memo)
         out = next(given)
         beat(sum((fastest._made_of(out) - fastest._made_of(cards)).values()))
         return out
@@ -42,6 +45,7 @@ out, told = run([deck("a", "b", "d"), deck("a", "e", "f"), deck("f", "e", "a")])
 check("it goes again until nothing changes (order aside)", len(asked) == 3 and Counter(c["name"] for c in out) == Counter("aef"), (len(asked), out))
 check("each pass starts from the last one's deck", [c["name"] for c in asked[1][0]] == ["a", "b", "d"], asked[1][0])
 check("and with the combos that deck holds", asked[1][1] == [{"uses": ["a", "b", "d"]}], asked[1][1])
+check("the passes share what has been played", len(memos) == 3 and all(m is memos[0] for m in memos), memos)
 check("progress counts the swaps of every pass", told == [(1, 1), (2, 3), (3, 3)], told)
 
 out, told = run([deck("a", "b", "c")])
