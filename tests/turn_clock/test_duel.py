@@ -1,0 +1,95 @@
+import os, sys
+import sys, random
+exec(open(os.path.dirname(os.path.abspath(sys.argv[0])) + '/common.py').read())
+from brewlist import duel
+
+def entries(cards, commander):
+    return brew_to_card_entries({"format": "commander", "commander": card(commander), "cards": [card(n, q) for n, q in cards]})
+def run(mine, theirs, games=120, cmd='Krenko, Mob Boss', their_cmd=None):
+    return duel.simulate_duel(entries(mine, cmd), entries(theirs, their_cmd or cmd), games=games)
+
+# ---- one board, set up by hand
+def seats(a_cards, b_cards, cmd='Krenko, Mob Boss'):
+    a = duel.Seat(*duel._prepared(entries(a_cards, cmd)), random.Random(1))
+    b = duel.Seat(*duel._prepared(entries(b_cards, cmd)), random.Random(2))
+    a.foe, b.foe = b, a
+    return a, b
+def put(seat, name, power, tough, kw=(), ds=False, token=True):
+    c = {"power": power, "subtypes": set(), "ds": ds, "ready": 0, "bonus": 0, "counters": 0, "token": token, "decayed": False,
+         "tough": tough, "kw": frozenset(kw), "label": name}
+    seat.side.creatures.append(c); return c
+def board(mine, theirs):
+    a, b = seats([('Mountain', 99)], [('Mountain', 99)])
+    return a, b, [put(a, f'a{i}', *x) for i, x in enumerate(mine)], [put(b, f'b{i}', *x) for i, x in enumerate(theirs)]
+def swing(a): return lambda c: a.side.power_of(c)
+def alive(seat, c): return any(c is x for x in seat.side.creatures)
+
+a, b, (x,), (y,) = board([(2, 2)], [(3, 3)])
+check('a 2/2 does not attack into a 3/3', a.choose_attackers([x]) == [])
+x['goaded'] = 'next'
+check('unless it is goaded', a.choose_attackers([x]) == [x])
+a, b, (x,), (y,) = board([(2, 2, ('flying',))], [(3, 3)])
+check('a flyer attacks past a ground creature', a.choose_attackers([x]) == [x])
+check('and cannot be blocked by it', b.choose_blocks([x], swing(a))[0][1] == [])
+a, b, (x,), (y,) = board([(2, 2, ('flying',))], [(1, 3, ('reach',))])
+check('reach blocks a flyer', b.choose_blocks([x], swing(a))[0][1] == [y])
+a, b, (x,), (y,) = board([(4, 4)], [(1, 1, ('deathtouch',))])
+through, _ = a.combat([x], swing(a))
+check('a deathtouch 1/1 trades with a 4/4', not alive(a, x) and not alive(b, y) and through == 0)
+a, b, (x,), (y,) = board([(6, 6, ('trample',))], [(2, 2)])
+b.side.add_poison  # attribute exists
+for_life = [c for c in range(1)]
+through, _ = a.combat([x], swing(a))
+check('trample goes over a block when the blocker is not worth using', through == 6 or through == 4, through)
+a, b, (x,), (y,) = board([(3, 3, ('first strike',))], [(3, 3)])
+dead, blockers_dead, through, dealt, taken = b._fight(x, [y], 3)
+check('first strike kills before it is hit back', not dead and blockers_dead == [y] and taken == 0)
+a, b, (x,), (y,) = board([(2, 2, ('menace',))], [(3, 3)])
+check('menace needs two blockers', b.choose_blocks([x], swing(a))[0][1] == [])
+a, b, (x,), (y,) = board([(3, 3, ('lifelink',))], [])  if False else (*seats([('Mountain', 99)], [('Mountain', 99)]), [None], [None])
+a, b = seats([('Mountain', 99)], [('Mountain', 99)])
+x = put(a, 'x', 3, 3, ('lifelink',)); before = a.side.net_life()
+through, _ = a.combat([x], swing(a))
+check('lifelink gains life', through == 3 and a.side.net_life() == before + 3, (through, a.side.net_life() - before))
+check('a non-vigilant attacker stays tapped', x.get('away') and a.untapped() == [])
+a, b = seats([('Mountain', 99)], [('Mountain', 99)])
+x = put(a, 'x', 2, 2, ('infect',)); through, _ = a.combat([x], swing(a))
+check('infect gives poison instead of damage', through == 0 and a.side.poison() == 2, (through, a.side.poison()))
+a, b = seats([('Mountain', 99)], [('Mountain', 99)])
+big = put(a, 'big', 40, 40); chump = put(b, 'chump', 1, 1)
+check('chump blocks only to survive', b.choose_blocks([big], swing(a))[0][1] == [chump])
+a, b = seats([('Mountain', 99)], [('Mountain', 99)])
+big = put(a, 'big', 8, 8); chump = put(b, 'chump', 1, 1)
+check('no chump when it would not be lethal', b.choose_blocks([big], swing(a))[0][1] == [])
+
+a, b = seats([('Mountain', 99)], [('Mountain', 99)])
+swarm_team = [put(a, f's{i}', 3, 3) for i in range(6)]; wall = put(b, 'wall', 5, 5)
+check('a wide board attacks past one big blocker', len(a.choose_attackers(swarm_team)) == 6)
+
+# ---- whole games
+creatures = [('Mountain', 40), ('Grizzly Bears', 30), ('Hill Giant', 29)]
+nothing = [('Mountain', 99)]
+r = run(creatures, nothing)
+check('creatures beat a deck of lands', r['win'] > 90, (r['win'], r['loss']))
+r = run(creatures, creatures, 400)
+check('a mirror is close to even', abs(r['win'] - r['loss']) < 12, (r['win'], r['loss'], r['neither']))
+check('going first helps', r['win_first'] >= r['win_second'], (r['win_first'], r['win_second']))
+white = 'Isamaru, Hound of Konda'
+guys = [('Plains', 40), ('Savannah Lions', 30), ('Silvercoat Lion', 29)]
+soft = [('Plains', 40), ('Silvercoat Lion', 29), ('Cancel', 30)]
+control = [('Plains', 40), ('Silvercoat Lion', 29), ('Swords to Plowshares', 20), ('Wrath of God', 10)]
+r = run(guys, soft, cmd=white); r2 = run(guys, control, cmd=white)
+check('removal and wipes hurt', r2['win'] < r['win'] and r2['removed'] > 0.5 and r2['wiped'] > 0.2, (r['win'], r2['win'], r2['removed'], r2['wiped']))
+check('their answers are counted', r2['them']['removal'] == 20 and r2['them']['wipes'] == 10, r2['them'])
+shielded = [('Plains', 40), ('Savannah Lions', 25), ('Silvercoat Lion', 19), ('Brave the Elements', 15)]
+r3 = run(shielded, control, cmd=white)
+check('protection is used', r3['protected'] > 0.2, r3['protected'])
+elf = [('Forest', 40), ('Mountain', 20), ('Grizzly Bears', 39)]
+r = run(elf, [('Mountain', 40), ('Lightning Strike', 30), ('Hill Giant', 29)])
+check('burn is used as removal', r['removed'] > 0.8, r['removed'])
+r = run(creatures, [('Mountain', 40), ('Shiny Impetus', 20), ('Hill Giant', 39)])
+check('goad runs', r['games'] == 120)
+a1 = run(creatures, creatures); a2 = run(creatures, creatures)
+check('the same inputs give the same numbers', a1 == a2)
+check('a tiny list is refused', duel.simulate_duel(entries([('Mountain', 5)], 'Krenko, Mob Boss'), entries(creatures, 'Krenko, Mob Boss')) is None)
+print('FAILURES:', fails or 'none')

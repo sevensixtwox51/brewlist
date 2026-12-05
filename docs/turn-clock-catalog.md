@@ -1,0 +1,238 @@
+# Turn Clock catalog: what the engine has been taught
+
+The Turn Clock (`brewlist/turn_clock.py`) is **rule-based, not trained**. Nothing learns from games. Everything it knows
+about a card is a pattern that reads the card's rules text, plus the code that acts on what was read. This page is the
+index of those readings, so a new one can be added without rediscovering the old ones.
+
+`tests/turn_clock/test_catalog.py` reads the tables below. It fails when an example card stops being read, or when the
+code gains a field that isn't listed here.
+
+## How a card is read
+
+1. `_profile(entry, info, stats)` turns one card's text into a profile: a dict of what it adds to the clock. The card's
+   own name becomes `~`, reminder text is dropped, and sentences that only apply in a case the clock doesn't follow are
+   removed first.
+2. `_effects_in(text)` reads what a single trigger or ability does. Its results sit inside the profile (`on_cast`,
+   `on_attack`, `death`, `etb_special`, `activated` and so on).
+3. `_prepare(entries, combos)` adds what belongs to the card rather than the board: tutors, reanimation, rituals,
+   flashback, prepared spells, back faces.
+4. `_game()` plays the turns and acts on all of it.
+
+A field that is read but never used in `_game()` does nothing, and a field missing from `_useful()` can make a card
+with only that ability vanish from the game.
+
+## Adding a family
+
+1. Collect the family, not the card: search the card index for the wording and read several, including the odd ones.
+2. Follow the whole ability: condition, price, timing, which creatures it names, drawback. If part can't be followed,
+   leave that part under-read (never free) and add it to the gaps below.
+3. Add the pattern and the field in `_profile` (default in the profile dict, name in `_useful`), then the behaviour in
+   `_game`.
+4. Add a test with a made-up deck in `tests/turn_clock/`, and a row here.
+5. Check what moved:
+
+   ```bash
+   python3 tests/run.py
+   ```
+
+   ```bash
+   python3 tests/clock_check.py changed
+   ```
+
+   ```bash
+   python3 tests/clock_check.py decks
+   ```
+
+   `changed` should list only the cards you meant to touch.
+6. After a Fastest table kill search, read the cards it swapped in against their text. The search hunts for the cards
+   the engine overrates, so it finds misreadings faster than anything else:
+
+   ```bash
+   python3 tests/clock_check.py search
+   ```
+
+To see how one card is read: `python3 tests/clock_check.py read "Card Name"`.
+
+## Abilities read from the card
+
+Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (without `test_`) that use an example;
+"none yet" means the reading has no test of its own.
+
+### Damage and life loss
+
+| What is read | Fields | Example cards | Tests |
+|---|---|---|---|
+| A spell burns a player or "any target" | `burn`, `burn_any`, `burn_red` | Lightning Strike | basics, duel |
+| A spell that only burns creatures (used for reflection) | `creature_burn` | Thunder Magic | basics, damage_routes |
+| Each opponent loses life or takes damage, once | `drain`, `drain_red` | Blood for the Blood God! | none yet |
+| The same every turn | `each_turn_drain` | Unholy Annex // Ritual Chamber | none yet |
+| Damage that counts the board (devotion, creatures, power) | `scaling`, `scaling_red`, `scaling_one` | Gray Merchant of Asphodel; Eternal Flame | doublers, mana |
+| A scaling drain each turn | `each_turn_scaling` | The Scarab God | commander_returns |
+| A ping whenever your creature attacks | `ping`, `ping_red` | Hellrider | none yet |
+| A ping whenever your creature enters | `etb_ping`, `etb_red` | Impact Tremors | none yet |
+| Which turn-trigger damage is red (for a damage floor) | `each_turn_red` | Quakebringer | none yet |
+| A damage floor for red sources | `floor` | Ojer Axonil, Deepest Might // Temple of Power | basics, commander_returns, mana, prepare |
+| Damage when a creature attacks | `attack_hits` | Raid Bombardment | damage_routes |
+| Damage when a creature becomes tapped | `tap_hits` | Hawkeye's Bow | damage_routes |
+| Entering creatures hit with their own power | `enter_bite` | Terror of the Peaks; Scourge of Valkas | damage_routes, card_readings |
+| An Aura that makes its creature hit as it lands | `aura_bite` | Pain for All | damage_routes |
+| Damage to your creature is dealt on to an opponent | `reflect` | Pain for All | damage_routes |
+| A sweeper, cast when reflection pays for it | `sweep`, `per_creature_less` | Blasphemous Act | damage_routes |
+| Throwing a creature to finish a player | `fling` | Hellhole Flailer | damage_routes |
+| Drain tied to equipped creatures | `gear_drain` | Whiplash, Vengeful Engineer | damage_routes |
+| An opponent takes damage to remove the creature | `punisher` | Vexing Devil | card_readings |
+| Opponents' upkeep damage | `opp_upkeep`, `opp_upkeep_red` | Sulfuric Vortex | none yet |
+| Payoffs when an opponent loses life | `opp_lost` | Valgavoth, Harrower of Souls | life |
+| Damage or life loss for cards opponents draw | `draw_punish` | Nekusar, the Mindrazer; Underworld Dreams | wheels, life |
+| Extra draws for everyone (kept only with a draw punisher) | `extra_draws` | Howling Mine | wheels |
+
+### Creatures, combat and tokens
+
+| What is read | Fields | Example cards | Tests |
+|---|---|---|---|
+| Haste and double strike printed on a creature | `haste`, `double_strike` | Raging Goblin; Jawbone Duelist | card_readings, keywords |
+| Flash (the Duel casts it at instant speed) | `flash` | Orcish Bowmasters | wheels |
+| Tokens made when cast or when it enters | `tokens` | Raise the Alarm | counters, sacrifice_outlets |
+| Tokens every turn | `each_turn_tokens` | Skrelv's Hive | none yet |
+| A boost for all your creatures | `anthem`, `anthem_other` | Glorious Anthem; It That Heralds the End | card_readings |
+| A boost for a named color, type or kind | `type_anthem` | Tempered Steel; Goblin Chieftain | card_readings |
+| "Other Vampires you control get" | `tribe_anthem` | Imperious Perfect | none yet |
+| Haste for only the creatures named | `haste_who` | Goblin Chieftain | card_readings |
+| Haste for all your creatures | `global_haste` | Rising of the Day | card_readings |
+| Lifelink for all your creatures | `global_lifelink` | True Conviction | none yet |
+| Keywords for the whole team (used by the Duel) | `team_kw` | Ghalta the Unstoppable | none yet |
+| A one-turn pump cast on the attack | `pump` | Overrun | none yet |
+| Whenever it attacks | `on_attack` | Smaug the Magnificent; Bomber Corps | card_readings |
+| Extra combat phases | `extra_combat` | Aurelia, the Warleader | none yet |
+| Mobilize | `mobilize` | Voice of Victory | keywords |
+| Toxic | `toxic` | Jawbone Duelist | keywords |
+| Annihilator | `annihilator` | Ulamog's Crusher | more_commanders |
+| Defenders may attack (see gaps) | `walls_attack` | High Alert | none yet |
+| A God that is a creature only with enough devotion | `devotion_gate` | Purphoros, God of the Forge | none yet |
+| Gone at end of turn | `fleeting` | Ball Lightning | none yet |
+| Enters with -1/-1 counters | `shrunk` | Heirloom Auntie | none yet |
+| Cheating a creature in attacking | `cheat` | Kaalia of the Vast | none yet |
+| Equipment | `equipment` | Short Sword; Lightning Greaves | equipment, commander_returns |
+| Aura bonuses | `aura` | Shiny Impetus | duel |
+
+### Casting, lands, triggers and engines
+
+| What is read | Fields | Example cards | Tests |
+|---|---|---|---|
+| Whenever you cast a spell | `on_cast` | Guttersnipe; Edgar Markov | basics, damage_routes, counters |
+| Landfall | `landfall` | Spitfire Lagac | basics |
+| Enter-the-battlefield and spell effects | `etb_special` | The Borg Queen | commander_rules |
+| Creatures dying | `death` | Blood Artist | commander_rules, doublers |
+| Sacrifice outlets | `outlet` | Viscera Seer | sacrifice_outlets |
+| Sacrificing on a trigger | `sacrifice`, `attack_sacrifice` | Wilhelt, the Rotcleaver; Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel | commander_rules, more_commanders |
+| Abilities paid with spare mana | `activated` | Shivan Dragon | commander_returns, damage_routes |
+| Planeswalker abilities | `loyalty` | Elspeth, Sun's Champion | commander_returns, commander_rules |
+| Saga chapters, one a turn | `chapters` | Oath of the Grey Host | card_readings |
+| A Saga that gives itself up for a hoard | `hoard_saga` | The Misty Mountains Cold | card_readings |
+| Trigger doublers | `doubles` | Isshin, Two Heavens as One; Panharmonicon | doublers |
+| Discarding every turn | `each_turn_discard` | Ultimate Green Goblin | card_readings |
+| Treasure every turn, or on combat damage | `each_turn_treasure`, `connect_treasure` | Smaug the Magnificent; Professional Face-Breaker | card_readings, treasure_ring_cascade |
+| Cascade printed on a card, and "cascade, cascade" | `has_cascade`, `cascade` | Bloodbraid Elf; Zhulodok, Void Gorger | treasure_ring_cascade, more_commanders |
+| Storm and extort | `storm`, `extort` | Grapeshot; Syndic of Tithes | keywords |
+| The Ring tempts you | `on_tempt`, `each_turn_tempt` | Nazgûl; Call of the Ring | treasure_ring_cascade |
+
+### Counters, life and mana
+
+| What is read | Fields | Example cards | Tests |
+|---|---|---|---|
+| Enters with +1/+1 counters | `enters_counters` | Iron Apprentice | counters |
+| Counters every turn | `each_turn_counters` | Atraxa, Praetors' Voice | counters |
+| Counters when a creature enters | `creature_enters` | Cathars' Crusade | counters |
+| Counter and token doublers | `counter_boost`, `token_boost` | Doubling Season; Parallel Lives | counters |
+| "Whenever you put counters on" | `on_counters` | The Great Goblin | counters |
+| Lifelink printed on a creature | `lifelink` | Vampire Nighthawk | counters, mana |
+| Gaining and losing life when cast or entering | `gain`, `lose` | Archon of Cruelty; Grim Servant | damage_routes |
+| Life when a creature enters, or every turn | `creature_gain`, `each_turn_gain` | Lunarch Veteran // Luminous Phantom; Unholy Annex // Ritual Chamber | none yet |
+| "Whenever you gain life" | `on_gain` | Sanguine Bond | life |
+| Life at your end step | `end_step_life` | Betor, Ancestor's Voice | life |
+| A card's own mana | `mana` | Mind Stone | card_readings, damage_routes |
+| Cost reducers | `discount` | Goblin Warchief | mana |
+| Life paid for mana | `life_pips` | K'rrik, Son of Yawgmoth | counters, mana |
+
+### Graveyard, library and single commanders
+
+| What is read | Fields | Example cards | Tests |
+|---|---|---|---|
+| Milling yourself | `mill`, `each_turn_mill` | HYDRA Troopers; Stillness in Motion | card_readings |
+| Recasting from the graveyard, lands included | `recast`, `yard_lands` | Muldrotha, the Gravetide; Crucible of Worlds | commander_rules |
+| Returning all lands | `return_lands` | Lumra, Bellow of the Woods | none yet |
+| Growing with the graveyard, casting what was milled | `self_scaling`, `cast_milled` | Coram, the Undertaker | commander_rules |
+| Milling and casting on a tribe's attack | `tribe_mill_cast` | The Ur-Sphinx | more_commanders, mana |
+| Turning into the back face | `transform`, `back` | The Emperor of Palamecia // The Lord Master of Hell | commander_rules, mana |
+| Replacing creatures from the library | `mass_polymorph` | Mass Polymorph | commander_rules |
+| Coming back after death | `dies_to`, `turns_back` | The Scarab God; Ojer Axonil, Deepest Might // Temple of Power | commander_returns, prepare |
+| Returning dead creatures at end step | `returns_dead` | Avacyn, Angel of Horror | commander_returns |
+| Copying arriving Dragons | `copies` | Miirym, Sentinel Wyrm | commander_returns |
+| Picking up an Equipment | `attach_equipment` | Cloud, Ex-SOLDIER | commander_returns |
+| Amassing when opponents cast, the Ring's wheel | `opp_cast`, `army_tempts`, `tempt_wheel` | Sauron, the Dark Lord | more_commanders |
+| Drawing for life opponents lost | `draw_on_loss` | Kefka, Ruler of Ruin | none yet |
+| A back face's emblem for dying creatures | `emblem_death` | Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel | more_commanders |
+| Prepared spells | `prepare`, `prepare_when`, `copy_prepared` | Studious First-Year // Rampant Growth; Codie, Ravenous Codex | prepare |
+| Empower and what it grants | `empower`, `grants` | Academic Ascent; Sanctum Lurker | none yet |
+
+## Effects inside a trigger or ability
+
+What `_effects_in` can find in the text of one ability. Several are skipped when the text has an "if" or "unless".
+
+| What is read | Fields | Example cards | Tests |
+|---|---|---|---|
+| Tokens, life lost by each opponent or by one, cards drawn | `tokens`, `each`, `each_damage`, `one`, `one_damage`, `draw` | Guttersnipe; Inferno Titan; Blood Artist; Siege-Gang Commander; Pelakka Wurm; Elspeth, Sun's Champion | basics, commander_rules, mana |
+| A pump on itself, or an emblem for creatures | `pump`, `emblem` | Shivan Dragon; Elspeth, Sun's Champion | commander_returns |
+| Self-mill and counters | `mill`, `counters` | Stitcher's Supplier; Edgar Markov | counters |
+| A creature cheated from the library, or assimilated | `polymorph`, `assimilate` | Jace, Multiverse Architect; The Borg Queen | commander_rules |
+| Everyone draws or wheels | `group_draw` | Wheel of Fortune | wheels |
+| Treasure, the Ring, discover | `treasure`, `tempt`, `discover` | Big Score; Nazgûl; Trumpeting Carnosaur | treasure_ring_cascade |
+| Life gained or lost by you | `gain`, `lose` | Archon of Cruelty; Dark Prophecy | damage_routes |
+| Monarch, extra turn, poison | `monarch`, `extra_turn`, `poison` | Palace Jailer; Time Warp; Infectious Bite | keywords |
+| Investigate, connive, explore | `investigate`, `connive`, `explore` | Thraben Inspector; Raffine's Informant; Merfolk Branchwalker | keywords |
+| Heartwood tokens | `heartwood` | Aerid Konstrari | more_commanders |
+
+## Card-level readings
+
+Added by `_prepare`, not part of the board profile.
+
+| What is read | Fields | Example cards | Tests |
+|---|---|---|---|
+| Tutors (nearest combo piece, else best damage card) | `tutor` | Demonic Tutor | none yet |
+| Flashback and escape | `again` | Think Twice | keywords |
+| Reanimation (used by the resilience runs) | `reanimate` | Reanimate | reanimation |
+| Protection spells (used by the resilience runs) | `protect` | Heroic Intervention | none yet |
+| One-shot mana | `ritual` | Dark Ritual; Jeska's Will | damage_routes |
+
+Bookkeeping fields that aren't abilities: `creature`, `power`, `toughness`, `subtypes`, `keywords`, `red`, `estimated`.
+
+## Known gaps
+
+These are under-read or wrong today. Fix by family.
+
+**Wrong or half-read**
+
+- **Defenders attacking.** "Assigns combat damage equal to its toughness" is not modeled at all, so a 0-power wall
+  attacks for 0 (High Alert, Ghalta the Immovable). Arcades, the Strategist's "as though *it* didn't have defender" is
+  not recognized. Wakestone Gargoyle's `{1}{W}` ability is read as free and permanent.
+- **Gollum's modal draw** is over-read (a search found Gollum, Riddle Master drawing a card it hadn't earned).
+- **Old tribal wording** "Other Goblins get +1/+1", without "you control" (Goblin King), is not read.
+- **X counters** on entering (Walking Ballista) are not read.
+
+**Not modeled**
+
+- Opponents don't block, remove or interact (the Duel and the resilience runs cover part of this).
+- Mana that depends on opponents' boards (Mana Geyser, Dragon's Desire) or may only be spent on some spells.
+- Jeska's Will assumes the opponent holds four cards.
+- Chandra's emblems and minus-X abilities; Pyromancer's Goggles copying a spell.
+- Your own sweepers, unless reflected damage makes them worth casting.
+- Bonuses that apply only on a flashback are not applied on the flashback either.
+- "Whenever you attack" token makers (War Effort).
+- Color- or type-restricted one-turn pumps (except "non-X").
+- Dethrone counters.
+- A poison counter given partway through a sentence (Vraska's Fall).
+
+**Other**
+
+- The "Not counted" box on a deck covers only the commander, not the other 99 cards.
+- Two runs of the same code can differ by a few tenths of a percent.
