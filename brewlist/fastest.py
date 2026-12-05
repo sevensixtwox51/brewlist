@@ -41,8 +41,9 @@ _RANK = {"1-2": 0, "3": 1, "4+": 2}
 SCREEN_GAMES = 300
 SECOND_LOOK = 40
 SECOND_GAMES = 600
-TUNE_COUNT = 6
-TUNE_SECONDS = 180
+TUNE_COUNT = 10
+TUNE_SECONDS = 3600               # only to stop a runaway: swapping runs until nothing makes the deck faster, so a busy
+TUNE_TYPICAL = 360                # computer can't cut one deck short of another. TUNE_TYPICAL paces the progress bar
 FINAL_GAMES = 2000
 MIN_GAIN = 0.04     # turns: a swap must be at least this much better on both sets of training shuffles
 _TRAIN_SEEDS = (11, 23)
@@ -375,7 +376,7 @@ def _tune_deck(candidate: dict, bracket: str, slot: int) -> dict | None:
 
             def beat(swaps: int, began=began, doing=doing, attempt=attempt) -> None:
                 found = f": {swaps} faster swap{'' if swaps == 1 else 's'} so far" if swaps else ""
-                share = min(1.0, (time.time() - began) / TUNE_SECONDS)
+                share = min(1.0, (time.time() - began) / TUNE_TYPICAL)
                 _tell(slot, doing + found, 0.8 if attempt else 0.05 + 0.7 * share)
 
             cards = _tune_cards(commander, start, bracket, banned, start_combos or [], began + TUNE_SECONDS, beat)

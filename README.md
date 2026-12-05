@@ -399,7 +399,7 @@ Turn Clock:
    goldfish;
 2. the best 40 are rebuilt with the combos you own the pieces for and played
    again;
-3. in the best six, cards are swapped for others you own for as long as the
+3. in the best ten, cards are swapped for others you own for as long as the
    kill keeps coming sooner, then checked against the bracket (anything that
    pushed a deck over it is left out and the deck redone) and measured on new
    shuffles.
@@ -407,10 +407,10 @@ Turn Clock:
 Each result shows how often the whole table is dead by turns 8 and 10, the
 typical turn, what was swapped and what the deck did before swapping, and how
 it holds up against a board wipe and removal. **Save as a deck and open it**
-puts it in your saved decks. A search takes several minutes and uses up to
+puts it in your saved decks. A search can take half an hour or more and uses up to
 four processor cores and a few GB of memory; results are kept per bracket
 until you search again, with a note when your collection has changed since.
-Each of the six decks shows its own progress while it is being worked on. You
+Each of the ten decks shows its own progress while it is being worked on. You
 can move to other pages meanwhile, but stopping the app stops the search, so
 **Shut Down** says so before it asks.
 
