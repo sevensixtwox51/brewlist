@@ -586,26 +586,18 @@ input[type="text"], input[type="url"], input[type="file"] {
 @media (prefers-reduced-motion: reduce) { #submit-btn.needs-click { animation: none; box-shadow: 0 0 0 3px var(--gold), 0 0 18px -2px var(--gold); } }
 .ai-disclosure { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 32px; }
 .ai-disclosure img { height: 24px; width: auto; display: block; }
-/* Setup: one column on a phone, in the order written; two columns once there's room, three on a laptop, so every panel
-   shows without scrolling even in a short window. */
+.card-part { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--card-border); }
+/* Setup: one column on a phone, in the order written; two once there's room, so a laptop shows every tile without
+   scrolling. */
 @media (min-width: 760px) {
-  main.setup { max-width: 1120px; }
-  .setup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-bottom: 20px;
-    grid-template-areas: "collection database" "collection combos" "continue updates"; }
-  .setup-grid > .card { margin-bottom: 0; }
-  #collection-form { grid-area: collection; display: flex; flex-direction: column; }
-  #collection-form .dropzone { flex: 1; justify-content: center; padding-top: 16px; padding-bottom: 16px; }
-  #price-index-card { grid-area: database; }
-  #combo-card { grid-area: combos; }
-  #continue-card { grid-area: continue; display: flex; flex-direction: column; justify-content: center; }
-  #update-card { grid-area: updates; }
-  main.setup { padding-bottom: 24px; }
+  main.setup { max-width: 1120px; padding-bottom: 24px; }
   main.setup .sticky-top { padding-top: 22px; }
-  main.setup .ai-disclosure { margin-top: 4px; }
-}
-@media (min-width: 1100px) {
-  main.setup { max-width: 1280px; }
-  .setup-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "collection database combos" "continue continue updates"; }
+  main.setup .ai-disclosure { margin-top: 0; }
+  .setup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-bottom: 20px; }
+  .setup-grid > .card { margin-bottom: 0; }
+  #collection-form { display: flex; flex-direction: column; }
+  #collection-form .dropzone { flex: 1; justify-content: center; padding-top: 16px; padding-bottom: 16px; }
+  #continue-card { display: flex; flex-direction: column; justify-content: center; }
 }
 """
 
@@ -867,7 +859,7 @@ def render_setup_page(error: str | None = None) -> str:
     </div>
     <div id="collection-upload-label" class="hint" style="display:none;margin-top:8px;"></div>
   </form>
-  <div class="card" id="price-index-card">
+  <div class="card" id="data-card">
     <label>Card database</label>
     <div class="hint" style="margin-top:-8px;margin-bottom:8px;">Pricing, price trends, Game Changers, and Commander legality all come from this local MTGJSON-based database.</div>
     <div class="btn-row">
@@ -875,15 +867,15 @@ def render_setup_page(error: str | None = None) -> str:
       <div class="collection-status" id="price-index-status">{_esc(index_status)}</div>
     </div>
     <div id="refresh-index-label" class="hint" style="display:none;margin-top:8px;"></div>
-  </div>
-  <div class="card" id="combo-card">
-    <label>Combo list</label>
-    <div class="hint" style="margin-top:-8px;margin-bottom:8px;">Commander Spellbook's combos, kept on this computer so combos and bracket estimates still work when their server is down. About 34 MB; download it again now and then for newer combos.</div>
-    <div class="btn-row">
-      <button type="button" class="btn ghost small" id="combo-download-btn">&#11015; {"Update" if combos else "Download"} Combos</button>
-      <div class="collection-status" id="combo-status">{_esc(combo_status)}</div>
+    <div class="card-part">
+      <label>Combo list</label>
+      <div class="hint" style="margin-top:-8px;margin-bottom:8px;">Commander Spellbook's combos, kept on this computer so combos and bracket estimates still work when their server is down. About 34 MB; download it again now and then for newer combos.</div>
+      <div class="btn-row">
+        <button type="button" class="btn ghost small" id="combo-download-btn">&#11015; {"Update" if combos else "Download"} Combos</button>
+        <div class="collection-status" id="combo-status">{_esc(combo_status)}</div>
+      </div>
+      <div id="combo-download-label" class="hint" style="display:none;margin-top:8px;"></div>
     </div>
-    <div id="combo-download-label" class="hint" style="display:none;margin-top:8px;"></div>
   </div>
   <div class="card" id="continue-card" style="text-align:center;">
     <a href="/decks" class="btn" style="display:block;">Continue to Decks &rarr;</a>
