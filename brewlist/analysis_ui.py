@@ -128,8 +128,11 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
     items.push('<b>Game Changers (' + d.game_changers + '):</b> ' + (d.game_changers_names.length ? d.game_changers_names.map(escapeHtml).join(', ') : 'none'));
     if (!d.spellbook_unavailable) {
       const mld = d.mass_land_denial_names || [], xt = d.extra_turn_names || [];
-      items.push('<b>Mass land denial:</b> ' + (d.mass_land_denial ? 'Yes' + (mld.length ? ' (' + mld.map(escapeHtml).join(', ') + ')' : '') : 'No'));
-      items.push('<b>Extra-turn effects:</b> ' + d.extra_turn_count + (xt.length ? ' (' + xt.map(escapeHtml).join(', ') + ')' : ''));
+      if (d.flags_unknown) items.push('<b>Mass land denial and extra turns:</b> unknown (refresh the card database on Setup)');
+      else {
+        items.push('<b>Mass land denial:</b> ' + (d.mass_land_denial ? 'Yes' + (mld.length ? ' (' + mld.map(escapeHtml).join(', ') + ')' : '') : 'No'));
+        items.push('<b>Extra-turn effects:</b> ' + d.extra_turn_count + (xt.length ? ' (' + xt.map(escapeHtml).join(', ') + ')' : ''));
+      }
       items.push('<b>Combos:</b> ' + d.combos_included + ' already assembled, ' + d.combos_almost + ' one card away');
     }
     items.push('<b>Deck value:</b> $' + d.deck_value.toFixed(2) + " (today's market)");

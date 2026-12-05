@@ -47,9 +47,10 @@ or **Comparison**, with a filter, a **Brew something new** tile, and a small
 by commander or deck name as you type, older decks behind **Show more**
 included; its &times; (or Esc) clears it. Each Commander deck's tile shows its
 estimated bracket (hover for how it was worked out, and your intended bracket
-if it differs). The first visit fills these in one at a time by sending each
-deck's card names to Commander Spellbook; after that they're remembered, and
-asked again when you change a deck or after a month. Links across the top open **Collection & Settings**,
+if it differs). The first visit fills these in one at a time (from the
+[downloaded combo list](#combo-list) when you have it, otherwise by sending each
+deck's card names to Commander Spellbook); after that they're remembered, and
+worked out again when you change a deck or after a month. Links across the top open **Collection & Settings**,
 **Collection insights**, **Commander research** and **Fastest table kill**.
 The app is dark by default and switches to light with your system.
 
@@ -414,11 +415,12 @@ Each of the ten decks shows its own progress while it is being worked on. You
 can move to other pages meanwhile, but stopping the app stops the search, so
 **Shut Down** says so before it asks.
 
-Combos and brackets come from Commander Spellbook, which turns away bursts of
-questions and sometimes errors, so the search asks at a gentle pace and
-retries. If it still can't
-be asked, the results say so, and a deck marked "Bracket not checked" may be
-over the bracket you picked.
+Combos and brackets come from Commander Spellbook. With the
+[combo list](#combo-list) downloaded the search works them out on your computer.
+Without it, it asks their server, which turns away bursts of questions and
+sometimes errors, so the search asks at a gentle pace and retries; if it still
+can't be asked, the results say so, and a deck marked "Bracket not checked" may
+be over the bracket you picked.
 
 Read "fastest" literally. Opponents block and remove nothing, so draw, removal
 and protection that don't bring a kill sooner can be swapped out. It searches
@@ -518,6 +520,23 @@ Database** button. Each deck is remembered as a "project": a brew picks up where
 you left off, and a compared deck recalls its saved overrides and options the
 next time you paste the same URL.
 
+## Combo list
+
+**Download Combos** on the Setup page saves
+[Commander Spellbook](https://commanderspellbook.com)'s published combo list
+(about 34MB to download, about 85MB on disk) so that combos and bracket
+estimates no longer depend on their server being up, and your card names aren't
+sent there for them. Combos are looked up the way their site does it: the cards
+you hold or are one short of, inside your commander's colors. Press **Update
+Combos** now and then for newer ones; nothing downloads it by itself.
+
+The two things a bracket also needs, mass land denial and extra turns, come with
+the card database, from the same Scryfall tags Commander Spellbook uses. A
+database built before this feature needs one **Refresh Database**.
+
+One thing still asks their server: the Spellbook power rating badge (Core,
+Spicy and so on) in Analyze and compare reports. If they're down it is left off.
+
 ## Usage: Docker
 
 A `Dockerfile` and `docker-compose.yml` are included for the web app (the
@@ -601,8 +620,9 @@ excluded from version control (`.gitignore`). Nothing leaves your
 machine except the calls to Moxfield's, Archidekt's, Scryfall's,
 MTGJSON's, EDHREC's, and (for Commander decks) Commander Spellbook's
 public APIs/pages needed to fetch decklists, prices, combos, and
-commander popularity/synergy data. Fastest table kill sends Commander Spellbook
-the card names of the candidate decks it builds.
+commander popularity/synergy data. Without the [combo list](#combo-list),
+Commander Spellbook is sent the card names of decks it is asked about, including
+Fastest table kill's candidates; with it, only for the rating badge.
 
 ## Sideways cards
 
@@ -624,8 +644,9 @@ ones you haven't are blank until you're back online. Things that need the
 internet say so instead of failing quietly: pasting a Moxfield or Archidekt
 link, Check for Updates, and refreshing the card database. The tokens list needs
 the internet the first time it sees a card (offline it says which cards it
-could not check). Analyze shows
-"combo lookup unavailable" rather than "0 combos" when Commander
+could not check). Combos and
+bracket estimates work offline with the [combo list](#combo-list); without it,
+Analyze shows "combo lookup unavailable" rather than "0 combos" when Commander
 Spellbook can't be reached. The image cache grows as you browse (roughly
 15 KB per small card image, 100 KB per full-size one); delete the
 `data/image_cache/` folder any time to clear it.
@@ -695,7 +716,8 @@ The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and
 | `brewlist/tag_synergy.py` | Scryfall Oracle Tags from the local card database: tag search, "Works with…" and similar-card suggestions. |
 | `brewlist/mana_sim.py`, `brewlist/turn_clock.py` | Goldfish simulations behind the Analyze panel's Mana Sim and Turn Clock. |
 | `brewlist/duel.py` | The Duel section of Analyze: two decks play the Turn Clock engine against each other, with this module as referee (attacks, blocks, removal, wipes). |
-| `brewlist/index_worker.py` | Runs Refresh Database in its own process so the web app stays responsive while it downloads and rebuilds. |
+| `brewlist/index_worker.py` | Runs Refresh Database and Download Combos in their own process so the web app stays responsive while they download and rebuild. |
+| `brewlist/spellbook.py` | The saved copy of Commander Spellbook's combo list: downloads it and looks up a deck's combos. |
 | `brewlist/collection_insights.py`, `brewlist/collection_page.py` | The Collection insights page: the calculations (read-only, nothing from the builder or compare code) and its page. |
 | `brewlist/collection_health.py` | The collection health score on that page: reads the saved commander ratings and the roles-by-color counts, and blends them into one number. |
 | `brewlist/matchups.py` | The Matchups section of Analyze: what a deck is weak to and strong against (read-only, local data). |

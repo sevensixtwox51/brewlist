@@ -87,7 +87,7 @@ FASTEST_BODY = """
       <summary>What &ldquo;strongest&rdquo; means here</summary>
       <p class="fk-sub">Fastest in the Turn Clock, where opponents start at 40 life and block or remove nothing. Card draw, removal and protection that don&rsquo;t bring a kill sooner may be swapped out, so check the &ldquo;against interaction&rdquo; figure.</p>
       <p class="fk-sub">It is a search among the decks it tried, not proof that nothing faster exists, and the simulator does not follow every card&rsquo;s text (Analyze in the builder lists what it skips for the commander).</p>
-      <p class="fk-sub">Card names are sent to Commander Spellbook to find combos and check the bracket.</p>
+      <p class="fk-sub">__COMBO_SOURCE__</p>
     </details>
   </div>
   <div id="fk-results"></div>
@@ -236,7 +236,11 @@ refresh();
 """
 
 
-def render_fastest_page(page_style: str, header_html: str, footer_html: str, shared_scripts: str) -> str:
+def render_fastest_page(page_style: str, header_html: str, footer_html: str, shared_scripts: str, saved_combos: bool) -> str:
+    source = ("Combos and the bracket are checked on this computer, from the combo list downloaded on Setup." if saved_combos else
+              "Card names are sent to Commander Spellbook to find combos and check the bracket. Download the combo list and "
+              "refresh the card database on Setup to check them on this computer instead.")
+    body = FASTEST_BODY.replace("__COMBO_SOURCE__", source)
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -250,7 +254,7 @@ def render_fastest_page(page_style: str, header_html: str, footer_html: str, sha
 <body>
 <main class="wide">
   {header_html}
-  {FASTEST_BODY}
+  {body}
   {footer_html}
 </main>
 <script>

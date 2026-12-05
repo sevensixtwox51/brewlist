@@ -55,6 +55,9 @@ from brewlist.brewlist_core import (
     printing_info_fetch_running,
     printing_progress,
     rebuild_price_index_isolated,
+    download_spellbook_combos_isolated,
+    spellbook_status,
+    bracket_flags_in_index,
     ensure_printing_info_async,
     ensure_printing_info,
     surge_foil_ids,
@@ -775,6 +778,18 @@ if (location.protocol.indexOf('http') === 0) {
 """
 
 
+def _combo_status_text(combos: dict | None) -> str:
+    if not combos:
+        return "Not downloaded \u2014 combos are asked of Commander Spellbook's server, one deck at a time."
+    text = f"{combos['combos']:,} combos, downloaded {combos['built_at'].strftime('%Y-%m-%d %H:%M UTC')}."
+    age = (datetime.now(timezone.utc) - combos["built_at"]).days
+    if age >= 30:
+        text += f" That was {age} days ago, so newer combos are missing."
+    if price_index_built_at() is not None and not bracket_flags_in_index():
+        text += " Refresh the card database once too, so bracket estimates don't need their server."
+    return text
+
+
 def render_setup_page(error: str | None = None) -> str:
     meta = collection_meta()
     if meta and meta.get("uploaded"):
@@ -792,6 +807,9 @@ def render_setup_page(error: str | None = None) -> str:
         index_status = 'Not built yet — first use downloads it (~325MB from MTGJSON, one-time, refreshed weekly after).'
     else:
         index_status = f'Updated {index_built_at.strftime("%Y-%m-%d %H:%M UTC")}.'
+
+    combos = spellbook_status()
+    combo_status = _combo_status_text(combos)
 
     header_html, footer_html = _page_chrome(
         "Set up your ManaBox collection and card database, then head to Decks to compare or build.", error
@@ -827,6 +845,13 @@ def render_setup_page(error: str | None = None) -> str:
     <div class="collection-status" id="price-index-status">{_esc(index_status)}</div>
     <button type="button" class="btn ghost small" id="refresh-index-btn">&#128260; Refresh Database</button>
     <div id="refresh-index-label" class="hint" style="display:none;margin-top:8px;"></div>
+  </div>
+  <div class="card" id="combo-card">
+    <label>Combo list</label>
+    <div class="hint" style="margin-top:-8px;margin-bottom:8px;">Commander Spellbook's combos, kept on this computer so combos and bracket estimates still work when their server is down. About 34 MB; download it again now and then for newer combos.</div>
+    <div class="collection-status" id="combo-status">{_esc(combo_status)}</div>
+    <button type="button" class="btn ghost small" id="combo-download-btn">&#11015; {"Update" if combos else "Download"} Combos</button>
+    <div id="combo-download-label" class="hint" style="display:none;margin-top:8px;"></div>
   </div>
   <div class="card" style="text-align:center;">
     <a href="/decks" class="btn" style="display:block;">Continue to Decks &rarr;</a>
@@ -912,6 +937,7 @@ function pollIndexRefresh(jobId) {{
         const stamp = now.getUTCFullYear() + '-' + pad(now.getUTCMonth() + 1) + '-' + pad(now.getUTCDate())
           + ' ' + pad(now.getUTCHours()) + ':' + pad(now.getUTCMinutes()) + ' UTC';
         refreshIndexStatus.textContent = 'Updated ' + stamp + '.';
+        fetch('/combos/status').then(r => r.json()).then(s => {{ document.getElementById('combo-status').textContent = s.text; }}).catch(() => {{}});
         refreshIndexBtn.disabled = false;
         setTimeout(() => {{ refreshIndexLabel.style.display = 'none'; }}, 2000);
       }} else {{
@@ -939,6 +965,43 @@ refreshIndexBtn.addEventListener('click', () => {{
       refreshIndexLabel.textContent = 'Could not reach the server.';
       refreshIndexBtn.disabled = false;
     }});
+}});
+
+const comboBtn = document.getElementById('combo-download-btn');
+const comboLabel = document.getElementById('combo-download-label');
+const comboStatus = document.getElementById('combo-status');
+function comboFailed(message) {{
+  comboLabel.textContent = message;
+  comboBtn.disabled = false;
+}}
+function pollCombos(jobId) {{
+  fetch('/compare/progress/' + jobId)
+    .then(r => r.json())
+    .then(data => {{
+      if (data.status === 'running') {{
+        if (data.stage === 'processing') comboLabel.textContent = 'Reading combos\u2026 (' + data.done.toLocaleString() + ' so far)';
+        else comboLabel.textContent = data.total > 0 ? 'Downloading\u2026 (' + fmtIndexProgress(data.done, data.total) + ')' : 'Starting\u2026';
+        setTimeout(() => pollCombos(jobId), 400);
+      }} else if (data.status === 'done') {{
+        fetch('/combos/status').then(r => r.json()).then(s => {{ comboStatus.textContent = s.text; }}).catch(() => {{}});
+        comboLabel.textContent = 'Done!';
+        comboBtn.innerHTML = '&#11015; Update Combos';
+        comboBtn.disabled = false;
+        setTimeout(() => {{ comboLabel.style.display = 'none'; }}, 2000);
+      }} else {{
+        comboFailed(data.error || 'Something went wrong.');
+      }}
+    }})
+    .catch(() => comboFailed('Lost contact with the server.'));
+}}
+comboBtn.addEventListener('click', () => {{
+  comboBtn.disabled = true;
+  comboLabel.style.display = 'block';
+  comboLabel.textContent = 'Starting\u2026';
+  fetch('/combos/download', {{ method: 'POST' }})
+    .then(r => r.json())
+    .then(data => {{ if (data.error) comboFailed(data.error); else pollCombos(data.job_id); }})
+    .catch(() => comboFailed('Could not reach the server.'));
 }});
 
 const checkUpdatesBtn = document.getElementById('check-updates-btn');
@@ -1204,8 +1267,8 @@ async function fillMissingArt() {{
 bwFocal.auto('.deck-art');
 fillMissingArt();
 
-// Brackets not worked out yet (or since the deck changed) are asked for one at a time: each is two Commander Spellbook
-// lookups. Three failures in a row (offline, service down) and it stops until the page is opened again.
+// Brackets not worked out yet (or since the deck changed) are asked for one at a time: without the downloaded combo list
+// each is two Commander Spellbook lookups. Three failures in a row (offline, service down) and it stops until the page is opened again.
 let bracketRunning = false, bracketMisses = 0;
 async function fillBrackets() {{
   if (bracketRunning) return;
@@ -5118,12 +5181,12 @@ optimizeBtn.addEventListener('click', () => {{
     panel.appendChild(newBox);
     runs.push(checkNewCards(savedOn, newBox));
   }}
-  // Real, user-reported gap: this makes a live Commander Spellbook API
+  // Real, user-reported gap: this can make a live Commander Spellbook API
   // call (genuinely a couple of seconds, not instant) with zero visual
   // feedback otherwise, so a slow-but-working request looked like "nothing
   // happened." Same loading-hint pattern the Analyze modal's own live
   // Commander Spellbook call uses.
-  comboBox.innerHTML = brewingHtml('Checking Commander Spellbook for combos&hellip; <span style="opacity:.75">(live API call, may take a few seconds)</span>');
+  comboBox.innerHTML = brewingHtml('Checking for combos&hellip;');
   runs.push(fetch('/builder/optimize', {{
     method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
     body: JSON.stringify({{
@@ -5664,9 +5727,10 @@ function rule0Items(data) {{
     if (data.spellbook_unavailable) items.push(`<b>Combo data unavailable:</b> Commander Spellbook couldn't be reached, so mass land denial, extra turns and combos are unknown (not zero)`);
     items.push(`<b>Game Changers (${{data.game_changers}}):</b> ${{data.game_changers_names.length ? data.game_changers_names.join(', ') : 'none'}}`);
     const mldNames = data.mass_land_denial_names || [], xtNames = data.extra_turn_names || [];
-    if (!data.spellbook_unavailable) items.push(`<b>Mass land denial:</b> ${{data.mass_land_denial ? 'Yes' + (mldNames.length ? ' (' + mldNames.map(escapeHtml).join(', ') + ')' : '') : 'No'}}`);
+    if (!data.spellbook_unavailable && data.flags_unknown) items.push('<b>Mass land denial and extra turns:</b> unknown (refresh the card database on Setup)');
+    if (!data.spellbook_unavailable && !data.flags_unknown) items.push(`<b>Mass land denial:</b> ${{data.mass_land_denial ? 'Yes' + (mldNames.length ? ' (' + mldNames.map(escapeHtml).join(', ') + ')' : '') : 'No'}}`);
     if (!data.spellbook_unavailable) {{
-      items.push(`<b>Extra-turn effects:</b> ${{data.extra_turn_count}}${{xtNames.length ? ' (' + xtNames.map(escapeHtml).join(', ') + ')' : ''}}`);
+      if (!data.flags_unknown) items.push(`<b>Extra-turn effects:</b> ${{data.extra_turn_count}}${{xtNames.length ? ' (' + xtNames.map(escapeHtml).join(', ') + ')' : ''}}`);
       items.push(`<b>Combos:</b> ${{data.combos_included}} already assembled, ${{data.combos_almost}} one card away`);
     }}
   }}
@@ -6562,7 +6626,8 @@ atexit.register(_fast_stop)
 @app.route("/fastest", methods=["GET"])
 def fastest_page():
     header_html, footer_html = _page_chrome("Which deck from your cards finishes the table soonest.", None)
-    return render_fastest_page(PAGE_STYLE, header_html, footer_html, SHUTDOWN_BTN_SCRIPT + SERVER_WATCH_SCRIPT)
+    return render_fastest_page(PAGE_STYLE, header_html, footer_html, SHUTDOWN_BTN_SCRIPT + SERVER_WATCH_SCRIPT,
+                               saved_combos=bool(spellbook_status() and bracket_flags_in_index()))
 
 
 @app.route("/fastest/data", methods=["GET"])
@@ -7975,6 +8040,7 @@ def builder_stats():
         # Commander Spellbook couldn't be reached (offline, or the service is down): combos, mass land denial and
         # extra turns are then unknown rather than zero, and the page says so instead of showing 0.
         spellbook_unavailable=bool(is_commander_format and totals.get("combos") is None),
+        flags_unknown=bool(totals.get("flags_unknown")),   # combos can be known (saved list) while these aren't
         is_commander_format=is_commander_format,
         role_counts=role_counts_for_entries(entries),
         karsten=deck_karsten(entries) if is_commander_format else None,
@@ -8255,6 +8321,41 @@ def refresh_price_index():
                 if job:
                     job["status"] = "error"
                     job["error"] = str(e)
+
+    threading.Thread(target=_run, daemon=True).start()
+    return jsonify(job_id=job_id)
+
+
+@app.route("/combos/status", methods=["GET"])
+def combo_status():
+    return jsonify(text=_combo_status_text(spellbook_status()))
+
+
+@app.route("/combos/download", methods=["POST"])
+def download_combos():
+    """Setup's "Download Combos" button: the same background job and polling as "Refresh Database" below. One at a time."""
+    job_id = uuid.uuid4().hex
+    with _JOBS_LOCK:
+        running = next((i for i, j in JOBS.items() if j.get("kind") == "combos" and j.get("status") == "running"), None)
+        if running:
+            return jsonify(job_id=running)
+        JOBS[job_id] = {"status": "running", "done": 0, "total": 0, "stage": None, "html": None, "error": None, "kind": "combos"}
+
+    def _run():
+        def _on_progress(done, total, stage=None):
+            with _JOBS_LOCK:
+                job = JOBS.get(job_id)
+                if job:
+                    job.update(done=done, total=total, stage=stage)
+        try:
+            download_spellbook_combos_isolated(on_progress=_on_progress)
+            with _JOBS_LOCK:
+                if job_id in JOBS:
+                    JOBS[job_id]["status"] = "done"
+        except Exception as e:  # noqa: BLE001 -- surface any failure to the polling client
+            with _JOBS_LOCK:
+                if job_id in JOBS:
+                    JOBS[job_id].update(status="error", error=str(e))
 
     threading.Thread(target=_run, daemon=True).start()
     return jsonify(job_id=job_id)
@@ -8602,6 +8703,8 @@ def _running_work() -> list[str]:
         kinds = {j.get("kind") for j in JOBS.values() if j.get("status") == "running"}
     if "database" in kinds:
         work.append("Card database refresh: you will have to run it again.")
+    if "combos" in kinds:
+        work.append("Combo list download: you will have to run it again.")
     if kinds & {"compare", "report"}:
         work.append("A deck comparison or report: you will have to run it again.")
     return work

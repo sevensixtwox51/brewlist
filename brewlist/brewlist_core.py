@@ -27,18 +27,21 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from dataclasses import dataclass, field
+
+from . import spellbook
 
 __all__ = [
     "CardEntry", "CardResult", "OwnedPrinting", "OwnedCard",
     "parse_deck_ref", "deck_key", "split_deck_key", "fetch_deck", "extract_entries",
     "normalize_name", "find_collection_candidates", "load_collection", "load_overrides",
     "fetch_scryfall_prices_by_id", "price_for_printing", "select_used_printings",
-    "printing_info_fetch_running", "printing_progress", "flavor_names_in_cache", "surge_foil_ids", "ensure_printing_info", "colors_produced", "price_index_age_days", "price_index_built_at", "token_prices_in_index", "rebuild_price_index", "rebuild_price_index_isolated", "ensure_price_index", "game_changers_in_index",
+    "printing_info_fetch_running", "printing_progress", "flavor_names_in_cache", "surge_foil_ids", "ensure_printing_info", "colors_produced", "price_index_age_days", "price_index_built_at", "token_prices_in_index", "rebuild_price_index", "rebuild_price_index_isolated", "download_spellbook_combos_isolated", "ensure_price_index", "game_changers_in_index",
     "load_store_prefs", "save_store_prefs", "active_price_stores", "best_offer", "STORE_LABELS", "STORE_DISPLAY_NAMES", "update_from_git",
     "EXTRA_STORE_LABELS", "PICKABLE_STORE_LABELS",
     "commander_legality_in_index", "deck_is_commander_format",
-    "find_deck_combos", "estimate_deck_bracket", "BRACKET_TAG_LABELS", "scryfall_prices_in_index",
+    "find_deck_combos", "estimate_deck_bracket", "download_spellbook_combos", "spellbook_status", "bracket_flags_in_index", "BRACKET_TAG_LABELS", "scryfall_prices_in_index",
     "estimate_wotc_bracket", "WOTC_BRACKET_LABELS", "deck_wotc_bracket", "BRACKET_RULES_VERSION",
     "budget_alt_data_in_index", "BUDGET_ALT_MIN_PRICE",
     "PRICE_INDEX_PATH", "PRICE_INDEX_MAX_AGE_DAYS",
@@ -1225,6 +1228,40 @@ def _compute_budget_alt_groups(
         return {}
 
 
+# Commander Spellbook marks a card as mass land denial or an extra turn when it carries this Scryfall tag, or one below it
+_BRACKET_FLAG_TAGS = {"massLandDenial": "mass-land-denial", "extraTurn": "extra-turn"}
+
+
+def _bracket_flag_names(oracle_id_by_name: dict[str, str], tags_gz_path: str) -> dict | None:
+    """{"massLandDenial": [normalized names], "extraTurn": [...]} from Scryfall's tag file, or None when it can't be read
+    or either tag isn't in it (better to ask Spellbook than to decide no card is flagged)."""
+    try:
+        with gzip.open(tags_gz_path, "rt", encoding="utf-8") as f:
+            tags = {t["id"]: t for t in (json.loads(line) for line in f if line.strip()) if t.get("type") == "oracle"}
+        out = {}
+        for flag, slug in _BRACKET_FLAG_TAGS.items():
+            roots = {i for i, t in tags.items() if slug in
+                     (str(w).lower().replace(" ", "-") for w in (t.get("slug"), t.get("label"), *(t.get("aliases") or [])) if w)}
+            if not roots:
+                return None
+            below = set(roots)
+            while True:  # every tag beneath, however deep
+                more = {i for i, t in tags.items() if i not in below and below & set(t.get("parent_ids") or [])}
+                if not more:
+                    break
+                below |= more
+            ids = {x["oracle_id"] for i in below for x in tags[i].get("taggings") or [] if x.get("oracle_id")}
+            out[flag] = sorted(name for name, oracle_id in oracle_id_by_name.items() if oracle_id in ids)
+        return out
+    except (OSError, ValueError, KeyError, TypeError, gzip.BadGzipFile):
+        return None
+
+
+def bracket_flags_in_index(path: str = PRICE_INDEX_PATH) -> dict | None:
+    """The flagged card names (see _bracket_flag_names), or None for a database built without them."""
+    return _hot_index_section("bracket_flags", path) or None
+
+
 def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[str, dict]:
     """Downloads MTGJSON's AllPrintings + AllPrices (90-day history) bulk
     data and reduces them to {normalized_name: {"nonfoil": [[store, price,
@@ -1598,6 +1635,7 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
     # allowed to fail the whole index build: any problem here just means no
     # alternative suggestions this time, everything else is unaffected.
     budget_alt_groups: dict[str, dict] = {}
+    bracket_flags = None  # read from the same file
     tags_tmp = path + ".tags.download"
     tags_url = _scryfall_bulk_download_url("oracle_tags")
     if tags_url:
@@ -1615,6 +1653,7 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
             budget_alt_groups = _compute_budget_alt_groups(
                 oracle_id_by_name, display_name_by_name, is_land_by_name, scryfall_id_by_name, tags_tmp
             )
+            bracket_flags = _bracket_flag_names(oracle_id_by_name, tags_tmp)
         except (urllib.error.URLError, urllib.error.HTTPError, OSError):
             pass
         finally:
@@ -1635,6 +1674,7 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
         "budget_alt_tag_by_name": budget_alt_groups.get("tag_by_name") or {},
         "budget_alt_tag_labels": budget_alt_groups.get("tag_labels") or {},
         "budget_alt_groups": budget_alt_groups.get("groups") or {},
+        "bracket_flags": bracket_flags,
     }
     with open(path, "w", encoding="utf-8") as f:
         json.dump(payload, f)
@@ -1662,7 +1702,7 @@ def scryfall_prices_in_index(path: str = PRICE_INDEX_PATH) -> dict[str, dict]:
 # worth holding in memory and are still read on demand.
 _HOT_INDEX_KEYS = (
     "gameplay", "sets", "commander_legality", "game_changers", "scryfall_prices",
-    "budget_alt_tag_by_name", "budget_alt_tag_labels", "budget_alt_groups", "tokens",
+    "budget_alt_tag_by_name", "budget_alt_tag_labels", "budget_alt_groups", "bracket_flags", "tokens",
 )
 _hot_index_cache: dict = {"key": None, "data": {}}
 _hot_index_lock = threading.Lock()
@@ -2082,6 +2122,11 @@ def sets_data_in_index(path: str = PRICE_INDEX_PATH) -> dict[str, dict]:
     return _hot_index_section("sets", path) or {}
 
 
+def download_spellbook_combos_isolated(on_progress=None) -> None:
+    """download_spellbook_combos in a process of its own, like the database rebuild below and for the same reason."""
+    _run_index_worker(["--combos", SPELLBOOK_DB_PATH], on_progress, "The combo download stopped unexpectedly")
+
+
 def rebuild_price_index_isolated(path: str = PRICE_INDEX_PATH, on_progress=None, history_only: bool = False) -> None:
     """rebuild_price_index in a separate process (see index_worker.py), so the parsing it does cannot stall the web server's
     other requests. Same progress callback; raises ValueError with the worker's message when the rebuild fails."""
@@ -2097,10 +2142,15 @@ def rebuild_price_index_isolated(path: str = PRICE_INDEX_PATH, on_progress=None,
 
 
 def _rebuild_price_index_isolated(path: str, on_progress, history_only: bool) -> None:
+    _run_index_worker(["--history", os.path.dirname(os.path.abspath(path))] if history_only else [path], on_progress,
+                      "The card database rebuild stopped unexpectedly")
+
+
+def _run_index_worker(arguments: list[str], on_progress, stopped: str) -> None:
     worker = os.environ.get("BREWLIST_INDEX_WORKER")
     launch = [sys.executable, worker] if worker else [sys.executable, "-m", "brewlist.index_worker"]
     proc = subprocess.Popen(
-        launch + (["--history", os.path.dirname(os.path.abspath(path))] if history_only else [path]), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+        launch + arguments, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
         cwd=_CORE_DIR,
     )
     error, tail = None, []
@@ -2120,7 +2170,7 @@ def _rebuild_price_index_isolated(path: str, on_progress, history_only: bool) ->
     finally:
         rc = proc.wait()
     if error or rc != 0:
-        raise ValueError(error or ("The card database rebuild stopped unexpectedly" + (": " + " ".join(tail) if tail else ".")))
+        raise ValueError(error or (stopped + (": " + " ".join(tail) if tail else ".")))
 
 
 def ensure_price_index(path: str = PRICE_INDEX_PATH, on_progress=None, force_refresh: bool = False) -> dict[str, dict]:
@@ -2145,9 +2195,10 @@ def ensure_price_index(path: str = PRICE_INDEX_PATH, on_progress=None, force_ref
 
 
 # --------------------------------------------------------------------------
-# Commander Spellbook -- a live, single-request-per-deck lookup (not a bulk
-# index like the price data above) against the public combo database at
-# backend.commanderspellbook.com, for two Commander-specific enrichments:
+# Commander Spellbook -- the public combo database. Setup can download its
+# combo list (see spellbook.py), and the two mass-land-denial/extra-turn tags
+# come with the card database; without them each is asked of their server,
+# backend.commanderspellbook.com. Two Commander-specific enrichments:
 #
 # 1. Which known combos this deck already has all the pieces for, and which
 #    it's exactly one card away from completing.
@@ -2167,6 +2218,8 @@ def ensure_price_index(path: str = PRICE_INDEX_PATH, on_progress=None, force_ref
 # --------------------------------------------------------------------------
 
 COMMANDER_SPELLBOOK_API = "https://backend.commanderspellbook.com"
+SPELLBOOK_DB_PATH = os.path.join(_CORE_DIR, "data", "spellbook_combos.sqlite")
+SPELLBOOK_RATING_TIMEOUT = 6   # their rating is only a badge, so a deck doesn't wait long for it
 
 BRACKET_TAG_LABELS = {
     "E": "Exhibition", "C": "Core", "P": "Powerful", "O": "Oddball",
@@ -2188,14 +2241,64 @@ _SPELLBOOK_BUSY = (429, 500, 502, 503, 504)
 _spellbook_gave_up = False  # after a question fails every retry, the next ones get one try until one is answered
 
 
-def _commander_spellbook_post(endpoint: str, payload: dict) -> dict | None:
+def _combo_card_key(name: str) -> str:
+    return normalize_name(name.split(" // ")[0])
+
+
+def download_spellbook_combos(path: str = SPELLBOOK_DB_PATH, on_progress=None) -> int:
+    """Setup's "Download Combos": saves Commander Spellbook's combo list on this computer; returns how many it holds."""
+    started = time.time()
+    count = spellbook.build(path, _combo_card_key, on_progress=on_progress)
+    logging.getLogger("brewlist").info("COMBOS saved %d in %.0fs", count, time.time() - started)
+    return count
+
+
+def spellbook_status(path: str = SPELLBOOK_DB_PATH) -> dict | None:
+    return spellbook.status(path)
+
+
+def _find_saved_combos(entries: list[CardEntry], max_almost: int, path: str) -> dict | None:
+    """find_deck_combos answered from the downloaded combo list; None when there isn't one."""
+    if not os.path.exists(path):
+        return None
+    gameplay = gameplay_data_in_index()
+    have: Counter = Counter()
+    commanders, commander_colors, all_colors = set(), set(), set()
+    for e in entries:
+        key = _combo_card_key(e.name)
+        have[key] += e.quantity
+        colors = (gameplay.get(normalize_name(e.name)) or {}).get("color_identity") or e.color_identity or []
+        all_colors |= set(colors)
+        if e.section == "commander":
+            commanders.add(key)
+            commander_colors |= set(colors)
+    found = spellbook.find_combos(path, have, commanders, commander_colors if commanders else all_colors)
+    if found is None:
+        return None
+
+    def shaped(combo: dict, missing: bool) -> dict:
+        out = {
+            "uses": [p[0] for p in combo["pieces"]], "requires": [], "produces": combo["produces"], "notes": combo["notes"],
+            "back_faces": [p[0] for p in combo["pieces"] if p[4] == 2],
+            "url": f"https://commanderspellbook.com/combo/{combo['id']}/", "popularity": combo["pop"],
+        }
+        if missing:
+            out["missing"] = combo["missing"]
+        return out
+
+    included, almost = found
+    return {"included": [shaped(c, False) for c in included], "almost_included": [shaped(c, True) for c in almost[:max_almost]],
+            "almost_total": len(almost)}
+
+
+def _commander_spellbook_post(endpoint: str, payload: dict, timeout: float = 15) -> dict | None:
     global _spellbook_gave_up
     for wait in (*(() if _spellbook_gave_up else SPELLBOOK_RETRY_WAITS), None):
         if SPELLBOOK_GATE is not None:
             SPELLBOOK_GATE()
         asked = None
         try:
-            answer = _commander_spellbook_send(endpoint, payload)
+            answer = _commander_spellbook_send(endpoint, payload, timeout)
             _spellbook_gave_up = False
             return answer
         except urllib.error.HTTPError as e:
@@ -2213,14 +2316,14 @@ def _commander_spellbook_post(endpoint: str, payload: dict) -> dict | None:
     return None
 
 
-def _commander_spellbook_send(endpoint: str, payload: dict) -> dict:
+def _commander_spellbook_send(endpoint: str, payload: dict, timeout: float = 15) -> dict:
     req = urllib.request.Request(
         f"{COMMANDER_SPELLBOOK_API}/{endpoint}",
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json", "User-Agent": "brewlist/1.0 (personal use)"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=15) as resp:
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -2264,13 +2367,17 @@ def _simplify_combo(raw: dict, deck_names: set[str] | None = None) -> dict:
 
 
 def find_deck_combos(entries: list[CardEntry], max_almost: int = 8) -> dict | None:
-    """Queries Commander Spellbook for combos this deck already has all the
+    """Looks up (in the downloaded combo list, else on Commander Spellbook's
+    server) the combos this deck already has all the
     pieces for ("included"), and the most notable combos it's exactly one
     card away from ("almost_included", ranked by popularity and capped at
     `max_almost` -- a real deck can be "one card away" from dozens of
     obscure combos via generic staples like Sol Ring, so this keeps the
     result focused on ones actually worth surfacing). Returns None on any
     failure (see module note above)."""
+    saved = _find_saved_combos(entries, max_almost, SPELLBOOK_DB_PATH)
+    if saved is not None:
+        return saved
     payload = _commander_spellbook_deck_payload(entries)
     data = _commander_spellbook_post("find-my-combos", payload)
     if data is None:
@@ -2312,14 +2419,33 @@ NOT_MASS_LAND_DENIAL = {"liliana, dreadhorde general"}
 BRACKET_RULES_VERSION = 2   # bump when the estimate's rules change, so remembered brackets are worked out again
 
 
-def estimate_deck_bracket(entries: list[CardEntry]) -> dict | None:
-    """Queries Commander Spellbook for its own power/style tag for this deck
-    (see BRACKET_TAG_LABELS) plus per-card mass-land-denial/extra-turn flags
-    (normalized_name -> {"massLandDenial": bool, "extraTurn": bool}).
-    Returns None on any failure (see module note above)."""
+def _local_bracket_flags(entries: list[CardEntry]) -> dict | None:
+    """The two flags per card from the card database's Scryfall tags (the same tags Commander Spellbook sets them from);
+    None when the database was built without them."""
+    flagged = bracket_flags_in_index()
+    if not flagged:
+        return None
+    denial, turns = set(flagged["massLandDenial"]), set(flagged["extraTurn"])
+    return {
+        key: {"massLandDenial": key in denial and key not in NOT_MASS_LAND_DENIAL, "extraTurn": key in turns}
+        for key in (normalize_name(e.name) for e in entries)
+    }
+
+
+def estimate_deck_bracket(entries: list[CardEntry], rating: bool = False) -> dict | None:
+    """{"cards": normalized_name -> {"massLandDenial": bool, "extraTurn": bool}, "tag": Commander Spellbook's own
+    power/style rating (see BRACKET_TAG_LABELS) or None}. The flags come from the card database when it has them, and
+    then their server is only asked when the rating is wanted; otherwise both come from the server. None when the flags
+    can't be had (see module note above)."""
+    local = _local_bracket_flags(entries)
+    if local is not None and not rating:
+        return {"tag": None, "cards": local}
     payload = _commander_spellbook_deck_payload(entries)
-    data = _commander_spellbook_post("estimate-bracket", payload)
-    if data is None or "bracketTag" not in data:
+    data = _commander_spellbook_post("estimate-bracket", payload, SPELLBOOK_RATING_TIMEOUT if local is not None else 15)
+    answered = data is not None and "bracketTag" in data
+    if local is not None:
+        return {"tag": data["bracketTag"] if answered else None, "cards": local}
+    if not answered:
         return None
     cards = {}
     for c in data.get("cards") or []:
@@ -2329,7 +2455,7 @@ def estimate_deck_bracket(entries: list[CardEntry]) -> dict | None:
                 "massLandDenial": bool(c.get("massLandDenial")) and normalize_name(name) not in NOT_MASS_LAND_DENIAL,
                 "extraTurn": bool(c.get("extraTurn")),
             }
-    return {"tag": data["bracketTag"], "cards": cards, "combo_count": len(data.get("combos") or [])}
+    return {"tag": data["bracketTag"], "cards": cards}
 
 
 # WotC's own published deck-building rules per bracket (from "Introducing
@@ -2823,8 +2949,8 @@ def build_comparison(
             if e.commander_legality and e.commander_legality != "Legal":
                 banned_count += 1
 
-    # Commander Spellbook lookups -- a live request each (not a bulk index),
-    # only for Commander decks (both the combos and the bracket tag are
+    # Commander Spellbook lookups (answered from this computer's copies when
+    # there are any), only for Commander decks (both the combos and the bracket tag are
     # Commander-specific concepts). Best-effort: either call can return None
     # (network hiccup, service down) without affecting anything else here.
     combos = None
@@ -2833,7 +2959,7 @@ def build_comparison(
         if on_progress:
             on_progress(0, 0, "combos")
         combos = find_deck_combos(entries)
-        bracket_estimate = estimate_deck_bracket(entries)
+        bracket_estimate = estimate_deck_bracket(entries, rating=True)
         if bracket_estimate:
             for e in entries:
                 info = bracket_estimate["cards"].get(normalize_name(e.name))
@@ -2878,6 +3004,7 @@ def build_comparison(
         "bracket_tag": bracket_estimate["tag"] if bracket_estimate else None,
         "wotc_bracket": wotc_bracket,  # (short_label, full_name) e.g. ("3", "Upgraded"), or None
         "mass_land_denial": has_mass_land_denial,  # only meaningful when is_commander_format was set
+        "flags_unknown": bool(is_commander_format and bracket_estimate is None),  # then the two flags aren't "no"
         "mass_land_denial_names": sorted({e.name for e in entries if e.mass_land_denial}),
         "extra_turn_names": sorted({e.name for e in entries if e.extra_turn}),
         "extra_turn_count": extra_turn_count,  # only meaningful when is_commander_format was set

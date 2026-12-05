@@ -352,7 +352,7 @@ def _tune_deck(candidate: dict, bracket: str, slot: int) -> dict | None:
     out whatever pushed it over and swapping again), measure."""
     key = candidate["key"]
     try:
-        _tell(slot, "Checking the bracket with Commander Spellbook", 0.02)
+        _tell(slot, "Checking the bracket", 0.02)
         banned: set[str] = set()
         commander, cards = candidate["commander"], candidate["cards"]
         for _ in range(4):
@@ -380,7 +380,7 @@ def _tune_deck(candidate: dict, bracket: str, slot: int) -> dict | None:
                 _tell(slot, doing + found, 0.8 if attempt else 0.05 + 0.7 * share)
 
             cards = _tune_cards(commander, start, bracket, banned, start_combos or [], began + TUNE_SECONDS, beat)
-            _tell(slot, "Checking the bracket with Commander Spellbook", 0.78)
+            _tell(slot, "Checking the bracket", 0.78)
             entries = _entries(commander, cards)
             combos = _combos_in(entries)
             estimate, bad = _bracket_problems(commander, entries, combos or [], bracket)
