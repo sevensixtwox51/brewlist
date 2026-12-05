@@ -86,4 +86,8 @@ check('battalion needs three attackers', corps['on_attack'][0]['needs'] == ('att
 alone = average([('Mountain', 45), ('Bomber Corps', 1), ('Mind Stone', 53)], 'Ghalta, Primal Hunger', 8, lambda r: r['damage'], 200)
 check('a lone Bomber Corps only does its combat damage', alone < 1, alone)
 check('HYDRA Troopers get no free token', not prof('HYDRA Troopers')['tokens'], prof('HYDRA Troopers')['tokens'])
+reach = lambda *features: t._combos_for([{"uses": ["Orcish Bowmasters", "Peer into the Abyss"], "produces": list(features)}])[0]["one"]
+check('Bowmasters and Peer take out one opponent', reach('Near-infinite damage', 'Target opponent loses the game'))
+check('a near-infinite drain aimed at nobody is the table', not reach('Near-infinite lifeloss', 'Near-infinite card draw'))
+check('truly infinite damage is still the table', not reach('Infinite damage', 'Target opponent loses the game'))
 print('FAILURES:', fails or 'none')

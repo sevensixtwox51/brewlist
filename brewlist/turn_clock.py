@@ -3668,7 +3668,10 @@ def _combos_for(combos_included: list[dict] | None) -> list[dict]:
                 cost = re.search(r"^equip ((?:\{[^}]+\})+)", (info.get("oracle_text") or "").lower(), re.M)
                 if cost:
                     equip += sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", cost.group(1)))
-        out.append({"pieces": pieces, "equip": equip, "one": all(_ONE_FOE_RE.search(f) for f in wins)})
+        # "near-infinite" is as much as one draw of half a library: next to "target opponent loses", it is that opponent only
+        aimed = any(_ONE_FOE_RE.search(f) for f in wins)
+        one = all(_ONE_FOE_RE.search(f) or (aimed and f.startswith("near-infinite")) for f in wins)
+        out.append({"pieces": pieces, "equip": equip, "one": one})
     return sorted(out, key=lambda c: (c["one"], len(c["pieces"])))
 
 
