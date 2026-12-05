@@ -109,6 +109,9 @@ def _free_draw_text(text: str) -> str:
     return "\n".join(kept)
 
 
+_PAID_WITH_DISCARD_RE = re.compile(r"as an additional cost to cast this spell, discard (a|one|two|three) cards?", re.I)
+
+
 def _draw_info(entry: CardEntry, text: str) -> dict | None:
     """The card-draw a card gives, as {"net": cards, "engine": repeats every turn}, or None. Net counts
     cards drawn minus cards discarded (Faithless Looting is 0). Only draw the player controls counts as an
@@ -116,6 +119,8 @@ def _draw_info(entry: CardEntry, text: str) -> dict | None:
     if is_land(entry.type_line):
         return None
     sacrificed = 1 if _PAID_WITH_SACRIFICE_RE.search(text) else 0  # Village Rites is a card up, not two
+    thrown = _PAID_WITH_DISCARD_RE.search(text)  # Tormenting Voice: the discarded card is part of the price
+    sacrificed += {"two": 2, "three": 3}.get(thrown.group(1).lower(), 1) if thrown else 0
     text = _free_draw_text(text)
     result = _net_cards_drawn({"oracle_text": text, "type_line": entry.type_line})
     if not result or result[0] - sacrificed < 1:

@@ -82,6 +82,9 @@ time it is cast, twice.
   - damage reflected from your own creature (Pain for All): burn that may hit a creature is aimed there when that does
     more, damage that only hits creatures is used for it, and a sweeper like Blasphemous Act is cast when what comes
     back is 8 or more or finishes someone
+  - boosts only for the creatures named (colorless, legendary, one color or type; "other" leaves the source out)
+  - Sagas a chapter a turn, tokens that attack once and leave, and damage an opponent takes to remove a creature
+    (Vexing Devil)
   - one-shot mana (Dark Ritual, Pyretic Ritual, Culling the Weak, Jeska's Will with the opponent assumed to hold four
     cards): spent when it lets something else be cast, or for the cast trigger. Mana that depends on the opponents'
     lands or artifacts (Mana Geyser, Dragon's Desire) or may only be spent on some spells isn't counted
@@ -97,6 +100,7 @@ import random
 import re
 import urllib.error
 import urllib.request
+from dataclasses import replace
 from types import SimpleNamespace
 
 from .brewlist_core import PROJECT_DIR, CardEntry, categorize, gameplay_data_in_index, normalize_name
@@ -137,10 +141,43 @@ _EQUIP_BONUS_RE = re.compile(r"(?:equipped|enchanted) creature gets \+(\d+)/\+(\
 _SCALING_RES = (
     re.compile(r"(?:each opponent|target opponent|target player) loses x life[^.]*?where x is ([^.]*)"),
     re.compile(r"(?:each opponent|target opponent) loses life equal to ([^.]*)"),
-    re.compile(r"deals x damage to (?:each opponent|target opponent|target player)[^.]*?where x is ([^.]*)"),
-    re.compile(r"deals damage equal to ([^.]*?) to (?:each opponent|target opponent|target player)"),
+    re.compile(r"deals x damage to (?:each opponent|target opponent|target player|any target)[^.]*?where x is ([^.]*)"),
+    re.compile(r"deals damage equal to ([^.]*?) to (?:each opponent|target opponent|target player|any target)"),
 )
 _COLOR_WORDS = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
+# "creatures you control [get +1/+1 and] have haste" -- which creatures is read from the words in front (_which_creatures)
+_TEAM_HAS_RE = re.compile(r"creatures you control (?:get [+0-9/x-]+ and )?(?:have|gain) ([^.\"]*)")
+# a token that comes in attacking and doesn't stay (Kavaron Harrier)
+_PASSING_RE = re.compile(r"\b(?:sacrifice|exile) (?:it|them|that token|those tokens|the tokens?)\b[^.]*\bat (?:the )?(?:end of combat|beginning of the next end step)")
+_PUNISHER_RE = re.compile(r"^when ~ enters, any opponent may have it deal (\d+) damage to them\. if a player does, sacrifice ~")
+_COUNT_BITE_RE = re.compile(r"^whenever ~ or another (\w+) you control enters, (?:it|~) deals x damage to (?:any target|target (?:player|opponent)), "
+                            r"where x is the number of \1s you control")
+_CHAPTER_RE = re.compile(r"^((?:[IVX]+)(?:, [IVX]+)*) \u2014 (.*)")
+_ROMAN = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6}
+_HOARD_SAGA_RE = re.compile(r" ?Then if you control (\w+) or more Treasures, sacrifice (?:this Saga|it)\. If you do, (create [^.]*)\.", re.I)
+
+
+def _which_creatures(before: str) -> tuple[tuple | None, bool]:
+    """Which creatures "... creatures you control get/have" means, from the words in front of it: (None for all of
+    them, or a filter; whether the card itself is left out). "Attacking" counts as all: they are when it matters."""
+    before = re.sub(r"^.*\bgets? [+-]\d+/[+-]\d+(?: and)? ", "", before)
+    words = [w for w in re.split(r'[.,:;"\u2014\u2022|]', before)[-1].split() if w not in ("all", "each", "and")]
+    other = "other" in words
+    words = [w for w in words if w not in ("other", "attacking")]
+    if not words:
+        return None, other
+    word = words[0]
+    if word in _COLOR_WORDS:
+        return ("color", _COLOR_WORDS[word]), other
+    if word.startswith("non") and word[3:].lstrip("-") in _COLOR_WORDS:
+        return ("not_color", _COLOR_WORDS[word[3:].lstrip("-")]), other
+    if word.startswith("non-"):
+        return ("not_subtype", word[4:].capitalize()), other
+    if word in ("colorless", "multicolored", "nontoken", "equipped", "commander", "legendary", "nonlegendary"):
+        return (word,), other
+    if word in ("untapped", "tapped", "blocking", "enchanted", "face-down", "land", "enchantment", "snow", "spacecraft"):
+        return ("never",), other
+    return ("subtype", frozenset(w.capitalize() for w in words)), other
 _ADDITIONAL_COMBAT_RE = re.compile(r"additional combat phase")
 _PING_RE = re.compile(r"^whenever a creature you control attacks, ~ deals (\d+) damage to (?:the player|defending player|that player)")
 _ETB_PING_RE = re.compile(r"^whenever (?:a|another) (?:other )?creature (?:you control )?enters(?: the battlefield)?(?: under your control)?, ~ (?:deals (\d+) damage to each opponent|causes each opponent to lose (\d+) life)")
@@ -520,6 +557,8 @@ def _scaling(descriptor: str):
         return ("greatest_power", 0)
     if "total power of creatures you control" in descriptor:
         return ("total_power", 0)
+    if "number of treasures you control" in descriptor:
+        return ("treasures", 0)
     if "noncreature, nonland cards in your graveyard" in descriptor:
         return ("yard", "noncreature")
     if "instant and sorcery cards in your graveyard" in descriptor:
@@ -530,11 +569,31 @@ def _scaling(descriptor: str):
     return None
 
 
+def _attack_needs(ln: str) -> tuple | None:
+    """What has to be true for an attack trigger to happen, or None when it always does."""
+    if "and at least two other creatures attack" in ln:  # battalion
+        return ("attackers", 3)
+    big = re.search(r"while you control a creature with power (\d+) or greater", ln)
+    if big:
+        return ("big", int(big.group(1)))
+    own = re.search(r"if (?:~'s|its|his|her) power is (\d+) or greater", ln)
+    if own and "then if" not in ln:
+        return ("own_power", int(own.group(1)))
+    gate = re.search(r"attacks, if ([^,]*),", ln)
+    if gate and "first combat phase" not in gate.group(1):
+        return ("counter",) if "creature with a counter on it" in gate.group(1) else ("never",)
+    return None
+
+
+def _one_target(clause: str) -> bool:
+    return "each opponent" not in clause
+
+
 def _find_scaling(ln: str, red: bool) -> dict | None:
     for rx in _SCALING_RES:
         scaled = rx.search(ln)
         if scaled and _scaling(scaled.group(1)):
-            return {"kind": _scaling(scaled.group(1)), "red": red and "damage" in scaled.group(0)}
+            return {"kind": _scaling(scaled.group(1)), "red": red and "damage" in scaled.group(0), "one": _one_target(scaled.group(0))}
     return None
 
 
@@ -592,8 +651,8 @@ def _extra_combat(ln: str, activated: bool, triggered: bool, is_permanent: bool)
     return {"cost": cost, "repeat": False, "when": when, "count": count, "solo": solo}
 
 
-def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
-    """What the card adds to the clock, or None when it adds nothing the engine understands."""
+def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> dict | None:
+    """What the card adds to the clock, or None when it adds nothing the engine understands (`keep`: return it anyway)."""
     text = info.get("oracle_text") or ""
     type_line = entry.type_line or info.get("type_line") or ""
     mv = int(entry.cmc or info.get("cmc") or 0)
@@ -613,9 +672,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
     # what only happens on a flashback isn't part of the first cast (Moment of Glory), and tokens counted off creatures
     # you gave up for them aren't free ones (The Eagles Are Coming!)
     # Nor are the tokens Pongify gives the creature's controller yours, and recruit's draw is discarded again
-    lines = [re.sub(r" if this spell was cast from a graveyard, also [^.]*\.|[^.]*\bcreate [^.]*\bfor each creature returned[^.]*\."
+    lines = [re.sub(r" ?(?:then )?if (?:this spell|~) was cast from a graveyard, [^.]*\.|[^.]*\bcreate [^.]*\bfor each creature returned[^.]*\."
                     r"|[^.]*\b(?:its|that \w+'s) controller creates [^.]*\.|draw a card, then discard a card\. (?=if you discarded)"
-                    r"|[^.]*\bwhen (?:its|~'s) power becomes [^.]*\.", "", ln).strip()
+                    r"|[^.]*\bwhen (?:its|~'s) power becomes [^.]*\."
+                    r"|\bcreate [^.]*? token[^.]*? if there (?:are|is) [^.]*\.", "", ln).strip()
              for ln in lines]
     # a modal ability that waits for something to happen isn't a list of things you get when the permanent arrives
     waiting, kept = False, []
@@ -627,6 +687,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
         kept.append(ln)
     lines = kept
     lines = [ln for ln in lines if ln]
+    saga = "Saga" in type_line and "Land" not in type_line
+    if saga:
+        lines = [ln for ln in lines if not re.match(r"(?:[ivx]+)(?:, [ivx]+)* \u2014 ", ln)]
     paid_tap = _TAP_PAID_HIT_RE.search(low)
     is_creature = "Creature" in type_line
     is_permanent = categorize(type_line) not in ("Instants", "Sorceries")
@@ -654,7 +717,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                      "grants": [], "empower": 0, "devotion_gate": None, "fleeting": None, "shrunk": 0, "walls_attack": False, "flash": False,
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
-                     "per_creature_less": False, "burn_any": False}
+                     "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
+                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -1025,6 +1089,15 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
             profile["enter_bite"] = {"other": bite.group(1) == "another", "type": None if bite.group(2) == "creature" else bite.group(2).capitalize(),
                                      "by_entering": " it deals" in bite.group(0)}
             continue
+        punished = _PUNISHER_RE.match(ln)
+        if punished and is_creature:  # Vexing Devil: an opponent takes the damage to be rid of it
+            profile["punisher"] = int(punished.group(1))
+            continue
+        counted_bite = _COUNT_BITE_RE.match(ln)
+        if counted_bite and is_permanent:
+            kind = counted_bite.group(1).capitalize()
+            profile["enter_bite"] = {"other": False, "type": kind, "by_entering": False, "count": kind}
+            continue
         if is_aura and _AURA_BITE_RE.match(ln):
             profile["aura_bite"] = True
             continue
@@ -1073,10 +1146,16 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
         shared = _TEAM_KEYWORDS_RE.match(ln)
         if shared and is_permanent and not triggered and "until end of turn" not in ln:
             profile["team_kw"] = profile["team_kw"] | {k for k in _COMBAT_KEYWORDS if k in shared.group(1)}
-        if "creatures you control have lifelink" in ln and not triggered:
-            profile["global_lifelink"] = True
-        if "creatures you control have haste" in ln or "creatures you control gain haste" in ln and not triggered:
-            profile["global_haste"] = True
+        given = _TEAM_HAS_RE.search(ln)
+        if given and not triggered and "until end of turn" not in ln and "as long as" not in ln:
+            who, _other = _which_creatures(ln[:given.start()])
+            if "lifelink" in given.group(1) and who is None:
+                profile["global_lifelink"] = True
+            if "haste" in given.group(1):
+                if who is None:
+                    profile["global_haste"] = True
+                else:
+                    profile["haste_who"] = who
         if is_creature and _GEAR_DRAIN_RE.match(ln):  # Whiplash
             profile["gear_drain"] = True
             continue
@@ -1096,6 +1175,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
             cost = sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", price.group(1))) if price else 0
             if (_has_effect(effects) or scaled or equipped) and (price or ("if you do" not in ln and "you may pay" not in ln)):
                 profile["on_attack"].append({**_boosted(effects, red), "scaling": scaled, "cost": cost, "equipped_draw": equipped,
+                                             "needs": _attack_needs(ln),
+                                             "passing": bool(effects["tokens"] and "attacking" in ln and _PASSING_RE.search(ln)),
                                              "treasures": (int(hoard.group(1)), _num(hoard.group(2))) if hoard else None})
             if not ln.startswith("whenever ~ enters or attacks"):
                 continue
@@ -1110,6 +1191,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
                 continue
             # a condition, or a one-time payoff that takes the permanent with it (Eye of Jace)
             conditional = bool(re.match(r"at [^,]*, if (?!~ is)", ln) or re.search(r"\bthen if\b|\bsacrifice (?:~|this \w+)", ln))
+            if re.match(r"at the beginning of your upkeep, discard a card\b", ln):  # the price comes with it
+                profile["each_turn_discard"] += 1
             tok = None if conditional else _tokens_in(ln)
             if tok:
                 profile["each_turn_tokens"].append(tok)
@@ -1158,6 +1241,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
             if scaled and _scaling(scaled.group(1)):
                 profile["scaling"] = _scaling(scaled.group(1))
                 profile["scaling_red"] = red and "damage" in scaled.group(0)
+                profile["scaling_one"] = _one_target(scaled.group(0))
                 break
         anthem = _ANTHEM_RE.search(ln)
         # "as long as you have 7 life more than you started with" (Leyline of Hope) isn't a bonus you simply have
@@ -1165,11 +1249,14 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
         shrink = re.match(r"(?:other )?creatures you control get -(\d)/-\d", ln) if is_permanent else None
         if shrink:
             profile["anthem"] -= int(shrink.group(1))
-        if anthem and not triggered and lasting and "artifact creatures you control get" in ln:
-            profile["type_anthem"] = ("Artifact", int(anthem.group(1)))  # only artifact creatures
-        elif anthem and not triggered and lasting:
-            profile["anthem"] += int(anthem.group(1))
-        elif anthem and "until end of turn" in ln and not is_permanent:
+        who, other = _which_creatures(ln[:anthem.start()]) if anthem else (None, False)
+        if anthem and not triggered and lasting:
+            if who is None:
+                profile["anthem"] += int(anthem.group(1))
+            else:  # only some creatures (colorless, legendary, one color or type ...)
+                profile["type_anthem"] = (who, int(anthem.group(1)))
+            profile["anthem_other"] = profile["anthem_other"] or other
+        elif anthem and "until end of turn" in ln and not is_permanent and (who is None or who[0].startswith("not_")):
             profile["pump"] += int(anthem.group(1))
         tribe = _TRIBE_ANTHEM_RE.search(ln)
         if tribe and not triggered and lasting:
@@ -1188,7 +1275,40 @@ def _profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
     if profile["shrunk"]:  # Patched Plaything cast from hand
         profile["power"] = max(0, profile["power"] - profile["shrunk"])
         profile["toughness"] = max(0, profile["toughness"] - profile["shrunk"])
-    return profile if _useful(profile) or profile["fleeting"] else None
+    if saga:
+        profile["chapters"], profile["hoard_saga"] = _chapters(entry, info, stats)
+        for key in ("tokens", "etb_special"):
+            profile[key] = []
+    return profile if keep or _useful(profile) or profile["fleeting"] else None
+
+
+def _chapters(entry: CardEntry, info: dict, stats: dict) -> tuple[list, tuple | None]:
+    """A Saga's chapters in order, each read like a spell of its own (None when it does nothing the clock follows), and
+    ("Treasures needed", tokens made) when it gives itself up for something once you hold enough (The Misty Mountains Cold)."""
+    found: dict[int, str] = {}
+    for line in (info.get("oracle_text") or "").split("\n"):
+        chapter = _CHAPTER_RE.match(line.strip())
+        if chapter:
+            for numeral in chapter.group(1).split(", "):
+                if numeral in _ROMAN:
+                    found[_ROMAN[numeral]] = chapter.group(2)
+    hoard = None
+    out: list = []
+    for number in range(1, max(found, default=0) + 1):
+        text = found.get(number, "")
+        gate = _HOARD_SAGA_RE.search(text)
+        if gate:
+            made = _tokens_in(gate.group(2).lower())
+            hoard = (_num(gate.group(1).lower()), made) if made else hoard
+            text = text.replace(gate.group(0), "")
+        if text.lower().startswith("you may sacrifice"):
+            text = ""
+        text = re.sub(r"\b[Tt]his Saga\b", entry.name, text)
+        spell = replace(entry, type_line="Sorcery")
+        profile = _profile(spell, {**info, "oracle_text": text, "type_line": "Sorcery", "layout": None}, stats, keep=True)
+        draws = _draw_info(spell, text) if re.search(r"\bdraws?\b", text.lower()) else None
+        out.append({"profile": profile, "draw": draws} if draws or _useful(profile) else None)
+    return (out if any(out) or hoard else []), hoard
 
 
 def _granted_keywords(lines: list[str]) -> frozenset:
@@ -1212,7 +1332,8 @@ def _useful(profile: dict) -> bool:
             "grants", "empower", "devotion_gate", "walls_attack",
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem_death", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
-            "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain")
+            "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
+            "haste_who", "punisher", "chapters", "hoard_saga")
     return bool((profile["creature"] and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -1378,8 +1499,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     emblem_deaths: list[dict] = []  # death triggers that stay for good (Sephiroth's emblem)
     flip_deaths: dict[int, int] = {}  # death triggers resolved this turn, for cards that turn over on the fourth
     used_this_turn: set[tuple[int, int]] = set()  # "only once each turn" life triggers
-    anthem = 0
-    tribe_anthems: list[tuple[str, int]] = []
+    chapter_pump: list[int] = []    # team pumps from Saga chapters this turn
+    boosts: list[tuple] = []        # (+N, which creatures, the permanent left out of its own "other creatures")
+    hasty: list[tuple] = []         # haste for only some creatures
     global_haste = False
     global_lifelink = False
     each_turn_drains: list[tuple[int, bool]] = []  # (amount, damage from a red source) per permanent
@@ -1590,6 +1712,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         c = {"power": power, "subtypes": subtypes, "ds": ds, "ready": ready, "bonus": 0, "counters": 0, "token": token, "decayed": decayed,
              "tough": power if tough is None else tough, "kw": kw}
         creatures.append(c)
+        quicken(c)
         for perm in list(permanents):  # "whenever another creature enters, you gain 1 life"
             gain_life(perm["profile"]["creature_gain"])
         kinds = {"creature", "artifact"} if "Artifact" in subtypes else {"creature"}
@@ -1602,7 +1725,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             red = (turn_card_red[0] if bite["by_entering"] else perm["profile"]["red"])
             for _ in range(1 + extra_triggers("etb", kinds)):
-                aim(power, red, turn_now)
+                aim(sum(1 for x in creatures if bite["count"] in x["subtypes"]) if bite.get("count") else power, red, turn_now)
         for perm in list(permanents):  # Cathars' Crusade
             for counters in perm["profile"]["creature_enters"]:
                 for _ in range(1 + extra_triggers("etb", kinds)):
@@ -1611,13 +1734,22 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def refresh() -> None:
         """Recompute every ongoing effect from the permanents on the battlefield (so destroying one removes its effects)."""
-        nonlocal anthem, global_haste, cheat, extra_draws, global_lifelink
+        nonlocal global_haste, cheat, extra_draws, global_lifelink
         profiles = [p["profile"] for p in permanents]
         global_lifelink = any(p["global_lifelink"] for p in profiles)
         draw_punishers[:] = [d for p in profiles for d in p["draw_punish"]]
         extra_draws = sum(p["extra_draws"] for p in profiles)
-        anthem = sum(p["anthem"] for p in profiles)
-        tribe_anthems[:] = [p[key] for p in profiles for key in ("tribe_anthem", "type_anthem") if p[key]]
+        boosts.clear()
+        for perm in permanents:
+            p = perm["profile"]
+            skip = perm if p["anthem_other"] else None
+            if p["anthem"]:
+                boosts.append((p["anthem"], None, skip))
+            if p["type_anthem"]:
+                boosts.append((p["type_anthem"][1], p["type_anthem"][0], skip))
+            if p["tribe_anthem"]:
+                boosts.append((p["tribe_anthem"][1], ("subtype", frozenset({p["tribe_anthem"][0]})), perm))
+        hasty[:] = [p["haste_who"] for p in profiles if p["haste_who"]]
         global_haste = any(p["global_haste"] for p in profiles)
         each_turn_drains[:] = [(p["each_turn_drain"], p["each_turn_red"]) for p in profiles if p["each_turn_drain"]]
         each_turn_tokens[:] = [tok for p in profiles for tok in p["each_turn_tokens"]]
@@ -1740,12 +1872,61 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return turn if global_haste else turn + 1
 
     def power_of(c: dict) -> int:
-        bonus = anthem + emblem_bonus + c["bonus"] + c["counters"] + c.get("temp", 0) + sum(n for tribe, n in tribe_anthems if tribe in c["subtypes"])
+        bonus = emblem_bonus + c["bonus"] + c["counters"] + c.get("temp", 0)
+        bonus += sum(n for n, who, skip in boosts if (skip is None or skip["creature"] is not c) and is_one_of(c, who))
         if c.get("grows"):  # bigger with what is in the graveyard (Coram; "+1/+1 for each creature card")
             dead = [x["profile"]["power"] for x in yard if x.get("creature") and x.get("profile")]
             bonus += max(dead, default=0) if c["grows"] == "greatest" else len(dead)
         base = c["base"][0] if c.get("base") else c["power"]
         return max(0, base + bonus) * (2 if c["ds"] else 1)
+
+    def is_one_of(c: dict, who: tuple | None) -> bool:
+        """Whether a creature is among those a boost names."""
+        if who is None:
+            return True
+        kind = who[0]
+        card = c.get("card") or {}
+        if kind == "subtype":
+            return bool(who[1] & c["subtypes"])
+        if kind == "not_subtype":
+            return who[1] not in c["subtypes"]
+        if kind == "nontoken":
+            return not c["token"]
+        if kind == "commander":
+            return bool(c.get("cmd"))
+        if kind == "equipped":
+            return any(item["on"] is c for item in equipment)
+        if kind in ("legendary", "nonlegendary"):
+            return ("Legendary" in (card.get("type_line") or "")) == (kind == "legendary")
+        if kind == "never":
+            return False
+        # colors: a token's aren't recorded, so it counts as the deck's one color, or as colorless when it is an artifact
+        colors = set(card.get("devo") or {}) if card else set() if "Artifact" in c["subtypes"] else (
+            set(deck_colors) if len(deck_colors) == 1 else {"?"})
+        if kind == "color":
+            return who[1] in colors
+        if kind == "not_color":
+            return who[1] not in colors
+        if kind == "multicolored":
+            return len(colors) > 1
+        return not colors  # colorless
+
+    def attack_met(needs: tuple, body: dict, attackers: list) -> bool:
+        kind = needs[0]
+        if kind == "attackers":
+            return len(attackers) >= needs[1]
+        if kind == "big":
+            return any(power_of(c) // (2 if c["ds"] else 1) >= needs[1] for c in creatures)
+        if kind == "own_power":
+            return power_of(body) // (2 if body["ds"] else 1) >= needs[1]
+        if kind == "counter":
+            return any(c["counters"] for c in creatures)
+        return False
+
+    def quicken(c: dict) -> None:
+        """Haste that only some creatures get."""
+        if any(is_one_of(c, who) for who in hasty):
+            c["ready"] = min(c["ready"], turn_now)
 
     def attach(item: dict, creature: dict, turn: int) -> None:
         if item.get("on") is creature:
@@ -1797,6 +1978,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def scaling_value(kind: tuple) -> int:
         what, arg = kind
+        if what == "treasures":
+            return sum(1 for x in table.battlefield if x.get("once"))
         if what == "devotion":
             return devotion_to(arg)
         if what == "creatures":
@@ -1849,6 +2032,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                                 turn if (profile["haste"] or global_haste) else turn + 1, token=bool(card.get("is_token")),
                                 tough=profile["toughness"], kw=profile["keywords"])
             made["card"] = card
+            quicken(made)
             if profile["reflect"]:
                 made["reflect"] = profile["reflect"]
             made["grows"] = profile["self_scaling"]
@@ -1893,7 +2077,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             gain_life(profile["gain"])
             gain += hit(profile["drain"], profile["drain_red"])
             if profile["scaling"]:
-                gain += hit(scaling_value(profile["scaling"]), profile["scaling_red"])
+                if profile["scaling_one"]:
+                    deal_one(hit(scaling_value(profile["scaling"]), profile["scaling_red"]))
+                else:
+                    gain += hit(scaling_value(profile["scaling"]), profile["scaling_red"])
             if profile["burn"]:
                 if profile["burn_any"]:
                     aim(profile["burn"], profile["burn_red"], turn)
@@ -1910,6 +2097,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         sacrifice = profile["attack_sacrifice"]
         if sacrifice and sacrifice["enter"] and card["permanent"]:
             offer_sacrifice(permanents[-1], sacrifice["many"], turn)
+        if profile["punisher"] and profile["creature"] and made in creatures:  # one of them takes it, and the creature goes
+            deal_one(hit(profile["punisher"], profile["red"]))
+            remove_creature(made, turn)
+        if profile["chapters"] and card["permanent"]:
+            saga = next((x for x in reversed(permanents) if x["card"] is card), None)
+            if saga is not None:
+                saga["lore"] = 0
+                gain += next_chapter(saga, turn)
         if profile["return_lands"]:
             return_lands(turn)
         if profile["mass_polymorph"]:
@@ -1923,6 +2118,27 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if kind and kind in profile["subtypes"] and perm["card"] is not card:
                     for _ in range(1 + extra_triggers("etb")):
                         gain += resolve({**card, "is_token": True}, turn)
+        return gain
+
+    def next_chapter(saga: dict, turn: int) -> int:
+        """Add a lore counter and do that chapter; the Saga goes after its last. Returns damage left to deal."""
+        chapters, hoard = saga["profile"]["chapters"], saga["profile"]["hoard_saga"]
+        number = saga["lore"]
+        saga["lore"] += 1
+        gain = 0
+        chapter = chapters[number] if number < len(chapters) else None
+        if chapter:
+            name = saga["card"].get("name", "")
+            page = {"name": name, "type_line": "Sorcery", "devo": {}, "pips": {}, "mv": 0, "creature": False, "permanent": False,
+                    "kind": "spell", "profile": chapter["profile"], "draw": chapter["draw"], "is_copy": True}
+            gain = resolve(page, turn)
+            chapter_pump.append(chapter["profile"]["pump"])
+        if saga in permanents:
+            if hoard and sum(1 for x in table.battlefield if x.get("once")) >= hoard[0]:
+                kill_permanent(saga, turn)
+                make_tokens([hoard[1]], turn)
+            elif saga["lore"] >= len(chapters):
+                kill_permanent(saga, turn)
         return gain
 
     def make_tokens(tokens: list, turn: int) -> None:
@@ -2326,7 +2542,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             reveal_into_play(a["polymorph"], turn)
         scaled = a.get("scaling")
         if scaled:
-            deal_each(hit(scaling_value(scaled["kind"]), scaled["red"]))
+            (deal_one if scaled.get("one") else deal_each)(hit(scaling_value(scaled["kind"]), scaled["red"]))
         if a["each"]:
             deal_each(hit(a["each"], a["each_red"]))
         if a["one"]:
@@ -2393,6 +2609,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         value += sum((4 if t["each"] else 2) * t["amount"] for t in p["tap_hits"])
         value += (8 if p["enter_bite"] else 0) + (4 if p["aura_bite"] else 0) + (8 if p["reflect"] else 0)
         value += 0.4 * p["creature_burn"] + (p["sweep"]["amount"] if p["sweep"] else 0) + (2 if p["gear_drain"] else 0)
+        value += 0.4 * p["punisher"] + (6 if p["hoard_saga"] else 0) + (2 if p["haste_who"] else 0)
+        for chapter in (c["profile"] for c in p["chapters"] if c and c["profile"]):
+            value += sum(t[0] * t[1] for t in chapter["tokens"]) + chapter["drain"] + 0.4 * chapter["burn"]
+            value += 0.5 * sum(effect_value(a) for a in chapter["etb_special"])
         # a trigger is worth what it does times how often it would fire: about 1.5 spells a turn, of which the matching
         # share of the deck, and a land drop most turns
         value += sum(effect_value(t) * 1.5 * spell_share[t["spell"]] for t in p["on_cast"])
@@ -2778,6 +2998,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             treasures(turn, perm["profile"]["each_turn_treasure"])
             for _ in range(perm["profile"]["each_turn_tempt"]):
                 tempt(turn)
+        chapter_pump.clear()
+        for saga in [p for p in permanents if p.get("lore") is not None]:
+            if saga in permanents:
+                deal_each(next_chapter(saga, turn))
+        discard(sum(p["profile"]["each_turn_discard"] for p in permanents))
         make_tokens(each_turn_tokens, turn)
         for perm in list(permanents):
             gain_life(perm["profile"]["each_turn_gain"])
@@ -2785,7 +3010,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for perm in list(permanents):
             scaled = perm["profile"]["each_turn_scaling"]
             if scaled:
-                deal_each(hit(scaling_value(scaled["kind"]), scaled["red"]))
+                (deal_one if scaled.get("one") else deal_each)(hit(scaling_value(scaled["kind"]), scaled["red"]))
             mill(perm["profile"]["each_turn_mill"])
         # a known combo that wins the game: cast whatever pieces are missing and it goes off (next turn if a
         # creature piece needs to lose summoning sickness first)
@@ -2826,15 +3051,19 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
         def tutor_target(card: dict):
             """What a tutor would fetch: the one missing piece of the nearest combo, else the best damage card."""
-            allowed = card["tutor"]["types"]
+            allowed, most = card["tutor"]["types"], card["tutor"]["max_mv"]
+
+            def fetches(c: dict) -> bool:
+                return ((allowed is None or any(t in c["type_line"] for t in allowed))
+                        and (most is None or c.get("mv", 0) <= most))
+
             for combo in combos:
                 missing = missing_pieces(combo)
                 if len(missing) == 1:
-                    hit = next((c for c in table.library if missing[0] in _name_keys(c.get("name", ""))
-                                and (allowed is None or any(t in c["type_line"] for t in allowed))), None)
+                    hit = next((c for c in table.library if missing[0] in _name_keys(c.get("name", "")) and fetches(c)), None)
                     if hit is not None:
                         return hit
-            pool = [c for c in table.library if c.get("profile") and (allowed is None or any(t in c["type_line"] for t in allowed))]
+            pool = [c for c in table.library if c.get("profile") and fetches(c)]
             return max(pool, key=castable_value, default=None)
 
         def cast_tutors() -> None:
@@ -2903,7 +3132,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         castable.sort(key=lambda c: (not (c["profile"]["sweep"] and sweep_worth(c["profile"]["sweep"])), c["profile"]["storm"], wheels(c),
                                      bool((c["profile"]["burn"] or c["profile"]["creature_burn"] or c["profile"]["sweep"])
                                           and not c["permanent"]), -castable_value(c)))
-        pump = 0
+        pump = sum(chapter_pump)
         for c in castable:
             p = c["profile"]
             if c not in table.hand:  # a wheel threw it away
@@ -3136,12 +3365,22 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for perm in list(permanents):  # the attack triggers of whatever is attacking
                 if perm["creature"] is not None and any(perm["creature"] is c for c in attackers):
                     for trigger in perm["profile"]["on_attack"] * (1 + extra_triggers("attack")):
+                        if trigger.get("needs") and not attack_met(trigger["needs"], perm["creature"], attackers):
+                            continue
                         if trigger["cost"]:
                             paid = _pay(sources, {}, trigger["cost"])
                             if paid is None:
                                 continue
                             sources = paid
-                        apply_effects(trigger, turn, perm["creature"])
+                        if trigger.get("passing"):  # in attacking, gone after combat
+                            doubled = 2 ** sum(1 for p in permanents if p["profile"]["token_boost"])
+                            for count, power, types, _decayed, tough, kw in trigger["tokens"]:
+                                for _ in range(min(count * doubled, 12)):
+                                    attackers = attackers + [new_creature(power, set(types), "double strike" in kw, turn,
+                                                                          decayed=True, tough=tough, kw=kw)]
+                            apply_effects({**trigger, "tokens": []}, turn, perm["creature"])
+                        else:
+                            apply_effects(trigger, turn, perm["creature"])
             for perm in list(permanents):
                 body = perm["creature"]
                 sacrifice = perm["profile"]["attack_sacrifice"]
@@ -3541,6 +3780,8 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
         text = (info.get("oracle_text") or "").lower()
         if re.search(r"\b(?:investigates?|connives?)\b", text):  # the reminder's "draw a card" is counted when it happens
             card["draw"] = _draw_info(e, re.sub(r"\([^)]*\)", "", info.get("oracle_text") or ""))
+        if card["profile"] and card["profile"]["chapters"]:
+            card["draw"] = None  # drawn by the chapter that says so
         card["ritual"] = _ritual_of(type_line, info.get("oracle_text") or "") if card["kind"] == "spell" else None
         card["protect"] = bool("Instant" in type_line and card["mv"] <= 3 and "you control" in text and _PROTECT_RE.search(text))
         reanimates = _REANIMATE_RE.search(text) if card["kind"] == "spell" and "Creature" not in type_line else None
@@ -3565,7 +3806,8 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
         if (labels_here and card["kind"] == "spell" and "Creature" not in type_line and not _only_to_graveyard(low_printed)
                 and "additional cost to cast this spell, sacrifice" not in low_printed):
             types = {"Creature"} if labels_here == {"tutor-creature"} else {"Artifact"} if labels_here == {"tutor-artifact"} else None
-            card["tutor"] = {"types": _searched_types(low_printed) or types}
+            limit = re.search(r"search your library[^.]*?card with mana value (\d+) or less", low_printed)
+            card["tutor"] = {"types": _searched_types(low_printed) or types, "max_mv": int(limit.group(1)) if limit else None}
         deck.extend([dict(card) for _ in range(e.quantity)])
     return deck, commander, deck_colors, _combos_for(combos_included), estimated
 
