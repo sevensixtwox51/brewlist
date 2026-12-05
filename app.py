@@ -463,6 +463,9 @@ input[type="text"], input[type="url"], input[type="file"] {
 .kofi-link:hover { opacity: 0.85; }
 .collection-status { font-size: 0.85rem; color: var(--text-dim); margin-bottom: 12px; }
 .collection-status b { color: var(--owned); }
+/* A card's button with its "last updated" line beside it (underneath when there isn't room). */
+.btn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.btn-row > .collection-status { flex: 1 1 150px; min-width: 0; margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
 .project-list { list-style: none; padding: 0; margin: 0; }
 .project-list li {
   padding: 10px 0; border-bottom: 1px solid var(--card-border);
@@ -591,8 +594,7 @@ input[type="text"], input[type="url"], input[type="file"] {
     grid-template-areas: "collection database" "collection combos" "continue updates"; }
   .setup-grid > .card { margin-bottom: 0; }
   #collection-form { grid-area: collection; display: flex; flex-direction: column; }
-  #collection-form .dropzone { flex: 1; justify-content: center; }
-  #collection-submit-btn { align-self: flex-start; }
+  #collection-form .dropzone { flex: 1; justify-content: center; padding-top: 16px; padding-bottom: 16px; }
   #price-index-card { grid-area: database; }
   #combo-card { grid-area: combos; }
   #continue-card { grid-area: continue; display: flex; flex-direction: column; justify-content: center; }
@@ -803,9 +805,8 @@ if (location.protocol.indexOf('http') === 0) {
 def _combo_status_text(combos: dict | None) -> str:
     if not combos:
         return "Not downloaded \u2014 combos are asked of Commander Spellbook's server, one deck at a time."
-    # the date first, in the same words as the card database above
-    text = f"Updated {combos['built_at'].strftime('%Y-%m-%d %H:%M UTC')}. {combos['combos']:,} combos"
-    text += f", from Commander Spellbook's file dated {combos['published']}." if combos.get("published") else "."
+    # the same words as the card database's line; anything more only when there is something to do
+    text = f"Updated {combos['built_at'].strftime('%Y-%m-%d %H:%M UTC')}."
     age = (datetime.now(timezone.utc) - combos["built_at"]).days
     if age >= 30:
         text += f" That was {age} days ago, so newer combos are missing."
@@ -818,8 +819,8 @@ def render_setup_page(error: str | None = None) -> str:
     meta = collection_meta()
     if meta and meta.get("uploaded"):
         collection_html = (
-            f'<div class="collection-status">Using collection <b>{_esc(meta["filename"])}</b> '
-            f'(uploaded {_esc(meta["uploaded"])}) &mdash; upload a new export below to replace it.</div>'
+            f'<div class="collection-status">Using <b>{_esc(meta["filename"])}</b>, '
+            f'uploaded {_esc(meta["uploaded"])}.</div>'
         )
     elif meta:
         collection_html = '<div class="collection-status">Using a previously uploaded collection.</div>'
@@ -854,28 +855,34 @@ def render_setup_page(error: str | None = None) -> str:
   <div class="setup-grid">
   <form class="card" id="collection-form">
     <label for="manabox_csv">ManaBox collection export (.csv)</label>
-    {collection_html}
     <label class="dropzone" id="dropzone" for="manabox_csv">
       <span class="dz-icon">&#8679;</span>
       <span class="dz-title" id="dz-title">Drop your ManaBox export here</span>
       <span class="dz-sub" id="dz-sub">or click to choose a .csv file</span>
       <input type="file" id="manabox_csv" name="manabox_csv" accept=".csv" required>
     </label>
-    <button type="submit" class="btn" id="collection-submit-btn">Upload Collection</button>
+    <div class="btn-row">
+      <button type="submit" class="btn" id="collection-submit-btn">Upload Collection</button>
+      {collection_html}
+    </div>
     <div id="collection-upload-label" class="hint" style="display:none;margin-top:8px;"></div>
   </form>
   <div class="card" id="price-index-card">
     <label>Card database</label>
     <div class="hint" style="margin-top:-8px;margin-bottom:8px;">Pricing, price trends, Game Changers, and Commander legality all come from this local MTGJSON-based database.</div>
-    <div class="collection-status" id="price-index-status">{_esc(index_status)}</div>
-    <button type="button" class="btn ghost small" id="refresh-index-btn">&#128260; Refresh Database</button>
+    <div class="btn-row">
+      <button type="button" class="btn ghost small" id="refresh-index-btn">&#128260; Refresh Database</button>
+      <div class="collection-status" id="price-index-status">{_esc(index_status)}</div>
+    </div>
     <div id="refresh-index-label" class="hint" style="display:none;margin-top:8px;"></div>
   </div>
   <div class="card" id="combo-card">
     <label>Combo list</label>
     <div class="hint" style="margin-top:-8px;margin-bottom:8px;">Commander Spellbook's combos, kept on this computer so combos and bracket estimates still work when their server is down. About 34 MB; download it again now and then for newer combos.</div>
-    <div class="collection-status" id="combo-status">{_esc(combo_status)}</div>
-    <button type="button" class="btn ghost small" id="combo-download-btn">&#11015; {"Update" if combos else "Download"} Combos</button>
+    <div class="btn-row">
+      <button type="button" class="btn ghost small" id="combo-download-btn">&#11015; {"Update" if combos else "Download"} Combos</button>
+      <div class="collection-status" id="combo-status">{_esc(combo_status)}</div>
+    </div>
     <div id="combo-download-label" class="hint" style="display:none;margin-top:8px;"></div>
   </div>
   <div class="card" id="continue-card" style="text-align:center;">
@@ -920,7 +927,7 @@ collectionForm.addEventListener('submit', (e) => {{
       collectionUploadLabel.textContent = `Uploaded ${{data.filename}} (${{data.uploaded}}).`;
       const statusEl = collectionForm.querySelector('.collection-status');
       if (statusEl) {{
-        statusEl.innerHTML = `Using collection <b>${{data.filename}}</b> (uploaded ${{data.uploaded}}) &mdash; upload a new export above to replace it.`;
+        statusEl.innerHTML = `Using <b>${{data.filename}}</b>, uploaded ${{data.uploaded}}.`;
       }}
     }})
     .catch(() => {{ collectionSubmitBtn.disabled = false; collectionUploadLabel.textContent = 'Could not reach the server.'; }});
