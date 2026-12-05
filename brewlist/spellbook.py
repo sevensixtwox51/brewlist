@@ -147,13 +147,16 @@ def _open(path: str) -> sqlite3.Connection | None:
 
 
 def status(path: str) -> dict | None:
-    """{"built_at": datetime, "combos": how many} for the saved copy, or None."""
+    """{"built_at": datetime, "combos": how many, "published": the date on Spellbook's file, or ""} for the saved copy,
+    or None."""
     db = _open(path)
     if not db:
         return None
     try:
         meta = dict(db.execute("SELECT name, value FROM meta"))
-        return {"built_at": datetime.datetime.fromisoformat(meta["built_at"]), "combos": int(meta["combos"])}
+        published = re.match(r"\d{4}-\d{2}-\d{2}", meta.get("source") or "")
+        return {"built_at": datetime.datetime.fromisoformat(meta["built_at"]), "combos": int(meta["combos"]),
+                "published": published.group(0) if published else ""}
     except (sqlite3.Error, KeyError, ValueError):
         return None
     finally:

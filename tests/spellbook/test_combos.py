@@ -60,6 +60,7 @@ with tempfile.TemporaryDirectory() as folder:
     kept = spellbook.build(db, core._combo_card_key, url=save(folder, whole))
     check("drafts, 'any card like' combos and bad ids are left out", kept == 8, kept)
     check("status says how many", spellbook.status(db)["combos"] == 8)
+    check("and the date on their file", spellbook.status(db)["published"] == "2026-01-01", spellbook.status(db))
 
     found = core._find_saved_combos(deck("Alpha", "Beta", "Gamma", "Front Face"), 8, db)
     check("combos held, most popular first", [c["popularity"] for c in found["included"]] == [50, 5, 2, 1], found["included"])

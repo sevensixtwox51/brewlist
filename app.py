@@ -781,7 +781,9 @@ if (location.protocol.indexOf('http') === 0) {
 def _combo_status_text(combos: dict | None) -> str:
     if not combos:
         return "Not downloaded \u2014 combos are asked of Commander Spellbook's server, one deck at a time."
-    text = f"{combos['combos']:,} combos, downloaded {combos['built_at'].strftime('%Y-%m-%d %H:%M UTC')}."
+    # the date first, in the same words as the card database above
+    text = f"Updated {combos['built_at'].strftime('%Y-%m-%d %H:%M UTC')}. {combos['combos']:,} combos"
+    text += f", from Commander Spellbook's file dated {combos['published']}." if combos.get("published") else "."
     age = (datetime.now(timezone.utc) - combos["built_at"]).days
     if age >= 30:
         text += f" That was {age} days ago, so newer combos are missing."
