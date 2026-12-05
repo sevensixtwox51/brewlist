@@ -4,8 +4,9 @@ Turn Clock, within a bracket you pick.
 Three stages, each narrower and slower than the last:
   1. every commander you own: Suggest's own deck for it, a short goldfish
   2. the best SECOND_LOOK: rebuilt with the Commander Spellbook combos you own pieces for, a longer goldfish
-  3. the best TUNE_COUNT: cards swapped for others you own while the goldfish keeps getting faster, then checked against
-     the bracket and measured again on shuffles the swapping never saw
+  3. the best TUNE_COUNT: cards swapped for others you own while the goldfish keeps getting faster, going over the whole
+     collection again until a full pass finds nothing, then checked against the bracket and measured again on shuffles the
+     swapping never saw
 
 A 4+ search also takes each finalist's bracket 3 deck, swaps it as a bracket 3 search would and then carries on with 4+
 cards, and keeps whichever route is faster. Swapping only ever finds the best deck near where it started, and without
@@ -26,6 +27,7 @@ import random
 import signal
 import sys
 import time
+from collections import Counter
 from datetime import datetime, timezone
 from functools import partial
 from multiprocessing import TimeoutError as NotYet, get_context
@@ -46,8 +48,9 @@ SCREEN_GAMES = 300
 SECOND_LOOK = 40
 SECOND_GAMES = 600
 TUNE_COUNT = 10
-TUNE_SECONDS = 3600               # only to stop a runaway: swapping runs until nothing makes the deck faster, so a busy
-TUNE_TYPICAL = 360                # computer can't cut one deck short of another. TUNE_TYPICAL paces the progress bar
+TUNE_SECONDS = 3600               # these two only stop a runaway: swapping runs until nothing makes the deck faster, so a
+TUNE_PASSES = 12                  # busy computer can't cut one deck short of another
+TUNE_TYPICAL = 1200               # paces the progress bar: one deck's swapping, all passes
 FINAL_GAMES = 2000
 MIN_GAIN = 0.04     # turns: a swap must be at least this much better on both sets of training shuffles
 _TRAIN_SEEDS = (11, 23)
@@ -326,6 +329,28 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
     return [{**(before.get(name) or _card_dict(rows[normalize_name(name)])), "quantity": n} for name, n in counts.items()]
 
 
+def _made_of(cards: list[dict]) -> Counter:
+    return Counter({c["name"]: c["quantity"] for c in cards})
+
+
+def _swap_until_stuck(commander: dict, cards: list[dict], bracket: str, banned: set[str], combos: list[dict],
+                      beat=lambda number, swaps: None) -> list[dict]:
+    """Swapping, over and over until a whole pass changes nothing. One pass narrows the collection to the cards that
+    looked good beside the deck it started with; the next ranks all of it again beside the deck as it is now, with any
+    combo the last pass completed."""
+    changed = 0
+    for number in range(1, TUNE_PASSES + 1):
+        better = _tune_cards(commander, cards, bracket, banned, combos, time.time() + TUNE_SECONDS,
+                             lambda swaps: beat(number, changed + swaps))
+        moved = sum((_made_of(better) - _made_of(cards)).values())
+        if not moved:
+            break
+        changed, cards = changed + moved, better
+        found = _combos_in(_entries(commander, cards))
+        combos = combos if found is None else found
+    return cards
+
+
 def _bracket_problems(commander: dict, entries: list[CardEntry], combos: list[dict], bracket: str) -> tuple[str | None, set[str]]:
     """(the app's bracket estimate or None when Commander Spellbook can't be asked, the cards to leave out if it is higher
     than the one asked for)."""
@@ -387,12 +412,13 @@ def _climb(start: dict, bracket: str, slot: int, doing: str, part: int, parts: i
         began = time.time()
         label = doing + (", again to stay in the bracket" if attempt else "")
 
-        def beat(swaps: int, began=began, label=label, attempt=attempt) -> None:
+        def beat(number: int, swaps: int, began=began, label=label, attempt=attempt) -> None:
+            again = f", pass {number}" if number > 1 else ""
             found = f": {swaps} faster swap{'' if swaps == 1 else 's'} so far" if swaps else ""
             share = 1.0 if attempt else min(1.0, (time.time() - began) / TUNE_TYPICAL)
-            _tell(slot, label + found, 0.05 + 0.75 * (part + share) / parts)
+            _tell(slot, label + again + found, 0.05 + 0.75 * (part + share) / parts)
 
-        cards = _tune_cards(commander, start["cards"], bracket, banned, start["combos"] or [], began + TUNE_SECONDS, beat)
+        cards = _swap_until_stuck(commander, start["cards"], bracket, banned, start["combos"] or [], beat)
         entries = _entries(commander, cards)
         combos = _combos_in(entries)
         estimate, bad = _bracket_problems(commander, entries, combos or [], bracket)
@@ -423,7 +449,7 @@ def _tune_deck(candidate: dict, bracket: str, slot: int) -> dict | None:
         measured: dict[tuple, dict] = {}
 
         def measure(deck: dict) -> dict:
-            made_of = (deck["commander"]["name"], tuple(sorted((c["name"], c["quantity"]) for c in deck["cards"])))
+            made_of = (deck["commander"]["name"], tuple(sorted(_made_of(deck["cards"]).items())))
             if made_of not in measured:
                 measured[made_of] = clock.simulate_turn_clock(deck["entries"], games=FINAL_GAMES, combos_included=deck["combos"] or [])
             return measured[made_of]
@@ -508,7 +534,7 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) 
         out["unchecked"] = sum(c["unchecked"] for c in second)  # decks ranked here without their combos
 
         finalists = second[:TUNE_COUNT]
-        stage = "Swapping cards to make the best decks faster, several minutes each"
+        stage = "Swapping cards to make the best decks faster, the long part"
         decks = [{"name": c["commander"]["name"], "step": "Waiting for its turn", "share": 0.0} for c in finalists]
 
         def hear() -> None:
