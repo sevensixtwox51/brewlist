@@ -27,8 +27,8 @@ builds, not a prediction of a real table. What it understands:
 Resilience (simulate_resilience) reruns the clock with a board wipe on turn 6 (survived if a protection spell is in hand,
 reversed by reanimation), with spot removal taking the best creature 40% of turns, both together, and with the commander removed each
 time it is cast, twice.
-  - planeswalkers: cast, then one loyalty ability a turn (tokens, drain, damage, draw, an emblem for creatures), with their
-    printed loyalty from Scryfall; they survive a creature wipe
+  - planeswalkers: cast, then one loyalty ability a turn (tokens, drain, damage, draw, an emblem), with their printed
+    loyalty from Scryfall; they survive a creature wipe. Emblems stay for good and are read by emblems.py
   - spells that burn a player ("deals 3 damage to any target" goes to the face)
   - damage, tokens and draw from casting spells ("whenever you cast a noncreature / instant or sorcery spell") and from
     land drops (landfall)
@@ -106,6 +106,7 @@ from types import SimpleNamespace
 from .brewlist_core import PROJECT_DIR, CardEntry, categorize, gameplay_data_in_index, normalize_name
 from .deck_builder import _card_tag_index, _color_pips, real_tutor_labels
 from .brewlist_core import budget_alt_data_in_index
+from . import emblems
 from .mana_sim import (LIFE_PIPS_PER_SPELL, SEED, Table, _classify, _opening_hand, castable_cost, is_artifact_card,  # noqa: F401 -- _opening_hand re-exported for tests
                        own_mana, _draw_info)
 
@@ -184,7 +185,8 @@ _ETB_PING_RE = re.compile(r"^whenever (?:a|another) (?:other )?creature (?:you c
 _TUTOR_LABELS = {"tutor-to-hand", "tutor-card", "tutor-creature", "tutor-artifact", "tutor-mv", "tutor-to-top"}
 _LOYALTY_RE = re.compile(r"^\[?([+\u2212\-]?\d+|[+\u2212\-]x)\]?: (.+)")
 _DRAW_N_RE = re.compile(r"\bdraw (a|an|one|two|three|four|\d+) cards?")
-_EMBLEM_RE = re.compile(r"you get an emblem with")
+# a planeswalker that charges itself: Ajani Resolute (life), Tezzeret, Cruel Captain (artifacts)
+_LOYALTY_GAIN_RE = re.compile(r"^whenever (you gain life|an artifact you control enters), put a loyalty counter on ~\.")
 _PUMP_SELF_RE = re.compile(r"~ gets? \+(\d+)/\+0 until end of turn")
 _WIN_FEATURES = ("win the game", "loses the game", "infinite damage", "infinite lifeloss", "infinite combat")
 _CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell|a (?:white|blue|black|red|green) spell), (.*)")
@@ -305,7 +307,6 @@ LOTUS_MANA = 3
 _ENTER_OR_ATTACK_SAC_RE = re.compile(r"^whenever ~ enters or attacks, you may sacrifice another creature\. if you do, draw a card")
 _ATTACK_SAC_ALL_RE = re.compile(r"^whenever ~ attacks, you may sacrifice any number of other creatures\. if you do, draw that many cards")
 _DEATHS_FLIP_RE = re.compile(r"if this is the (fourth|third) time this ability has resolved this turn, transform ~")
-_DEATH_EMBLEM_RE = re.compile(r'you get an emblem with "whenever a creature dies, ([^"]*)"')
 _ENTERS_OR_DIES_RE = re.compile(r"^when ~ enters or dies, (.*)")
 _PUMP_PER_ARTIFACT_RE = re.compile(r"~ gets \+x/\+0 until end of turn, where x is the number of artifacts you control")
 _RUMMAGE_ALL_RE = re.compile(r"^whenever ~ enters or attacks, each player discards a card\. then you draw a card for each card type among cards discarded this way")
@@ -477,9 +478,10 @@ def _counters_in(effect: str) -> dict | None:
 
 def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     """What one ability's effect text does for the clock: tokens made, damage or life loss to opponents (each of them, or
-    one), cards drawn or milled, a power pump on itself, an emblem that gives creatures +N, a creature cheated in from
+    one), cards drawn or milled, a power pump on itself, an emblem it hands out, a creature cheated in from
     the library, or one assimilated. `condition_checked`: the game tests the ability's "if" itself."""
-    out = {"tokens": [], "each": 0, "one": 0, "draw": 0, "pump": 0, "emblem": 0, "each_damage": False, "one_damage": False,
+    given, effect = emblems.split(effect)  # an emblem's own words don't happen as it is made
+    out = {"tokens": [], "each": 0, "one": 0, "draw": 0, "pump": 0, "emblem": _emblem_of(*given) if given else None, "each_damage": False, "one_damage": False,
            "mill": 0, "polymorph": None, "assimilate": 0, "group_draw": None, "counters": _counters_in(effect),
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
@@ -557,11 +559,46 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     pump = _PUMP_SELF_RE.search(effect)
     if pump:
         out["pump"] = int(pump.group(1))
-    if _EMBLEM_RE.search(effect):
-        anthem = _ANTHEM_RE.search(effect)
-        if anthem:
-            out["emblem"] = int(anthem.group(1))
     return out
+
+
+def _emblem_of(theirs: bool, quoted: list[str]) -> dict | None:
+    """An emblem as the game holds it: {"theirs", "rules": what only emblems say, "profile": the rest, read like a
+    permanent that nothing can remove}. None when none of it reaches the clock."""
+    rules, lines = emblems.read(theirs, quoted)
+    face = SimpleNamespace(name="Emblem Zz", type_line="Enchantment", cmc=0, mana_cost="")  # emblems have no color
+    profile = _profile(face, {"oracle_text": "\n".join(lines)}, {}, keep=True)
+    for key in ("end_tokens", "each_end_tokens"):
+        if key in rules:
+            made = _tokens_in(rules.pop(key))
+            if made:
+                rules[key] = made
+    for key in ("combat_counters", "draw_step"):
+        if key in rules:
+            rules[key] = _num(rules[key])
+    watching = []  # cast triggers the ordinary reader doesn't know
+    nothing = _boosted(_effects_in(""), False) if rules else {}
+    if "cast_poison" in rules:
+        watching.append({**nothing, "spell": "a creature or planeswalker spell", "poison_one": _num(rules.pop("cast_poison"))})
+    if "cast_mana_damage" in rules:
+        watching.append({**nothing, "spell": "a red spell", "mana_damage": rules.pop("cast_mana_damage")})
+    if "cast_fetch" in rules:
+        watching.append({**nothing, "spell": "a creature spell", "fetch": rules.pop("cast_fetch")})
+    profile["on_cast"] = profile["on_cast"] + watching
+    if profile["outlet"] and not _has_effect(profile["outlet"]):
+        profile["outlet"] = None  # a sacrifice for X cards, which the clock can't count: nothing to feed it for
+    if not (rules or _useful(profile) or profile["global_haste"] or profile["team_kw"]):
+        return None
+    return {"theirs": theirs, "rules": rules, "profile": profile}
+
+
+def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
+    """Rough worth of getting an emblem, in the same units as the rest of an effect: a lot. Making opponents sacrifice
+    (Sorin) is worth nothing to a goldfish, which has nobody with creatures."""
+    if not emblem or (not duel and set(emblem["rules"]) == {"edict"}):
+        return 0.0
+    anthem = emblem["profile"]["anthem"]
+    return 8.0 * anthem if anthem and not emblem["rules"] else 16.0
 
 
 def _has_effect(e: dict) -> bool:
@@ -809,7 +846,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "dies_to": None, "returns_dead": False, "copies": None, "attach_equipment": False,
                      "lifelink": False, "global_lifelink": False, "gain": 0, "lose": 0, "creature_gain": 0, "each_turn_gain": 0,
                      "on_gain": [], "end_step_life": False, "opp_upkeep": 0, "opp_upkeep_red": False, "opp_lost": [],
-                     "attack_sacrifice": None, "emblem_death": None, "pact": None, "draw_on_loss": False, "tribe_mill_cast": None, "opp_cast": None,
+                     "attack_sacrifice": None, "emblem": None, "loyalty_gain": None, "pact": None, "draw_on_loss": False, "tribe_mill_cast": None, "opp_cast": None,
                      "army_tempts": False, "tempt_wheel": 0, "cascade": 0,
                      "copy_prepared": False, "prepare_when": None, "prepare": None, "turns_back": 0,
                      "each_turn_treasure": 0, "each_turn_tempt": 0, "connect_treasure": 0, "ring_draw": 0, "connect_draw": 0, "on_tempt": [], "has_cascade": 0,
@@ -928,12 +965,20 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if (empower and not ln.startswith(("whenever", "at the beginning", "[", "counter target"))
                 and (not is_permanent or re.match(r"when ~ enters,", ln))):
             profile["empower"] += int(empower.group(1))
+        grows = _LOYALTY_GAIN_RE.match(ln) if is_planeswalker else None
+        if grows:
+            profile["loyalty_gain"] = "life" if grows.group(1) == "you gain life" else "artifact"
+            continue
         loyal = _LOYALTY_RE.match(ln) if is_planeswalker else None
         if loyal:
             cost_text = loyal.group(1).replace("\u2212", "-")
-            cost = 3 if cost_text.lstrip("+-") == "x" else int(cost_text.replace("+", ""))
+            if cost_text.lstrip("+-") == "x":  # X is taken as 3, spent or gained as printed
+                cost = -3 if cost_text.startswith("-") else 3
+            else:
+                cost = int(cost_text.replace("+", ""))
             effects = _effects_in(loyal.group(2))
-            if _has_effect(effects) or cost > 0:  # a plus ability we can't read still builds loyalty
+            # a plus ability we can't read still builds loyalty; so does gaining life for one that watches for it
+            if _has_effect(effects) or cost > 0 or (cost == 0 and effects["gain"]):
                 loyalty_abilities.append({"cost": cost, **_boosted(effects, red)})
             continue
         raw_line, ln = ln, _ABILITY_WORD_RE.sub("", ln)
@@ -1036,10 +1081,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if is_permanent and _ATTACK_SAC_ALL_RE.match(ln):
             profile["attack_sacrifice"] = {"many": True, "enter": False}
             continue
-        emblem_death = _DEATH_EMBLEM_RE.search(ln)
-        if emblem_death and is_permanent:
-            profile["emblem_death"] = {"self": False, "nontoken": False, "type": "creature", "nondecayed": False,
-                                       **_boosted(_effects_in(emblem_death.group(1)), red)}
+        given, _rest = emblems.split(ln)
+        if given and is_permanent and ln.startswith(("as ~ transforms", "as ~ enters")):  # Sephiroth
+            profile["emblem"] = _emblem_of(*given)
             continue
         both = _ENTERS_OR_DIES_RE.match(ln)
         if both and is_permanent:
@@ -1484,7 +1528,7 @@ def _useful(profile: dict) -> bool:
             "extra_draws", "enters_counters", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
             "discount", "life_pips", "mana", "dies_to", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
             "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters",
-            "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem_death", "pact", "draw_on_loss", "tribe_mill_cast",
+            "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
             "haste_who", "punisher", "chapters", "hoard_saga")
@@ -1631,7 +1675,6 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     yard: list[dict] = []          # your graveyard: spells cast, permanents that were destroyed, cards milled
     milled: list[dict] = []        # the cards milled this turn
     commander_tax = 0
-    emblem_bonus = 0
     pw_loyalty: dict[int, int] = {}
     life_paid = 0  # spent instead of black mana (K'rrik)
     spent_abilities: set[tuple[int, int]] = set()  # once-a-game abilities already used
@@ -1653,7 +1696,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     gain_depth = 0
     tempted = 0                    # times the Ring has tempted you
     red_noncombat = 0              # red noncombat damage this turn (what turns Temple of Power back)
-    emblem_deaths: list[dict] = []  # death triggers that stay for good (Sephiroth's emblem)
+    held_emblems: list[dict] = []   # the rules of each emblem in the game, yours and the ones you gave
+    emblem_ds = False               # an emblem gives your creatures double strike
     frozen: list | None = None      # duel: the death watchers as they stood, while creatures die together
     flip_deaths: dict[int, int] = {}  # death triggers resolved this turn, for cards that turn over on the fourth
     used_this_turn: set[tuple[int, int]] = set()  # "only once each turn" life triggers
@@ -1759,6 +1803,134 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             foe[what] -= used
             amount -= used
 
+    def emblem_rules(rule: str) -> list:
+        return [e[rule] for e in held_emblems if rule in e]
+
+    def drain_foe(foe: dict, amount: int) -> None:
+        """Damage to one particular opponent, none of it passed on to the next."""
+        nonlocal damage, table_damage
+        amount = min(amount, max(0, foe["life"]))
+        damage += amount
+        table_damage += amount
+        foe["life"] -= amount
+
+    def gain_emblem(emblem: dict) -> None:
+        """An emblem joins the others. Yours stands among your permanents, where nothing can remove it."""
+        nonlocal emblem_ds
+        rules, profile = dict(emblem["rules"]), emblem["profile"]
+        if "foe_draw_loses" in rules or "foe_attacked_pump" in rules:
+            # one opponent holds it: the one other damage reaches last for the draws, first for the attacks
+            left = standing()
+            if left:
+                if "foe_draw_loses" in rules:
+                    left[0]["per_draw"] = left[0].get("per_draw", 0) + rules["foe_draw_loses"]
+                if "foe_attacked_pump" in rules:
+                    left[-1]["apex"] = left[-1].get("apex", 0) + rules["foe_attacked_pump"]
+        held_emblems.append(rules)
+        if emblem["theirs"]:
+            return
+        if "chosen_type" in rules:  # the type most of your creatures share
+            kinds = [k for c in creatures for k in sorted(c["subtypes"]) if k != "Artifact"]
+            if kinds:
+                profile = {**profile, "tribe_anthem": (max(kinds, key=kinds.count), rules["chosen_type"])}
+        permanents.insert(0, {"card": {"name": "Emblem", "type_line": "Emblem", "devo": {}}, "profile": profile, "creature": None,
+                              "commander": False, "prepared": False, "emblem": True})
+        refresh()
+        if profile["global_haste"]:
+            for c in creatures:
+                c["ready"] = min(c["ready"], turn_now)
+        if "double strike" in profile["team_kw"]:
+            emblem_ds = True
+            for item in equipment:
+                item["gave_ds"] = False
+            for c in creatures:
+                c["ds"] = True
+
+    def artifact_entered(turn: int) -> None:
+        for perm in permanents:
+            if perm["profile"]["loyalty_gain"] == "artifact":
+                pw_loyalty[id(perm)] = starting_loyalty(perm) + boosted_count(1, loyalty=True)
+        for amount in emblem_rules("artifact_damage"):
+            aim(amount, False, turn)
+
+    def mountain_entered(card: dict, turn: int) -> None:
+        if "Mountain" in (card.get("type_line") or ""):
+            for amount in emblem_rules("mountain_damage"):
+                aim(amount, False, turn)
+
+    def fetch_into_play(wanted: str, turn: int, colors: tuple = ()) -> None:
+        """Search the library for the best creature (or permanent) the clock can use, and put it onto the battlefield."""
+        pool = [c for c in table.library if c.get("profile") and (c.get("creature") if wanted == "creature" else c.get("permanent"))
+                and (not colors or any(c.get("devo", {}).get(x) for x in colors))]
+        if pool:
+            card = max(pool, key=castable_value)
+            table.library.remove(card)
+            deal_each(resolve(card, turn))
+
+    def wake_artifact(turn: int) -> dict | None:
+        """A noncreature artifact turned into a 0/0 creature, able to attack from next turn: a permanent that isn't
+        Equipment, else a mana source, which gives up its mana. It was there already, so nothing sees it enter."""
+        spare = next((p for p in permanents if p["creature"] is None and "Artifact" in (p["card"].get("type_line") or "")
+                      and "Equipment" not in p["card"]["type_line"] and "Creature" not in p["card"]["type_line"]), None)
+        if spare is None:
+            source = next((s for s in table.battlefield if (s.get("artifact") or s.get("once")) and not s["land"]), None)
+            if source is None:
+                return None
+            table.battlefield.remove(source)
+        body = {"power": 0, "subtypes": {"Artifact", "Robot"}, "ds": emblem_ds, "ready": turn + 1, "bonus": 0, "counters": 0,
+                "token": False, "decayed": False, "tough": 0, "kw": frozenset(), "born": turn}
+        creatures.append(body)
+        if spare is not None:
+            spare["creature"] = body
+        return body
+
+    def emblems_at_combat(turn: int) -> None:
+        for amount in emblem_rules("combat_counters"):  # Tezzeret: your best artifact creature, or wake one
+            made = [c for c in creatures if "Artifact" in c["subtypes"]]
+            body = max(made, key=lambda c: (may_attack(c), c["counters"], power_of(c))) if made else wake_artifact(turn)
+            if body is not None:
+                add_counters(body, amount)
+        for size in emblem_rules("combat_animate"):
+            body = wake_artifact(turn) or min((c for c in creatures if "Artifact" in c["subtypes"]
+                                               and (c.get("base") or (c["power"],))[0] < size), key=power_of, default=None)
+            if body is not None:
+                body["base"] = (size, size)
+        for _ in emblem_rules("combat_reanimate"):
+            options = raisable()
+            if options:
+                card = max(options, key=castable_value)
+                yard.remove(card)
+                deal_each(resolve({**card, "profile": {**card["profile"], "haste": True}}, turn))
+
+    def emblems_at_end(turn: int, attackers: list, sources: list) -> None:
+        for made in emblem_rules("end_tokens") + emblem_rules("each_end_tokens"):
+            make_tokens([made], turn)
+        for size in emblem_rules("end_zombies"):
+            count = 2 + sum(1 for c in creatures if "Zombie" in c["subtypes"])
+            make_tokens([(count, size, frozenset({"Zombie"}), False, size, frozenset())], turn)
+        for wanted in emblem_rules("end_fetch"):
+            fetch_into_play(wanted, turn)
+        for amount in emblem_rules("tap_artifacts"):  # Karn: artifacts that neither made mana nor attacked
+            idle = (artifact_count() - sum(1 for s in table.battlefield if s.get("artifact"))
+                    - sum(1 for c in attackers if "Artifact" in c["subtypes"] and any(c is x for x in creatures)))
+            for _ in range(min(idle, 20)):
+                deal_one(amount)
+        for amount in emblem_rules("tap_mountains"):  # Koth: Mountains with their mana unspent
+            mountains = sum(1 for s in table.battlefield if s["land"] and s["makes"] == {"R"})
+            for _ in range(min(mountains, sum(1 for s in sources if s == {"R"}))):
+                deal_one(amount)
+        if emblem_rules("discard_hand"):
+            discard(len(table.hand))
+
+    def emblem_mana(turn: int) -> list:
+        extra: list = []
+        swamps = sum(1 for s in table.battlefield if s["land"] and s["makes"] == {"B"} and s["ready_turn"] <= turn)
+        for more in emblem_rules("swamp_mana"):
+            extra += [{"B"} for _ in range(min(more * swamps, 30))]
+        for color in emblem_rules("creature_mana"):
+            extra += [{color} for _ in range(min(len(creatures), 20))]
+        return extra
+
     def proliferate() -> None:
         if poison:
             add_poison(1, True)
@@ -1827,6 +1999,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def treasure(turn: int, amount: int = 1) -> None:
         """Mana of any color that can be spent once, from the next turn on (a Treasure, a Lotus)."""
         table.battlefield.append({"makes": set("WUBRG"), "amount": amount, "ready_turn": turn + 1, "land": False, "once": True})
+        artifact_entered(turn)
 
     def treasures(turn: int, count: int) -> None:
         for _ in range(min(count * 2 ** sum(1 for p in permanents if p["profile"]["token_boost"]), 20)):
@@ -1867,6 +2040,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if amount <= 0:
             return
         gained += amount
+        for perm in permanents:
+            if perm["profile"]["loyalty_gain"] == "life":
+                pw_loyalty[id(perm)] = starting_loyalty(perm) + boosted_count(1, loyalty=True)
         if gain_depth >= 2:  # without looping on itself
             return
         gain_depth += 1
@@ -1889,6 +2065,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
              "tough": power if tough is None else tough, "kw": kw, "born": turn_now}
         creatures.append(c)
         quicken(c)
+        if emblem_ds:
+            c["ds"] = True
+        for cards in emblem_rules("creature_draw"):
+            table.draw(cards)
+        if token and "Artifact" in subtypes:
+            artifact_entered(turn_now)
         for perm in list(permanents):  # "whenever another creature enters, you gain 1 life"
             gain_life(perm["profile"]["creature_gain"])
         kinds = {"creature", "artifact"} if "Artifact" in subtypes else {"creature"}
@@ -1900,7 +2082,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if bite["other"] and perm["profile"]["creature"] and perm["creature"] is None:  # that is itself arriving
                 continue
             red = (turn_card_red[0] if bite["by_entering"] else perm["profile"]["red"])
-            for _ in range(1 + extra_triggers("etb", kinds)):
+            for _ in range(1 if perm.get("emblem") else 1 + extra_triggers("etb", kinds)):
                 aim(sum(1 for x in creatures if bite["count"] in x["subtypes"]) if bite.get("count") else power, red, turn_now)
         for perm in list(permanents):  # Arcades draws for each wall
             if "defender" not in kw or (perm["profile"]["creature"] and perm["creature"] is None):  # or that is itself arriving
@@ -1950,8 +2132,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """(permanent, death trigger) for every death trigger on the battlefield, once per time it will go off."""
         if frozen is not None:
             return frozen
-        emblems = [({"creature": None}, d) for d in emblem_deaths]
-        return ([(p, d) for p in permanents for d in p["profile"]["death"]] + emblems) * (1 + extra_triggers("death"))
+        mine = [(p, d) for p in permanents if not p.get("emblem") for d in p["profile"]["death"]]
+        return mine * (1 + extra_triggers("death")) + [(p, d) for p in permanents if p.get("emblem") for d in p["profile"]["death"]]
 
     def own_watchers() -> list[tuple[dict, dict]]:
         """The ones your own creatures' deaths can set off."""
@@ -2091,7 +2273,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return turn if global_haste else turn + 1
 
     def power_of(c: dict) -> int:
-        bonus = emblem_bonus + c["bonus"] + c["counters"] + c.get("temp", 0)
+        bonus = c["bonus"] + c["counters"] + c.get("temp", 0)
         bonus += sum(n for n, who, skip in boosts if (skip is None or skip["creature"] is not c) and is_one_of(c, who))
         if c.get("grows"):  # bigger with what is in the graveyard (Coram; "+1/+1 for each creature card")
             dead = [x["profile"]["power"] for x in yard if x.get("creature") and x.get("profile")]
@@ -2244,6 +2426,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             permanents.append({"card": card, "profile": profile, "creature": creature, "commander": card is commander,
                                "prepared": bool(profile["prepare"]) and profile["prepare_when"] == "enters"})
             refresh()  # before anything enters, so a haste or anthem permanent already counts for its own tokens
+            if "Artifact" in (card.get("type_line") or "") and not card.get("is_token"):
+                artifact_entered(turn)
         # what a permanent does on entering is a triggered ability, which Yarok-style doublers repeat
         kinds = {w.lower() for w in (card.get("type_line") or "").split("—")[0].split()}
         times = 1 + extra_triggers("etb", kinds) if card["permanent"] else 1
@@ -2380,6 +2564,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def land_from_yard(land: dict, turn: int, tapped: bool) -> None:
         yard.remove(land)
         table.battlefield.append({"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if tapped else 0), "land": True, "artifact": is_artifact_card(land)})
+        mountain_entered(land, turn)
         land_entered(turn)
 
     def become_prepared(when: str) -> None:
@@ -2428,9 +2613,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def land_entered(turn: int) -> None:
         become_prepared("landfall")
-        for _ in range(1 + extra_triggers("etb", {"land"})):
+        for again in range(1 + extra_triggers("etb", {"land"})):
             for perm, t in trigger_sources("landfall"):
-                apply_effects(t, turn, perm["creature"])
+                if not (again and perm.get("emblem")):
+                    apply_effects(t, turn, perm["creature"])
 
     def return_lands(turn: int) -> None:
         for land in [c for c in yard if c.get("kind") == "land"]:
@@ -2469,8 +2655,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if not back:
             return
         perm["profile"] = back
-        if back["emblem_death"]:
-            emblem_deaths.append(back["emblem_death"])
+        if back["emblem"]:
+            gain_emblem(back["emblem"])
         if perm["creature"] is not None:
             perm["creature"].update(power=back["power"], subtypes=back["subtypes"], ds=back["double_strike"],
                                     tough=back["toughness"], kw=back["keywords"])
@@ -2502,6 +2688,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def opponents_draw(cards: int, extra: int) -> None:
         """Each opponent draws `cards`, `extra` of them beyond the one in their draw step (Nekusar and friends)."""
         deal_each(sum(hit(d["amount"], d["red"]) * (extra if d["extra_only"] else cards) for d in draw_punishers))
+        for foe in standing():  # Ob Nixilis: this one loses for every card anyone draws
+            drain_foe(foe, foe.get("per_draw", 0) * cards * opponents)
 
     def group_draw(wheel: dict) -> None:
         opponents_draw(wheel["cards"], wheel["cards"])
@@ -2548,9 +2736,20 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             if t["spell"] == "an instant or sorcery spell" and not ("Instant" in type_line or "Sorcery" in type_line):
                 continue
-            repeats = 1 + extra_triggers("cast") if "Instant" in type_line or "Sorcery" in type_line else 1
+            if t["spell"] == "a creature or planeswalker spell" and not (card.get("creature") or "Planeswalker" in type_line):
+                continue
+            if t["spell"] == "a creature spell" and not card.get("creature"):
+                continue
+            instant = "Instant" in type_line or "Sorcery" in type_line
+            repeats = 1 + extra_triggers("cast") if instant and not source.get("emblem") else 1
             for _ in range(repeats):
                 apply_effects(t, turn, source["creature"])
+                if t.get("poison_one"):
+                    add_poison(t["poison_one"], False)
+                if t.get("mana_damage"):
+                    aim(card.get("mv", 0), False, turn)
+                if t.get("fetch"):
+                    fetch_into_play(t["fetch"], turn)
                 sized = t.get("mv_tokens")  # Ovika: as many tokens as the spell's mana value
                 if sized:
                     for _ in range(min(card.get("mv", 0), 12) * 2 ** sum(1 for p in permanents if p["profile"]["token_boost"])):
@@ -2598,7 +2797,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def swap_value(a: dict) -> float:
         """What an effect is worth against a creature given up for it: damage, cards, and the attacks its tokens will make."""
         return (sum(t[0] * t[1] * (1 if t[3] else 2) for t in a["tokens"]) + a["each"] * 1.5 + a["one"] + a["draw"] * 1.5
-                + a.get("emblem", 0) * 8 + counter_worth(a.get("counters")))
+                + _emblem_value(a.get("emblem")) + counter_worth(a.get("counters")))
 
     def outlet_plan(outlet: dict, body: dict | None, turn: int) -> tuple[list, bool]:
         """(creatures worth feeding to an outlet, cheapest first; whether this is the finishing blow). A creature is worth it
@@ -2689,7 +2888,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def effect_value(a: dict) -> float:
         """Rough worth of one ability use, in damage: tokens as future attackers, drain as table damage, an emblem as a lot."""
         return (sum(t[0] * t[1] for t in a["tokens"]) * 1.5 + a["each"] * 2 + a["one"] + a["draw"] * 1.5
-                + (artifact_count() if a["pump"] == "artifacts" else a["pump"]) + a["emblem"] * 8 + 1.5 * a.get("heartwood", 0)
+                + (artifact_count() if a["pump"] == "artifacts" else a["pump"]) + _emblem_value(a["emblem"], bool(link)) + 1.5 * a.get("heartwood", 0)
                 + a.get("treasure", 0) + 2 * a.get("tempt", 0) + (3 if a.get("discover") else 0)
                 + (5 if a.get("monarch") else 0) + (12 if a.get("extra_turn") else 0) + 4 * a.get("poison", 0)
                 + a.get("investigate", 0) + a.get("connive", 0) + a.get("explore", 0)
@@ -2760,7 +2959,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         free_cast(card, turn)
 
     def apply_effects(a: dict, turn: int, source: dict | None = None) -> None:
-        nonlocal emblem_bonus, lost
+        nonlocal lost
         lost += a.get("lose", 0)
         gain_life(a.get("gain", 0))
         make_tokens(a["tokens"], turn)
@@ -2795,6 +2994,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         nonlocal monarch, clues, extra_turns
         monarch = monarch or a.get("monarch", False)
         clues += a.get("investigate", 0)
+        if a.get("investigate"):
+            artifact_entered(turn)
         if a.get("extra_turn"):
             extra_turns += 1
         add_poison(a.get("poison", 0), True)
@@ -2809,7 +3010,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 add_counters(source, 1)
         for _ in range(a.get("heartwood", 0)):
             table.battlefield.append({"makes": {"R", "G"}, "amount": 1, "ready_turn": turn + 1, "land": False, "artifact": True})
-        emblem_bonus += a["emblem"]
+            artifact_entered(turn)
+        if a["emblem"]:
+            gain_emblem(a["emblem"])
         if a["group_draw"]:
             group_draw(a["group_draw"])
         if a["counters"]:
@@ -2913,6 +3116,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return pips, max(0, mv)
 
     def pay_for(card: dict, sources: list, tax: int = 0) -> list | None:
+        if held_emblems and "all" in emblem_rules("free_spells") and any(card is c for c in table.hand):  # Tamiyo
+            return sources
         return _pay(sources, *cost_of(card, tax), noncreature=not card.get("creature"))
 
     def survives(c: dict, amount: int) -> bool:
@@ -3266,13 +3471,21 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             c["temp"] = 0  # prowess and exalted wear off
         lands_before = sum(1 for p in table.battlefield if p["land"])
         table.begin_turn(turn)
-        extra_mana = commander_and_permanent_mana(turn)
+        for cards in emblem_rules("draw_step"):  # Sarkhan
+            table.draw(cards)
+        for card in table.cast_log:
+            if card.get("kind") == "rock":
+                artifact_entered(turn)
+        extra_mana = commander_and_permanent_mana(turn) + (emblem_mana(turn) if held_emblems else [])
         sources = table.mana_sources(turn) + extra_mana
         mana_at_start = len(sources)
         played = table.land_played
         if played:
             gain_life(played.get("gain_life", 0))
             lost += played.get("lose_life", 0)
+            if is_artifact_card(played):
+                artifact_entered(turn)
+            mountain_entered(played, turn)
         entered = sum(1 for p in table.battlefield if p["land"]) - lands_before
         if not entered and any(p["profile"]["recast"] or p["profile"]["yard_lands"] for p in permanents):
             land = next((c for c in yard if c.get("kind") == "land"), None)  # a land drop from the graveyard
@@ -3290,7 +3503,18 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             before_theirs = damage
             opponents_draw(1 + extra_draws, extra_draws)
             table.draw(extra_draws)  # "each player" includes us
-            deal_each(sum(hit(p["profile"]["opp_upkeep"], p["profile"]["opp_upkeep_red"]) for p in permanents))
+            deal_each(sum(hit(p["profile"]["opp_upkeep"], p["profile"]["opp_upkeep_red"]) for p in permanents)
+                      + sum(emblem_rules("opp_upkeep")))  # and the emblems they hold
+            for foe in standing():  # our own draw step counts for Ob Nixilis too
+                drain_foe(foe, foe.get("per_draw", 0))
+            for cards in emblem_rules("their_draw_step"):  # Teferi
+                table.draw(cards * opponents)
+            for made in emblem_rules("each_end_tokens"):  # made on their end steps, so they can attack now
+                for _ in range(opponents):
+                    make_tokens([made], turn - 1)
+            if link:
+                for count in emblem_rules("edict"):  # Sorin
+                    link.edict(count)
             if damage > before_theirs:  # they lost life on their own turns (Valgavoth), once for each opponent
                 for perm in list(permanents):
                     for t in perm["profile"]["opp_lost"]:
@@ -3462,6 +3686,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                                      bool((c["profile"]["burn"] or c["profile"]["creature_burn"] or c["profile"]["sweep"])
                                           and not c["permanent"]), -castable_value(c)))
         pump = sum(chapter_pump)
+        free_once = len([x for x in emblem_rules("free_spells") if x == "once"])  # Chandra: the dearest card each turn
+        dearest = max(castable, key=lambda c: c["mv"], default=None) if free_once else None
         for c in castable:
             p = c["profile"]
             if c not in table.hand:  # a wheel threw it away
@@ -3498,11 +3724,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     continue
             if p["mass_polymorph"] and (len(weak_creatures()) < 2 or any(power_of(x) > 3 for x in creatures if not x.get("cmd"))):
                 continue
-            if pay_for(c, sources) is None:
+            if c is not dearest and pay_for(c, sources) is None:
                 sources = ritual_into(c, turn, sources)
                 if c not in table.hand:
                     continue
-            paid = pay_for(c, sources)
+            paid = sources if c is dearest else pay_for(c, sources)
             if paid is None:
                 continue
             sources = paid
@@ -3518,6 +3744,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 cascade(c["mv"], turn)  # "cascade, cascade"
                 cascade(c["mv"], turn)
             copies = min(spells_this_turn - 1, 12) if p["storm"] else 0
+            if held_emblems and re.search(r"Instant|Sorcery", c.get("type_line") or ""):
+                copies += sum(min(spells_this_turn - 1, 12) for _ in emblem_rules("storm_spells"))
+                copies += sum(n for n, red_only in emblem_rules("copies") if not red_only or c.get("devo", {}).get("R"))
             deal_each(resolve(c, turn))
             for _ in range(copies):  # one copy for each spell cast before it this turn
                 deal_each(resolve({**c, "is_copy": True}, turn))
@@ -3561,6 +3790,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if paid is not None:
                 sources = paid
                 attach(item, carrier, turn)
+        def builds(a: dict, perm: dict) -> bool:
+            return a["cost"] > 0 or (a["cost"] == 0 and a.get("gain", 0) > 0 and perm["profile"]["loyalty_gain"] == "life")
+
         # planeswalkers: one loyalty ability each. Save up for a big ultimate when there is one; otherwise the most
         # valuable ability the loyalty can pay for without spending the planeswalker on something small
         given = [a for p in permanents for a in p["profile"]["grants"]]
@@ -3574,8 +3806,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if ultimate and ultimate in options:
                 options = [ultimate]
             else:
-                if ultimate and any(a["cost"] > 0 for a in options):
-                    options = [a for a in options if a["cost"] > 0 or a["polymorph"]]
+                if ultimate and any(builds(a, perm) for a in options):
+                    options = [a for a in options if builds(a, perm) or a["polymorph"]]
                 options = [a for a in options if current + a["cost"] > 0] or options
             if options:
                 best = max(options, key=lambda a: (effect_value(a), a["cost"]))
@@ -3689,6 +3921,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for c in creatures:
                 c["ready"] = min(c["ready"], turn)
         each_turn_counters("combat", turn)
+        if held_emblems:
+            emblems_at_combat(turn)
         extra = 0
         asleep = [p["creature"] for p in permanents if p["profile"]["devotion_gate"]
                   and devotion_to(p["profile"]["devotion_gate"][0]) < p["profile"]["devotion_gate"][1]]
@@ -3702,6 +3936,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                      and may_attack(c)]
         if link:
             attackers = link.choose_attackers(attackers)
+            for foe in standing():  # Garruk: +5/+5 for attacking its holder
+                for c in attackers if foe.get("apex") else []:
+                    c["temp"] = c.get("temp", 0) + foe["apex"]
         attack_damage = 0
 
         def dealt(c: dict) -> int:
@@ -3820,6 +4057,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         extra += 1
                     elif not link:
                         solo[id(wearer)] = solo.get(id(wearer), 0) + 1
+            for _ in emblem_rules("extra_solo") if attackers and not link else []:  # Zariel
+                best = max(attackers, key=swing)
+                solo[id(best)] = solo.get(id(best), 0) + 1
             attack_damage *= 1 + min(extra, 4)
             attack_damage += sum(swing(c) * solo.get(id(c), 0) for c in attackers if "infect" not in keywords_of(c))
         else:
@@ -3854,6 +4094,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if perm["creature"] is not None:
                     remove_creature(perm["creature"], turn, exiled=True)  # leaves without dying
                     table.library.insert(rng.randrange(len(table.library) + 1), perm["card"])
+            if held_emblems and attack_damage > 0:
+                for colors in emblem_rules("connect_fetch"):
+                    fetch_into_play("creature", turn, colors)
+                for _ in range(min(len(attackers), len(standing())) if emblem_rules("connect_kills") else 0):
+                    if standing():
+                        deal_one(standing()[-1]["life"])  # Vraska: whoever it connects with loses
+                for least in emblem_rules("connect_up_to"):  # Lolth, for the one player attacked
+                    deal_one(max(0, least - attack_damage))
         for c in [] if link else attackers:
             if c.get("lifelink") or global_lifelink:
                 gain_life(dealt(c) * times(c))
@@ -3913,6 +4161,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if "infect" not in words:
                     by_commander += hit_for
         spread("life", max(0, attack_damage - by_commander), reversed(standing()))
+        if attackers and not link:
+            for foe in standing():  # Garruk: each attacker is bigger against its holder
+                drain_foe(foe, foe.get("apex", 0) * sum(times(c) for c in attackers))
         sources = use_outlets(turn, sources)
         if any(p["profile"]["draw_on_loss"] for p in permanents):
             table.draw(min(table_damage - theirs_at_start, 20))
@@ -3926,6 +4177,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.battlefield.remove(temple)
                 deal_each(resolve(temple["temple"], turn))
         each_turn_counters("end", turn)
+        if held_emblems:
+            emblems_at_end(turn, attackers, sources)
         if monarch:
             table.draw(1)
         for perm in [p for p in permanents if p["profile"]["end_step_life"]]:  # Betor

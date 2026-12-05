@@ -78,7 +78,7 @@ a, b = table([SEPH])
 seph = a.side.permanents[0]
 for n in range(4):
     kill(b, body(b, f'theirs {n}'))
-check('their deaths count to Sephiroth turning over', seph['profile']['emblem_death'] is not None and a.side.damage() == 4, a.side.damage())
+check('their deaths count to Sephiroth turning over', seph['profile']['emblem'] is not None and a.side.damage() == 4, a.side.damage())
 a.side.permanents.remove(seph)
 kill(b, body(b, 'after he is gone'))
 check('and the emblem stays, hearing their deaths', a.side.damage() == 5, a.side.damage())

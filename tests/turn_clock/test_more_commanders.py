@@ -1,7 +1,7 @@
 import os, sys
 import sys, re
 exec(open(os.path.dirname(os.path.abspath(sys.argv[0])) + '/harness.py').read())
-ns = instrumented(', cast=cast_count, emblems=len(emblem_deaths), artifacts=sum(1 for s in table.battlefield if s.get("artifact")), library=len(table.library)')
+ns = instrumented(', cast=cast_count, emblems=len(held_emblems), artifacts=sum(1 for s in table.battlefield if s.get("artifact")), library=len(table.library)')
 def nc(name):
     deck, cmd, *_ = prep([('Island', 1)], name)
     return [x['card'] + ': ' + x['text'][:70] for x in cmd['not_counted']]

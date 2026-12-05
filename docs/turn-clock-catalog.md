@@ -180,7 +180,8 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Picking up an Equipment | `attach_equipment` | Cloud, Ex-SOLDIER | commander_returns |
 | Amassing when opponents cast, the Ring's wheel | `opp_cast`, `army_tempts`, `tempt_wheel` | Sauron, the Dark Lord | more_commanders |
 | Drawing for life opponents lost | `draw_on_loss` | Kefka, Ruler of Ruin | none yet |
-| A back face's emblem for dying creatures | `emblem_death` | Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel | more_commanders |
+| An emblem given on turning over | `emblem` | Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel | more_commanders, emblems |
+| A planeswalker that charges itself | `loyalty_gain` | Ajani Resolute; Tezzeret, Cruel Captain | emblems |
 | Prepared spells | `prepare`, `prepare_when`, `copy_prepared` | Studious First-Year // Rampant Growth; Codie, Ravenous Codex | prepare |
 | Empower and what it grants | `empower`, `grants` | Academic Ascent; Sanctum Lurker | none yet |
 
@@ -191,7 +192,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
 | Tokens, life lost by each opponent or by one, cards drawn | `tokens`, `each`, `each_damage`, `one`, `one_damage`, `draw` | Guttersnipe; Inferno Titan; Blood Artist; Siege-Gang Commander; Pelakka Wurm; Elspeth, Sun's Champion | basics, commander_rules, mana |
-| A pump on itself, or an emblem for creatures | `pump`, `emblem` | Shivan Dragon; Elspeth, Sun's Champion | commander_returns |
+| A pump on itself, or an emblem (see below) | `pump`, `emblem` | Shivan Dragon; Elspeth, Sun's Champion | commander_returns, emblems |
 | Self-mill and counters | `mill`, `counters` | Stitcher's Supplier; Edgar Markov | counters |
 | A creature cheated from the library, or assimilated | `polymorph`, `assimilate` | Jace, Multiverse Architect; The Borg Queen | commander_rules |
 | Everyone draws or wheels | `group_draw` | Wheel of Fortune | wheels |
@@ -203,6 +204,25 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | Cards that go straight back | `discard` | Dreadwing Scavenger; Relic of Sauron | free_things |
 | Cards exiled to be played, gone after this turn or next | `until` | The Great Goblin | free_things |
 | Recruit: draw, discard, a Soldier if a nonland card went | `recruit` | Bard's Company | free_things |
+
+## Emblems
+
+`brewlist/emblems.py` splits an emblem off the ability that gives it, so its words don't happen on the spot. What a
+permanent could also say ("creatures you control get +2/+2", "whenever you cast a spell ... deals 5 damage") is read like
+any card, on something nothing can remove. Doublers leave it alone. The rest has its own rule. Tests: `emblems`.
+
+| Kind | Read as | Examples |
+|---|---|---|
+| Anthems and team keywords, haste and double strike included | ordinary reading | Elspeth, Sun's Champion; Domri Rade; Vivien Reid; Kaito, Bane of Nightmares |
+| Rewards for casting spells | ordinary reading, `cast_poison`, `cast_mana_damage`, `cast_fetch` | Chandra, Torch of Defiance; Ral, Izzet Viceroy; Ajani, Sleeper Agent; Chandra, Dressed to Kill |
+| Spells copied, with storm, or free | `copies`, `storm_spells`, `free_spells` | Jaya, Fiery Negotiator; Ral, Crackling Wit; Tamiyo, Field Researcher; Chandra, Pride of Avishkar |
+| On opponents' upkeeps and draws | `opp_upkeep`, `foe_draw_loses`, `edict` (duel), draw punishers | Chandra, Awakened Inferno; Ob Nixilis Reignited; Sorin, Solemn Visitor; Inzerva, Master of Insights |
+| Tokens or a search each end step | `end_tokens`, `each_end_tokens`, `end_zombies`, `end_fetch` | Kiora, the Crashing Wave; Domri, Chaos Bringer; Liliana, the Last Hope; Garruk, Unleashed |
+| At combat | `combat_counters`, `combat_animate`, `combat_reanimate`, `extra_solo` | Tezzeret, Cruel Captain; Tezzeret the Schemer; Liliana, Waker of the Dead; Zariel, Archduke of Avernus |
+| On combat damage, or attacking | `connect_kills`, `connect_up_to`, `connect_fetch`, `foe_attacked_pump` | Vraska, Golgari Queen; Lolth, Spider Queen; Kaito Shizuki; Garruk, Apex Predator |
+| Things entering | ordinary reading, `creature_draw`, `artifact_damage`, `mountain_damage` | Lukka, Wayward Bonder; Huatli, Radiant Champion; Chandra, Spark Hunter; Koth, Fire of Resistance |
+| Mana, cards and idle permanents | `swamp_mana`, `creature_mana`, `draw_step`, `discard_hand`, `their_draw_step`, `tap_artifacts`, `tap_mountains` | Liliana of the Dark Realms; Wrenn and One; Sarkhan, the Dragonspeaker; Karn, Living Legacy |
+| The type most of your creatures share | `chosen_type` | Oko, Shadowmoor Scion |
 
 ## Card-level readings
 
@@ -245,7 +265,12 @@ These are under-read or wrong today. Fix by family.
 - Opponents don't block, remove or interact (the Duel and the resilience runs cover part of this).
 - Mana that depends on opponents' boards (Mana Geyser, Dragon's Desire) or may only be spent on some spells.
 - Jeska's Will assumes the opponent holds four cards.
-- Chandra's emblems and minus-X abilities; Pyromancer's Goggles copying a spell.
+- Emblems: casting from a graveyard (Wrenn and Realmbreaker, Wrenn and Six, Jaya Ballard, Kaya the Inexorable), taking or
+  exiling their permanents (Venser, Dack Fayden, Teferi, Hero of Dominaria), copies you pay for or of activated abilities
+  (Rowan), Mu Yanling's and Tezzeret, Betrayer of Flesh's draws, Liliana, Defiant Necromancer's returns, Daretti, Teferi,
+  Temporal Archmage, and protection only. Opponents' spells never count (Kaito's Ninjas come from your casts only), and
+  Arlinn's ping and Ellywick's dungeon bonus are left out.
+- Minus-X loyalty abilities are taken as 3 and mostly not read; Pyromancer's Goggles copying a spell.
 - Your own sweepers, unless reflected damage makes them worth casting.
 - Bonuses that apply only on a flashback are not applied on the flashback either.
 - "Whenever you attack" token makers (War Effort).
