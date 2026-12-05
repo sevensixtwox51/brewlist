@@ -6982,6 +6982,9 @@ def collection_history_total():
     movers.sort(key=lambda m: m["chg30"])
     risers = [m for m in reversed(movers) if m["chg30"] > 0][:5]
     fallers = [m for m in movers if m["chg30"] < 0][:5]
+    pictures = {c["name"]: c.get("id") for c in (browse_cards() or {}).get("cards", [])}   # the one Browse shows, for the hover
+    for m in risers + fallers:
+        m["id"] = pictures.get(m["name"])
     return jsonify(has_history=True, dates=dates, values=values, changes=changes, covered=ser["covered"], total_copies=ser["total_copies"], risers=risers, fallers=fallers)
 
 

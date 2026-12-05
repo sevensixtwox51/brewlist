@@ -621,10 +621,11 @@ bwUpright(zoomImg); bwUpright(document.getElementById('br-lb-img'));
 let zoomId = null;
 const faceOf = (card) => card.dataset.face === 'back' ? 'back' : 'front';
 const hideZoom = () => { zoomId = null; zoomEl.classList.remove('show'); };
-// hover-enlarge and the flip button, for any grid of .ins-card tiles (the modal and the Browse view)
+// hover-enlarge and the flip button, for any grid of .ins-card tiles (the modal and the Browse view); the risers and
+// fallers lists get the hover too
 function attachZoom(box) {
   box.addEventListener('mousemove', (e) => {
-    const card = e.target.closest ? e.target.closest('.ins-card[data-id]') : null;
+    const card = e.target.closest ? e.target.closest('.ins-card[data-id], .ph-movers a[data-id]') : null;
     const id = card && card.dataset.id;
     if (!id) { if (zoomId) hideZoom(); return; }
     const key = id + faceOf(card);
@@ -1111,7 +1112,7 @@ function loadHistPanel() {
       }
       const now = h.values[h.values.length - 1];
       const chips = '<span class="ph-chip"><small>Latest, ' + new Date(h.dates[h.dates.length - 1] + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + '</small>' + money(now) + '</span>' + ['7', '30', '90'].filter((k) => h.changes[k] != null).map((k) => '<span class="ph-chip"><small>' + k + ' days</small>' + chgHtml(h.changes[k]) + '</span>').join('');
-      const list = (arr, dir) => arr.length ? arr.map((m) => '<a data-dir="' + dir + '" data-name="' + esc(m.name) + '"><span>' + esc(m.name) + '</span>' + chgHtml(m.chg30) + '</a>').join('') : '<div class="ins-empty" style="padding:6px 0;">None</div>';
+      const list = (arr, dir) => arr.length ? arr.map((m) => '<a data-dir="' + dir + '" data-name="' + esc(m.name) + '" data-id="' + esc(m.id || '') + '"><span>' + esc(m.name) + '</span>' + chgHtml(m.chg30) + '</a>').join('') : '<div class="ins-empty" style="padding:6px 0;">None</div>';
       const cover = h.covered < h.total_copies ? ' ' + fmt(h.total_copies - h.covered) + ' of your ' + fmt(h.total_copies) + ' copies are left out because they have no history yet (they join after the next database refresh).' : '';
       el.innerHTML = '<div class="card ins-section"><h2>Value over time ' + HIST_INFO + '</h2>'
         + '<div class="ph-chips">' + chips + '</div><div id="ph-total"></div>'
@@ -1119,7 +1120,8 @@ function loadHistPanel() {
         + '<p class="ph-note">Updated ' + esc(st.updated || '') + ' \u00b7 refreshing the card database also extends the history.' + cover + ' <a href="#" id="ph-update">Update now</a></p></div>';
       const tot = document.getElementById('ph-total'); tot.innerHTML = phChart(h.dates, h.values); phWire(tot, h.dates, h.values);
       document.getElementById('ph-update').addEventListener('click', (e) => { e.preventDefault(); histStart(); });
-      el.querySelectorAll('.ph-movers a').forEach((a) => a.addEventListener('click', () => brShowCard(a.dataset.name, [...a.parentElement.querySelectorAll('a')].map((x) => x.dataset.name))));
+      attachZoom(el.querySelector('.ph-movers'));
+      el.querySelectorAll('.ph-movers a').forEach((a) => a.addEventListener('click', () => { hideZoom(); brShowCard(a.dataset.name, [...a.parentElement.querySelectorAll('a')].map((x) => x.dataset.name)); }));
     });
   });
 }
