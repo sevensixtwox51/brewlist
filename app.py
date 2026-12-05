@@ -583,6 +583,28 @@ input[type="text"], input[type="url"], input[type="file"] {
 @media (prefers-reduced-motion: reduce) { #submit-btn.needs-click { animation: none; box-shadow: 0 0 0 3px var(--gold), 0 0 18px -2px var(--gold); } }
 .ai-disclosure { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 32px; }
 .ai-disclosure img { height: 24px; width: auto; display: block; }
+/* Setup: one column on a phone, in the order written; two columns once there's room, three on a laptop, so every panel
+   shows without scrolling even in a short window. */
+@media (min-width: 760px) {
+  main.setup { max-width: 1120px; }
+  .setup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-bottom: 20px;
+    grid-template-areas: "collection database" "collection combos" "continue updates"; }
+  .setup-grid > .card { margin-bottom: 0; }
+  #collection-form { grid-area: collection; display: flex; flex-direction: column; }
+  #collection-form .dropzone { flex: 1; justify-content: center; }
+  #collection-submit-btn { align-self: flex-start; }
+  #price-index-card { grid-area: database; }
+  #combo-card { grid-area: combos; }
+  #continue-card { grid-area: continue; display: flex; flex-direction: column; justify-content: center; }
+  #update-card { grid-area: updates; }
+  main.setup { padding-bottom: 24px; }
+  main.setup .sticky-top { padding-top: 22px; }
+  main.setup .ai-disclosure { margin-top: 4px; }
+}
+@media (min-width: 1100px) {
+  main.setup { max-width: 1280px; }
+  .setup-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "collection database combos" "continue continue updates"; }
+}
 """
 
 
@@ -827,8 +849,9 @@ def render_setup_page(error: str | None = None) -> str:
 <style>{PAGE_STYLE}</style>
 </head>
 <body>
-<main>
+<main class="setup">
   {header_html}
+  <div class="setup-grid">
   <form class="card" id="collection-form">
     <label for="manabox_csv">ManaBox collection export (.csv)</label>
     {collection_html}
@@ -855,7 +878,7 @@ def render_setup_page(error: str | None = None) -> str:
     <button type="button" class="btn ghost small" id="combo-download-btn">&#11015; {"Update" if combos else "Download"} Combos</button>
     <div id="combo-download-label" class="hint" style="display:none;margin-top:8px;"></div>
   </div>
-  <div class="card" style="text-align:center;">
+  <div class="card" id="continue-card" style="text-align:center;">
     <a href="/decks" class="btn" style="display:block;">Continue to Decks &rarr;</a>
   </div>
   <div class="card" id="update-card">
@@ -863,6 +886,7 @@ def render_setup_page(error: str | None = None) -> str:
     <div class="hint" style="margin-top:-8px;margin-bottom:8px;">Pulls the latest Brewlist code from GitHub -- only works if this was installed with 'git clone'.</div>
     <button type="button" class="btn ghost small" id="check-updates-btn">&#8635; Check for Updates</button>
     <div id="update-label" class="hint" style="margin-top:8px;"></div>
+  </div>
   </div>
   {footer_html}
 </main>
