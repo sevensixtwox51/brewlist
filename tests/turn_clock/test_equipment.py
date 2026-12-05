@@ -58,8 +58,9 @@ t._profile = no_combat; b = mean_kill(cards); t._profile = saved
 check('Genji Glove extra combat speeds the kill', a < b - 0.2, (a, b))
 
 # Liliana is not counted as mass land denial; Armageddon still is
-real = core._commander_spellbook_post
+real, saved_flags = core._commander_spellbook_post, core.bracket_flags_in_index
+core.bracket_flags_in_index = lambda *a: None   # as with a database that has no flags: their server is asked
 core._commander_spellbook_post = lambda *a: {'bracketTag': 'C', 'cards': [{'card': {'name': n}, 'massLandDenial': True} for n in ('Liliana, Dreadhorde General', 'Armageddon')]}
-r = core.estimate_deck_bracket([])['cards']; core._commander_spellbook_post = real
+r = core.estimate_deck_bracket([])['cards']; core._commander_spellbook_post, core.bracket_flags_in_index = real, saved_flags
 check('Liliana not mass land denial, Armageddon is', [v['massLandDenial'] for v in r.values()] == [False, True], r)
 print('FAILURES:', fails or 'none')

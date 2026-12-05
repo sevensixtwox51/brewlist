@@ -140,6 +140,8 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Cascade printed on a card, and "cascade, cascade" | `has_cascade`, `cascade` | Bloodbraid Elf; Zhulodok, Void Gorger | treasure_ring_cascade, more_commanders |
 | Storm and extort | `storm`, `extort` | Grapeshot; Syndic of Tithes | keywords |
 | The Ring tempts you | `on_tempt`, `each_turn_tempt` | Nazgûl; Call of the Ring | treasure_ring_cascade |
+| A card for life when a Ring-bearer is chosen (needs a creature) | `ring_draw` | Call of the Ring | free_things |
+| Cards the first time an opponent is hit, and the creature goes back into the library | `connect_draw` | Fblthp, Impossibly Lost | free_things |
 
 ### Counters, life and mana
 
@@ -196,6 +198,9 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | Monarch, extra turn, poison | `monarch`, `extra_turn`, `poison` | Palace Jailer; Time Warp; Infectious Bite | keywords |
 | Investigate, connive, explore | `investigate`, `connive`, `explore` | Thraben Inspector; Raffine's Informant; Merfolk Branchwalker | keywords |
 | Heartwood tokens | `heartwood` | Aerid Konstrari | more_commanders |
+| Cards that go straight back | `discard` | Dreadwing Scavenger; Relic of Sauron | free_things |
+| Cards exiled to be played, gone after this turn or next | `until` | The Great Goblin | free_things |
+| Recruit: draw, discard, a Soldier if a nonland card went | `recruit` | Bard's Company | free_things |
 
 ## Card-level readings
 
@@ -203,7 +208,9 @@ Added by `_prepare`, not part of the board profile.
 
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
-| Card draw spells, with what they cost: "draw X" takes the mana left over, a sacrifice needs something to give up | `draw` | Divination; Village Rites; Finale of Revelation | draw_prices |
+| Card draw spells, with what they cost: "draw X" takes the mana left over, a sacrifice needs something to give up, a buff needs a creature. Only a card's arrival or your own upkeep, draw step or end step counts | `draw` | Divination; Village Rites; Finale of Revelation | draw_prices, free_things |
+| Costs on top of the mana cost: a creature sacrificed, or mana paid instead of behold, a discard or tapping | `toll` | Arbiter of Woe; Silvergill Mentor | free_things |
+| Can't be cast until the graveyard has seven cards | `needs_yard` | Proft, Sinister Mastermind | free_things |
 | Tutors (nearest combo piece, else best damage card), plus an artifact's activation cost | `tutor` | Demonic Tutor; Wishclaw Talisman | draw_prices |
 | Flashback and escape | `again` | Think Twice | keywords |
 | Reanimation (used by the resilience runs) | `reanimate` | Reanimate | reanimation |
@@ -239,6 +246,9 @@ These are under-read or wrong today. Fix by family.
 - Your own sweepers, unless reflected damage makes them worth casting.
 - Bonuses that apply only on a flashback are not applied on the flashback either.
 - "Whenever you attack" token makers (War Effort).
+- Tokens put onto the battlefield attacking deal damage but set off no "attacks" triggers, as in the rules.
+- Draws off other triggers (dying, leaving, attacking another way) give nothing unless a row above reads them.
+- Removal that also draws is cast for the card even with nothing of the opponents' to hit.
 - Color- or type-restricted one-turn pumps (except "non-X").
 - Dethrone counters.
 - A poison counter given partway through a sentence (Vraska's Fall).
