@@ -187,7 +187,8 @@ table.br-list { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
 /* Surge foil: fine streaks slanting up to the right, painted through static/surge_strokes.png (made by
    scripts/make_surge_strokes.py). The streaks stay where they are and the colors stay where they are; what moves is
    which streaks are lit: three bands at different angles and speeds slide across the card, so a patch of streaks glows
-   and fades as one passes. The first band also shifts with the pointer. */
+   and fades as one passes. On a tile they slide by themselves; in the lightbox a script moves them (see sgDrive): on their
+   own, or by the pointer while the card is being wiggled. */
 @property --o { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
 .br-surge { position: absolute; inset: 0; border-radius: 4.8%; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 0.4s ease; }
 .br-tilt.surge .br-surge, .pic .br-surge { opacity: 1; }
@@ -197,7 +198,7 @@ table.br-list { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
   -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
   -webkit-mask-composite: source-in; mask-composite: intersect; }
 .br-surge > i:nth-child(1) { opacity: 0.85; animation: br-surge-1 8s linear infinite;
-  --band: repeating-linear-gradient(115deg, transparent calc(var(--o) + var(--gx, 0%) * 0.4), #000 calc(var(--o) + var(--gx, 0%) * 0.4 + 14%), transparent calc(var(--o) + var(--gx, 0%) * 0.4 + 28%), transparent calc(var(--o) + var(--gx, 0%) * 0.4 + 80%)); }
+  --band: repeating-linear-gradient(115deg, transparent var(--o), #000 calc(var(--o) + 14%), transparent calc(var(--o) + 28%), transparent calc(var(--o) + 80%)); }
 .br-surge > i:nth-child(2) { opacity: 0.6; background-position: 0 60%; animation: br-surge-2 13s linear infinite;
   --band: repeating-linear-gradient(62deg, transparent var(--o), #000 calc(var(--o) + 22%), transparent calc(var(--o) + 46%), transparent calc(var(--o) + 100%)); }
 .br-surge > i:nth-child(3) { opacity: 0.5; background-position: 0 30%; animation: br-surge-3 19s linear infinite reverse;
@@ -205,6 +206,7 @@ table.br-list { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
 @keyframes br-surge-1 { to { --o: 80%; } }
 @keyframes br-surge-2 { to { --o: 100%; } }
 @keyframes br-surge-3 { to { --o: 70%; } }
+.br-tilt .br-surge > i { animation: none; }  /* the lightbox's bands are moved from script */
 .br-tilt.surge.holo .br-glare::after { opacity: 0; }  /* a surge foil has its own colors instead of the rainbow band */
 @media (prefers-reduced-motion: reduce) { .br-surge > i { animation: none; } }
 .br-lb-art .flip { position: absolute; top: 10px; right: 10px; z-index: 2; width: 32px; height: 32px; border-radius: 999px; border: 1px solid var(--card-border); background: rgba(0,0,0,0.7); color: var(--text); cursor: pointer; font-size: 1rem; }
@@ -983,20 +985,39 @@ brEl('br-reset').addEventListener('click', (e) => {
 brEl('br-results').addEventListener('click', (e) => { if (e.target.closest('#br-more')) { BR.shown += PAGE; brRender(); } });
 attachZoom(brEl('br-results'));
 attachFoil(brEl('br-results'));
+// A surge foil's bands in the lightbox. On their own they slide at their own speeds; wiggle the card and the pointer moves
+// them instead: right or down plays them forward, left or up backward, and a moment after the pointer stops they carry on.
+const SG = { phase: [0, 0.37, 0.71], auto: [1 / 8, 1 / 13, -1 / 19], gain: [1, 0.8, -1.2], range: [80, 100, 70], last: 0, moved: -1e9, raf: 0 };
+function sgDraw() {
+  brEl('br-tilt').querySelectorAll('.br-surge > i').forEach((el, k) => el.style.setProperty('--o', (((SG.phase[k] % 1) + 1) % 1 * SG.range[k]).toFixed(2) + '%'));
+}
+function sgTick(now) {
+  SG.raf = 0;
+  if (!brEl('br-lb').classList.contains('show') || !brEl('br-tilt').classList.contains('surge')) return;  // closed, or another printing
+  const dt = Math.min(0.1, (now - SG.last) / 1000); SG.last = now;
+  const hands = Math.min(1, Math.max(0, (now - SG.moved - 150) / 450));  // 0 while it is being moved, easing back to 1
+  SG.phase = SG.phase.map((p, k) => p + SG.auto[k] * dt * hands);
+  sgDraw(); SG.raf = requestAnimationFrame(sgTick);
+}
+function sgStart() { if (noMotion || SG.raf) { return; } SG.last = performance.now(); SG.raf = requestAnimationFrame(sgTick); }
+function sgWiggle(travel) { SG.moved = performance.now(); SG.phase = SG.phase.map((p, k) => p + travel * 0.35 * SG.gain[k]); sgDraw(); }
 // the card follows the pointer like it is held in a hand: tilt, a sliding shadow and a moving glare
 const lbArt = brEl('br-lb').querySelector('.br-lb-art'), lbTilt = brEl('br-tilt');
 const noMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let sgPrev = null;  // where the pointer was last, to know which way it moved
 lbArt.addEventListener('pointermove', (e) => {
   if (noMotion) return;
   const r = lbArt.getBoundingClientRect();
   const nx = Math.max(-1, Math.min(1, (e.clientX - r.left) / r.width * 2 - 1)), ny = Math.max(-1, Math.min(1, (e.clientY - r.top) / r.height * 2 - 1));
   lbTilt.classList.add('live');
   const st = lbTilt.style;
+  if (lbTilt.classList.contains('surge')) { if (sgPrev) sgWiggle((nx - sgPrev[0]) + 0.7 * (ny - sgPrev[1])); sgPrev = [nx, ny]; }
   st.setProperty('--ry', (nx * 14).toFixed(2) + 'deg'); st.setProperty('--rx', (-ny * 14).toFixed(2) + 'deg'); st.setProperty('--sc', '1.02');
   st.setProperty('--sh', (-nx * 22).toFixed(1) + 'px ' + (-ny * 22 + 14).toFixed(1) + 'px 38px rgba(0,0,0,0.65)');
   st.setProperty('--gx', ((nx + 1) * 50).toFixed(1) + '%'); st.setProperty('--gy', ((ny + 1) * 50).toFixed(1) + '%'); st.setProperty('--go', '1');
 });
 lbArt.addEventListener('pointerleave', () => {
+  sgPrev = null;
   lbTilt.classList.remove('live');
   ['--rx', '--ry', '--sc', '--sh', '--go'].forEach((k) => lbTilt.style.removeProperty(k));
 });
@@ -1012,7 +1033,9 @@ function lbRender() {
   const img = brEl('br-lb-img');
   img.src = cardImg(cur.id, LB.face); img.alt = c.name;
   brEl('br-tilt').classList.toggle('holo', cur.f > 0);
-  brEl('br-tilt').classList.toggle('surge', cur.f > 0 && BR.surge.has(cur.id));
+  const isSurge = cur.f > 0 && BR.surge.has(cur.id);
+  brEl('br-tilt').classList.toggle('surge', isSurge);
+  if (isSurge) { sgDraw(); sgStart(); }
   const canFlip = FLIPS.includes(c.layout);
   brEl('br-lb-flip').hidden = !canFlip;
   const names = (BR.data && BR.data.set_names) || {};

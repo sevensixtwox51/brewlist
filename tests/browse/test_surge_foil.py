@@ -33,5 +33,6 @@ check("the stylesheet paints through the texture", "mask-image: url(/static/surg
 check("the lightbox has a surge layer and marks surge printings", 'class="br-surge"' in source and "classList.toggle('surge'" in source)
 check("tiles of surge printings get the layers", 'class="br-surge"><i></i><i></i><i></i></span>' in source and "BR.surge.has(id)" in source)
 check("the colors don't cycle; the bands move", "br-surge-1" in source and "background-position: 0 100%" not in source)
+check("the pointer drives the lightbox bands, forward and back", "sgWiggle(" in source and "(nx - sgPrev[0])" in source and "SG.auto" in source)
 check("reduced motion stops the bands", "animation: none" in source)
 print("FAILURES:", failures or "none")
