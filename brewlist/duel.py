@@ -595,8 +595,11 @@ class Seat:
         side, foe = self.side, self.foe
         for a in attackers:
             perm = self.perm_of(a)
-            if perm and perm["profile"]["annihilator"]:
-                foe._annihilate(perm["profile"]["annihilator"])
+            # its own, and what an Aura or Equipment on it gives (Eldrazi Conscription)
+            count = (perm["profile"]["annihilator"] if perm else 0) + sum(
+                int(k.split()[1]) for k in side.keywords_of(a) if k.startswith("annihilator "))
+            if count:
+                foe._annihilate(count)
         hits = {id(a): swing(a) for a in attackers}
         blocks = foe.choose_blocks(attackers, lambda c: hits[id(c)])
         through = through_cmd = my_life = their_life = 0

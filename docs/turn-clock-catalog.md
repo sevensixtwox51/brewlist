@@ -132,6 +132,8 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Enter-the-battlefield and spell effects | `etb_special` | The Borg Queen | commander_rules |
 | Creatures dying | `death` | Blood Artist | commander_rules, doublers |
 | Whose creature died (your own, an opponent's, or anyone's); only a duel has the other side's | `death` | Blood Artist; Zulaport Cutthroat; Yahenni, Undying Partisan; Massacre Wurm | death_both_sides |
+| "One or more creatures die": one trigger per death, and only once each turn when it says so | `death` | Morbid Opportunist | death_effects |
+| Equipment that draws when its wearer dies, and a -1 toughness that kills a 1-toughness creature the turn it is put on | `clamp` | Skullclamp | death_effects |
 | Your creature dies, each opponent sacrifices one (duel only) | `pact` | Dictate of Erebos; Grave Pact | death_both_sides |
 | Sacrifice outlets | `outlet` | Viscera Seer | sacrifice_outlets |
 | Sacrificing on a trigger | `sacrifice`, `attack_sacrifice` | Wilhelt, the Rotcleaver; Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel | commander_rules, more_commanders |
@@ -200,6 +202,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | A creature cheated from the library, or assimilated | `polymorph`, `assimilate` | Jace, Multiverse Architect; The Borg Queen | commander_rules |
 | Everyone draws or wheels | `group_draw` | Wheel of Fortune | wheels |
 | Treasure, the Ring, discover | `treasure`, `tempt`, `discover` | Big Score; Nazgûl; Trumpeting Carnosaur | treasure_ring_cascade |
+| Eldrazi Spawn: one colorless mana each, from the next turn on | `spawn` | Pawn of Ulamog; Nest Invader | death_effects |
 | Life gained or lost by you | `gain`, `lose` | Archon of Cruelty; Dark Prophecy | damage_routes |
 | Monarch, extra turn, poison | `monarch`, `extra_turn`, `poison` | Palace Jailer; Time Warp; Infectious Bite | keywords |
 | Investigate, connive, explore | `investigate`, `connive`, `explore` | Thraben Inspector; Raffine's Informant; Merfolk Branchwalker | keywords |
@@ -251,6 +254,12 @@ These are under-read or wrong today. Fix by family.
 
 **Wrong or half-read**
 
+- **Annihilator from an Aura** (Eldrazi Conscription) goes to the creature's keywords as `annihilator 2`, which only the Duel uses;
+  an Aura that grants only annihilator, with no size bonus, is not read as an Aura.
+- **Skullclamp** is used only on creatures it kills (toughness 1); it is never put on a bigger one, and a wearer that dies another way
+  does not draw.
+- **Eldrazi Spawn** are one colorless mana each; the 0/1 body is not kept (as fodder, or for the creature count). Scions are 1/1s
+  without their mana.
 - **Old tribal wording** "Other Goblins get +1/+1", without "you control" (Goblin King), is not read.
 - **X counters** on entering (Walking Ballista) are not read.
 - **Haste for only some creatures** (`haste_who`, Goblin Chieftain) reaches only creatures that arrive after it, and
