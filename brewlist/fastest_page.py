@@ -24,6 +24,12 @@ FASTEST_STYLE = LANDSCAPE_CSS + """
 #fk-decks { list-style:none; margin:10px 0 0; padding:0; }
 #fk-decks li { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.4fr) 90px; gap:10px; align-items:center; padding:4px 0; font-size:0.82rem; }
 #fk-decks .step { color:var(--text-dim); }
+/* a deck that is being worked on right now: a pulsing dot, and a bar with stripes that keep moving */
+#fk-decks .dot { display:inline-block; width:7px; height:7px; margin-right:7px; border-radius:50%; background:var(--accent); vertical-align:middle; animation:fk-pulse 1.2s ease-in-out infinite; }
+#fk-decks .live .progress-fill { background-image:linear-gradient(115deg, rgba(255,255,255,0.28) 25%, transparent 25% 50%, rgba(255,255,255,0.28) 50% 75%, transparent 75%); background-size:14px 14px; animation:fk-stripes 0.7s linear infinite; }
+@keyframes fk-pulse { 50% { opacity:0.25; transform:scale(0.7); } }
+@keyframes fk-stripes { to { background-position:14px 0; } }
+@media (prefers-reduced-motion: reduce) { #fk-decks .dot, #fk-decks .live .progress-fill { animation:none; } }
 #fk-decks .progress-track { margin:0; }
 @media (max-width:600px) { #fk-decks li { grid-template-columns:minmax(0, 1fr) 70px; gap:2px 10px; } #fk-decks .step { grid-column:1 / -1; grid-row:2; } }
 .fk-about { margin-top:14px; padding-top:10px; border-top:1px solid var(--card-border); }
@@ -160,7 +166,7 @@ function render() {
   const done = decks.length ? decks.reduce((sum, d) => sum + d.share, 0) : job.done;
   $('fk-fill').style.width = job.total ? (100 * done / job.total).toFixed(1) + '%' : '0%';
   $('fk-stage').textContent = job.running ? job.stage + (job.total > 1 ? ' (' + job.done + ' of ' + job.total + (decks.length ? ' finished' : '') + ')' : '') : job.error ? 'The search failed: ' + job.error : '';
-  $('fk-decks').innerHTML = decks.map((d) => '<li><span>' + esc(d.name) + '</span><span class="step">' + esc(d.step) + '</span><span class="progress-track"><span class="progress-fill" style="display:block;width:' + (100 * d.share).toFixed(0) + '%"></span></span></li>').join('');
+  $('fk-decks').innerHTML = decks.map((d) => '<li><span>' + esc(d.name) + '</span><span class="step">' + (d.share > 0 && d.share < 1 ? '<span class="dot"></span>' : '') + esc(d.step) + '</span><span class="progress-track' + (d.share > 0 && d.share < 1 ? ' live' : '') + '"><span class="progress-fill" style="display:block;width:' + (100 * d.share).toFixed(0) + '%"></span></span></li>').join('');
   $('fk-elapsed').textContent = job.running ? 'Running for ' + (job.elapsed >= 60 ? Math.floor(job.elapsed / 60) + ' min ' : '') + (job.elapsed % 60) + ' s' : '';
   const key = JSON.stringify([bracket, data.stale, job.running, data.result && data.result.results.map((r) => r.key + r.score), data.result && data.result.when]);
   if (key !== shownKey) { shownKey = key; renderResults(); }

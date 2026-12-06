@@ -235,7 +235,7 @@ def _fitness(deck: list[dict], commander: dict, colors: set, combos: list, seed:
 
 
 def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: set[str], combos_found: list[dict],
-                deadline: float, beat=lambda swaps: None, memo: dict | None = None) -> list[dict]:
+                deadline: float, beat=lambda swaps, tried=0: None, memo: dict | None = None) -> list[dict]:
     """Hill climb: put an owned card in the place of one of the deck's weakest, keep it when the kill comes sooner.
     `memo` holds what earlier passes over this commander played."""
     rows, gameplay, game_changers = _STATE["rows"], _STATE["gameplay"], _STATE["game_changers"]
@@ -285,7 +285,7 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
         nonlocal told
         if time.time() - told >= 1:     # every simulation passes through here, so this is the sign of life
             told = time.time()
-            beat(swaps)
+            beat(swaps, len(memo))   # `memo` is every swap this climb has played out so far: a count that is always moving
         key = (tuple(c["name"] for c in trial), seed, games, with_combos)
         if key not in memo:     # the shuffles are fixed, so the same deck plays the same games again
             memo[key] = _fitness(trial, commander, colors, combos, seed, games)
@@ -346,7 +346,7 @@ def _made_of(cards: list[dict]) -> Counter:
 
 
 def _swap_until_stuck(commander: dict, cards: list[dict], bracket: str, banned: set[str], combos: list[dict],
-                      beat=lambda number, swaps: None, passes: int = TUNE_PASSES) -> list[dict]:
+                      beat=lambda number, swaps, tried=0: None, passes: int = TUNE_PASSES) -> list[dict]:
     """Swapping, over and over until a whole pass changes nothing (or `passes` have been made). One pass narrows the collection to the cards that
     looked good beside the deck it started with; the next ranks all of it again beside the deck as it is now, with any
     combo the last pass completed."""
@@ -354,7 +354,7 @@ def _swap_until_stuck(commander: dict, cards: list[dict], bracket: str, banned: 
     played: dict = {}
     for number in range(1, passes + 1):
         better = _tune_cards(commander, cards, bracket, banned, combos, time.time() + TUNE_SECONDS,
-                             lambda swaps: beat(number, changed + swaps), played)
+                             lambda swaps, tried=0: beat(number, changed + swaps, tried), played)
         moved = sum((_made_of(better) - _made_of(cards)).values())
         if not moved:
             break
@@ -427,11 +427,12 @@ def _climb(start: dict, bracket: str, slot: int, doing: str, part: int, parts: i
         began = time.time()
         label = doing + (", again to stay in the bracket" if attempt else "")
 
-        def beat(number: int, swaps: int, began=began, label=label, attempt=attempt) -> None:
+        def beat(number: int, swaps: int, tried: int = 0, began=began, label=label, attempt=attempt) -> None:
             again = f", pass {number}" if number > 1 else ""
             found = f": {swaps} faster swap{'' if swaps == 1 else 's'} so far" if swaps else ""
+            seen = f" ({tried:,} tried)" if tried else ""   # grows every second, which is what shows it is working
             share = 1.0 if attempt else min(1.0, (time.time() - began) / typical)
-            _tell(slot, label + again + found, 0.05 + 0.75 * (part + share) / parts)
+            _tell(slot, label + again + found + seen, 0.05 + 0.75 * (part + share) / parts)
 
         cards = _swap_until_stuck(commander, start["cards"], bracket, banned, start["combos"] or [], beat, passes)
         entries = _entries(commander, cards)

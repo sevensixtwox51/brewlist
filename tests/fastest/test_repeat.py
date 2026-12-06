@@ -37,7 +37,7 @@ def run(passes, found=None):
 
     fastest._tune_cards = tune
     told = []
-    out = fastest._swap_until_stuck({"name": "Boss"}, deck("a", "b", "c"), "3", set(), [], lambda number, swaps: told.append((number, swaps)))
+    out = fastest._swap_until_stuck({"name": "Boss"}, deck("a", "b", "c"), "3", set(), [], lambda number, swaps, tried=0: told.append((number, swaps)))
     return out, told
 
 
