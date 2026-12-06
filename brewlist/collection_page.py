@@ -185,16 +185,20 @@ table.br-list { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
 .br-tilt.holo .br-glare::after { opacity: 0.55; }
 @media (prefers-reduced-motion: reduce) { .br-tilt, .br-tilt.live { transition: none; } }
 /* Surge foil: fine streaks slanting up to the right. The colors are painted through static/surge_strokes.png (made by
-   scripts/make_surge_strokes.py), so only the streaks pick them up; a sweep narrows that to a band that follows the
-   pointer, and the colors slowly scroll on their own. */
+   scripts/make_surge_strokes.py), so only the streaks pick them up; the colors scroll on their own, and a brighter band
+   drifts across by itself and follows the pointer once it is on the card. */
 .br-surge, .pic.surge::after { content: ""; position: absolute; inset: 0; border-radius: 4.8%; pointer-events: none; opacity: 0; mix-blend-mode: screen;
   background: linear-gradient(180deg, #ff4f9a, #ff9f1a, #ffe14d, #5dff7a, #26d9ff, #3d7bff, #9b5cff, #ff4f9a, #ff9f1a, #ffe14d, #5dff7a, #26d9ff, #3d7bff, #9b5cff, #ff4f9a) 0 0 / 100% 200%;
   -webkit-mask-image: url(/static/surge_strokes.png), linear-gradient(115deg, rgba(0,0,0,0.3) 0%, #000 38%, #000 62%, rgba(0,0,0,0.3) 100%);
   mask-image: url(/static/surge_strokes.png), linear-gradient(115deg, rgba(0,0,0,0.3) 0%, #000 38%, #000 62%, rgba(0,0,0,0.3) 100%);
   -webkit-mask-size: 100% 100%, 260% 260%; mask-size: 100% 100%, 260% 260%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
   -webkit-mask-position: 0 0, var(--gx, var(--mx, 50%)) var(--gy, var(--my, 50%)); mask-position: 0 0, var(--gx, var(--mx, 50%)) var(--gy, var(--my, 50%));
-  -webkit-mask-composite: source-in; mask-composite: intersect; animation: br-surge-scroll 18s linear infinite; }
+  -webkit-mask-composite: source-in; mask-composite: intersect;
+  animation: br-surge-scroll 6s linear infinite, br-surge-sweep 7s ease-in-out infinite alternate; }
 @keyframes br-surge-scroll { to { background-position: 0 100%; } }
+@keyframes br-surge-sweep { from { -webkit-mask-position: 0 0, 0% 0%; mask-position: 0 0, 0% 0%; } to { -webkit-mask-position: 0 0, 100% 100%; mask-position: 0 0, 100% 100%; } }
+/* the band travels by itself until the pointer is on the card, then it follows the pointer */
+.br-tilt.live .br-surge, .pic.surge:hover::after { animation: br-surge-scroll 6s linear infinite; }
 .br-tilt.surge .br-surge { opacity: 0.85; transition: opacity 0.4s ease; }
 .pic.surge::after { opacity: 0.7; z-index: 1; }
 .br-tilt.surge.holo .br-glare::after { opacity: 0; }  /* a surge foil has its own colors instead of the rainbow band */
