@@ -66,7 +66,7 @@ FASTEST_BODY = """
   <div class="fk-back"><a href="/decks" class="btn ghost small">&larr; Decks</a></div>
   <div class="fk-panel">
     <h2>Fastest table kill</h2>
-    <p class="fk-sub">Which deck you can build from your own cards finishes all three opponents soonest. It tries every commander you own, takes a second look at the best ones with your combos, swaps cards in the top ten, then looks harder for swaps in the fastest four. Bracket 3 takes around an hour and bracket 4+ longer; you can leave the page and come back.</p>
+    <p class="fk-sub">Which deck you can build from your own cards finishes all three opponents soonest. It tries every commander you own, takes a second look at the best ones with your combos, swaps cards in the top ten, then looks harder for swaps in the fastest four. Bracket 3 takes around an hour and bracket 4+ around an hour and a half; you can leave the page and come back.</p>
     <p class="fk-sub">Pick a bracket:</p>
     <div class="fk-brackets" id="fk-brackets">
       <button type="button" data-b="1-2">Bracket 1-2<small>No Game Changers, no two-card combos, no extra turns</small></button>

@@ -423,8 +423,8 @@ it holds up against a board wipe and removal. **Save as a deck and open it**
 puts it in your saved decks. A bracket 3 search with a large collection took
 59 minutes on an Apple M2 laptop that was plugged in; expect longer on battery
 or in a low power mode. Bracket 4+ gives each of the ten three rounds of swaps
-instead of one and has not been timed. A search uses up to four processor cores and a few GB of
-memory; results are kept per bracket until you search again, with a note when
+instead of one, and took 95 minutes on the same laptop. A search uses up to four
+processor cores and a few GB of memory; results are kept per bracket until you search again, with a note when
 your collection has changed since. Searching again with the same collection and
 card data should give the same answer.
 Each of the ten decks shows its own progress while it is being worked on. You
