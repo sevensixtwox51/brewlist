@@ -85,7 +85,7 @@ def tune_deck(candidate, bracket, slot):
     fastest._tell(slot, "Swapping cards", 0.5)
     if key == "c05":
         return None     # couldn't be kept inside the bracket
-    return {"key": key, "commander": {"name": key}, "score": float(key[1:]) * 10}, None if key == "c10" else {"deck": key}
+    return {"key": key, "commander": {"name": key}, "score": float(key[1:]) * 10}, {"deck": key}
 
 
 def deepen(job):
@@ -104,17 +104,17 @@ with tempfile.TemporaryDirectory() as folder:
         saved = json.load(f)
 
 check("the best ten get the first round", sorted(tuned) == names[2:], tuned)
-check("the fastest four still moving get the second, each with its own place in the list",
-      deepened == [("c11", "c11", "3", 0), ("c09", "c09", "3", 1), ("c08", "c08", "3", 2), ("c07", "c07", "3", 3)], deepened)
+check("the fastest four get the second, each with its own place in the list",
+      deepened == [("c11", "c11", "3", 0), ("c10", "c10", "3", 1), ("c09", "c09", "3", 2), ("c08", "c08", "3", 3)], deepened)
 keys = [r["key"] for r in out["results"]]
 check("one result per commander, the left-out one aside", sorted(keys) == sorted(set(names[2:]) - {"c05"}), keys)
 check("a deck made faster takes its old place and moves up the ranking", keys[0] == "c08" and out["results"][0]["score"] == 180, out["results"][:2])
 check("and that is what is saved", saved["finished"] and saved["results"] == out["results"])
 first = [t for t in told if t[2].startswith("Swapping cards")]
-second = [t for t in told if t[2].startswith("Going over")]
+second = [t for t in told if t[2].startswith("Looking harder")]
 check("progress for the first round: ten decks", first[0][:2] == (0, 10) and first[-1][:2] == (10, 10) and len(first[0][3]) == 10, (first[:1], first[-1:]))
 check("then for the second: four, starting again from nothing",
-      second[0][:2] == (0, 4) and second[-1][:2] == (4, 4) and [d["name"] for d in second[0][3]] == ["c11", "c09", "c08", "c07"]
+      second[0][:2] == (0, 4) and second[-1][:2] == (4, 4) and [d["name"] for d in second[0][3]] == ["c11", "c10", "c09", "c08"]
       and all(d["share"] == 0 for d in second[0][3]), (second[:1], second[-1:]))
 check("a finished deck says so", all(d["step"] == "Done" and d["share"] == 1.0 for d in second[-1][3]), second[-1][3])
 

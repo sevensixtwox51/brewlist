@@ -6,8 +6,10 @@ Four stages, each narrower and slower than the last:
   2. the best SECOND_LOOK: rebuilt with the Commander Spellbook combos you own pieces for, a longer goldfish
   3. the best TUNE_COUNT: cards swapped for others you own while the goldfish keeps getting faster, one pass over the
      collection each, then checked against the bracket and measured again on shuffles the swapping never saw
-  4. the fastest DEEPEN_COUNT of those: pass after pass until a full one finds nothing. Only the leaders get this, to
-     keep the search to a reasonable time, so a deck further down might still have caught up
+  4. the fastest DEEPEN_COUNT of those: pass after pass until a full one finds nothing, then the same again from there
+     with the cards listed in another order. The practice shuffles follow that order, so it is a fresh set of games and
+     often finds swaps the first set missed. Only the leaders get this, to keep the search to a reasonable time, so a
+     deck further down might still have caught up
 
 A 4+ search also takes each finalist's bracket 3 deck, swaps it as a bracket 3 search would and then carries on with 4+
 cards, and keeps whichever route is faster. Swapping only ever finds the best deck near where it started, and without
@@ -57,6 +59,7 @@ DEEPEN_TYPICAL = 900              # and the further passes over a leader
 FINAL_GAMES = 2000
 MIN_GAIN = 0.04     # turns: a swap must be at least this much better on both sets of training shuffles
 _TRAIN_SEEDS = (11, 23)
+_OTHER_ORDER = 2                  # shuffles the card list for a leader's second try
 SPELLBOOK_SPACING = 2.0           # seconds between questions to Commander Spellbook, across all the search's processes
 SPELLBOOK_RETRIES = (15, 30, 60)  # ...and the waits when it still says too many
 _CARD_FIELDS = ("name", "scryfall_id", "type_line", "color_identity", "cmc", "mana_cost", "category", "set_code", "collector_number")
@@ -387,7 +390,7 @@ def _bracket_problems(commander: dict, entries: list[CardEntry], combos: list[di
     return found[0], bad
 
 
-def _tune(job: tuple) -> tuple[dict, dict | None] | None:
+def _tune(job: tuple) -> tuple[dict, dict] | None:
     candidate, bracket, slot = job
     found = None
     try:
@@ -440,14 +443,20 @@ def _climb(start: dict, bracket: str, slot: int, doing: str, part: int, parts: i
     return start
 
 
+def _listed(deck: dict) -> list[CardEntry]:
+    """The deck's entries with its cards by name: the order a saved deck has. Measuring every deck this way puts two that
+    were reached in different orders on the same shuffles."""
+    return _entries(deck["commander"], sorted((dict(c) for c in deck["cards"]), key=lambda c: c["name"]))
+
+
 def _measure(deck: dict) -> dict:
-    return clock.simulate_turn_clock(deck["entries"], games=FINAL_GAMES, combos_included=deck["combos"] or [])
+    return clock.simulate_turn_clock(_listed(deck), games=FINAL_GAMES, combos_included=deck["combos"] or [])
 
 
 def _result(key: str, begun: dict, best: dict, base: dict, final: dict) -> dict:
     """What the page shows for one commander: `best` and how it differs from `begun`, with both goldfished (`base`, `final`)."""
-    commander, cards, entries, combos, estimate = (best[k] for k in ("commander", "cards", "entries", "combos", "estimate"))
-    tough = clock.simulate_resilience(entries, games=1200, combos_included=combos or [])
+    commander, cards, combos, estimate = (best[k] for k in ("commander", "cards", "combos", "estimate"))
+    tough = clock.simulate_resilience(_listed(best), games=1200, combos_included=combos or [])
     plain = {c["name"] for c in begun["cards"]}
     tuned = {c["name"] for c in cards}
     return {
@@ -460,10 +469,11 @@ def _result(key: str, begun: dict, best: dict, base: dict, final: dict) -> dict:
     }
 
 
-def _tune_deck(candidate: dict, bracket: str, slot: int) -> tuple[dict, dict | None] | None:
+def _tune_deck(candidate: dict, bracket: str, slot: int) -> tuple[dict, dict] | None:
     """One finalist's first stage: get the plain build inside the bracket, give it a pass of swaps, check the bracket again
     (leaving out whatever pushed it over and swapping again), measure. In 4+, by way of the bracket 3 deck as well.
-    Returns (its result, where further passes would carry on from: None when the pass changed nothing)."""
+    Returns (its result, what a second stage needs: "begun", the deck the result is compared with, and "on", where further
+    passes would carry on from, None when the pass changed nothing)."""
     key = candidate["key"]
     try:
         _tell(slot, "Checking the bracket", 0.02)
@@ -496,12 +506,12 @@ def _tune_deck(candidate: dict, bracket: str, slot: int) -> tuple[dict, dict | N
         base, final = measure(begun), measure(best)
         # further passes carry on from the faster of the decks still moving
         moving = [(b, reached) for b, given, reached in swapped if _made_of(reached["cards"]) != _made_of(given["cards"])]
-        further = None
+        on = None
         if moving:
             on_from, reached = max(moving, key=lambda m: _score(measure(m[1])))
-            further = {"begun": on_from, "reached": reached}
+            on = {"begun": on_from, "reached": reached}
         _tell(slot, "Testing against a board wipe and removal", 0.94)
-        return _result(key, begun, best, base, final), further
+        return _result(key, begun, best, base, final), {"begun": begun, "on": on}
     except Exception as e:  # noqa: BLE001
         import traceback
         traceback.print_exc()
@@ -509,24 +519,39 @@ def _tune_deck(candidate: dict, bracket: str, slot: int) -> tuple[dict, dict | N
         return None
 
 
-def _leaders(found: list[tuple[dict, dict | None]]) -> list[tuple[dict, dict]]:
-    """Which finalists get further passes: the fastest DEEPEN_COUNT of those a pass was still changing."""
-    moving = [f for f in found if f[1] is not None]
-    return sorted(moving, key=lambda f: (-f[0]["score"], f[0]["key"]))[:DEEPEN_COUNT]
+def _leaders(found: list[tuple[dict, dict]]) -> list[tuple[dict, dict]]:
+    """Which finalists get the second stage: the fastest DEEPEN_COUNT."""
+    return sorted(found, key=lambda f: (-f[0]["score"], f[0]["key"]))[:DEEPEN_COUNT]
+
+
+def _faster(result: dict, begun: dict, from_deck: dict, reached: dict, slot: int) -> tuple[dict, dict]:
+    """(result, the deck it is compared with): `reached`'s, counted from `from_deck`, if it is faster on fresh games."""
+    _tell(slot, "Measuring on fresh games", 0.82)
+    final = _measure(reached)
+    if _score(final) <= result["score"]:
+        return result, begun
+    _tell(slot, "Testing against a board wipe and removal", 0.94)
+    return _result(result["key"], from_deck, reached, _measure(from_deck), final), from_deck
 
 
 def _deepen(job: tuple) -> dict:
-    """A leader's second stage: passes until one changes nothing. Keeps the first stage's deck unless this one is faster
-    on fresh games."""
+    """A leader's second stage: passes until one changes nothing, then the same again from the fastest deck so far with
+    its cards in another order. Each keeps the deck it had unless the new one is faster on fresh games."""
     result, further, bracket, slot = job
+    begun, on = further["begun"], further["on"]
     try:
-        reached = _climb(further["reached"], bracket, slot, "Going over it again", 0, 1, TUNE_PASSES, DEEPEN_TYPICAL)
-        _tell(slot, "Measuring on fresh games", 0.82)
-        final = _measure(reached)
-        if _score(final) > result["score"]:
-            _tell(slot, "Testing against a board wipe and removal", 0.94)
-            result = _result(result["key"], further["begun"], reached, _measure(further["begun"]), final)
-    except Exception as e:  # noqa: BLE001 -- the first stage's deck still stands
+        parts = 2 if on else 1
+        if on:
+            reached = _climb(on["reached"], bracket, slot, "Going over it again", 0, parts, TUNE_PASSES, DEEPEN_TYPICAL)
+            result, begun = _faster(result, begun, on["begun"], reached, slot)
+        cards = sorted((dict(c) for c in result["cards"]), key=lambda c: c["name"])
+        random.Random(_OTHER_ORDER).shuffle(cards)
+        entries = _entries(result["commander"], cards)
+        again = {"commander": result["commander"], "cards": cards, "entries": entries, "combos": _combos_in(entries),
+                 "estimate": result["bracket"], "banned": set(begun["banned"])}
+        reached = _climb(again, bracket, slot, "Trying another card order", parts - 1, parts, TUNE_PASSES, DEEPEN_TYPICAL)
+        result, begun = _faster(result, begun, begun, reached, slot)
+    except Exception as e:  # noqa: BLE001 -- the deck already found still stands
         import traceback
         traceback.print_exc()
         print(f"deepen {result['key']}: {e!r}", file=sys.stderr)
@@ -619,7 +644,7 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) 
             out["results"].sort(key=lambda r: -r["score"])
             _save(results_path(data_dir, bracket), out)
 
-        tuned: list[tuple[dict, dict | None]] = []
+        tuned: list[tuple[dict, dict]] = []
 
         def first_pass(found: tuple | None) -> None:
             if found:
@@ -633,7 +658,7 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) 
         if leaders:
             swapping(_deepen, [(result, further, bracket) for result, further in leaders],
                      [result["commander"]["name"] for result, _ in leaders],
-                     "Going over the fastest decks again until nothing makes them faster", show)
+                     "Looking harder for swaps in the fastest decks", show)
 
     out.update(finished=True, seconds=round(time.time() - started), when=datetime.now(timezone.utc).isoformat())
     _save(results_path(data_dir, bracket), out)
