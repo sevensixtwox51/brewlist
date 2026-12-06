@@ -258,6 +258,10 @@ class Seat:
     def life(self) -> int:
         return self.side.net_life() - self.foe.side.damage()
 
+    def hasted(self) -> bool:
+        """Whether something of the other side's gives all creatures haste, this side's too."""
+        return any(p["profile"]["all_haste"] for p in self.foe.side.permanents)
+
     def untapped(self) -> list:
         return [c for c in self.side.creatures if not c.get("away") and not c["decayed"] and "can't block" not in self.side.keywords_of(c)]
 

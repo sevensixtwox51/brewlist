@@ -150,6 +150,7 @@ _COLOR_WORDS = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G
 _TEAM_HAS_RE = re.compile(r"creatures you control (?:get [+0-9/x-]+ and )?(?:have|gain) ([^.\"]*)")
 # a token that comes in attacking and doesn't stay (Kavaron Harrier)
 _PASSING_RE = re.compile(r"\b(?:sacrifice|exile) (?:it|them|that token|those tokens|the tokens?)\b[^.]*\bat (?:the )?(?:end of combat|beginning of the next end step)")
+_LEVEL_RE = re.compile(r"^(?:\{[^}]+\})+: level \d")
 _PUNISHER_RE = re.compile(r"^when ~ enters, any opponent may have it deal (\d+) damage to them\. if a player does, sacrifice ~")
 _COUNT_BITE_RE = re.compile(r"^whenever ~ or another (\w+) you control enters, (?:it|~) deals x damage to (?:any target|target (?:player|opponent)), "
                             r"where x is the number of \1s you control")
@@ -587,7 +588,7 @@ def _emblem_of(theirs: bool, quoted: list[str]) -> dict | None:
     profile["on_cast"] = profile["on_cast"] + watching
     if profile["outlet"] and not _has_effect(profile["outlet"]):
         profile["outlet"] = None  # a sacrifice for X cards, which the clock can't count: nothing to feed it for
-    if not (rules or _useful(profile) or profile["global_haste"] or profile["team_kw"]):
+    if not (rules or _useful(profile) or profile["team_kw"]):
         return None
     return {"theirs": theirs, "rules": rules, "profile": profile}
 
@@ -835,7 +836,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     profile: dict = {"on_cast": [], "landfall": [], "burn": 0, "floor": False, "red": red,
                      "drain_red": False, "each_turn_red": False, "etb_red": False, "ping_red": False, "burn_red": False, "scaling_red": False,
                      "creature": is_creature, "tokens": [], "drain": 0, "each_turn_tokens": [], "each_turn_drain": 0,
-                     "anthem": 0, "tribe_anthem": None, "pump": 0, "global_haste": False, "haste": False, "double_strike": False,
+                     "anthem": 0, "tribe_anthem": None, "pump": 0, "global_haste": False, "all_haste": False, "haste": False, "double_strike": False,
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
@@ -865,6 +866,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     equip_cost = equip_legend = equip_base = None    # None: not printed ("equip {0}" is a real, free cost)
     equip_double = equip_combat = equip_less_power = False
     living_weapon = False
+    leveled = False
     if is_creature:
         raw = (stats.get(normalize_name(name)) or {}).get("p")
         profile["power"], profile["estimated"] = _power(raw, mv)
@@ -1322,11 +1324,15 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 equip_double = True
         if ln.startswith("living weapon"):
             living_weapon = True
+        if _LEVEL_RE.match(ln):
+            leveled = True  # a Class: what is printed below has to be paid for first
         if activated:
             continue
         shared = _TEAM_KEYWORDS_RE.match(ln)
         if shared and is_permanent and not triggered and "until end of turn" not in ln:
             profile["team_kw"] = profile["team_kw"] | {k for k in _COMBAT_KEYWORDS if k in shared.group(1)}
+        if is_permanent and not triggered and ln.startswith("all creatures have haste") and "until end of turn" not in ln:
+            profile["global_haste"] = profile["all_haste"] = True  # theirs too, which only the Duel has to care about
         given = _TEAM_HAS_RE.search(ln)
         if given and not triggered and "until end of turn" not in ln and "as long as" not in ln:
             who, _other = _which_creatures(ln[:given.start()])
@@ -1334,7 +1340,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["global_lifelink"] = True
             if "haste" in given.group(1):
                 if who is None:
-                    profile["global_haste"] = True
+                    profile["global_haste"] = profile["global_haste"] or not leveled
                 else:
                     profile["haste_who"] = who
         if is_creature and _GEAR_DRAIN_RE.match(ln):  # Whiplash
@@ -1454,7 +1460,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                                 "equip": plain, "legend": equip_legend, "less_power": equip_less_power, "base": equip_base,
                                 "combat": equip_combat or None, "living_weapon": living_weapon, "kw": _granted_keywords(lines),
                                 "tap_hits": profile["tap_hits"], **gear_rules}
-    if is_aura and (equip_bonus or equip_haste or equip_double or walls["gear_toughness"]):
+    if is_aura and (equip_bonus or equip_haste or equip_double or walls["gear_toughness"] or profile["global_haste"]):
         profile["aura"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double, "kw": _granted_keywords(lines),
                            **gear_rules}
     if profile["shrunk"]:  # Patched Plaything cast from hand
@@ -1531,7 +1537,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "punisher", "chapters", "hoard_saga")
+            "haste_who", "global_haste", "punisher", "chapters", "hoard_saga")
     return bool((profile["creature"] and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -2426,6 +2432,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             permanents.append({"card": card, "profile": profile, "creature": creature, "commander": card is commander,
                                "prepared": bool(profile["prepare"]) and profile["prepare_when"] == "enters"})
             refresh()  # before anything enters, so a haste or anthem permanent already counts for its own tokens
+            if profile["global_haste"]:  # what came in earlier this turn can attack now
+                for c in creatures:
+                    c["ready"] = min(c["ready"], turn)
             if "Artifact" in (card.get("type_line") or "") and not card.get("is_token"):
                 artifact_entered(turn)
         # what a permanent does on entering is a triggered ability, which Yarok-style doublers repeat
@@ -3049,6 +3058,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         value += (8 if p["enter_bite"] else 0) + (4 if p["aura_bite"] else 0) + (8 if p["reflect"] else 0)
         value += 0.4 * p["creature_burn"] + (p["sweep"]["amount"] if p["sweep"] else 0) + (2 if p["gear_drain"] else 0)
         value += 0.4 * p["punisher"] + (6 if p["hoard_saga"] else 0) + (2 if p["haste_who"] else 0)
+        if p["global_haste"] and not global_haste:  # ahead of the creatures it would speed up; a second one adds nothing
+            value += 2 if p["creature"] else 6
         for chapter in (c["profile"] for c in p["chapters"] if c and c["profile"]):
             value += sum(t[0] * t[1] for t in chapter["tokens"]) + chapter["drain"] + 0.4 * chapter["burn"]
             value += 0.5 * sum(effect_value(a) for a in chapter["etb_special"])
@@ -3616,7 +3627,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     hit = next((c for c in table.library if missing[0] in _name_keys(c.get("name", "")) and fetches(c)), None)
                     if hit is not None:
                         return hit
-            pool = [c for c in table.library if c.get("profile") and fetches(c)]
+            # haste alone is not a damage card
+            pool = [c for c in table.library if c.get("profile") and fetches(c)
+                    and (c["profile"]["creature"] or _useful({**c["profile"], "global_haste": False}))]
             return max(pool, key=castable_value, default=None)
 
         def cast_tutors() -> None:
@@ -3924,6 +3937,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if held_emblems:
             emblems_at_combat(turn)
         extra = 0
+        if link and link.hasted():  # "All creatures have haste" on the other side of the table
+            for c in creatures:
+                c["ready"] = min(c["ready"], turn)
         asleep = [p["creature"] for p in permanents if p["profile"]["devotion_gate"]
                   and devotion_to(p["profile"]["devotion_gate"][0]) < p["profile"]["devotion_gate"][1]]
         sources = pay_past_defender(turn, sources, asleep, pumped)

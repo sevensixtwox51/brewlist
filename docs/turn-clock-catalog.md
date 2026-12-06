@@ -98,7 +98,8 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | A boost for a named color, type or kind | `type_anthem` | Tempered Steel; Goblin Chieftain | card_readings |
 | "Other Vampires you control get" | `tribe_anthem` | Imperious Perfect | none yet |
 | Haste for only the creatures named | `haste_who` | Goblin Chieftain | card_readings |
-| Haste for all your creatures | `global_haste` | Rising of the Day | card_readings |
+| Haste for all your creatures, a card that does nothing else included; what came in earlier that turn can attack too | `global_haste` | Fervor; Hammer of Purphoros; Rising of the Day | team_haste, card_readings |
+| "All creatures have haste": in the Duel the other side's creatures get it too | `all_haste` | Mass Hysteria; Concordant Crossroads | team_haste |
 | Lifelink for all your creatures | `global_lifelink` | True Conviction | none yet |
 | Keywords for the whole team (used by the Duel) | `team_kw` | Ghalta the Unstoppable | none yet |
 | A one-turn pump cast on the attack | `pump` | Overrun | none yet |
@@ -250,6 +251,8 @@ These are under-read or wrong today. Fix by family.
 
 - **Old tribal wording** "Other Goblins get +1/+1", without "you control" (Goblin King), is not read.
 - **X counters** on entering (Walking Ballista) are not read.
+- **Haste for only some creatures** (`haste_who`, Goblin Chieftain) reaches only creatures that arrive after it, and
+  "All Sliver creatures have haste" is not read.
 
 **Not modeled**
 
@@ -265,6 +268,9 @@ These are under-read or wrong today. Fix by family.
 - Opponents don't block, remove or interact (the Duel and the resilience runs cover part of this).
 - Mana that depends on opponents' boards (Mana Geyser, Dragon's Desire) or may only be spent on some spells.
 - Jeska's Will assumes the opponent holds four cards.
+- A Class's haste for all your creatures from an upper level (Barbarian Class), as levels are not paid for. Temur
+  Ascendancy's draw and Hammer of Purphoros's Golems are not read. A Duel's mana creatures and tap abilities don't
+  borrow the other side's "All creatures have haste"; only its attacks do.
 - Emblems: casting from a graveyard (Wrenn and Realmbreaker, Wrenn and Six, Jaya Ballard, Kaya the Inexorable), taking or
   exiling their permanents (Venser, Dack Fayden, Teferi, Hero of Dominaria), copies you pay for or of activated abilities
   (Rowan), Mu Yanling's and Tezzeret, Betrayer of Flesh's draws, Liliana, Defiant Necromancer's returns, Daretti, Teferi,

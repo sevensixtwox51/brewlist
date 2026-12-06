@@ -5,8 +5,12 @@ sys.path.insert(0, '.')
 exec(open(os.path.dirname(os.path.abspath(sys.argv[0])) + '/common.py').read())
 from brewlist import turn_clock as t
 
-def instrumented(extra=''):
-    src = inspect.getsource(t._game).replace('    return {"kill_turn": kill_turn,', '    PEEK.update(creatures=[(power_of(c), sorted(c["subtypes"]), c["token"], c["decayed"]) for c in creatures], yard=[c["name"] for c in yard], perms=[(p["card"]["name"], p["profile"]["power"], (p["creature"] or {}).get("counters",0)) for p in permanents], damage=damage, loyalty=list(pw_loyalty.values()), hand=len(table.hand), lands=[p for p in table.battlefield], cmd=commander_cast, tax=commander_tax, kill=kill_turn' + extra + ')\n    return {"kill_turn": kill_turn,')
+def instrumented(extra='', swap=None):
+    src = inspect.getsource(t._game)
+    if swap:  # (old, new): the game with one line changed
+        assert swap[0] in src, swap[0]
+        src = src.replace(*swap)
+    src = src.replace('    return {"kill_turn": kill_turn,', '    PEEK.update(creatures=[(power_of(c), sorted(c["subtypes"]), c["token"], c["decayed"]) for c in creatures], yard=[c["name"] for c in yard], perms=[(p["card"]["name"], p["profile"]["power"], (p["creature"] or {}).get("counters",0)) for p in permanents], damage=damage, loyalty=list(pw_loyalty.values()), hand=len(table.hand), lands=[p for p in table.battlefield], cmd=commander_cast, tax=commander_tax, kill=kill_turn' + extra + ')\n    return {"kill_turn": kill_turn,')
     ns = dict(vars(t)); ns['PEEK'] = {}
     exec(src, ns)
     exec(inspect.getsource(t._play), ns)
