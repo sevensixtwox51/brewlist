@@ -98,7 +98,10 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | A boost for a named color, type or kind | `type_anthem` | Tempered Steel; Goblin Chieftain | card_readings |
 | "Other Vampires you control get" | `tribe_anthem` | Imperious Perfect | none yet |
 | Comes in tapped: no attack the turn it arrives, haste or not, and team haste doesn't wake it | `enters_tapped` | Gutterbones; Crooked Custodian | enters_tapped |
-| Each stun counter costs one more untap step; "doesn't untap" is read as never (an untap ability is not followed, so it reads low) | `stun` | Tonberry; Baloth Prime; Leviathan | enters_tapped |
+| Each stun counter costs one more untap step; "doesn't untap" means tapped again after each attack until it is paid for | `stun` | Tonberry; Baloth Prime; Leviathan | enters_tapped |
+| The price of untapping it: a small creature or token to give up (Grimgrin), or Islands (Leviathan's upkeep ones) | `untap_by` | Grimgrin, Corpse-Born; Leviathan | enters_tapped |
+| Islands given up to attack | `attack_lands` | Leviathan | enters_tapped |
+| "Whenever ~ attacks, ... put a +1/+1 counter on ~" | `attack_counter` | Grimgrin, Corpse-Born | enters_tapped |
 | Haste for only the creatures named | `haste_who` | Goblin Chieftain | card_readings |
 | Haste for all your creatures, a card that does nothing else included; what came in earlier that turn can attack too | `global_haste` | Fervor; Hammer of Purphoros; Rising of the Day | team_haste, card_readings |
 | "All creatures have haste": in the Duel the other side's creatures get it too | `all_haste` | Mass Hysteria; Concordant Crossroads | team_haste |
@@ -132,6 +135,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Enter-the-battlefield and spell effects | `etb_special` | The Borg Queen | commander_rules |
 | Creatures dying | `death` | Blood Artist | commander_rules, doublers |
 | Whose creature died (your own, an opponent's, or anyone's); only a duel has the other side's | `death` | Blood Artist; Zulaport Cutthroat; Yahenni, Undying Partisan; Massacre Wurm | death_both_sides |
+| A death trigger limited to a subtype, a creature that had a counter, one with flash or haste, or a power; or hitting for the dead creature's power | `death` | Boggart Mischief; Meltstrider Eulogist; Shadow the Hedgehog; Deathknell Berserker; Infernal Phantom | death_families |
 | "One or more creatures die": one trigger per death, and only once each turn when it says so | `death` | Morbid Opportunist | death_effects |
 | Equipment that draws when its wearer dies, and a -1 toughness that kills a 1-toughness creature the turn it is put on | `clamp` | Skullclamp | death_effects |
 | Your creature dies, each opponent sacrifices one (duel only) | `pact` | Dictate of Erebos; Grave Pact | death_both_sides |
@@ -202,7 +206,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | A creature cheated from the library, or assimilated | `polymorph`, `assimilate` | Jace, Multiverse Architect; The Borg Queen | commander_rules |
 | Everyone draws or wheels | `group_draw` | Wheel of Fortune | wheels |
 | Treasure, the Ring, discover | `treasure`, `tempt`, `discover` | Big Score; Nazgûl; Trumpeting Carnosaur | treasure_ring_cascade |
-| Eldrazi Spawn: one colorless mana each, from the next turn on | `spawn` | Pawn of Ulamog; Nest Invader | death_effects |
+| Eldrazi Spawn: a 0/1 creature that is also one colorless mana (from the next turn); spending the mana gives the creature up, and one that dies takes its mana | `spawn` | Pawn of Ulamog; Nest Invader | death_effects |
 | Life gained or lost by you | `gain`, `lose` | Archon of Cruelty; Dark Prophecy | damage_routes |
 | Monarch, extra turn, poison | `monarch`, `extra_turn`, `poison` | Palace Jailer; Time Warp; Infectious Bite | keywords |
 | Investigate, connive, explore | `investigate`, `connive`, `explore` | Thraben Inspector; Raffine's Informant; Merfolk Branchwalker | keywords |
@@ -258,8 +262,7 @@ These are under-read or wrong today. Fix by family.
   an Aura that grants only annihilator, with no size bonus, is not read as an Aura.
 - **Skullclamp** is used only on creatures it kills (toughness 1); it is never put on a bigger one, and a wearer that dies another way
   does not draw.
-- **Eldrazi Spawn** are one colorless mana each; the 0/1 body is not kept (as fodder, or for the creature count). Scions are 1/1s
-  without their mana.
+- **Annihilator's** effect on the other side's permanents only exists in the Duel; Spawn mana is colorless and is made the turn after.
 - **Old tribal wording** "Other Goblins get +1/+1", without "you control" (Goblin King), is not read.
 - **X counters** on entering (Walking Ballista) are not read.
 - **Haste for only some creatures** (`haste_who`, Goblin Chieftain) reaches only creatures that arrive after it, and

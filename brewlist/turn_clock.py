@@ -121,6 +121,11 @@ VOLTRON_PIECES = 6   # Equipment and Auras in a deck before it is played as one 
 WIPE_TURN = 6
 SPOT_CHANCE = 0.4
 
+# a creature that stays tapped untaps for a price: "Sacrifice another creature: Untap ~ ..." (Grimgrin), or Islands at upkeep (Leviathan)
+_UNTAP_SAC_RE = re.compile(r"^sacrifice (?:another|a) creature: untap ~(?: and put (?:a|one|\d+) \+1/\+1 counters? on it)?\.?$")
+_UNTAP_LANDS_RE = re.compile(r"^at the beginning of your upkeep, you may sacrifice (\w+) (\w+?)s?\. if you do, untap ~\.?$")
+_ATTACK_LANDS_RE = re.compile(r"^~ can't attack unless you sacrifice (\w+) (\w+?)s?\.?$")
+_ATTACK_COUNTER_RE = re.compile(r"^whenever ~ attacks, [^.]*?(?:then )?put (?:a|one) \+1/\+1 counter on ~\.?$")
 _STAYS_TAPPED_RE = re.compile(r"^(?:this creature|~) doesn't untap during your untap step(?: if you control a reflection)?\.?(?: \(|$)")
 _NUMBER_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 _COUNT = r"(a|an|one|two|three|four|five|six|seven|eight|\d+)"
@@ -226,8 +231,12 @@ _POLYMORPH_RE = re.compile(r"(?:exile|put|destroy)s? [^.]*creature[^.]*\. [^\n]*
 _MASS_POLYMORPH_RE = re.compile(r"exile all creatures you control[^\n]*until you reveal that many creature cards")
 _RECAST_RE = re.compile(r"cast a permanent spell of each permanent type from your graveyard")
 # whose deaths: "you control" your own; "an opponent controls" theirs; neither, anyone's (only a duel has the other side)
-_DEATH_RE = re.compile(r"^whenever (~ or )?(?:a|an|another) (nontoken )?([a-z]+(?:(?:, (?:or )?| or )[a-z]+)*)"
-                       r"( you control| an opponent controls| your opponents control| you don't control)? dies([^,]*), (.*)")
+_DEATH_RE = re.compile(r"^whenever (~ or )?(?:a|an|another) (nontoken )?([a-z]+(?:(?:, (?:or )?| or )[a-z]+)*)( creatures?)?"
+                       r"( you control| an opponent controls| your opponents control| you don't control)?"
+                       r"(?: with (a \+1/\+1 counter on it|flash or haste))? dies([^,]*), (.*)")
+# "when ~ dies, if its power was 3 or greater, ..." and "...it deals damage equal to its power to any target" (Infernal Phantom)
+_POWER_WAS_RE = re.compile(r"^if its power was (\d+) or greater, (.*)")
+_HIT_POWER_RE = re.compile(r"\b(?:it )?deals damage equal to its power to (?:any target|target (?:player|opponent))")
 _PACT_RE = re.compile(r"^each (?:opponent|other player) sacrifices a creature(?: of their choice)?\.$")  # Grave Pact
 _THAT_PLAYER_LOSES_RE = re.compile(r"^that player loses (\d+) life\.$")  # Massacre Wurm: whose creature it was
 _OWN_DEATH_RE = re.compile(r"^when(?:ever)? ~ (?:dies|is put into a graveyard from the battlefield)(?: or is (?:put into exile|exiled)[^,]*)?, (.*)")
@@ -848,7 +857,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     profile: dict = {"on_cast": [], "landfall": [], "burn": 0, "floor": False, "red": red,
                      "drain_red": False, "each_turn_red": False, "etb_red": False, "ping_red": False, "burn_red": False, "scaling_red": False,
                      "creature": is_creature, "tokens": [], "drain": 0, "each_turn_tokens": [], "each_turn_drain": 0,
-                     "anthem": 0, "tribe_anthem": None, "pump": 0, "global_haste": False, "all_haste": False, "haste": False, "enters_tapped": False, "stun": 0, "clamp": None, "double_strike": False,
+                     "anthem": 0, "tribe_anthem": None, "pump": 0, "global_haste": False, "all_haste": False, "haste": False, "enters_tapped": False, "stun": 0, "clamp": None, "untap_by": None, "attack_lands": 0, "attack_counter": 0, "double_strike": False,
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
@@ -1103,7 +1112,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         both = _ENTERS_OR_DIES_RE.match(ln)
         if both and is_permanent:
             effects = _boosted(_effects_in(both.group(1)), red)
-            if _has_effect(effects):
+            if _has_effect(effects) or effects.get("gain"):
                 profile["etb_special"].append(effects)
                 profile["death"].append({"only": True, "self": True, "nontoken": False, "type": "creature", "nondecayed": False, **effects})
             continue
@@ -1148,10 +1157,15 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         own_death = _OWN_DEATH_RE.match(ln)
         if own_death and is_permanent:
-            effects = _effects_in(own_death.group(1))
-            if _has_effect(effects) and not own_death.group(1).startswith(("if ", "you may pay")):
+            said = own_death.group(1)
+            big = _POWER_WAS_RE.match(said)
+            if big:
+                said = big.group(2)
+            hits = bool(_HIT_POWER_RE.search(said))
+            effects = _effects_in(said)
+            if (_has_effect(effects) or effects.get("gain") or hits) and not said.startswith(("if ", "you may pay")):
                 profile["death"].append({"only": True, "self": True, "nontoken": False, "type": "creature", "nondecayed": False,
-                                         **_boosted(effects, red)})
+                                         "min_power": int(big.group(1)) if big else 0, "hit_power": hits, **_boosted(effects, red)})
             continue
         flips = _DEATHS_FLIP_RE.search(ln)
         if flips and is_permanent:
@@ -1174,10 +1188,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         death = _DEATH_RE.match(ln)
         if death and is_permanent:
             kinds = [k for k in re.findall(r"[a-z]+", death.group(3)) if k != "or"]
-            effect = death.group(6)
-            controller = (death.group(4) or "").strip()
+            effect = death.group(8)
+            controller = (death.group(5) or "").strip()
             whose = "own" if controller == "you control" else "theirs" if controller else "any"
-            if death.group(5):  # "dies during your turn" and the like: not followed, so never off the other side's deaths
+            if death.group(7):  # "dies during your turn" and the like: not followed, so never off the other side's deaths
                 whose = "own" if whose != "theirs" else None
             nondecayed = effect.startswith("if it didn't have decayed, ")
             effect = effect.removeprefix("if it didn't have decayed, ")
@@ -1186,11 +1200,27 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             if bled:
                 effects["one"] = int(bled.group(1))
             trigger = {"whose": whose, "self": bool(death.group(1)), "nontoken": bool(death.group(2)),
-                       "type": "creature" if "creature" in kinds or "permanent" in kinds else "|".join(kinds), "nondecayed": nondecayed}
+                       "type": "creature" if "creature" in kinds or "permanent" in kinds else "|".join(kinds), "nondecayed": nondecayed,
+                       "cond": {"a +1/+1 counter on it": "counter", "flash or haste": "flash_or_haste"}.get(death.group(6))}
             if whose == "own" and _PACT_RE.match(effect):
                 profile["pact"] = trigger  # only means something with creatures on the other side
             elif whose and (_has_effect(effects) or effects.get("gain")) and not effect.startswith(("if ", "you may pay")):
                 profile["death"].append({**trigger, **_boosted(effects, red)})
+            continue
+        if is_creature and profile["enters_tapped"]:
+            if _UNTAP_SAC_RE.match(ln):
+                profile["untap_by"] = {"creature": True, "land": None, "count": 0, "counter": 1 if "+1/+1 counter" in ln else 0}
+                continue
+            untap_lands = _UNTAP_LANDS_RE.match(ln)
+            if untap_lands:
+                profile["untap_by"] = {"creature": False, "land": untap_lands.group(2), "count": _num(untap_lands.group(1)), "counter": 0}
+                continue
+        attack_lands = _ATTACK_LANDS_RE.match(ln) if is_creature else None
+        if attack_lands:
+            profile["attack_lands"] = _num(attack_lands.group(1))
+            continue
+        if is_creature and _ATTACK_COUNTER_RE.match(ln):
+            profile["attack_counter"] += 1
             continue
         if not is_planeswalker and is_permanent and ":" in ln and not ln.startswith(("when", "whenever", "at the beginning")):
             costs = [c.strip() for c in ln.split(":", 1)[0].split(",")]
@@ -1916,7 +1946,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         spare = next((p for p in permanents if p["creature"] is None and "Artifact" in (p["card"].get("type_line") or "")
                       and "Equipment" not in p["card"]["type_line"] and "Creature" not in p["card"]["type_line"]), None)
         if spare is None:
-            source = next((s for s in table.battlefield if (s.get("artifact") or s.get("once")) and not s["land"]), None)
+            source = next((s for s in table.battlefield if (s.get("artifact") or (s.get("once") and not s.get("spawn"))) and not s["land"]), None)
             if source is None:
                 return None
             table.battlefield.remove(source)
@@ -2045,9 +2075,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         artifact_entered(turn)
 
     def spawns(turn: int, count: int) -> None:
-        """Eldrazi Spawn: each is given up for one colorless mana, from the next turn on. (The 0/1 body itself isn't kept.)"""
+        """Eldrazi Spawn: a 0/1 creature that is given up for one colorless mana, from the next turn on. The creature and the
+        mana are one thing: spending the mana sacrifices it, and a Spawn that dies (as fodder, in a wipe) takes its mana along."""
         for _ in range(min(count * 2 ** sum(1 for p in permanents if p["profile"]["token_boost"]), 20)):
-            table.battlefield.append({"makes": set(), "amount": 1, "ready_turn": turn + 1, "land": False, "once": True})
+            body = new_creature(0, {"Eldrazi", "Spawn"}, False, token_ready(turn), tough=1)
+            table.battlefield.append({"makes": set(), "amount": 1, "ready_turn": turn + 1, "land": False, "once": True, "spawn": True, "body": body})
 
     def treasures(turn: int, count: int) -> None:
         for _ in range(min(count * 2 ** sum(1 for p in permanents if p["profile"]["token_boost"]), 20)):
@@ -2063,11 +2095,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                                      and death_value(c, turn_now) > power_of(c) * OUTLET_ATTACKS), None)
         if victim is not None:
             return lambda: remove_creature(victim, turn_now)
-        spare = next((p for p in table.battlefield if p.get("once")), None) if "artifact" in kind else None
+        spare = next((p for p in table.battlefield if p.get("once") and not p.get("spawn")), None) if "artifact" in kind else None
         return (lambda: table.battlefield.remove(spare)) if spare is not None else None
 
     table.fodder = draw_fodder
     table.has_creature = lambda: bool(creatures)
+    table.alive = lambda body: any(c is body for c in creatures)
+    table.sacrificed = lambda body: remove_creature(body, turn_now)   # an Eldrazi Spawn given up for its mana
 
     def tempt(turn: int) -> None:
         """The Ring tempts you: the ring-bearer gains an ability (it applies in combat), and whatever watches for it."""
@@ -2205,6 +2239,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             if (d["nontoken"] and dead["token"]) or (d["nondecayed"] and dead["decayed"]):
                 continue
+            if d.get("cond") == "counter" and not dead["counters"]:
+                continue
+            if d.get("cond") == "flash_or_haste" and not (dead.get("flash") or dead.get("haste")):
+                continue
+            if d.get("min_power") and power_of(dead) < d["min_power"]:
+                continue
             if d.get("once"):
                 key = (id(perm), id(d))
                 if key in used_this_turn and key not in fired:
@@ -2212,6 +2252,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 used_this_turn.add(key)
                 fired.add(key)
             apply_effects(d, turn, perm["creature"])
+            if d.get("hit_power") and not theirs:
+                deal_one(power_of(dead))
             flip = perm.get("profile", {}).get("transform")
             if flip and "deaths" in flip and perm in permanents:
                 flip_deaths[id(perm)] = flip_deaths.get(id(perm), 0) + 1
@@ -2315,9 +2357,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         tokens = [c for c in creatures if all(p["creature"] is not c for p in permanents)]
         dying = [p for p in permanents if p["creature"] is not None or p["card"].get("creature") or p["profile"]["aura"]]
         saved = [comes_back(p) for p in dying]  # decided before any of them is gone
+        there = list(creatures)
         for perm, back in zip(dying, saved):
             kill_permanent(perm, turn, watchers, back=back)
-        creatures.clear()  # tokens go too
+        creatures[:] = [c for c in creatures if not any(c is x for x in there)]  # tokens go too; what the deaths made stays
         for item in equipment:
             item["on"] = None
         for token in tokens:
@@ -2445,7 +2488,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def scaling_value(kind: tuple) -> int:
         what, arg = kind
         if what == "treasures":
-            return sum(1 for x in table.battlefield if x.get("once"))
+            return sum(1 for x in table.battlefield if x.get("once") and not x.get("spawn"))
         if what == "devotion":
             return devotion_to(arg)
         if what == "creatures":
@@ -2501,9 +2544,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                                 turn if (profile["haste"] or global_haste) else turn + 1, token=bool(card.get("is_token")),
                                 tough=profile["toughness"], kw=profile["keywords"])
             made["card"] = card
+            made["sick"] = made["ready"]
             if profile["enters_tapped"]:  # tapped, so no attack this turn even with haste; each stun counter costs an untap
                 made["floor"] = turn + 1 + profile["stun"]
                 made["ready"] = max(made["ready"], made["floor"])
+                made["stays"] = profile["stun"] >= 99
             quicken(made)
             if profile["reflect"]:
                 made["reflect"] = profile["reflect"]
@@ -2607,7 +2652,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             gain = resolve(page, turn)
             chapter_pump.append(chapter["profile"]["pump"])
         if saga in permanents:
-            if hoard and sum(1 for x in table.battlefield if x.get("once")) >= hoard[0]:
+            if hoard and sum(1 for x in table.battlefield if x.get("once") and not x.get("spawn")) >= hoard[0]:
                 kill_permanent(saga, turn)
                 make_tokens([hoard[1]], turn)
             elif saga["lore"] >= len(chapters):
@@ -3876,6 +3921,28 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 remove_creature(victim, turn)
                 for _ in range(1 + extra_triggers("death")):
                     apply_effects(clamp["effects"], turn)
+        # a creature that doesn't untap by itself (Grimgrin, Leviathan) is untapped for what it costs, when it is out of its
+        # summoning sickness: a small creature or token to give up, or the Islands (the attack's own Islands too)
+        for perm in [p for p in permanents if p["profile"]["untap_by"] and p["creature"] is not None]:
+            way, c = perm["profile"]["untap_by"], perm["creature"]
+            if c.get("floor", 0) <= turn or c.get("sick", 0) > turn:
+                continue
+            if way["creature"]:
+                victim = min((x for x in creatures if x is not c and not x.get("cmd") and ((x["token"] and power_of(x) <= 2)
+                                                                                   or death_value(x, turn) > power_of(x) * OUTLET_ATTACKS)),
+                             key=power_of, default=None)
+                if victim is None:
+                    continue
+                remove_creature(victim, turn)
+            else:
+                lands = [x for x in table.battlefield if x["land"] and x["makes"] == {"U" if way["land"] == "island" else "?"}]
+                need = way["count"] + perm["profile"]["attack_lands"]
+                if len(lands) < need:
+                    continue
+                for x in lands[:need]:
+                    table.battlefield.remove(x)
+            c["floor"], c["ready"] = turn, max(c["sick"], turn)
+            add_counters(c, way["counter"])
         def builds(a: dict, perm: dict) -> bool:
             return a["cost"] > 0 or (a["cost"] == 0 and a.get("gain", 0) > 0 and perm["profile"]["loyalty_gain"] == "life")
 
@@ -4028,6 +4095,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for foe in standing():  # Garruk: +5/+5 for attacking its holder
                 for c in attackers if foe.get("apex") else []:
                     c["temp"] = c.get("temp", 0) + foe["apex"]
+        for c in attackers:
+            mine = next((p for p in permanents if p["creature"] is c), None)
+            if mine and mine["profile"]["attack_counter"]:
+                add_counters(c, mine["profile"]["attack_counter"])
+            if c.get("stays"):  # it doesn't untap on its own: tapped again until it is paid for
+                c["floor"] = c["ready"] = turn + 99
         attack_damage = 0
 
         def dealt(c: dict) -> int:

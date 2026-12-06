@@ -389,6 +389,8 @@ class Table:
         self.engines = 0       # extra cards drawn every turn by draw engines on the battlefield
         self.fodder = None     # set by the Turn Clock: fodder(kind) gives a function that sacrifices one, or None
         self.has_creature = None  # set by the Turn Clock: whether there is a creature of yours to target
+        self.alive = None      # set by the Turn Clock: whether a creature is still on the battlefield (an Eldrazi Spawn's mana goes with it)
+        self.sacrificed = None  # set by the Turn Clock: gives up the creature a spent one-shot mana source was
         self.turn = 0
         self.impulse_engines: list[int] = []  # engines whose card is gone if not played: how many turns it keeps
         self.cast_log: list[dict] = []  # ramp and draw spells cast here, for the Turn Clock's cast triggers
@@ -503,15 +505,22 @@ class Table:
 
     def mana_sources(self, turn: int) -> list[set[str]]:
         """The colors of each unspent mana this turn (the ramp's cost taken from the least colorful first)."""
+        self.prune()
         sources = sorted(
             (set(p["makes"]) for p in self.battlefield if p["ready_turn"] <= turn for _ in range(p["amount"])),
             key=len,
         )
         return sources[self.produced - self.pool:]
 
+    def prune(self) -> None:
+        """A one-shot source that is a creature (an Eldrazi Spawn) is gone when the creature is."""
+        if self.alive:
+            self.battlefield = [p for p in self.battlefield if not p.get("body") or self.alive(p["body"])]
+
     def settle(self, turn: int, spent: int, other: int) -> None:
         """At the end of a turn, use up the one-shot mana (Treasures) that was needed for it. `spent`: mana spent after
         the ramp; `other`: mana that came from somewhere the table doesn't track. Lasting sources are tapped first."""
+        self.prune()
         ready = [p for p in self.battlefield if p["ready_turn"] <= turn]
         needed = (self.produced - self.pool) + spent - other - sum(p["amount"] for p in ready if not p.get("once"))
         for source in [p for p in ready if p.get("once")]:
@@ -520,7 +529,11 @@ class Table:
             used = min(needed, source["amount"])
             source["amount"] -= used
             needed -= used
+        spent_up = [p for p in self.battlefield if not p["amount"] and p.get("body")]
         self.battlefield = [p for p in self.battlefield if p["amount"]]
+        for source in spent_up:
+            if self.sacrificed:
+                self.sacrificed(source["body"])
 
     def lands_seen(self) -> int:
         """Lands drawn so far: in hand or on the battlefield."""

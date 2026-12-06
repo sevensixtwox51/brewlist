@@ -51,4 +51,15 @@ for seed in range(60):
     r = peek([('Mountain', 40), ('Eldrazi Conscription', 20), ('Hill Giant', 39)], 'Ghalta, Primal Hunger', 12, seed, n=W)
     carried += any('annihilator 2' in k for k in r['kws'])
 check('the creature wearing Eldrazi Conscription has annihilator 2', carried > 0, carried)
+
+# an Eldrazi Spawn is a creature and its mana at once: always as many of one as the other, and fodder for what gives up creatures
+WS = instrumented(', bodies=sum(1 for c in creatures if "Spawn" in c["subtypes"]), mana=sum(1 for s in table.battlefield if s.get("spawn")), turn=turn_now')
+seen = linked = 0
+for seed in range(80):
+    for deck in ([('Swamp', 40), ('Nest Invader', 20), ('Gray Ogre', 39)], [('Swamp', 40), ('Pawn of Ulamog', 20), ('Gray Ogre', 39)]):
+        r = peek(deck, 'Sheoldred, the Apocalypse', 8, seed, {'wipe': 6}, n=WS)
+        seen += r['bodies']
+        linked += r['bodies'] == r['mana']
+check('Spawn make creatures', seen > 0, seen)
+check('each Spawn creature is exactly one Spawn mana, even through a wipe and after being spent', linked == 160, linked)
 print('FAILURES:', fails or 'none')
