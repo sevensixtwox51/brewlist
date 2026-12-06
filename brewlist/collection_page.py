@@ -184,6 +184,21 @@ table.br-list { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
   background-size: 280% 280%; background-position: var(--gx, 50%) var(--gy, 50%); }
 .br-tilt.holo .br-glare::after { opacity: 0.55; }
 @media (prefers-reduced-motion: reduce) { .br-tilt, .br-tilt.live { transition: none; } }
+/* Surge foil: fine streaks slanting up to the right. The colors are painted through static/surge_strokes.png (made by
+   scripts/make_surge_strokes.py), so only the streaks pick them up; a sweep narrows that to a band that follows the
+   pointer, and the colors slowly scroll on their own. */
+.br-surge, .pic.surge::after { content: ""; position: absolute; inset: 0; border-radius: 4.8%; pointer-events: none; opacity: 0; mix-blend-mode: screen;
+  background: linear-gradient(180deg, #ff4f9a, #ff9f1a, #ffe14d, #5dff7a, #26d9ff, #3d7bff, #9b5cff, #ff4f9a, #ff9f1a, #ffe14d, #5dff7a, #26d9ff, #3d7bff, #9b5cff, #ff4f9a) 0 0 / 100% 200%;
+  -webkit-mask-image: url(/static/surge_strokes.png), linear-gradient(115deg, rgba(0,0,0,0.3) 0%, #000 38%, #000 62%, rgba(0,0,0,0.3) 100%);
+  mask-image: url(/static/surge_strokes.png), linear-gradient(115deg, rgba(0,0,0,0.3) 0%, #000 38%, #000 62%, rgba(0,0,0,0.3) 100%);
+  -webkit-mask-size: 100% 100%, 260% 260%; mask-size: 100% 100%, 260% 260%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-position: 0 0, var(--gx, var(--mx, 50%)) var(--gy, var(--my, 50%)); mask-position: 0 0, var(--gx, var(--mx, 50%)) var(--gy, var(--my, 50%));
+  -webkit-mask-composite: source-in; mask-composite: intersect; animation: br-surge-scroll 18s linear infinite; }
+@keyframes br-surge-scroll { to { background-position: 0 100%; } }
+.br-tilt.surge .br-surge { opacity: 0.85; transition: opacity 0.4s ease; }
+.pic.surge::after { opacity: 0.7; z-index: 1; }
+.br-tilt.surge.holo .br-glare::after { opacity: 0; }  /* a surge foil has its own colors instead of the rainbow band */
+@media (prefers-reduced-motion: reduce) { .br-surge, .pic.surge::after { animation: none; } }
 .br-lb-art .flip { position: absolute; top: 10px; right: 10px; z-index: 2; width: 32px; height: 32px; border-radius: 999px; border: 1px solid var(--card-border); background: rgba(0,0,0,0.7); color: var(--text); cursor: pointer; font-size: 1rem; }
 .br-lb-art .flip:hover { color: var(--accent); border-color: var(--accent); }
 .br-lb-info { flex: 1 1 300px; min-width: 260px; }
@@ -360,7 +375,7 @@ COLLECTION_BODY = """
     <button type="button" class="br-lb-nav next" id="br-lb-next" aria-label="Next card">&rsaquo;</button>
     <div class="br-lb-panel">
       <button type="button" class="br-lb-close" id="br-lb-close" aria-label="Close">&times;</button>
-      <div class="br-lb-art"><div class="br-tilt" id="br-tilt"><img id="br-lb-img" alt=""><div class="br-glare"></div></div><button type="button" class="flip" id="br-lb-flip" title="Show the other face" hidden>&#8635;</button></div>
+      <div class="br-lb-art"><div class="br-tilt" id="br-tilt"><img id="br-lb-img" alt=""><div class="br-glare"></div><div class="br-surge"></div></div><button type="button" class="flip" id="br-lb-flip" title="Show the other face" hidden>&#8635;</button></div>
       <div class="br-lb-info" id="br-lb-info"></div>
     </div>
   </div>
@@ -840,7 +855,7 @@ function brRender() {
       const img = id ? '<img loading="lazy" alt="' + esc(c.name) + '" src="' + cardImg(id) + '">' : '<div style="aspect-ratio:5/7;border-radius:6%;background:var(--bg);"></div>';
       const worthTxt = c.value != null ? '<span class="worth">' + money(c.value) + (c.qty > 1 ? ' <small>(' + eachTxt(c) + (c.top === c.low ? ' each' : '') + ')</small>' : '') + '</span>' : '<span class="worth"><small>no price</small></span>';
       const chgLine = chgSort ? '<span class="worth">' + chgHtml(c[BR.sort]) + ' <small>' + (BR.sort === 'gain' ? 'vs. paid' : (BR.sort === 'chg7' ? 'in 7 days' : 'in 30 days')) + '</small></span>' : '';
-      return '<div class="ins-card" data-i="' + i + '" data-id="' + esc(id || '') + '"><div class="pic' + (shownFoil ? ' foil' : '') + '">' + img + flipBtn({ scryfall_id: id, layout: c.layout }) + (c.qty > 1 ? '<span class="qty">×' + c.qty + '</span>' : '') + (c.rank ? '<span class="rank" title="EDHREC popularity rank (lower is more popular)">#' + fmt(c.rank) + '</span>' : '') + '</div>'
+      return '<div class="ins-card" data-i="' + i + '" data-id="' + esc(id || '') + '"><div class="pic' + (shownFoil ? ' foil' : '') + (shownFoil && id && BR.surge.has(id) ? ' surge' : '') + '">' + img + flipBtn({ scryfall_id: id, layout: c.layout }) + (c.qty > 1 ? '<span class="qty">×' + c.qty + '</span>' : '') + (c.rank ? '<span class="rank" title="EDHREC popularity rank (lower is more popular)">#' + fmt(c.rank) + '</span>' : '') + '</div>'
         + '<div class="nm">' + esc(c.name) + (c.foil ? ' ✦' : '') + '</div><div class="ty">' + esc(c.type_line || '') + '</div>' + worthTxt + chgLine + (byAdded ? '<span class="worth"><small>' + (c.added ? 'added ' + addedTxt(c) : 'no date on file') + '</small></span>' : '') + '</div>';
     }).join('') + '</div>';
   }
@@ -989,6 +1004,7 @@ function lbRender() {
   const img = brEl('br-lb-img');
   img.src = cardImg(cur.id, LB.face); img.alt = c.name;
   brEl('br-tilt').classList.toggle('holo', cur.f > 0);
+  brEl('br-tilt').classList.toggle('surge', cur.f > 0 && BR.surge.has(cur.id));
   const canFlip = FLIPS.includes(c.layout);
   brEl('br-lb-flip').hidden = !canFlip;
   const names = (BR.data && BR.data.set_names) || {};
