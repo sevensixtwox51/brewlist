@@ -346,7 +346,8 @@ card database and Scryfall's Oracle Tags.
   glare that sweeps across it (and a rainbow band for a foil). The compare
   report's and the builder's lightboxes do the same. Surge foils are labeled as such
   and drawn with their own look in Browse: fine colored streaks slanting up to the
-  right that slowly scroll, with a brighter band that follows your pointer (the
+  right that stay put while three bands of light slide across them at different
+  angles and speeds, so patches of streaks glow and fade (the
   streak pattern is `static/surge_strokes.png`, remade by
   `scripts/make_surge_strokes.py`; the idea of a streak texture used as a mask comes
   from the phase-rs/phase project)
