@@ -6352,7 +6352,7 @@ function renderTurnClock(clock) {{
   ]);
   document.getElementById('turn-clock-heading').style.display = '';
   document.getElementById('turn-clock').innerHTML =
-    `<p class="hint" style="margin:0 0 10px;">${{clock.games.toLocaleString()}} simulated games. Opponents start at ${{clock.life}} life and block or remove nothing. 21 commander damage, 10 poison or a winning combo also kills.</p>`
+    `<p class="hint" style="margin:0 0 10px;">${{clock.games.toLocaleString()}} simulated games. Opponents start at ${{clock.life}} life and remove nothing${{clock.blocks ? '; from turn 4 the one you attack blocks with a few plain creatures' : ' and never block'}}. 21 commander damage, 10 poison or a winning combo also kills.</p>`
     + tiles
     + bars
     + missedBox
@@ -6596,7 +6596,7 @@ def commander_research_page():
 # --------------------------------------------------------------------------
 
 _FAST_LOCK = threading.Lock()
-_FAST_JOB: dict = {"running": False, "bracket": None, "done": 0, "total": 0, "stage": "", "error": None, "decks": [], "started": 0}
+_FAST_JOB: dict = {"running": False, "bracket": None, "blocks": True, "done": 0, "total": 0, "stage": "", "error": None, "decks": [], "started": 0}
 _FAST_PROC: subprocess.Popen | None = None
 
 
@@ -6612,9 +6612,14 @@ def _fast_keys() -> dict:
         return {}
 
 
-def _fast_result(bracket: str) -> dict | None:
+def _fast_mode(bracket: str, blocks: bool) -> str:
+    """What the saved search key and the running job are filed under: the search with blocking opponents, or the open-board one."""
+    return bracket if blocks else bracket + "-open"
+
+
+def _fast_result(bracket: str, blocks: bool = True) -> dict | None:
     try:
-        with open(fastest.results_path(DATA_DIR, bracket), encoding="utf-8") as f:
+        with open(fastest.results_path(DATA_DIR, bracket, blocks), encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return None
@@ -6670,12 +6675,13 @@ def fastest_page():
 @app.route("/fastest/data", methods=["GET"])
 def fastest_data():
     bracket = request.args.get("bracket", "3")
+    blocks = request.args.get("blocks", "1") != "0"
     if bracket not in fastest.BRACKETS:
         abort(400)
     with _FAST_LOCK:
         job = dict(_FAST_JOB)
     job["elapsed"] = round(time.time() - job["started"]) if job["running"] else 0
-    result = _fast_result(bracket)
+    result = _fast_result(bracket, blocks)
     if result:
         gameplay = gameplay_data_in_index()
 
@@ -6689,14 +6695,15 @@ def fastest_data():
             for name in r["removed"]:     # cut cards aren't in the list any more
                 info = gameplay.get(normalize_name(name)) or {}
                 r["lookup"][name] = {"name": name, "scryfall_id": info.get("scryfall_id")}
-    stale = bool(result) and _fast_keys().get(bracket) != _packing_key()
+    stale = bool(result) and _fast_keys().get(_fast_mode(bracket, blocks)) != _packing_key()
     return jsonify(job=job, result=result, stale=stale, has_collection=os.path.isfile(COLLECTION_PATH))
 
 
 @app.route("/fastest/start", methods=["POST"])
 def fastest_start():
     global _FAST_PROC
-    bracket = (request.get_json(silent=True) or {}).get("bracket")
+    body = request.get_json(silent=True) or {}
+    bracket, blocks = body.get("bracket"), body.get("blocks", True) is not False
     if bracket not in fastest.BRACKETS:
         abort(400)
     if not os.path.isfile(COLLECTION_PATH):
@@ -6706,16 +6713,16 @@ def fastest_start():
     with _FAST_LOCK:
         if _FAST_JOB["running"]:
             return jsonify(started=False)
-        keys = {**_fast_keys(), bracket: _packing_key()}
+        keys = {**_fast_keys(), _fast_mode(bracket, blocks): _packing_key()}
         with open(_fast_key_path(), "w", encoding="utf-8") as f:
             json.dump(keys, f)
         _FAST_PROC = subprocess.Popen(
-            [sys.executable, "-m", "brewlist.fastest", bracket, DATA_DIR], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            [sys.executable, "-m", "brewlist.fastest", bracket, DATA_DIR] + ([] if blocks else ["--open"]), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", cwd=APP_DIR,
         )
-        _FAST_JOB.update(running=True, bracket=bracket, done=0, total=0, stage="Starting", error=None, decks=[], started=time.time())
+        _FAST_JOB.update(running=True, bracket=bracket, blocks=blocks, done=0, total=0, stage="Starting", error=None, decks=[], started=time.time())
         threading.Thread(target=_fast_watch, args=(_FAST_PROC,), daemon=True).start()
-    logging.getLogger("brewlist").info("FASTEST started, bracket %s", bracket)
+    logging.getLogger("brewlist").info("FASTEST started, bracket %s, opponents %s", bracket, "block" if blocks else "never block")
     return jsonify(started=True)
 
 
@@ -6729,10 +6736,10 @@ def fastest_stop():
 def fastest_save():
     """Saves one of the search's decks as a brew and says where to open it."""
     body = request.get_json(silent=True) or {}
-    bracket, key = body.get("bracket"), body.get("key")
+    bracket, key, blocks = body.get("bracket"), body.get("key"), body.get("blocks", True) is not False
     if bracket not in fastest.BRACKETS:
         abort(400)
-    found = next((r for r in (_fast_result(bracket) or {}).get("results", []) if r["key"] == key), None)
+    found = next((r for r in (_fast_result(bracket, blocks) or {}).get("results", []) if r["key"] == key), None)
     if not found:
         return jsonify(error="That deck isn't in the results any more. Reload the page."), 404
     deck_id = f"brew-{uuid.uuid4().hex[:12]}"

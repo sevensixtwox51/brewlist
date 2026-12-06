@@ -425,6 +425,15 @@ whichever route ends up faster is the one shown. Swapping only finds the best
 deck near where it starts, and without this a 4+ deck could come out slower
 than the same commander's bracket 3 deck, which 4+ allows.
 
+Opponents block, with made-up creatures: from turn 4 the player being attacked has plain
+creatures (one on turn 4, up to four from turn 10) that block the biggest attackers.
+A blocked creature that has no trample deals nothing to the player and dies if the
+blocker can kill it, so creatures that would only die stay home unless the swing is
+lethal or every attacker pings. Flyers and unblockable creatures mostly get past. This
+makes wide ground decks look much slower than they used to. Untick **Opponents block**
+on the page (or run `BREWLIST_BLOCKS=0 python3 -m brewlist.fastest 3 data --open`) for the
+older search where every attacker connects; its results are kept in a separate file.
+
 Each result shows how often the whole table is dead by turns 8 and 10, the
 typical turn, what was swapped and what the deck did before swapping, and how
 it holds up against a board wipe and removal. **Save as a deck and open it**
@@ -446,7 +455,7 @@ sometimes errors, so the search asks at a gentle pace and retries; if it still
 can't be asked, the results say so, and a deck marked "Bracket not checked" may
 be over the bracket you picked.
 
-Read "fastest" literally. Opponents block and remove nothing, so draw, removal
+Read "fastest" literally. Opponents remove nothing, so draw, removal
 and protection that don't bring a kill sooner can be swapped out. It searches
 a lot of decks, not all of them: the 40 that get a second look are chosen
 before combos are counted, so a deck that only wins by combo can be missed.

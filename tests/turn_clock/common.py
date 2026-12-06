@@ -2,6 +2,7 @@
 import random, sys
 sys.path.insert(0, '.')
 from brewlist import turn_clock as t, brewlist_core as c
+t.BLOCKS = False  # the older tests were written for opponents that never block; test_blocks.py turns it on
 from brewlist.deck_builder import brew_to_card_entries
 gp = c.gameplay_data_in_index()
 def card(name, q=1):

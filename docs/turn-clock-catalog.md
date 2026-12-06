@@ -281,7 +281,7 @@ These are under-read or wrong today. Fix by family.
   Knollspine Dragon), and X on a permanent.
 - A flashback that also costs a card or a permanent is not cast again. Neither is an artifact's search paid with a card
   or a creature. Wishclaw Talisman going to an opponent is ignored.
-- Opponents don't block, remove or interact (the Duel and the resilience runs cover part of this).
+- Opponents don't remove or interact (the Duel and the resilience runs cover part of this). They block, but with made-up creatures: from turn 4 the player attacked has plain creatures (one on turn 4, two on 6, three on 8, four from 10; a third of them can stop flyers), 2/2 growing to 4/4 and replaced each turn, that block the biggest attackers first. A blocked creature without trample deals nothing to the player, and dies if the blocker can kill it. Creatures that would only die stay home unless the swing is lethal or every attacker pings and the one lost is a token or small. First strike, indestructible, trample, menace and flying are read; deathtouch blockers, removal on blockers and blockers that die are not. `BREWLIST_BLOCKS=0` (or `turn_clock.BLOCKS = False`) gives the older behaviour where everything connects.
 - Mana that depends on opponents' boards (Mana Geyser, Dragon's Desire) or may only be spent on some spells.
 - Jeska's Will assumes the opponent holds four cards.
 - A Class's haste for all your creatures from an upper level (Barbarian Class), as levels are not paid for. Temur

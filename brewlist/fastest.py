@@ -15,11 +15,12 @@ A 4+ search also takes each finalist's bracket 3 deck, swaps it as a bracket 3 s
 cards, and keeps whichever route is faster. Swapping only ever finds the best deck near where it started, and without
 this a 4+ deck could come out slower than the same commander's bracket 3 deck, which 4+ allows.
 
-It is a search, not a proof: "strongest" here means fastest against opponents who block and remove nothing, among the
+It is a search, not a proof: "strongest" here means fastest against opponents who block with a few plain creatures and remove nothing, among the
 decks the search tried. Interaction and card draw that don't speed up a kill are fair game for cutting, which is why each
 result also says how it holds up against a board wipe and removal.
 
-Runs in a process of its own (it keeps several cores busy for minutes):  python3 -m brewlist.fastest <bracket> <data dir>
+Runs in a process of its own (it keeps several cores busy for minutes):  python3 -m brewlist.fastest <bracket> <data dir> [--open]
+(--open: the older search, where opponents never block; its results are kept in their own file)
 Progress goes to stdout, one JSON object per line; results are saved to <data dir>/fastest_<bracket>.json as they arrive.
 """
 from __future__ import annotations
@@ -65,8 +66,9 @@ SPELLBOOK_RETRIES = (15, 30, 60)  # ...and the waits when it still says too many
 _CARD_FIELDS = ("name", "scryfall_id", "type_line", "color_identity", "cmc", "mana_cost", "category", "set_code", "collector_number")
 
 
-def results_path(data_dir: str, bracket: str) -> str:
-    return os.path.join(data_dir, f"fastest_{bracket.replace('+', 'plus').replace('-', '')}.json")
+def results_path(data_dir: str, bracket: str, blocks: bool = True) -> str:
+    """Where a bracket's results are kept: the search with opponents who block, and the older one where nothing does, each have a file."""
+    return os.path.join(data_dir, f"fastest_{bracket.replace('+', 'plus').replace('-', '')}{'' if blocks else '_open'}.json")
 
 
 def workers() -> int:
@@ -587,7 +589,8 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) 
     if bracket == "1-2":
         keys = [k for k in keys if k not in _STATE["game_changers"]]
     keys = sorted(keys)[:commanders_limit]
-    out = {"bracket": bracket, "started": datetime.now(timezone.utc).isoformat(), "commanders": len(keys), "finished": False, "results": []}
+    out = {"bracket": bracket, "started": datetime.now(timezone.utc).isoformat(), "commanders": len(keys), "finished": False, "results": [],
+           "blocks": clock.BLOCKS}
 
     # card powers and loyalties not in the app's cache yet are fetched once here, not by every process at once
     wanted = [r["name"] for r in _STATE["view"] if any(t in r["type_line"] for t in ("Creature", "Planeswalker"))]
@@ -643,7 +646,7 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) 
         def show(result: dict) -> None:
             out["results"] = [r for r in out["results"] if r["key"] != result["key"]] + [result]
             out["results"].sort(key=lambda r: -r["score"])
-            _save(results_path(data_dir, bracket), out)
+            _save(results_path(data_dir, bracket, clock.BLOCKS), out)
 
         tuned: list[tuple[dict, dict]] = []
 
@@ -662,12 +665,15 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) 
                      "Looking harder for swaps in the fastest decks", show)
 
     out.update(finished=True, seconds=round(time.time() - started), when=datetime.now(timezone.utc).isoformat())
-    _save(results_path(data_dir, bracket), out)
+    _save(results_path(data_dir, bracket, clock.BLOCKS), out)
     return out
 
 
 def main() -> int:
     bracket, data_dir = sys.argv[1], sys.argv[2]
+    if "--open" in sys.argv[3:]:    # the older search, where every attacker gets through; the pool's processes read the variable
+        os.environ["BREWLIST_BLOCKS"] = "0"
+        clock.BLOCKS = False
     if bracket not in BRACKETS:
         print(json.dumps({"error": "Unknown bracket."}), flush=True)
         return 1

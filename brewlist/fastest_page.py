@@ -10,6 +10,8 @@ FASTEST_STYLE = LANDSCAPE_CSS + """
 .fk-panel { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:12px; padding:16px 18px 18px; margin-bottom:18px; }
 .fk-panel h2 { font-family:var(--serif); font-weight:600; font-size:1.3rem; color:var(--accent); margin:0 0 6px; }
 .fk-sub { color:var(--text-dim); font-size:0.85rem; margin:0 0 12px; }
+.fk-blocks { display:block; margin:10px 0 2px; cursor:pointer; }
+.fk-blocks small { display:block; color:var(--text-dim); font-size:0.76rem; margin:2px 0 0 24px; max-width:640px; }
 .fk-brackets { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 6px; }
 .fk-brackets button { cursor:pointer; text-align:left; padding:9px 14px; border-radius:10px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-size:0.95rem; }
 .fk-brackets button small { display:block; color:var(--text-dim); font-size:0.74rem; margin-top:2px; }
@@ -79,6 +81,8 @@ FASTEST_BODY = """
       <button type="button" data-b="3">Bracket 3<small>Up to 3 Game Changers, no mass land denial</small></button>
       <button type="button" data-b="4+">Bracket 4+<small>No limits</small></button>
     </div>
+    <label class="fk-blocks"><input type="checkbox" id="fk-blocks" checked> Opponents block
+      <small>From turn 4 the player you attack has a few plain creatures that block your biggest attackers; ones that would only die stay home. Untick for the older search where every attacker connects (results are kept separately).</small></label>
     <div class="fk-run">
       <button type="button" class="btn" id="fk-go">Find my fastest deck</button>
       <button type="button" class="btn ghost small" id="fk-stop" hidden>Stop</button>
@@ -91,7 +95,7 @@ FASTEST_BODY = """
     </div>
     <details class="fk-about">
       <summary>What &ldquo;strongest&rdquo; means here</summary>
-      <p class="fk-sub">Fastest in the Turn Clock, where opponents start at 40 life and block or remove nothing. Card draw, removal and protection that don&rsquo;t bring a kill sooner may be swapped out, so check the &ldquo;against interaction&rdquo; figure.</p>
+      <p class="fk-sub">Fastest in the Turn Clock, where opponents start at 40 life and remove nothing. They block unless you untick &ldquo;Opponents block&rdquo;: from turn 4 the player you attack has a few plain creatures, blockers kill the creatures they stop, and creatures that would only die stay home (flyers and unblockable ones mostly get past). Card draw, removal and protection that don&rsquo;t bring a kill sooner may be swapped out, so check the &ldquo;against interaction&rdquo; figure.</p>
       <p class="fk-sub">It is a search among the decks it tried, not proof that nothing faster exists, and the simulator does not follow every card&rsquo;s text (Analyze in the builder lists what it skips for the commander).</p>
       <p class="fk-sub">__COMBO_SOURCE__</p>
     </details>
@@ -106,6 +110,7 @@ const imgUrl = (id, face) => id ? 'https://cards.scryfall.io/normal/' + (face ||
 const FLIPS = ['transform', 'modal_dfc'];
 const $ = (id) => document.getElementById(id);
 let bracket = localStorage.getItem('brewlist-fastest-bracket') || '3';
+let blocks = localStorage.getItem('brewlist-fastest-blocks') !== '0';
 let data = null, timer = null, shownKey = '';
 const open = new Set();    // decks whose card list is expanded
 
@@ -144,21 +149,21 @@ function deckHtml(r, i) {
 function renderResults() {
   const box = $('fk-results'), res = data && data.result;
   if (!res) { box.innerHTML = ''; return; }
-  const running = data.job.running && data.job.bracket === bracket;
+  const running = data.job.running && data.job.bracket === bracket && data.job.blocks === blocks;
   let notes = '';
   if (data.stale && !running) notes += '<p class="fk-note">Your collection or the card database has changed since this was worked out. Search again for an up-to-date answer.</p>';
   if (res.unchecked) notes += '<p class="fk-note">Commander Spellbook could not be asked about the combos in ' + res.unchecked + ' of the decks, so a combo deck may be ranked too low. Search again later for a complete answer.</p>';
   if (!res.finished && !running) notes += '<p class="fk-note">This search was stopped before it finished.</p>';
-  const when = res.finished && res.when ? '<p class="fk-sub">Bracket ' + esc(res.bracket) + ', worked out ' + new Date(res.when).toLocaleString() + ': ' + res.buildable + ' of your ' + res.commanders + ' commanders could be built to 100 cards.</p>' : '';
+  const when = res.finished && res.when ? '<p class="fk-sub">Bracket ' + esc(res.bracket) + (res.blocks === false ? ', opponents never block' : ', opponents block') + ', worked out ' + new Date(res.when).toLocaleString() + ': ' + res.buildable + ' of your ' + res.commanders + ' commanders could be built to 100 cards.</p>' : '';
   box.innerHTML = notes + when + (res.results.length ? res.results.map(deckHtml).join('') : '<div class="fk-panel"><p class="fk-sub">' + (running ? 'The first decks appear here as they finish.' : 'No deck made it through. Your collection may not fill 100 cards for any commander in this bracket.') + '</p></div>');
 }
 
 function render() {
   document.querySelectorAll('#fk-brackets button').forEach((b) => b.classList.toggle('on', b.dataset.b === bracket));
   if (!data) return;
-  const job = data.job, mine = job.running && job.bracket === bracket, other = job.running && !mine;
+  const job = data.job, mine = job.running && job.bracket === bracket && job.blocks === blocks, other = job.running && !mine;
   $('fk-go').disabled = job.running || !data.has_collection;
-  $('fk-go').textContent = !data.has_collection ? 'Upload your collection first' : mine ? 'Searching…' : other ? 'Searching bracket ' + job.bracket + '…' : data.result ? 'Search again' : 'Find my fastest deck';
+  $('fk-go').textContent = !data.has_collection ? 'Upload your collection first' : mine ? 'Searching…' : other ? 'Searching bracket ' + job.bracket + (job.blocks ? '' : ' (open board)') + '…' : data.result ? 'Search again' : 'Find my fastest deck';
   $('fk-stop').hidden = !job.running;
   $('fk-progress').hidden = !job.running && !job.error;
   // while the last decks are being worked on, the bar follows how far along each one is, not just how many are done
@@ -168,16 +173,16 @@ function render() {
   $('fk-stage').textContent = job.running ? job.stage + (job.total > 1 ? ' (' + job.done + ' of ' + job.total + (decks.length ? ' finished' : '') + ')' : '') : job.error ? 'The search failed: ' + job.error : '';
   $('fk-decks').innerHTML = decks.map((d) => '<li><span>' + esc(d.name) + '</span><span class="step">' + (d.share > 0 && d.share < 1 ? '<span class="dot"></span>' : '') + esc(d.step) + '</span><span class="progress-track' + (d.share > 0 && d.share < 1 ? ' live' : '') + '"><span class="progress-fill" style="display:block;width:' + (100 * d.share).toFixed(0) + '%"></span></span></li>').join('');
   $('fk-elapsed').textContent = job.running ? 'Running for ' + (job.elapsed >= 60 ? Math.floor(job.elapsed / 60) + ' min ' : '') + (job.elapsed % 60) + ' s' : '';
-  const key = JSON.stringify([bracket, data.stale, job.running, data.result && data.result.results.map((r) => r.key + r.score), data.result && data.result.when]);
+  const key = JSON.stringify([bracket, blocks, data.stale, job.running, data.result && data.result.results.map((r) => r.key + r.score), data.result && data.result.when]);
   if (key !== shownKey) { shownKey = key; renderResults(); }
 }
 
 async function refresh() {
   clearTimeout(timer);
-  const asked = bracket;
+  const asked = bracket, askedBlocks = blocks;
   try {
-    const d = await (await fetch('/fastest/data?bracket=' + encodeURIComponent(asked))).json();
-    if (asked !== bracket) return;
+    const d = await (await fetch('/fastest/data?bracket=' + encodeURIComponent(asked) + '&blocks=' + (askedBlocks ? 1 : 0))).json();
+    if (asked !== bracket || askedBlocks !== blocks) return;
     data = d; render();
     if (d.job.running) timer = setTimeout(refresh, 1500);
   } catch (e) { timer = setTimeout(refresh, 4000); }
@@ -196,9 +201,14 @@ $('fk-brackets').addEventListener('click', (e) => {
   bracket = b.dataset.b; localStorage.setItem('brewlist-fastest-bracket', bracket); data = null; shownKey = ''; open.clear();
   $('fk-results').innerHTML = ''; render(); refresh();
 });
+$('fk-blocks').checked = blocks;
+$('fk-blocks').addEventListener('change', () => {
+  blocks = $('fk-blocks').checked; localStorage.setItem('brewlist-fastest-blocks', blocks ? '1' : '0'); data = null; shownKey = ''; open.clear();
+  $('fk-results').innerHTML = ''; render(); refresh();
+});
 $('fk-go').addEventListener('click', async () => {
   $('fk-go').disabled = true;
-  try { await post('/fastest/start', { bracket }); } catch (e) { alert(e.message); }
+  try { await post('/fastest/start', { bracket, blocks }); } catch (e) { alert(e.message); }
   shownKey = ''; refresh();
 });
 $('fk-stop').addEventListener('click', async () => { try { await post('/fastest/stop'); } catch (e) { alert(e.message); } shownKey = ''; refresh(); });
@@ -215,7 +225,7 @@ $('fk-results').addEventListener('click', async (e) => {
   const key = btn.closest('.fk-deck').dataset.key;
   if (btn.dataset.act === 'cards') { open.has(key) ? open.delete(key) : open.add(key); renderResults(); return; }
   btn.disabled = true;
-  try { location.href = '/builder?id=' + encodeURIComponent((await post('/fastest/save', { bracket, key })).deck_id); }
+  try { location.href = '/builder?id=' + encodeURIComponent((await post('/fastest/save', { bracket, key, blocks })).deck_id); }
   catch (err) { alert(err.message); btn.disabled = false; }
 });
 

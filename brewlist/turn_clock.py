@@ -117,6 +117,18 @@ MAX_TURN = 12
 LIFE = 40
 OPPONENTS = 3
 COMMANDER_DAMAGE = 21
+# Opponents block. Their creatures are not read from any deck: the player being attacked (the one with the fewest) has a few plain creatures by
+# the middle of the game, they block the attackers that matter most, and they are replaced each turn. Set BREWLIST_BLOCKS=0 (or BLOCKS = False)
+# for the older behaviour in which every attacker connects.
+BLOCKS = os.environ.get("BREWLIST_BLOCKS", "1") != "0"
+BLOCKERS_MAX = 4
+
+
+def _blockers_at(turn: int) -> tuple[int, int, int]:
+    """(ground blockers, blockers that can also stop flyers, their power and toughness) the player being attacked has on this turn."""
+    # the opponent with the fewest is the one attacked: none before turn 4, one on 4, two on 6, three on 8, four from 10
+    count = min(BLOCKERS_MAX, max(0, (turn - 2) // 2))
+    return count - count // 3, count // 3, 2 + (turn - 1) // 4
 VOLTRON_PIECES = 6   # Equipment and Auras in a deck before it is played as one that suits up its commander
 WIPE_TURN = 6
 SPOT_CHANCE = 0.4
@@ -4143,13 +4155,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for foe in standing():  # Garruk: +5/+5 for attacking its holder
                 for c in attackers if foe.get("apex") else []:
                     c["temp"] = c.get("temp", 0) + foe["apex"]
-        for c in attackers:
-            mine = next((p for p in permanents if p["creature"] is c), None)
-            if mine and mine["profile"]["attack_counter"]:
-                add_counters(c, mine["profile"]["attack_counter"])
-            if c.get("stays"):  # it doesn't untap on its own: tapped again until it is paid for
-                c["floor"] = c["ready"] = turn + 99
-        attack_damage = 0
+        blocked: dict = {}   # id(attacker) -> (damage the blockers soak up, whether the attacker dies); filled once the attack is settled
 
         def dealt(c: dict) -> int:
             if hits_with_toughness(c):  # a +X/+0 until end of turn does nothing for it
@@ -4158,7 +4164,72 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
         def swing(c: dict) -> int:
             """One attacker's combat damage: it hits one player, so anything past a full life total is wasted."""
-            return min(LIFE, dealt(c))
+            return min(LIFE, max(0, dealt(c) - blocked.get(id(c), (0, False))[0]))
+
+        def blockers_facing(group: list) -> tuple[int, int, int]:
+            """(ground blockers, flyer blockers, size) the attack meets. Attackers aimed at different opponents meet different ones,
+            and the attack is spread over as many as it takes to get through their life."""
+            if link or not BLOCKS:
+                return 0, 0, 0
+            ground, fliers, size = _blockers_at(turn)
+            foes = max(1, min(len(standing()), 1 + sum(power_of(c) for c in group) // LIFE))
+            return ground * foes, fliers * foes, size
+
+        def block_plan(group: list, ground: int, fliers: int, size: int) -> dict:
+            """Who blocks whom: the biggest attackers first, each by a plain creature of `size`. {id: (soaked, attacker dies)}"""
+            plan: dict = {}
+            for c in sorted(group, key=dealt, reverse=True):
+                words = keywords_of(c)
+                if "unblockable" in words or ("skulk" in words and size > power_of(c)):
+                    continue
+                need = 2 if "menace" in words else 1
+                flying = "flying" in words
+                if not flying and ground >= need:
+                    ground -= need
+                elif fliers >= need and (flying or ground < need):
+                    fliers -= need
+                else:
+                    continue
+                hit = dealt(c)
+                strike = hit // 2 if c["ds"] else hit
+                first = "first strike" in words or "double strike" in words
+                dies = (size * need >= toughness_of(c) and "indestructible" not in words
+                        and not (first and strike >= size * need))
+                if "trample" in words:
+                    soaked = min(hit, 1 * need if "deathtouch" in words else size * need)
+                else:
+                    soaked = hit
+                plan[id(c)] = (soaked, dies)
+            return plan
+
+        def hold_back(group: list) -> list:
+            """Creatures that would only die to a block stay home, unless this is the lethal swing, or every attacker pings
+            and the one that dies is a token or small."""
+            ground, fliers, size = blockers_facing(group)
+            if not ground and not fliers:
+                return group
+            for _ in range(5):
+                plan = block_plan(group, ground, fliers, size)
+                through = sum(min(LIFE, max(0, dealt(c) - plan.get(id(c), (0, False))[0])) for c in group)
+                if standing() and through >= min(f["life"] for f in standing()):
+                    break
+                pings = bool(attack_pings)
+                stay = [c for c in group if plan.get(id(c), (0, False))[1]
+                        and not (pings and (c["token"] or power_of(c) <= 2))]
+                if not stay:
+                    break
+                group = [c for c in group if not any(c is x for x in stay)]
+            return group
+
+        if attackers and BLOCKS and not link:
+            attackers = hold_back(attackers)
+        for c in attackers:
+            mine = next((p for p in permanents if p["creature"] is c), None)
+            if mine and mine["profile"]["attack_counter"]:
+                add_counters(c, mine["profile"]["attack_counter"])
+            if c.get("stays"):  # it doesn't untap on its own: tapped again until it is paid for
+                c["floor"] = c["ready"] = turn + 99
+        attack_damage = 0
 
         if attackers:
             if len(attackers) == 1:  # exalted
@@ -4207,6 +4278,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if tempted >= 2 and attackers:  # the ring-bearer attacks: draw, then discard
                 table.draw(1)
                 discard(1)
+            if BLOCKS and not link:
+                blocked.update(block_plan(attackers, *blockers_facing(attackers)))
             attack_damage = 0 if link else sum(swing(c) for c in attackers if "infect" not in keywords_of(c))
             for _ in range(1 + extra_triggers("attack") if cheat else 0):
                 options = [c for c in table.hand if c.get("profile") and c["profile"]["creature"]
@@ -4290,7 +4363,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 elif "toxic" in words:
                     perm = next((p for p in permanents if p["creature"] is c), None)
                     add_poison((perm["profile"]["toxic"] if perm else 1) * times(c), False)
-        connected = bool(attackers) and (not link or through > 0)
+        connected = bool(attackers) and (not link or through > 0) and (link or not blocked or any(swing(c) > 0 for c in attackers))
         if connected:  # combat damage dealt: without a duel nothing blocks
             if any("Army" in c["subtypes"] for c in attackers):
                 for perm in [p for p in permanents if p["profile"]["army_tempts"]]:
@@ -4315,6 +4388,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for c in [] if link else attackers:
             if c.get("lifelink") or global_lifelink:
                 gain_life(dealt(c) * times(c))
+        for c in [c for c in attackers if blocked.get(id(c), (0, False))[1]]:  # what a block killed
+            remove_creature(c, turn)
         for c in [c for c in attackers if c["decayed"]]:  # sacrificed at end of combat
             remove_creature(c, turn)
         for perm in list(permanents):  # "at the beginning of your end step, you may sacrifice a Zombie. If you do, draw"
@@ -4741,6 +4816,7 @@ def simulate_turn_clock(entries: list[CardEntry], games: int = GAMES_DEFAULT, co
         "combos": len(combos),
         "combo_kill_rate": round(100.0 * sum(1 for r in runs if r["combo_kill"]) / games, 1),
         "life": LIFE,
+        "blocks": BLOCKS,
         "max_turn": MAX_TURN,
         "not_counted": commander["not_counted"] if commander else [],
     }

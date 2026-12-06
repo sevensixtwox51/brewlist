@@ -205,7 +205,7 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
   function turnClockHtml(clock) {
     const bars = [];
     for (let t = 5; t <= clock.max_turn; t++) { const pct = clock.by_turn[t]; bars.push(row('By turn ' + t, 'near', pct, pct + '% &middot; table ' + clock.table_by_turn[t] + '%', 'In ' + pct + '% of ' + clock.games + ' simulated games the deck has dealt ' + clock.life + ' damage to one do-nothing opponent by turn ' + t + '. The table figure is the chance it has killed all ' + clock.opponents + ' opponents.', 0, 150)); }
-    return '<div class="hint">' + clock.games.toLocaleString() + ' simulated games. Opponents start at ' + clock.life + ' life and block or remove nothing. 21 commander damage, 10 poison or a winning combo also kills.</div>'
+    return '<div class="hint">' + clock.games.toLocaleString() + ' simulated games. Opponents start at ' + clock.life + ' life and remove nothing' + (clock.blocks ? '; from turn 4 the one you attack blocks with a few plain creatures' : ' and never block') + '. 21 commander damage, 10 poison or a winning combo also kills.</div>'
       + tiles([
         tile(clock.median_turn ? 'Turn ' + clock.median_turn : '&mdash;', 'Kills one opponent', clock.median_turn ? 'in half of games' + (clock.fast_turn ? ' &middot; fastest tenth by turn ' + clock.fast_turn : '') + (clock.slow_turn ? ', slowest tenth by turn ' + clock.slow_turn : '') : 'fewer than half of games by turn ' + clock.max_turn, '', ''),
         tile(clock.table_median_turn ? 'Turn ' + clock.table_median_turn : clock.table_kill_rate + '%', 'Whole table dead', clock.table_median_turn ? 'all ' + clock.opponents + ' opponents, in half of games' : 'of games by turn ' + clock.max_turn, '', ''),
