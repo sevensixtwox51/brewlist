@@ -121,6 +121,7 @@ VOLTRON_PIECES = 6   # Equipment and Auras in a deck before it is played as one 
 WIPE_TURN = 6
 SPOT_CHANCE = 0.4
 
+_STAYS_TAPPED_RE = re.compile(r"^(?:this creature|~) doesn't untap during your untap step(?: if you control a reflection)?\.?(?: \(|$)")
 _NUMBER_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8}
 _COUNT = r"(a|an|one|two|three|four|five|six|seven|eight|\d+)"
 _TOKEN_RE = re.compile(_COUNT + r" (?:tapped )?(?:and attacking )?(\d+)/(\d+) ([^.\n]*?)creature tokens?", re.I)
@@ -150,6 +151,9 @@ _COLOR_WORDS = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G
 _TEAM_HAS_RE = re.compile(r"creatures you control (?:get [+0-9/x-]+ and )?(?:have|gain) ([^.\"]*)")
 # a token that comes in attacking and doesn't stay (Kavaron Harrier)
 _PASSING_RE = re.compile(r"\b(?:sacrifice|exile) (?:it|them|that token|those tokens|the tokens?)\b[^.]*\bat (?:the )?(?:end of combat|beginning of the next end step)")
+# a creature that comes in tapped, and for how many untap steps it then stays that way: stun counters, or for good
+_ENTERS_TAPPED_RE = re.compile(r"^(?:this creature|~) enters (?:the battlefield )?tapped(?: with (\w+) stun counters? on it| and doesn't untap during your untap step)?\.?(?: \(|$)")
+_NUMBER_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 _LEVEL_RE = re.compile(r"^(?:\{[^}]+\})+: level \d")
 _PUNISHER_RE = re.compile(r"^when ~ enters, any opponent may have it deal (\d+) damage to them\. if a player does, sacrifice ~")
 _COUNT_BITE_RE = re.compile(r"^whenever ~ or another (\w+) you control enters, (?:it|~) deals x damage to (?:any target|target (?:player|opponent)), "
@@ -836,7 +840,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     profile: dict = {"on_cast": [], "landfall": [], "burn": 0, "floor": False, "red": red,
                      "drain_red": False, "each_turn_red": False, "etb_red": False, "ping_red": False, "burn_red": False, "scaling_red": False,
                      "creature": is_creature, "tokens": [], "drain": 0, "each_turn_tokens": [], "each_turn_drain": 0,
-                     "anthem": 0, "tribe_anthem": None, "pump": 0, "global_haste": False, "all_haste": False, "haste": False, "double_strike": False,
+                     "anthem": 0, "tribe_anthem": None, "pump": 0, "global_haste": False, "all_haste": False, "haste": False, "enters_tapped": False, "stun": 0, "double_strike": False,
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
@@ -1324,6 +1328,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 equip_double = True
         if ln.startswith("living weapon"):
             living_weapon = True
+        tapped_in = _ENTERS_TAPPED_RE.match(ln) if is_creature else None
+        if tapped_in:
+            profile["enters_tapped"] = True
+            profile["stun"] = _NUMBER_WORDS.get(tapped_in.group(1) or "", 0) if tapped_in.group(1) else (99 if "doesn't untap" in ln else 0)
+        if is_creature and profile["enters_tapped"] and _STAYS_TAPPED_RE.match(ln):
+            profile["stun"] = 99  # an untap ability (Grimgrin, Leviathan) isn't followed, which reads it low rather than high
         if _LEVEL_RE.match(ln):
             leveled = True  # a Class: what is printed below has to be paid for first
         if activated:
@@ -1844,7 +1854,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         refresh()
         if profile["global_haste"]:
             for c in creatures:
-                c["ready"] = min(c["ready"], turn_now)
+                wake(c, turn_now)
         if "double strike" in profile["team_kw"]:
             emblem_ds = True
             for item in equipment:
@@ -2278,6 +2288,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def token_ready(turn: int) -> int:
         return turn if global_haste else turn + 1
 
+    def wake(c: dict, turn: int) -> None:
+        """Haste lets it attack now, but not one that came in tapped (or stunned) and hasn't untapped yet."""
+        c["ready"] = max(c.get("floor", 0), min(c["ready"], turn))
+
     def power_of(c: dict) -> int:
         bonus = c["bonus"] + c["counters"] + c.get("temp", 0)
         bonus += sum(n for n, who, skip in boosts if (skip is None or skip["creature"] is not c) and is_one_of(c, who))
@@ -2333,7 +2347,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def quicken(c: dict) -> None:
         """Haste that only some creatures get."""
         if any(is_one_of(c, who) for who in hasty):
-            c["ready"] = min(c["ready"], turn_now)
+            wake(c, turn_now)
 
     def attach(item: dict, creature: dict, turn: int) -> None:
         if item.get("on") is creature:
@@ -2347,7 +2361,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if item.get("base"):
             creature["base"] = item["base"]
         if item["haste"]:
-            creature["ready"] = min(creature["ready"], turn)
+            wake(creature, turn)
 
     def detach(item: dict) -> None:
         """Take an Equipment off the creature wearing it, and with it what it gave."""
@@ -2434,7 +2448,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             refresh()  # before anything enters, so a haste or anthem permanent already counts for its own tokens
             if profile["global_haste"]:  # what came in earlier this turn can attack now
                 for c in creatures:
-                    c["ready"] = min(c["ready"], turn)
+                    wake(c, turn)
             if "Artifact" in (card.get("type_line") or "") and not card.get("is_token"):
                 artifact_entered(turn)
         # what a permanent does on entering is a triggered ability, which Yarok-style doublers repeat
@@ -2448,6 +2462,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                                 turn if (profile["haste"] or global_haste) else turn + 1, token=bool(card.get("is_token")),
                                 tough=profile["toughness"], kw=profile["keywords"])
             made["card"] = card
+            if profile["enters_tapped"]:  # tapped, so no attack this turn even with haste; each stun counter costs an untap
+                made["floor"] = turn + 1 + profile["stun"]
+                made["ready"] = max(made["ready"], made["floor"])
             quicken(made)
             if profile["reflect"]:
                 made["reflect"] = profile["reflect"]
@@ -3413,7 +3430,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 sources = paid
                 for c in group:
                     c["unwalled"] = turn
-                    c["ready"] = min(c["ready"], turn)
+                    wake(c, turn)
                     if ability["toughness"]:
                         c["by_toughness"] = turn
                     if ability["pump"]:
@@ -3932,14 +3949,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if extra_turns:  # untap and draw: everything can attack, and does so once more below
             table.draw(extra_turns)
             for c in creatures:
-                c["ready"] = min(c["ready"], turn)
+                wake(c, turn)
         each_turn_counters("combat", turn)
         if held_emblems:
             emblems_at_combat(turn)
         extra = 0
         if link and link.hasted():  # "All creatures have haste" on the other side of the table
             for c in creatures:
-                c["ready"] = min(c["ready"], turn)
+                wake(c, turn)
         asleep = [p["creature"] for p in permanents if p["profile"]["devotion_gate"]
                   and devotion_to(p["profile"]["devotion_gate"][0]) < p["profile"]["devotion_gate"][1]]
         sources = pay_past_defender(turn, sources, asleep, pumped)
