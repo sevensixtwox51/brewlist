@@ -184,6 +184,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Turning into the back face | `transform`, `back` | The Emperor of Palamecia // The Lord Master of Hell | commander_rules, mana |
 | Replacing creatures from the library | `mass_polymorph` | Mass Polymorph | commander_rules |
 | Coming back after death | `dies_to`, `turns_back` | The Scarab God; Ojer Axonil, Deepest Might // Temple of Power | commander_returns, prepare |
+| A creature coming back by itself: persist (-1/-1 counter), undying (+1/+1), Hellcat, Unstoppable Slasher (tapped, two stun counters), Nine-Lives Familiar (next end step, up to eight times). It returns after its own death trigger, once unless it comes back clean. Afterlife N is read as a death trigger that makes N Spirits | `revive` | Obstinate Gargoyle; Hellcat, Undying Vigilante; Unstoppable Slasher; Nine-Lives Familiar | revive |
 | Returning dead creatures at end step | `returns_dead` | Avacyn, Angel of Horror | commander_returns |
 | Copying arriving Dragons | `copies` | Miirym, Sentinel Wyrm | commander_returns |
 | Picking up an Equipment | `attach_equipment` | Cloud, Ex-SOLDIER | commander_returns |
@@ -258,6 +259,7 @@ These are under-read or wrong today. Fix by family.
 
 **Wrong or half-read**
 
+- **Coming back as something else** (Old-Growth Troll, Enduring Tenacity, Tom, Bert, and William) and Thunderbolts Conspiracy's villains are not read; they stay dead. A commander with persist still goes to the command zone.
 - **Annihilator from an Aura** (Eldrazi Conscription) goes to the creature's keywords as `annihilator 2`, which only the Duel uses;
   an Aura that grants only annihilator, with no size bonus, is not read as an Aura.
 - **Skullclamp** is used only on creatures it kills (toughness 1); it is never put on a bigger one, and a wearer that dies another way

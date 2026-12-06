@@ -301,6 +301,10 @@ _LOOT_AWAY_RE = re.compile(r"draws? (?:a|one|two|three|four) cards?(?:, then|\.\
 _IMPULSE_RE = re.compile(r"exile the top card of your library\. (?:until [^,]*, )?you may (?:play|cast) (?:it|that card)")
 _DIES_TO_LAND_RE = re.compile(r"^when ~ dies, return (?:it|~) to the battlefield tapped and transformed")
 _DIES_TO_HAND_RE = re.compile(r"^when ~ dies, return it to its owner's hand")
+# a creature that comes back by itself when it dies: "when ~ dies, [if it had no counters on it,] return it to the battlefield [tapped] ... [with a +1/+1 counter]"
+_OWN_RETURN_RE = re.compile(r"^when ~ dies, (?:if it had no counters on it, )?return (?:it|her|him) to the battlefield(?P<tapped> tapped)?"
+                            r"(?: under (?:its|her|his) owner's control)?(?: with (?P<c>a \+1/\+1|two stun) counters? on (?:it|her|him))?")
+_NINE_LIVES_RE = re.compile(r"^when ~ dies, if it had a revival counter on it, return it to the battlefield with one fewer revival counter on it at the beginning of the next end step")
 _RETURNS_DEAD_RE = re.compile(r"^whenever ~ or another nontoken creature you control dies, return that card to the battlefield")
 _COPY_ENTERS_RE = re.compile(r"^whenever another nontoken ([a-z]+) you control enters, create a token that's a copy of it")
 _ATTACH_ENTER_RE = re.compile(r"^when ~ enters, attach (?:up to one )?(?:target )?equipment you control to it")
@@ -850,6 +854,11 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     saga = "Saga" in type_line and "Land" not in type_line
     if saga:
         lines = [ln for ln in lines if not re.match(r"(?:[ivx]+)(?:, [ivx]+)* \u2014 ", ln)]
+    for ln in list(lines):  # afterlife N is a death trigger that makes N Spirits
+        for part in re.split(r"[,;] ", ln.split(" (")[0]):
+            afterlife = re.fullmatch(r"afterlife (\d+)", part)
+            if afterlife and "Creature" in type_line:
+                lines.append(f"when ~ dies, create {afterlife.group(1)} 1/1 white and black spirit creature tokens with flying.")
     paid_tap = _TAP_PAID_HIT_RE.search(low)
     is_creature = "Creature" in type_line
     is_permanent = categorize(type_line) not in ("Instants", "Sorceries")
@@ -865,7 +874,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "doubles": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
-                     "dies_to": None, "returns_dead": False, "copies": None, "attach_equipment": False,
+                     "dies_to": None, "revive": None, "returns_dead": False, "copies": None, "attach_equipment": False,
                      "lifelink": False, "global_lifelink": False, "gain": 0, "lose": 0, "creature_gain": 0, "each_turn_gain": 0,
                      "on_gain": [], "end_step_life": False, "opp_upkeep": 0, "opp_upkeep_red": False, "opp_lost": [],
                      "attack_sacrifice": None, "emblem": None, "loyalty_gain": None, "pact": None, "draw_on_loss": False, "tribe_mill_cast": None, "opp_cast": None,
@@ -951,6 +960,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["storm"] = True
             elif part == "extort" and is_permanent:
                 profile["extort"] += 1
+            elif part in ("persist", "undying") and is_creature:
+                profile["revive"] = {"counter": -1 if part == "persist" else 1, "clean": "minus" if part == "persist" else "plus",
+                                     "stun": 0, "tapped": False, "times": 1, "delay": False}
             elif part in ("prowess", "exalted", "infect") and is_permanent:
                 profile["keywords"] = profile["keywords"] | {part}
         if "cascade" in keywords_here:  # cascade printed on the card itself
@@ -1154,6 +1166,16 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             profile["transform"] = {"mana": sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", mana_flip.group(1)))}
             continue
         if _COUNTER_FLIP_RE.search(ln):
+            continue
+        comes_back_self = _OWN_RETURN_RE.match(ln) if is_creature else None
+        if comes_back_self:
+            counter = comes_back_self.group("c") or ""
+            profile["revive"] = {"counter": 1 if counter.startswith("a") else 0, "clean": "any" if "if it had no counters" in ln else None,
+                                 "stun": 2 if counter.startswith("two") else 0, "tapped": bool(comes_back_self.group("tapped")),
+                                 "times": 99 if "if it had no counters" in ln else 1, "delay": False}
+            continue
+        if is_creature and _NINE_LIVES_RE.match(ln):
+            profile["revive"] = {"counter": 0, "clean": None, "stun": 0, "tapped": False, "times": 8, "delay": True}
             continue
         own_death = _OWN_DEATH_RE.match(ln)
         if own_death and is_permanent:
@@ -1599,7 +1621,7 @@ def _useful(profile: dict) -> bool:
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "outlet", "draw_punish",
             "extra_draws", "enters_counters", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
-            "discount", "life_pips", "mana", "dies_to", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
+            "discount", "life_pips", "mana", "dies_to", "revive", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
             "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters",
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
@@ -1764,6 +1786,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     clues = 0
     extra_turns = 0                # extra turns waiting, played as another untap, card and attack
     returning: list[dict] = []     # cards coming back at the next end step (Avacyn)
+    came_back: dict[int, int] = {}   # how many times a card that returns by itself (persist) has already come back
     commander_in_hand = False      # no commander tax from there (The Scarab God)
     gained = lost = 0              # your life gained and lost this turn
     gain_depth = 0
@@ -2315,12 +2338,24 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 item["on"] = None
         on_battlefield.difference_update(_name_keys(perm["card"].get("name", "")))
         goes = None if exiled else perm["profile"]["dies_to"]
+        revive = perm["profile"]["revive"]
+        times = came_back.pop(id(perm["card"]), 0)  # how often this one has already come back; a card that stays dead starts over
+        if (revive and not back and not exiled and dead is not None and not perm["card"].get("is_token") and not perm["commander"]
+                and times < revive["times"]
+                and not (revive["clean"] == "minus" and dead.get("minus")) and not (revive["clean"] == "plus" and dead["counters"] > 0)
+                and not (revive["clean"] == "any" and (dead["counters"] or dead.get("minus") or dead.get("floor", 0) > turn))):  # stun counters are counters
+            came_back[id(perm["card"])] = times + 1
+        else:
+            revive = None
         if goes == "land":  # Ojer: turns over into a land instead of leaving
             table.battlefield.append({"makes": set(perm["card"].get("devo", {})), "amount": 1, "ready_turn": turn + 1, "land": True,
                                       "temple": perm["card"] if (perm["profile"]["back"] or {}).get("turns_back") else None,
                                       "needs": (perm["profile"]["back"] or {}).get("turns_back")})
         elif back:
             returning.append(perm["card"])
+        elif revive:  # persist, undying: it comes straight back after its own death triggers have gone off
+            if revive["delay"]:
+                returning.append(perm["card"])
         elif perm["commander"]:
             if goes == "hand":
                 commander_cast, commander_in_hand = None, True
@@ -2336,6 +2371,19 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             land_entered(turn)
         if dead is not None and not exiled:
             creature_died(dead, turn, watchers, perm)
+        if revive and not revive["delay"]:
+            deal_each(resolve(perm["card"], turn))
+            again = next((p for p in reversed(permanents) if p["card"] is perm["card"]), None)
+            made = again["creature"] if again else None
+            if made is not None:
+                if revive["counter"] > 0:
+                    made["counters"] += revive["counter"]
+                elif revive["counter"] < 0:
+                    made["minus"] = 1
+                    made["tough"] = max(0, made["tough"] - 1)
+                if revive["tapped"] or revive["stun"]:
+                    made["floor"] = turn + 1 + revive["stun"]
+                    made["ready"] = max(made["ready"], made["floor"])
 
     def remove_creature(creature: dict, turn: int, exiled: bool = False) -> None:
         """A creature leaves the battlefield, whether it is a card or a token."""
@@ -2375,7 +2423,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         c["ready"] = max(c.get("floor", 0), min(c["ready"], turn))
 
     def power_of(c: dict) -> int:
-        bonus = c["bonus"] + c["counters"] + c.get("temp", 0)
+        bonus = c["bonus"] + c["counters"] + c.get("temp", 0) - c.get("minus", 0)  # -1/-1 counters (persist)
         bonus += sum(n for n, who, skip in boosts if (skip is None or skip["creature"] is not c) and is_one_of(c, who))
         if c.get("grows"):  # bigger with what is in the graveyard (Coram; "+1/+1 for each creature card")
             dead = [x["profile"]["power"] for x in yard if x.get("creature") and x.get("profile")]
