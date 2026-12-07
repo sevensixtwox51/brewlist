@@ -19,8 +19,8 @@ It is a search, not a proof: "strongest" here means fastest against opponents wh
 decks the search tried. Interaction and card draw that don't speed up a kill are fair game for cutting, which is why each
 result also says how it holds up against a board wipe and removal.
 
-Runs in a process of its own (it keeps several cores busy for minutes):  python3 -m brewlist.fastest <bracket> <data dir> [--open]
-(--open: the older search, where opponents never block; its results are kept in their own file)
+Runs in a process of its own (it keeps several cores busy for minutes):  python3 -m brewlist.fastest <bracket> <data dir> [--open] [--how]
+(--open: the older search, where opponents never block; its results are kept in their own file. --how: fill in how each saved deck wins, no search)
 Progress goes to stdout, one JSON object per line; results are saved to <data dir>/fastest_<bracket>.json as they arrive.
 """
 from __future__ import annotations
@@ -72,7 +72,10 @@ def results_path(data_dir: str, bracket: str, blocks: bool = True) -> str:
 
 
 def workers() -> int:
-    return max(1, min(4, (os.cpu_count() or 2) - 1))     # each one holds the card database (several hundred MB)
+    wanted = os.environ.get("BREWLIST_WORKERS")     # more when the computer has nothing else to do; each one holds the card database
+    if wanted and wanted.isdigit():
+        return max(1, int(wanted))
+    return max(1, min(4, (os.cpu_count() or 2) - 1))     # (several hundred MB)
 
 
 # --------------------------------------------------------------------------
@@ -567,7 +570,7 @@ def _summary(result: dict) -> dict:
     return {
         "table_by_8": result["table_by_turn"][8], "table_by_10": result["table_by_turn"][10], "table_by_12": result["table_by_turn"][12],
         "table_median": result["table_median_turn"], "first_median": result["median_turn"],
-        "combo_kill_rate": result["combo_kill_rate"], "games": result["games"],
+        "combo_kill_rate": result["combo_kill_rate"], "games": result["games"], "how_won": result["how_won"],
     }
 
 
@@ -669,6 +672,26 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) 
     return out
 
 
+def add_how_won(bracket: str, data_dir: str) -> int:
+    """Measures the decks in a saved result again to write down how each one wins (results saved before the simulator told
+    them apart). Their other numbers stay as they were. Returns how many decks it filled in."""
+    _load(data_dir)
+    path = results_path(data_dir, bracket, clock.BLOCKS)
+    with open(path, encoding="utf-8") as f:
+        saved = json.load(f)
+    done = 0
+    for r in saved["results"]:
+        if "how_won" in r["clock"]:
+            continue
+        entries = _listed({"commander": r["commander"], "cards": r["cards"]})
+        measured = clock.simulate_turn_clock(entries, games=FINAL_GAMES, combos_included=_combos_in(entries) or [])
+        r["clock"]["how_won"] = measured["how_won"]
+        done += 1
+        print(f"{r['commander']['name']}: {measured['how_won']} (table by 10: {measured['table_by_turn'][10]}%, saved {r['clock']['table_by_10']}%)")
+    _save(path, saved)
+    return done
+
+
 def main() -> int:
     bracket, data_dir = sys.argv[1], sys.argv[2]
     if "--open" in sys.argv[3:]:    # the older search, where every attacker gets through; the pool's processes read the variable
@@ -677,6 +700,9 @@ def main() -> int:
     if bracket not in BRACKETS:
         print(json.dumps({"error": "Unknown bracket."}), flush=True)
         return 1
+    if "--how" in sys.argv[3:]:    # fill in how each saved deck wins, without searching again
+        print(add_how_won(bracket, data_dir), "decks filled in")
+        return 0
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))     # Stop: let the pool close its processes
     channel = sys.stdout
     sys.stdout = sys.stderr     # nothing else may write on the progress channel

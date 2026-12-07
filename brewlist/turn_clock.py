@@ -97,6 +97,7 @@ from __future__ import annotations
 import json
 import os
 import random
+from collections import Counter
 import re
 import urllib.error
 import urllib.request
@@ -1825,6 +1826,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     cheat = None
     damage = 0          # dealt to one opponent
     table_damage = 0    # dealt across all three (an each-opponent effect hits every one of them)
+    combat_life = 0     # the part of it that came from attacking
+    combo_won = False   # a combo went off
     cmd_damage = 0      # combat damage the commander has dealt to one opponent
     # Each opponent for the whole-table figure: what is left of their life, of the 21 commander damage and of the 10 poison.
     # The commander (and its poison) goes at the first one standing, other single-target damage at the last, so they
@@ -2849,7 +2852,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         spread("life", amount, reversed(standing()))
 
     def combo_goes_off(turn: int, one: bool) -> None:
-        nonlocal kill_turn, table_turn
+        nonlocal kill_turn, table_turn, combo_won
+        combo_won = True
         kill_turn = kill_turn or turn
         if one and len(standing()) > 1:
             deal_one(standing()[-1]["life"])
@@ -4426,6 +4430,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         each_turn_drain = sum(hit(*d) for d in each_turn_drains)
         damage += attack_damage + each_turn_drain
         table_damage += attack_damage + each_turn_drain * opponents  # attackers hit one opponent at a time
+        combat_life += attack_damage
         for foe in standing():
             foe["life"] -= each_turn_drain
         by_commander = 0  # life the commander's hits took
@@ -4502,8 +4507,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 removals_left -= 1
         if link:
             yield
+    how = None  # what finished the table: a combo, poison, commander damage, attacking, or other damage and life loss
+    if table_turn and not link:
+        dead = [f for f in pod if f["life"] <= 0 or f["cmd"] <= 0 or f["poison"] <= 0]
+        causes = Counter("poison" if f["poison"] <= 0 else "commander" if f["cmd"] <= 0 else "life" for f in dead)
+        how = "combo" if combo_won else (causes.most_common(1)[0][0] if causes else None)
+        if how == "life":
+            how = "combat" if combat_life * 2 >= table_damage else "drain"
     return {"kill_turn": kill_turn, "table_turn": table_turn, "commander_turn": commander_cast, "cast": cast_count,
-            "damage": damage, "combo_kill": combo_fired and kill_turn is not None}
+            "damage": damage, "combo_kill": combo_fired and kill_turn is not None, "how": how}
 
 
 _OWN_LIFE_RE = re.compile(r"your life total is|you have the lowest life", re.I)
@@ -4815,6 +4827,8 @@ def simulate_turn_clock(entries: list[CardEntry], games: int = GAMES_DEFAULT, co
         "commander_cast_rate": round(100.0 * sum(1 for r in runs if r["commander_turn"] is not None) / games, 1),
         "combos": len(combos),
         "combo_kill_rate": round(100.0 * sum(1 for r in runs if r["combo_kill"]) / games, 1),
+        "how_won": {k: round(100.0 * sum(1 for r in runs if r.get("how") == k) / games, 1)
+                    for k in ("combo", "combat", "drain", "commander", "poison")},
         "life": LIFE,
         "blocks": BLOCKS,
         "max_turn": MAX_TURN,
