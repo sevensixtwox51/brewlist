@@ -177,8 +177,24 @@ def _combos_in(entries: list[CardEntry]) -> list[dict] | None:
     return None if found is None else found.get("included") or []
 
 
+REMOVAL = {"spot": clock.SPOT_CHANCE}    # the second half of what a deck is scored on: opponents who remove a creature now and then
+
+
 def _score(result: dict) -> float:
-    return round(sum(result["table_by_turn"].values()), 1)
+    """The whole table dead by each turn, added up: half with no interaction and half with removal (when the result has
+    both, as every deck the search keeps does; the first screening looks only at the clean games)."""
+    clean = sum(result["table_by_turn"].values())
+    if "removal_table_by_turn" not in result:
+        return round(clean, 1)
+    return round((clean + sum(result["removal_table_by_turn"].values())) / 2, 1)
+
+
+def _measured(entries: list[CardEntry], games: int, combos: list[dict] | None) -> dict | None:
+    """The deck's goldfish with no interaction, carrying the whole-table turns of the same deck against removal as well."""
+    clean = clock.simulate_turn_clock(entries, games=games, combos_included=combos)
+    if clean is not None:
+        clean["removal_table_by_turn"] = clock.simulate_turn_clock(entries, games=games, combos_included=combos, scenario=REMOVAL)["table_by_turn"]
+    return clean
 
 
 # --------------------------------------------------------------------------
@@ -231,13 +247,15 @@ def _second(job: tuple) -> dict | None:
 
 def _fitness(deck: list[dict], commander: dict, colors: set, combos: list, seed: int, games: int) -> float:
     """Turns saved against the horizon, averaged over fixed shuffles: mostly for the whole table, a little for the first
-    opponent so that decks which rarely finish the table still have something to climb."""
+    opponent so that decks which rarely finish the table still have something to climb. Each shuffle is played twice,
+    once with no interaction and once against removal, and the two count the same."""
     horizon = clock.MAX_TURN + 1
     total = 0.0
     for i in range(games):
-        r = clock._play(deck, commander, colors, combos, random.Random(seed * 1_000_003 + i))
-        total += horizon - (r["table_turn"] or horizon) + 0.25 * (horizon - (r["kill_turn"] or horizon))
-    return total / games
+        for scenario in (None, REMOVAL):
+            r = clock._play(deck, commander, colors, combos, random.Random(seed * 1_000_003 + i), scenario)
+            total += horizon - (r["table_turn"] or horizon) + 0.25 * (horizon - (r["kill_turn"] or horizon))
+    return total / (2 * games)
 
 
 def _role(name: str, type_line: str) -> str:
@@ -483,7 +501,7 @@ def _listed(deck: dict) -> list[CardEntry]:
 
 
 def _measure(deck: dict) -> dict:
-    return clock.simulate_turn_clock(_listed(deck), games=FINAL_GAMES, combos_included=deck["combos"] or [])
+    return _measured(_listed(deck), FINAL_GAMES, deck["combos"] or [])
 
 
 def _result(key: str, begun: dict, best: dict, base: dict, final: dict) -> dict:
@@ -598,6 +616,7 @@ def _summary(result: dict) -> dict:
         "table_by_8": result["table_by_turn"][8], "table_by_10": result["table_by_turn"][10], "table_by_12": result["table_by_turn"][12],
         "table_median": result["table_median_turn"], "first_median": result["median_turn"],
         "combo_kill_rate": result["combo_kill_rate"], "games": result["games"], "how_won": result["how_won"],
+        "removal_by_8": result.get("removal_table_by_turn", {}).get(8), "removal_by_10": result.get("removal_table_by_turn", {}).get(10),
     }
 
 
@@ -715,10 +734,10 @@ def add_how_won(bracket: str, data_dir: str) -> int:
         saved = json.load(f)
     done = 0
     for r in saved["results"]:
-        if "combo_one" in r["clock"].get("how_won", {}):
+        if "combo_one" in r["clock"].get("how_won", {}) and r["clock"].get("removal_by_10") is not None:
             continue
         entries = _listed({"commander": r["commander"], "cards": r["cards"]})
-        measured = clock.simulate_turn_clock(entries, games=FINAL_GAMES, combos_included=_combos_in(entries) or [])
+        measured = _measured(entries, FINAL_GAMES, _combos_in(entries) or [])
         before = r["clock"]["table_by_10"]
         r["clock"] = {**_summary(measured), "combo_wins": _combo_wins(measured, r["commander"], r["cards"])}
         r["score"] = _score(measured)

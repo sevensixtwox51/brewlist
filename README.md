@@ -436,8 +436,16 @@ makes wide ground decks look much slower than they used to. Untick **Opponents b
 on the page (or run `BREWLIST_BLOCKS=0 python3 -m brewlist.fastest 3 data --open`) for the
 older search where every attacker connects; its results are kept in a separate file.
 
-Each result shows how often the whole table is dead by turns 8 and 10, the
-typical turn, what was swapped and what the deck did before swapping, and how
+Decks are scored half with no interaction and half against removal: from turn 3 each
+turn has a 40% chance that an opponent removes a creature, and if one of the deck's combo
+pieces is on the battlefield they take that, before the biggest creature (a combo that is
+waiting a turn for its creatures to act is broken up too, and has to be put together
+again). This is what rewards counterspells, protection and a second way to win, and what
+stops a deck that rests on one unprotected piece from ranking first. The commander's
+removal and board wipes are only shown, not scored.
+
+Each result shows how often the whole table is dead by turns 8 and 10 (with no
+interaction, and again against removal), the typical turn, what was swapped and what the deck did before swapping, and how
 it holds up against a board wipe and removal. **Save as a deck and open it**
 puts it in your saved decks. Each card also says how the deck wins: by a
 combo, by attacking, by damage and life loss without attacking, by commander
@@ -460,8 +468,9 @@ sometimes errors, so the search asks at a gentle pace and retries; if it still
 can't be asked, the results say so, and a deck marked "Bracket not checked" may
 be over the bracket you picked.
 
-Read "fastest" literally. Opponents remove nothing, so draw, removal
-and protection that don't bring a kill sooner can be swapped out. It searches
+Read "fastest" literally. Half the score is with opponents who remove nothing, and the
+removal they have is one creature a turn at 40%, so draw, removal and protection that
+don't bring a kill sooner can still be swapped out. It searches
 a lot of decks, not all of them: the 40 that get a second look are chosen
 before combos are counted, so a deck that only wins by combo can be missed.
 And the simulator reads card text by patterns: if a result leans on a card in

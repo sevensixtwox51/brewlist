@@ -1839,6 +1839,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     combo_turn = None
     combo_fired = False
     combo_used = [None]            # the pieces of the combo that went off
+    combo_waiting = [None]         # the pieces of a combo cast this turn that goes off next turn, once its creatures can act
     combo_whole = [False]          # ...and it took out the whole table, not one opponent
     combo_one = [False]            # whether the combo waiting to go off only takes out one opponent
     commander_cast = None
@@ -3719,14 +3720,23 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 yard.append(guard)
             else:
                 wipe_board(turn)
-        if spot_chance and turn >= 3 and creatures and rng.random() < spot_chance:
-            remove_creature(max(creatures, key=power_of), turn)  # an opponent's removal spell takes your best creature
+        if spot_chance and turn >= 3 and creatures and rng.random() < spot_chance:   # an opponent has removal
+            # the opponent with removal spends it on a creature that is part of a combo, waiting ones first, before the biggest creature
+            wanted = [set(combo_waiting[0] or ()) if combo_turn == turn else set(), set().union(*(set(c["pieces"]) for c in combos))]
+            victim = next((p for pieces in wanted for p in permanents if (p["creature"] is not None or p["card"].get("creature"))
+                           and _name_keys(p["card"].get("name", "")) & pieces), None)
+            if victim is not None:
+                kill_permanent(victim, turn)
+            elif creatures:
+                remove_creature(max(creatures, key=power_of), turn)  # otherwise it takes your best creature
             refresh()
         return_returning(turn)  # what died on the opponents' turns is back by their end steps
         if combo_turn == turn:
-            combo_goes_off(turn, combo_one[0])
-            if table_turn:
-                break
+            combo_turn = None
+            if all(p in on_battlefield or p in table.played for p in combo_waiting[0] or ()):    # every piece lived
+                combo_goes_off(turn, combo_one[0])
+                if table_turn:
+                    break
         become_prepared("upkeep")
         for perm in list(permanents):
             treasures(turn, perm["profile"]["each_turn_treasure"])
@@ -3756,7 +3766,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     continue
                 casts, sources = found
                 sick = False
-                for card in casts:
+                for card in sorted(casts, key=lambda c: c is commander):    # the commander last: its discard can't take a piece still in hand
                     if card is commander:
                         commander_cast = turn
                     else:
@@ -3775,6 +3785,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 combo_used[0] = combo["pieces"]
                 if sick:
                     combo_turn, combo_one[0] = turn + 1, combo.get("one", False)
+                    combo_waiting[0] = combo["pieces"]
                 else:
                     combo_goes_off(turn, combo.get("one", False))
                 return True
@@ -4803,14 +4814,16 @@ def simulate_resilience(entries: list[CardEntry], games: int = 1200, combos_incl
     }
 
 
-def simulate_turn_clock(entries: list[CardEntry], games: int = GAMES_DEFAULT, combos_included: list[dict] | None = None) -> dict | None:
+def simulate_turn_clock(entries: list[CardEntry], games: int = GAMES_DEFAULT, combos_included: list[dict] | None = None,
+                        scenario: str | dict | None = None) -> dict | None:
     """Runs the Turn Clock goldfish on a Commander deck; None when there's no library to shuffle.
-    `combos_included`: the deck's assembled combos as the Analyze stats report them (uses/produces)."""
+    `combos_included`: the deck's assembled combos as the Analyze stats report them (uses/produces).
+    `scenario`: what the opponents do, as for `_play` ({"spot": chance} removes your best creature, and so on)."""
     deck, commander, deck_colors, combos, estimated = _prepare(entries, combos_included)
     if len(deck) < 40:
         return None
     rng = random.Random(SEED)
-    runs = [_play(deck, commander, deck_colors, combos, rng) for _ in range(games)]
+    runs = [_play(deck, commander, deck_colors, combos, rng, scenario) for _ in range(games)]
     kills = sorted(r["kill_turn"] for r in runs if r["kill_turn"] is not None)
     table_kills = sorted(r["table_turn"] for r in runs if r["table_turn"] is not None)
     by_turn = {t: round(100.0 * sum(1 for k in kills if k <= t) / games, 1) for t in range(3, MAX_TURN + 1)}

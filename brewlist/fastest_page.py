@@ -95,7 +95,7 @@ FASTEST_BODY = """
     </div>
     <details class="fk-about">
       <summary>What &ldquo;strongest&rdquo; means here</summary>
-      <p class="fk-sub">Fastest in the Turn Clock, where opponents start at 40 life and remove nothing. They block unless you untick &ldquo;Opponents block&rdquo;: from turn 4 the player you attack has a few plain creatures, blockers kill the creatures they stop, and creatures that would only die stay home (flyers and unblockable ones mostly get past). The deck keeps the shape Suggest builds (lands, ramp, card draw, interaction and the rest): a card is only swapped for one that plays the same part, so the search picks the fastest removal and ramp rather than dropping them. The simulator can&rsquo;t value removal itself, so it keeps what Suggest chose unless a swap adds damage; check the &ldquo;against interaction&rdquo; figure.</p>
+      <p class="fk-sub">Fastest in the Turn Clock, where opponents start at 40 life. A deck is scored half in games where they remove nothing and half where, from turn 3, they have a 40% chance each turn of removing a creature (a combo piece first if the deck has one out), so a deck that rests on one unprotected piece ranks lower. They block unless you untick &ldquo;Opponents block&rdquo;: from turn 4 the player you attack has a few plain creatures, blockers kill the creatures they stop, and creatures that would only die stay home (flyers and unblockable ones mostly get past). The deck keeps the shape Suggest builds (lands, ramp, card draw, interaction and the rest): a card is only swapped for one that plays the same part, so the search picks the fastest removal and ramp rather than dropping them. The simulator can&rsquo;t value removal itself, so it keeps what Suggest chose unless a swap adds damage; check the &ldquo;against interaction&rdquo; figure.</p>
       <p class="fk-sub">It is a search among the decks it tried, not proof that nothing faster exists, and the simulator does not follow every card&rsquo;s text (Analyze in the builder lists what it skips for the commander).</p>
       <p class="fk-sub">__COMBO_SOURCE__</p>
     </details>
@@ -134,6 +134,7 @@ function deckHtml(r, i) {
   const won = Object.entries(c.how_won || {}).filter((e) => e[1] >= 0.5).sort((x, y) => y[1] - x[1]);
   const how = won.length ? '<p class="fk-line"><span class="lbl">How it wins:</span>' + won.map((e) => esc(e[1] + '% by ' + kinds[e[0]])).join(', ') + ' (of all games, whole table dead by turn 12).</p>' : '';
   const combos = (c.combo_wins || []).length ? '<p class="fk-line"><span class="lbl">The combo:</span>' + c.combo_wins.map((w) => w.pieces.map((n) => chips([n], lookup)).join(' + ') + ' <span class="fk-sub">' + w.pct + '% of games' + (w.whole ? '' : ', takes out one opponent') + '</span>').join('<br>') + '</p>' : '';
+  const removal = c.removal_by_10 != null ? '<p class="fk-line"><span class="lbl">Against removal:</span>whole table dead by turn 8 in ' + c.removal_by_8 + '% of games and by turn 10 in ' + c.removal_by_10 + '% when opponents remove a creature 40% of turns (' + c.table_by_8 + '% and ' + c.table_by_10 + '% with none).</p>' : '';
   const tough = r.interaction ? '<p class="fk-line"><span class="lbl">Against interaction:</span>one opponent is dead by turn 10 in ' + r.interaction.both.by_10 + '% of games with a board wipe and removal, ' + r.interaction.baseline.by_10 + '% without.</p>' : '';
   const swaps = r.added.length
     ? '<p class="fk-line"><span class="lbl">Swapped in:</span>' + chips(r.added, lookup) + '</p><p class="fk-line"><span class="lbl">Swapped out:</span>' + chips(r.removed, lookup) + '</p>'
@@ -145,7 +146,7 @@ function deckHtml(r, i) {
     + '<div class="fk-body"><h3><span class="fk-rank">#' + (i + 1) + '</span>' + esc(r.commander.name) + '</h3><div class="fk-tags">' + tags.join('') + '</div>'
     + '<div class="fk-stats">' + stat(c.table_by_8 + '%', 'whole table dead by turn 8') + stat(c.table_by_10 + '%', 'whole table dead by turn 10')
     + stat(turn(c.table_median), 'typical game: table dead') + stat(turn(c.first_median), 'typical game: first opponent dead') + '</div>'
-    + how + combos + tough + swaps
+    + how + combos + removal + tough + swaps
     + '<div class="fk-actions"><button type="button" class="btn small" data-act="save">Save as a deck and open it</button>'
     + '<button type="button" class="btn ghost small" data-act="cards">' + (isOpen ? 'Hide the cards' : 'Show all 99 cards') + '</button></div></div>' + list + '</div>';
 }
