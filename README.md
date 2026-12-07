@@ -135,7 +135,7 @@ tile). A saved brew can be run through the same report a compared deck gets.
   mass land denial, extra turns; a one-time ultimate like Liliana, Dreadhorde
   General's isn't counted as land denial), combos, the mana curve and a sample hand,
   colored sources against Karsten's numbers, a **mana simulation**, a **Turn
-  Clock** (how fast the deck kills an opponent who does nothing, and all three
+  Clock** (how fast the deck kills opponents who block a little, and all three
   of them; 21 commander damage counts against each separately), a
   **Resilience** check, and **Synergy Packages**. **Print Battle Card** makes a
   one-page summary for the table. The Turn Clock reads card text by patterns,
@@ -437,11 +437,14 @@ older search where every attacker connects; its results are kept in a separate f
 Each result shows how often the whole table is dead by turns 8 and 10, the
 typical turn, what was swapped and what the deck did before swapping, and how
 it holds up against a board wipe and removal. **Save as a deck and open it**
-puts it in your saved decks. A bracket 3 search with a large collection took
-59 minutes on an Apple M2 laptop that was plugged in; expect longer on battery
-or in a low power mode. Bracket 4+ gives each of the ten three rounds of swaps
-instead of one, and took 95 minutes on the same laptop. A search uses up to four
-processor cores and a few GB of memory; results are kept per bracket until you search again, with a note when
+puts it in your saved decks. Each card also says how the deck wins: by a
+combo, by attacking, by damage and life loss without attacking, by commander
+damage, or by poison, as a share of games. A bracket 3 search with a large
+collection (504 commanders) took 90 minutes on an 8-core Mac using 7 processes,
+with opponents blocking; bracket 4+ gives each of the ten three rounds of swaps
+instead of one, and took 134 minutes. Expect longer on battery or in a low power
+mode. A search uses up to four processor cores by default (`BREWLIST_WORKERS`
+sets the number) and a few GB of memory; results are kept per bracket until you search again, with a note when
 your collection has changed since. Searching again with the same collection and
 card data should give the same answer.
 Each of the ten decks shows its own progress while it is being worked on. You
