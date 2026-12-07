@@ -44,6 +44,7 @@ from .brewlist_core import (
 from .deck_builder import (
     _filter_candidates, auto_deck_mix, brew_to_card_entries, card_copy_limit, owned_collection_gameplay_view, suggest_builder_cards,
 )
+from . import deck_builder as builder
 from . import turn_clock as clock
 
 BRACKETS = ("1-2", "3", "4+")
@@ -239,10 +240,20 @@ def _fitness(deck: list[dict], commander: dict, colors: set, combos: list, seed:
     return total / games
 
 
+def _role(name: str, type_line: str) -> str:
+    """The part a card plays in a deck's shape, as Suggest and Analyze count it: Lands, Ramp, Draw, Interaction or Synergy."""
+    members = _STATE.get("role_members")
+    if members is None:
+        budget_alt = builder.budget_alt_data_in_index()
+        members = _STATE["role_members"] = builder._role_member_names(budget_alt["groups"], budget_alt["tag_labels"])
+    return builder._card_role(name, core.categorize(type_line), members)
+
+
 def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: set[str], combos_found: list[dict],
                 deadline: float, beat=lambda swaps, tried=0: None, memo: dict | None = None) -> list[dict]:
-    """Hill climb: put an owned card in the place of one of the deck's weakest, keep it when the kill comes sooner.
-    `memo` holds what earlier passes over this commander played."""
+    """Hill climb: put an owned card in the place of one of the deck's weakest, keep it when the kill comes sooner. A card only
+    takes the place of one with the same role (ramp for ramp, removal for removal, and so on), so the deck keeps the shape it
+    was built with instead of turning into whatever kills fastest. `memo` holds what earlier passes over this commander played."""
     rows, gameplay, game_changers = _STATE["rows"], _STATE["gameplay"], _STATE["game_changers"]
     cap = {"1-2": WOTC_BRACKET_GAME_CHANGER_MAX[2], "3": WOTC_BRACKET_GAME_CHANGER_MAX[3]}.get(bracket, 999)
     entries = _entries(commander_card, cards)
@@ -266,8 +277,17 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
         trial[at] = card
         return trial
 
+    roles: dict[str, str] = {}
+
+    def role_of(card: dict) -> str:
+        if card["name"] not in roles:
+            roles[card["name"]] = _role(card["name"], card["type_line"])
+        return roles[card["name"]]
+
     def allowed(card: dict, at: int) -> bool:
         name = card["name"]
+        if role_of(card) != role_of(deck[at]):
+            return False
         if name in basics:
             return deck[at]["name"] != name
         info = gameplay.get(normalize_name(name)) or {}
@@ -303,16 +323,23 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
             break
         spells = [i for i, c in enumerate(deck) if c["kind"] != "land"]
         spells.sort(key=lambda i: -fit(with_card(i, blank), _TRAIN_SEEDS[0], 80))   # the least missed come first
-        weak = spells[:6]
+        weak, per_role = [], Counter()
+        for i in spells:    # the least missed of each role: they can only be traded for their own kind
+            if per_role[role_of(deck[i])] < 4:
+                per_role[role_of(deck[i])] += 1
+                weak.append(i)
         spare_basic = next((i for i, c in enumerate(deck) if "Basic" in c["type_line"]), None)
         if spare_basic is not None:
-            weak.append(spare_basic)    # so a land can become a spell
+            weak.append(spare_basic)    # a basic can only become another basic: the mix of colors
         scored = []
+        first_of_role: dict[str, int] = {}
+        for i in weak:
+            first_of_role.setdefault(role_of(deck[i]), i)
         for card in shortlist:
             if time.time() > deadline:
                 break
-            at = weak[0]
-            if allowed(card, at):
+            at = first_of_role.get(role_of(card))
+            if at is not None and allowed(card, at):
                 scored.append((fit(with_card(at, card), _TRAIN_SEEDS[0], 80), len(scored), card))
         scored.sort(key=lambda x: (-x[0], x[1]))
         if _round == 0 and len(scored) > 150:
@@ -321,7 +348,7 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
         for _, _, card in scored[:24]:
             if time.time() > deadline or not weak:
                 break
-            for at in weak[:3] + weak[-1:]:
+            for at in [i for i in weak if role_of(deck[i]) == role_of(card)][:4]:
                 if not allowed(card, at):
                     continue
                 trial = with_card(at, card)

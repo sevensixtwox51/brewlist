@@ -95,7 +95,7 @@ FASTEST_BODY = """
     </div>
     <details class="fk-about">
       <summary>What &ldquo;strongest&rdquo; means here</summary>
-      <p class="fk-sub">Fastest in the Turn Clock, where opponents start at 40 life and remove nothing. They block unless you untick &ldquo;Opponents block&rdquo;: from turn 4 the player you attack has a few plain creatures, blockers kill the creatures they stop, and creatures that would only die stay home (flyers and unblockable ones mostly get past). Card draw, removal and protection that don&rsquo;t bring a kill sooner may be swapped out, so check the &ldquo;against interaction&rdquo; figure.</p>
+      <p class="fk-sub">Fastest in the Turn Clock, where opponents start at 40 life and remove nothing. They block unless you untick &ldquo;Opponents block&rdquo;: from turn 4 the player you attack has a few plain creatures, blockers kill the creatures they stop, and creatures that would only die stay home (flyers and unblockable ones mostly get past). The deck keeps the shape Suggest builds (lands, ramp, card draw, interaction and the rest): a card is only swapped for one that plays the same part, so the search picks the fastest removal and ramp rather than dropping them. The simulator can&rsquo;t value removal itself, so it keeps what Suggest chose unless a swap adds damage; check the &ldquo;against interaction&rdquo; figure.</p>
       <p class="fk-sub">It is a search among the decks it tried, not proof that nothing faster exists, and the simulator does not follow every card&rsquo;s text (Analyze in the builder lists what it skips for the commander).</p>
       <p class="fk-sub">__COMBO_SOURCE__</p>
     </details>

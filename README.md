@@ -409,7 +409,9 @@ Turn Clock:
 2. the best 40 are rebuilt with the combos you own the pieces for and played
    again;
 3. in the best ten, cards are swapped for others you own for as long as the
-   kill keeps coming sooner, one pass over your collection each, then checked
+   kill keeps coming sooner (a card only takes the place of one with the same
+   role, so each deck keeps Suggest's shape of lands, ramp, card draw and
+   interaction), one pass over your collection each, then checked
    against the bracket (anything that pushed a deck over it is left out and the
    deck redone) and measured on new shuffles;
 4. the fastest four of those are gone over again and again until a full pass
