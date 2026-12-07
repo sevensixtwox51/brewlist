@@ -467,7 +467,7 @@ def _result(key: str, begun: dict, best: dict, base: dict, final: dict) -> dict:
     tuned = {c["name"] for c in cards}
     return {
         "key": key, "commander": commander, "cards": sorted(cards, key=lambda c: c["name"]), "score": _score(final),
-        "clock": _summary(final), "base": _summary(base),
+        "clock": {**_summary(final), "combo_wins": _combo_wins(final, commander, cards)}, "base": _summary(base),
         "added": sorted(tuned - plain), "removed": sorted(plain - tuned),
         "interaction": {"baseline": tough["baseline"], "both": tough["both"]} if tough else None,
         "bracket": estimate, "combos": [c.get("uses") for c in (combos or [])][:6], "combos_checked": combos is not None,
@@ -572,6 +572,12 @@ def _summary(result: dict) -> dict:
         "table_median": result["table_median_turn"], "first_median": result["median_turn"],
         "combo_kill_rate": result["combo_kill_rate"], "games": result["games"], "how_won": result["how_won"],
     }
+
+
+def _combo_wins(result: dict, commander: dict, cards: list[dict]) -> list[dict]:
+    """The combos that ended games, by the names the cards go by in the deck."""
+    names = {normalize_name(c["name"]): c["name"] for c in [commander, *cards]}
+    return [{"pieces": [names.get(p, p) for p in w["pieces"]], "pct": w["pct"]} for w in result["combo_wins"]]
 
 
 # --------------------------------------------------------------------------
@@ -681,11 +687,12 @@ def add_how_won(bracket: str, data_dir: str) -> int:
         saved = json.load(f)
     done = 0
     for r in saved["results"]:
-        if "how_won" in r["clock"]:
+        if "combo_wins" in r["clock"]:
             continue
         entries = _listed({"commander": r["commander"], "cards": r["cards"]})
         measured = clock.simulate_turn_clock(entries, games=FINAL_GAMES, combos_included=_combos_in(entries) or [])
         r["clock"]["how_won"] = measured["how_won"]
+        r["clock"]["combo_wins"] = _combo_wins(measured, r["commander"], r["cards"])
         done += 1
         print(f"{r['commander']['name']}: {measured['how_won']} (table by 10: {measured['table_by_turn'][10]}%, saved {r['clock']['table_by_10']}%)")
     _save(path, saved)

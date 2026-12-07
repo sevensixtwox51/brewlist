@@ -132,7 +132,8 @@ function deckHtml(r, i) {
   else if (r.combos.length) tags.push('<span class="fk-tag" title="' + esc(r.combos.map((u) => u.join(' + ')).join('\n')) + '">' + r.combos.length + ' combo' + (r.combos.length > 1 ? 's' : '') + ' in the deck</span>');
   const kinds = {combo: 'a combo', combat: 'attacking', drain: 'damage and life loss without attacking', commander: 'commander damage', poison: 'poison'};
   const won = Object.entries(c.how_won || {}).filter((e) => e[1] >= 0.5).sort((x, y) => y[1] - x[1]);
-  const how = won.length ? '<p class="fk-line"><span class="lbl">How it wins:</span>' + won.map((e) => esc(e[1] + '% by ' + kinds[e[0]])).join(', ') + ' (of all games, whole table dead by turn ' + esc(r.clock.max_turn || 12) + ').</p>' : '';
+  const how = won.length ? '<p class="fk-line"><span class="lbl">How it wins:</span>' + won.map((e) => esc(e[1] + '% by ' + kinds[e[0]])).join(', ') + ' (of all games, whole table dead by turn 12).</p>' : '';
+  const combos = (c.combo_wins || []).length ? '<p class="fk-line"><span class="lbl">The combo:</span>' + c.combo_wins.map((w) => w.pieces.map((n) => chips([n], lookup)).join(' + ') + ' <span class="fk-sub">' + w.pct + '% of games</span>').join('<br>') + '</p>' : '';
   const tough = r.interaction ? '<p class="fk-line"><span class="lbl">Against interaction:</span>one opponent is dead by turn 10 in ' + r.interaction.both.by_10 + '% of games with a board wipe and removal, ' + r.interaction.baseline.by_10 + '% without.</p>' : '';
   const swaps = r.added.length
     ? '<p class="fk-line"><span class="lbl">Swapped in:</span>' + chips(r.added, lookup) + '</p><p class="fk-line"><span class="lbl">Swapped out:</span>' + chips(r.removed, lookup) + '</p>'
@@ -144,7 +145,7 @@ function deckHtml(r, i) {
     + '<div class="fk-body"><h3><span class="fk-rank">#' + (i + 1) + '</span>' + esc(r.commander.name) + '</h3><div class="fk-tags">' + tags.join('') + '</div>'
     + '<div class="fk-stats">' + stat(c.table_by_8 + '%', 'whole table dead by turn 8') + stat(c.table_by_10 + '%', 'whole table dead by turn 10')
     + stat(turn(c.table_median), 'typical game: table dead') + stat(turn(c.first_median), 'typical game: first opponent dead') + '</div>'
-    + how + tough + swaps
+    + how + combos + tough + swaps
     + '<div class="fk-actions"><button type="button" class="btn small" data-act="save">Save as a deck and open it</button>'
     + '<button type="button" class="btn ghost small" data-act="cards">' + (isOpen ? 'Hide the cards' : 'Show all 99 cards') + '</button></div></div>' + list + '</div>';
 }

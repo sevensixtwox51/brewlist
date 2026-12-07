@@ -1838,6 +1838,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     table_turn = None
     combo_turn = None
     combo_fired = False
+    combo_used = [None]            # the pieces of the combo that went off
     combo_one = [False]            # whether the combo waiting to go off only takes out one opponent
     commander_cast = None
     cast_count = 0
@@ -3767,6 +3768,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         deal_each(resolve(card, turn))
                     cast_count += 1
                 combo_fired = True
+                combo_used[0] = combo["pieces"]
                 if sick:
                     combo_turn, combo_one[0] = turn + 1, combo.get("one", False)
                 else:
@@ -4515,7 +4517,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if how == "life":
             how = "combat" if combat_life * 2 >= table_damage else "drain"
     return {"kill_turn": kill_turn, "table_turn": table_turn, "commander_turn": commander_cast, "cast": cast_count,
-            "damage": damage, "combo_kill": combo_fired and kill_turn is not None, "how": how}
+            "damage": damage, "combo_kill": combo_fired and kill_turn is not None, "how": how,
+            "combo": combo_used[0] if how == "combo" else None}
 
 
 _OWN_LIFE_RE = re.compile(r"your life total is|you have the lowest life", re.I)
@@ -4827,6 +4830,8 @@ def simulate_turn_clock(entries: list[CardEntry], games: int = GAMES_DEFAULT, co
         "commander_cast_rate": round(100.0 * sum(1 for r in runs if r["commander_turn"] is not None) / games, 1),
         "combos": len(combos),
         "combo_kill_rate": round(100.0 * sum(1 for r in runs if r["combo_kill"]) / games, 1),
+        "combo_wins": [{"pieces": list(k), "pct": round(100.0 * n / games, 1)}
+                       for k, n in Counter(tuple(r["combo"]) for r in runs if r.get("combo")).most_common(3)],
         "how_won": {k: round(100.0 * sum(1 for r in runs if r.get("how") == k) / games, 1)
                     for k in ("combo", "combat", "drain", "commander", "poison")},
         "life": LIFE,

@@ -6692,6 +6692,7 @@ def fastest_data():
             r["commander"] = with_layout(r["commander"])
             r["cards"] = [with_layout(c) for c in r["cards"]]
             r["lookup"] = {c["name"]: c for c in r["cards"]}
+            r["lookup"][r["commander"]["name"]] = r["commander"]
             for name in r["removed"]:     # cut cards aren't in the list any more
                 info = gameplay.get(normalize_name(name)) or {}
                 r["lookup"][name] = {"name": name, "scryfall_id": info.get("scryfall_id")}
