@@ -130,10 +130,10 @@ function deckHtml(r, i) {
   if (r.game_changers.length) tags.push('<span class="fk-tag" title="' + esc(r.game_changers.join(', ')) + '">' + r.game_changers.length + ' Game Changer' + (r.game_changers.length > 1 ? 's' : '') + '</span>');
   if (!r.combos_checked) tags.push('<span class="fk-tag">Combos not checked</span>');
   else if (r.combos.length) tags.push('<span class="fk-tag" title="' + esc(r.combos.map((u) => u.join(' + ')).join('\n')) + '">' + r.combos.length + ' combo' + (r.combos.length > 1 ? 's' : '') + ' in the deck</span>');
-  const kinds = {combo: 'a combo', combat: 'attacking', drain: 'damage and life loss without attacking', commander: 'commander damage', poison: 'poison'};
+  const kinds = {combo: 'a combo that ends the whole table', combo_one: 'a combo on one opponent, the rest by other damage', combat: 'attacking', drain: 'damage and life loss without attacking', commander: 'commander damage', poison: 'poison'};
   const won = Object.entries(c.how_won || {}).filter((e) => e[1] >= 0.5).sort((x, y) => y[1] - x[1]);
   const how = won.length ? '<p class="fk-line"><span class="lbl">How it wins:</span>' + won.map((e) => esc(e[1] + '% by ' + kinds[e[0]])).join(', ') + ' (of all games, whole table dead by turn 12).</p>' : '';
-  const combos = (c.combo_wins || []).length ? '<p class="fk-line"><span class="lbl">The combo:</span>' + c.combo_wins.map((w) => w.pieces.map((n) => chips([n], lookup)).join(' + ') + ' <span class="fk-sub">' + w.pct + '% of games</span>').join('<br>') + '</p>' : '';
+  const combos = (c.combo_wins || []).length ? '<p class="fk-line"><span class="lbl">The combo:</span>' + c.combo_wins.map((w) => w.pieces.map((n) => chips([n], lookup)).join(' + ') + ' <span class="fk-sub">' + w.pct + '% of games' + (w.whole ? '' : ', takes out one opponent') + '</span>').join('<br>') + '</p>' : '';
   const tough = r.interaction ? '<p class="fk-line"><span class="lbl">Against interaction:</span>one opponent is dead by turn 10 in ' + r.interaction.both.by_10 + '% of games with a board wipe and removal, ' + r.interaction.baseline.by_10 + '% without.</p>' : '';
   const swaps = r.added.length
     ? '<p class="fk-line"><span class="lbl">Swapped in:</span>' + chips(r.added, lookup) + '</p><p class="fk-line"><span class="lbl">Swapped out:</span>' + chips(r.removed, lookup) + '</p>'

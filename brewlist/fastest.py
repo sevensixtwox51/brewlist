@@ -577,7 +577,7 @@ def _summary(result: dict) -> dict:
 def _combo_wins(result: dict, commander: dict, cards: list[dict]) -> list[dict]:
     """The combos that ended games, by the names the cards go by in the deck."""
     names = {normalize_name(c["name"]): c["name"] for c in [commander, *cards]}
-    return [{"pieces": [names.get(p, p) for p in w["pieces"]], "pct": w["pct"]} for w in result["combo_wins"]]
+    return [{"pieces": [names.get(p, p) for p in w["pieces"]], "whole": w["whole"], "pct": w["pct"]} for w in result["combo_wins"]]
 
 
 # --------------------------------------------------------------------------
@@ -679,22 +679,25 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) 
 
 
 def add_how_won(bracket: str, data_dir: str) -> int:
-    """Measures the decks in a saved result again to write down how each one wins (results saved before the simulator told
-    them apart). Their other numbers stay as they were. Returns how many decks it filled in."""
+    """Measures the decks in a saved result again with the current simulator, writes down how each one wins, and ranks them
+    again (a result saved by an older simulator keeps its decks but gets new numbers; "before swapping" stays as it was).
+    Returns how many decks it measured."""
     _load(data_dir)
     path = results_path(data_dir, bracket, clock.BLOCKS)
     with open(path, encoding="utf-8") as f:
         saved = json.load(f)
     done = 0
     for r in saved["results"]:
-        if "combo_wins" in r["clock"]:
+        if "combo_one" in r["clock"].get("how_won", {}):
             continue
         entries = _listed({"commander": r["commander"], "cards": r["cards"]})
         measured = clock.simulate_turn_clock(entries, games=FINAL_GAMES, combos_included=_combos_in(entries) or [])
-        r["clock"]["how_won"] = measured["how_won"]
-        r["clock"]["combo_wins"] = _combo_wins(measured, r["commander"], r["cards"])
+        before = r["clock"]["table_by_10"]
+        r["clock"] = {**_summary(measured), "combo_wins": _combo_wins(measured, r["commander"], r["cards"])}
+        r["score"] = _score(measured)
         done += 1
-        print(f"{r['commander']['name']}: {measured['how_won']} (table by 10: {measured['table_by_turn'][10]}%, saved {r['clock']['table_by_10']}%)")
+        print(f"{r['commander']['name']}: {measured['how_won']} (table by 10: {measured['table_by_turn'][10]}%, was {before}%)")
+    saved["results"].sort(key=lambda r: -r["score"])
     _save(path, saved)
     return done
 

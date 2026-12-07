@@ -1839,6 +1839,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     combo_turn = None
     combo_fired = False
     combo_used = [None]            # the pieces of the combo that went off
+    combo_whole = [False]          # ...and it took out the whole table, not one opponent
     combo_one = [False]            # whether the combo waiting to go off only takes out one opponent
     commander_cast = None
     cast_count = 0
@@ -2586,7 +2587,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """Apply a cast card's effects; returns damage dealt right now. `creature`: one already put onto the battlefield."""
         nonlocal extra_combat_once, lost
         profile = card["profile"]
-        on_battlefield.update(_name_keys(card.get("name", "")))
+        if card["permanent"]:   # a spell that has resolved is spent: it does not stay "out" for a combo to count again
+            on_battlefield.update(_name_keys(card.get("name", "")))
         gain = 0
         if card["permanent"]:
             permanents.append({"card": card, "profile": profile, "creature": creature, "commander": card is commander,
@@ -2860,6 +2862,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             deal_one(standing()[-1]["life"])
         else:
             table_turn = turn
+            combo_whole[0] = True
 
     def opponents_draw(cards: int, extra: int) -> None:
         """Each opponent draws `cards`, `extra` of them beyond the one in their draw step (Nekusar and friends)."""
@@ -3760,7 +3763,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         table.hand.remove(card)
                         if card["kind"] == "land":
                             table.played.update(_name_keys(card.get("name", "")))
-                    on_battlefield.update(_name_keys(card.get("name", "") if card is not commander else commander["name"]))
+                    if card is commander or card.get("kind") == "land" or not re.search(r"Instant|Sorcery", card.get("type_line") or ""):
+                        on_battlefield.update(_name_keys(card.get("name", "") if card is not commander else commander["name"]))
                     sick = sick or (card.get("creature") and not (card.get("profile") or {}).get("haste") and not global_haste)
                     if card.get("kind") != "land":
                         on_spell_cast(card, turn)
@@ -4513,12 +4517,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     if table_turn and not link:
         dead = [f for f in pod if f["life"] <= 0 or f["cmd"] <= 0 or f["poison"] <= 0]
         causes = Counter("poison" if f["poison"] <= 0 else "commander" if f["cmd"] <= 0 else "life" for f in dead)
-        how = "combo" if combo_won else (causes.most_common(1)[0][0] if causes else None)
+        how = ("combo" if combo_whole[0] else "combo_one") if combo_won else (causes.most_common(1)[0][0] if causes else None)
         if how == "life":
             how = "combat" if combat_life * 2 >= table_damage else "drain"
     return {"kill_turn": kill_turn, "table_turn": table_turn, "commander_turn": commander_cast, "cast": cast_count,
             "damage": damage, "combo_kill": combo_fired and kill_turn is not None, "how": how,
-            "combo": combo_used[0] if how == "combo" else None}
+            "combo": combo_used[0] if how in ("combo", "combo_one") else None,
+            "combo_used": combo_used[0], "combo_whole": combo_whole[0], "kill_turn_first": kill_turn}
 
 
 _OWN_LIFE_RE = re.compile(r"your life total is|you have the lowest life", re.I)
@@ -4830,10 +4835,10 @@ def simulate_turn_clock(entries: list[CardEntry], games: int = GAMES_DEFAULT, co
         "commander_cast_rate": round(100.0 * sum(1 for r in runs if r["commander_turn"] is not None) / games, 1),
         "combos": len(combos),
         "combo_kill_rate": round(100.0 * sum(1 for r in runs if r["combo_kill"]) / games, 1),
-        "combo_wins": [{"pieces": list(k), "pct": round(100.0 * n / games, 1)}
-                       for k, n in Counter(tuple(r["combo"]) for r in runs if r.get("combo")).most_common(3)],
+        "combo_wins": [{"pieces": list(k[0]), "whole": k[1], "pct": round(100.0 * n / games, 1)}
+                       for k, n in Counter((tuple(r["combo"]), r["combo_whole"]) for r in runs if r.get("combo")).most_common(3)],
         "how_won": {k: round(100.0 * sum(1 for r in runs if r.get("how") == k) / games, 1)
-                    for k in ("combo", "combat", "drain", "commander", "poison")},
+                    for k in ("combo", "combo_one", "combat", "drain", "commander", "poison")},
         "life": LIFE,
         "blocks": BLOCKS,
         "max_turn": MAX_TURN,
