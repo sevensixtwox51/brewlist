@@ -16,4 +16,12 @@ rock = next(c for c in mono[0:2] if c.get('kind') == 'rock')
 check('Basalt Monolith is {C}{C}{C} once (the {3} untap nets nothing)', rock['amount'] == 3 and rock['once'], rock)
 def big_turn(cards, seeds=60):
     return sum(max(len(peek(cards, None, 5, s)['creatures']), 0) for s in range(seeds)) / seeds
+coffers = [('Cabal Coffers', 6)] + [('Swamp', 16)]
+def coffers_mana(seeds=60):
+    out = 0
+    for sd in range(seeds):
+        lands = peek(coffers, None, 8, sd)['lands']
+        out += sum(p['amount'] for p in lands if p.get('name') == 'Cabal Coffers')
+    return out / seeds
+check('Cabal Coffers makes a Swamp for each Swamp, less the {2}', coffers_mana() > 3, coffers_mana())
 print('FAILURES:', fails or 'none')

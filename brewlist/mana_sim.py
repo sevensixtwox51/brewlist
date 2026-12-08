@@ -371,7 +371,14 @@ def pain_of(text: str) -> int:
     return price
 
 
+_LAND_SCALE_RE = re.compile(r"^\{(\d+)\}, \{t\}: add \{([wubrg])\} for each (swamp|island|forest|mountain|plains) you control", re.I | re.M)
 _LAND_DOUBLE_RE = re.compile(r"^\{t\}: add ((?:\{c\}){2,3})(?:\.| this land deals)", re.I | re.M)
+
+
+def _land_scale(text: str) -> dict | None:
+    """Cabal Coffers: "{2}, {T}: Add {B} for each Swamp you control". What it nets is the Swamps less the {2} it asks for."""
+    found = _LAND_SCALE_RE.search(text or "")
+    return {"cost": int(found.group(1)), "color": found.group(2).upper(), "type": found.group(3).lower()} if found else None
 
 
 def land_amount(text: str) -> int:
@@ -395,7 +402,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
         front = entry.type_line.split("//")[0]
         types = {w.lower() for w in re.findall(r"[A-Za-z]+", front.split("\u2014")[1])} if "\u2014" in front else set()
         return {**base, "kind": "land", "makes": makes, "amount": amount, "tapped": tapped, "tapped_rule": rule, "types": types,
-                "snow": "snow" in front.split("\u2014")[0].lower(), "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text), "manland": manland_of(text, entry.name)}
+                "snow": "snow" in front.split("\u2014")[0].lower(), "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text), "manland": manland_of(text, entry.name), "scale": _land_scale(text)}
     if mv <= 3:
         found = repeatable_mana(text) if category in ("Artifacts", "Creatures", "Enchantments") else None
         locked = (repeatable_mana(text, restricted=True) if not found and category in ("Artifacts", "Creatures", "Enchantments") else None)
@@ -646,7 +653,7 @@ class Table:
             tapped = self.enters_tapped(land, turn)
         return {"makes": land["makes"], "amount": land.get("amount", 1), "ready_turn": turn + (1 if tapped else 0), "land": True,
                 "artifact": is_artifact_card(land), "types": land.get("types", set()), "basic": land.get("basic", False), "snow": land.get("snow", False), "name": land.get("name"),
-                "scry": land.get("scry", 0), "pain": land.get("pain", 0), "manland": land.get("manland"), "came": turn}
+                "scry": land.get("scry", 0), "pain": land.get("pain", 0), "manland": land.get("manland"), "came": turn, "scale": land.get("scale")}
 
     def play_land(self, turn: int) -> dict | None:
         """Plays the best land in hand as a land drop (untapped ones first, then ones that add a missing color); None without one."""
@@ -822,6 +829,10 @@ class Table:
             self.lands_played.append(land)
             self.land_played = self.land_played or land
         self.drops_used = len(self.lands_played)
+        for p in battlefield:  # Cabal Coffers: a Swamp for each Swamp you control, less the {2} it takes to tap it
+            if p.get("scale"):
+                kin = sum(1 for q in battlefield if q["land"] and p["scale"]["type"] in q.get("types", ()) and q["ready_turn"] <= turn)
+                p["amount"] = max(0, kin - p["scale"]["cost"])
         produced = sum(p["amount"] for p in battlefield if p["ready_turn"] <= turn)
         pool = produced
         ramp = sorted((c for c in hand if c["kind"] in ("rock", "dork", "landramp")), key=lambda c: c["mv"])

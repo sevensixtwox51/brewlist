@@ -27,11 +27,11 @@ check('Ghalta: the cost cut is read', 'read' in marks('Ghalta the Unstoppable') 
 check('Static Snare: counting attackers is ignored, the goldfish never meets it', 'unread' not in marks('Static Snare'), marks('Static Snare'))
 
 # the blind spot: a line that is read, but whose condition, count or later sentence changes nothing
-check('Cabal Coffers: "for each Swamp" is ignored, so the line is partial',
-      [(x['mark'], x.get('why')) for x in audit('Cabal Coffers')['lines']] == [('partial', 'its count')], audit('Cabal Coffers')['lines'])
+check('Archway Angel: "for each Gate" is ignored, so the line is partial',
+      any((x['mark'], x.get('why')) == ('partial', 'its count') for x in audit('Archway Angel')['lines']), audit('Archway Angel')['lines'])
 check('Growth Spiral: the extra land from hand is a sentence nobody reads',
       any(x['mark'] == 'partial' and x['why'] == 'a sentence' for x in audit('Growth Spiral')['lines']), marks('Growth Spiral'))
-check('a partial line makes the card a gap', audit('Cabal Coffers')['base'] == 'gaps', audit('Cabal Coffers')['base'])
+check('a partial line makes the card a gap', audit('Archway Angel')['base'] == 'gaps', audit('Archway Angel')['base'])
 check('a spell with "Activate only as a sorcery" is not a gap for that', 'partial' not in marks('Cauldron of Essence'), audit('Cauldron of Essence')['lines'])
 
 # the play check: Dawnwing Marshal's pump shows in the probe games, and a line that changes nothing doesn't
