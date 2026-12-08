@@ -221,6 +221,7 @@ _OPPONENT_THING_RE = re.compile(
     r"|^when ~ enters, target (?:player|opponent) sacrifices\b|^when ~ enters, each opponent discards\b|^target opponent reveals their hand\b|^target opponent discards\b"
     r"|^when ~ enters, target creature an opponent controls gets -\d+/-\d+"
     r"|^when ~ enters, target opponent (?:reveals their hand\.|discards two cards\.|exiles a card from their hand\.|may have you [^.]*\.)"
+    r"|^whenever you cast [^,]+, target (?:player|opponent) mills (?:\w+) cards\.?$"
     r"|^when (?:you cast )?~(?: enters)?, target (?:player|opponent) (?:mills (?:\w+) cards|exiles the top half of their library, rounded up)\.?$"
     r"|^whenever ~ deals combat damage to a player, (?:that player (?:exiles the top card of their library|mills that many cards|discards a card at random)|you may destroy target artifact or enchantment that player controls)\.?$"
     r"|^\{[^}]+\}(?:, \{t\})?(?:, sacrifice (?:~|this \w+))?: exile each opponent's graveyard\.?$"

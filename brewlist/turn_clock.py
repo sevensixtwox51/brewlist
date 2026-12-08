@@ -426,7 +426,7 @@ _ENTERS_PUT_RE = re.compile(r"^whenever (?:a|another) (?:other )?creature (?:you
 _DISCOUNT_RE = re.compile(r"^(?:as long as ~ is (?:in the command zone|on the battlefield)[^,]*, )?(other )?([a-z, ]*?) ?spells(?: you cast)? "
                           r"cost \{(\d+)\} less(?: to cast)?\.?$")
 _LIFE_PIPS_RE = re.compile(r"^for each \{([wubrg])\} in a cost, you may pay 2 life")
-_KIND_CAST_RE = re.compile(r"^whenever you cast (?:a|an|another) ((?!historic\b|kicked\b|colorless\b|multicolored\b|nonland\b)[a-z]+(?:, (?:or )?[a-z]+)*(?: or [a-z]+)?) spell, (if ~ is in the command zone or on the battlefield, )?(.*)")
+_KIND_CAST_RE = re.compile(r"^whenever you cast (?:a|an|another) ((?!kicked\b|nonland\b)[a-z]+(?:, (?:or )?[a-z]+)*(?: or [a-z]+)?) spell, (if ~ is in the command zone or on the battlefield, )?(.*)")
 LIFE_PIPS_BUDGET = 20  # life you are assumed willing to pay for mana over a game, besides casting K'rrik
 # a commander's own rules, each a single known wording
 _MV_TOKENS_RE = re.compile(r"^create x (\d+)/(\d+) ([^.]*?)creature tokens, where x is the mana value of that spell(?P<haste>\. they gain haste)?")
@@ -557,6 +557,9 @@ def _tokens_in(ln: str) -> tuple[int, int, frozenset, bool, int, frozenset] | No
             size = _num(grown.group(1))
             types = frozenset(w.capitalize() for w in re.findall(r"[a-z]+", tok.group(4).lower()) if w not in _NOT_TOKEN_TYPES)
             return (_num(tok.group(1)), size, types, False, size, frozenset())
+    if tok and int(tok.group(2)) <= 0 and re.search(r"gets \+1/\+1 for each artifact you control", ln[tok.end():]):  # Urza, Chief Artificer's Construct
+        types = frozenset(w.capitalize() for w in re.findall(r"[a-z]+", tok.group(4).lower()) if w not in _NOT_TOKEN_TYPES)
+        return (_num(tok.group(1)), 0, types, False, 0, frozenset({"cda:artifacts"}))
     if not tok or int(tok.group(2)) <= 0:  # a 0/0 token (amass, counters) isn't a real attacker here
         return None
     types = frozenset(w.capitalize() for w in re.findall(r"[a-z]+", tok.group(4).lower()) if w not in _NOT_TOKEN_TYPES)
@@ -3833,7 +3836,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for count, power, types, decayed, tough, kw in tokens:
             count *= doubled
             for _ in range(min(count, 12)):
-                new_creature(power, set(types), "double strike" in kw, token_ready(turn), decayed=decayed, tough=tough, kw=kw)
+                before = len(creatures)
+                new_creature(power, set(types), "double strike" in kw, token_ready(turn), decayed=decayed, tough=tough,
+                             kw=frozenset(k for k in kw if not k.startswith("cda:")))
+                if "cda:artifacts" in kw:  # "gets +1/+1 for each artifact you control"
+                    for body in creatures[before:]:
+                        body["cda"] = "artifacts"
 
     def mill(n: int) -> None:
         if n:
@@ -4040,7 +4048,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         eminence = [({"creature": None}, t) for t in waiting["on_cast"] if t.get("eminence")] if waiting else []
         for source, t in trigger_sources("on_cast") + eminence:
             if t["spell"].startswith("kind:"):
-                if not any(k in type_line for k in t["spell"][5:].split("|")):  # "an Aura, Equipment, or Vehicle spell"
+                def is_kind(k: str) -> bool:
+                    if k == "Colorless":
+                        return not any((card.get("devo") or {}).values())
+                    if k == "Multicolored":
+                        return sum(1 for v in (card.get("devo") or {}).values() if v) >= 2
+                    if k == "Historic":  # artifacts, legendaries and Sagas
+                        return any(w in type_line for w in ("Artifact", "Legendary", "Saga"))
+                    return k in type_line
+                if not any(is_kind(k) for k in t["spell"][5:].split("|")):  # "an Aura, Equipment, or Vehicle spell"
                     continue
                 apply_effects(t, turn, source["creature"])
                 continue
