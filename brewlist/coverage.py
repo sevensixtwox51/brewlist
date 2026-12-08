@@ -317,7 +317,7 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
                 out.append({"text": plain, "mark": "read", "why": "the equip cost"})
             else:
                 out.append({"text": plain, "mark": "ignored", "why": "an Equipment whose bonus the goldfish doesn't use"})
-        elif re.match(r"^(?:kicker|teamwork|warp)\b", plain.lower()):
+        elif re.match(r"^(?:kicker|teamwork|warp|overload|foretell)\b", plain.lower()):
             if isinstance(whole, dict) and whole.get("variants"):
                 out.append({"text": plain, "mark": "read", "why": "its other version", "i": i})
             else:

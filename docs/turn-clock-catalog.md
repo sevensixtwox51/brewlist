@@ -173,6 +173,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Gaining and losing life when cast or entering | `gain`, `lose` | Archon of Cruelty; Grim Servant | damage_routes |
 | Life when a creature enters, or every turn | `creature_gain`, `each_turn_gain` | Lunarch Veteran // Luminous Phantom; Unholy Annex // Ritual Chamber | none yet |
 | Life you lose at the start of every turn | `each_turn_lose` | Deadpool, Trading Card | none yet |
+| Increment: a +1/+1 counter whenever a spell costs more mana than this creature's power or toughness (Unleash enters with its counter; a changeling is every creature type) | `increment`, `enters_counters`, `subtypes` | Hungry Graffalon; Rakdos Cackler; Guardian Gladewalker | keywords2 |
 | "Whenever you gain life" | `on_gain` | Sanguine Bond | life |
 | Life at your end step | `end_step_life` | Betor, Ancestor's Voice | life |
 | A card's own mana | `mana` | Mind Stone | card_readings, damage_routes |

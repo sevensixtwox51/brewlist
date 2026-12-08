@@ -99,6 +99,7 @@ import os
 import random
 from collections import Counter
 import copy
+import functools
 import re
 import urllib.error
 import urllib.request
@@ -385,7 +386,7 @@ _INVESTIGATE_RE = re.compile(r"(?<!whenever you )\binvestigate\b(?P<twice> twice
 _CONNIVE_RE = re.compile(r"(?<!whenever it )\bconnives?\b")
 _SCRY_RE = re.compile(r"(?<!target player )(?<!opponent )\b(scry|surveil) (\d+)\b")
 _EXPLORE_RE = re.compile(r"(?<!whenever it )(?<!you control )\bexplores?\b")
-_FLASHBACK_RE = re.compile(r"^flashback(?: |—)((?:\{[^}]+\})+)", re.M)
+_FLASHBACK_RE = re.compile(r"^(?:flashback|harmonize)(?: |—)((?:\{[^}]+\})+)", re.M)
 _ESCAPE_RE = re.compile(r"^escape[—-]((?:\{[^}]+\})+), exile (\w+) other cards from your graveyard", re.M)
 POISON_KILL = 10
 ASSIMILATED_POWER = 3  # an opponent's creature we know nothing about (it also gets a +1/+1 counter)
@@ -942,7 +943,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
                      "scaling": None, "extra_combat": None, "ping": 0, "etb_ping": 0, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
-                     "enters_counters": 0, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
+                     "enters_counters": 0, "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
                      "dies_to": None, "revive": None, "returns_dead": False, "copies": None, "attach_equipment": False,
                      "lifelink": False, "global_lifelink": False, "gain": 0, "lose": 0, "creature_gain": 0, "each_turn_gain": 0, "each_turn_lose": 0,
@@ -985,6 +986,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             profile["subtypes"] = set(type_line.split("—", 1)[1].split())
         if "Artifact" in type_line:
             profile["subtypes"] = profile["subtypes"] | {"Artifact"}
+        if re.search(r"(?im)^changeling\b", text) or "changeling" in low.split("\n")[0]:
+            profile["subtypes"] = profile["subtypes"] | _creature_types() | {"Changeling"}  # every creature type
         keyword_lines = [
             {k.strip() for k in ln.split(" (")[0].split(",")} for ln in lines
             if ln.split(" (")[0].split(",")[0].strip().split(" ")[0] in {w.split(" ")[0] for w in _KEYWORDS}
@@ -1134,6 +1137,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         shrunk = _ENTERS_SHRUNK_RE.match(ln) if is_creature else None
         if shrunk:
             profile["shrunk"] = _num(shrunk.group(1))
+            continue
+        if is_creature and re.match(r"^unleash\b", ln):  # you may have it enter with a +1/+1 counter: the goldfish never blocks
+            profile["enters_counters"] += 1
+            continue
+        if is_creature and re.match(r"^increment\b", ln):
+            profile["increment"] = True
             continue
         enters = _ENTERS_COUNTERS_RE.match(ln)
         if enters and is_creature:
@@ -1863,13 +1872,24 @@ def _cycling_of(text: str) -> dict | None:
     return {"cost": sum(int(x) if x.isdigit() else 1 for x in symbols), "land": land}
 
 
+@functools.lru_cache(maxsize=1)
+def _creature_types() -> frozenset:
+    """Every creature type in the card index, for a changeling."""
+    types: set[str] = set()
+    for info in gameplay_data_in_index().values():
+        line = (info.get("type_line") or "").split("//")[0]
+        if "\u2014" in line and ("Creature" in line or "Kindred" in line):
+            types.update(w for w in line.split("\u2014", 1)[1].split() if w[:1].isupper())
+    return frozenset(types)
+
+
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
     keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "anthem", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "outlet", "draw_punish",
-            "extra_draws", "extra_drops", "hand_size", "land_tax", "behind_fetch", "discounts", "enters_counters", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
+            "extra_draws", "extra_drops", "hand_size", "land_tax", "behind_fetch", "discounts", "enters_counters", "increment", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
             "discount", "life_pips", "mana", "dies_to", "revive", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
             "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters",
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
@@ -2007,7 +2027,9 @@ def pain_paid(pool: list, left: list, cast: list) -> int:
 _KICKER_RE = re.compile(r"^kicker ((?:\{[^}]+\})+)\s*$", re.I | re.M)
 _WARP_RE = re.compile(r"^warp(?:\u2014| )((?:\{[^}]+\})+)(?:, pay (\d+) life)?\.?\s*$", re.I | re.M)
 _TEAMWORK_RE = re.compile(r"^teamwork (\d+)\s*$", re.I | re.M)
-_IF_PAID_RE = r"(?:if|when) (?:this spell|this creature|this permanent|this artifact|this enchantment|it|~) (?:was kicked|was cast using teamwork)"
+_OVERLOAD_RE = re.compile(r"^overload ((?:\{[^}]+\})+)\s*$", re.I | re.M)
+_FORETELL_RE = re.compile(r"^foretell ((?:\{[^}]+\})+)\s*$", re.I | re.M)
+_IF_PAID_RE = r"(?:if|when) (?:this spell|this creature|this permanent|this artifact|this enchantment|it|~) (?:was kicked|was cast using teamwork|was cast from exile)"
 _NUMBERISH_RE = re.compile(r"\d|^(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|twice|double)$|^[+-]")
 
 
@@ -2132,6 +2154,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     commander_in_hand = False      # no commander tax from there (The Scarab God)
     gained = lost = 0              # your life gained and lost this turn
     history: list = []             # TRACE only: what the game looked like at the start of each turn
+    foretold: dict[int, int] = {}  # id of a card exiled face down -> the turn it was foretold
     warped_once: set[int] = set()  # id of each card that has been warped this game: from exile it is cast for its full price
     gain_depth = 0
     tempted = 0                    # times the Ring has tempted you
@@ -2275,7 +2298,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if emblem["theirs"]:
             return
         if "chosen_type" in rules:  # the type most of your creatures share
-            kinds = [k for c in creatures for k in sorted(c["subtypes"]) if k != "Artifact"]
+            kinds = [k for c in creatures if "Changeling" not in c["subtypes"] for k in sorted(c["subtypes"]) if k != "Artifact"]
             if kinds:
                 profile = {**profile, "tribe_anthem": (max(kinds, key=kinds.count), rules["chosen_type"])}
         permanents.insert(0, {"card": {"name": "Emblem", "type_line": "Emblem", "devo": {}}, "profile": profile, "creature": None,
@@ -3352,6 +3375,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for c in creatures:
                 if "prowess" in keywords_of(c):
                     c["temp"] = c.get("temp", 0) + 1
+        for perm in permanents:  # increment: a spell that cost more than this creature's power or toughness
+            body = perm["creature"]
+            if perm["profile"]["increment"] and body is not None and card.get("mv", 0) > min(power_of(body), toughness_of(body)):
+                add_counters(body, 1)
         if card.get("tap_power"):  # teamwork: tap creatures that couldn't attack anyway, biggest first
             need = card["tap_power"]
             for x in sorted((x for x in creatures if x["ready"] > turn_now and x.get("tapped") != turn_now), key=lambda x: -power_of(x)):
@@ -4315,6 +4342,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for v in c.get("variants") or ():
                 if v["variant"] == "warp" or (v["variant"] == "team" and idle_power < v["tap_power"]) or pay_for(v, sources) is None:
                     continue
+                if v["variant"] == "foretell" and foretold.get(id(c), turn) >= turn:
+                    continue  # it has to have been foretold on an earlier turn
                 if v["variant"] == "kick":
                     room, others = len(sources) - cost_of(v)[1], 0
                     for other in sorted((x["mv"] for x in table.hand if x is not c and x.get("profile") and x["mv"] <= len(sources))):
@@ -4324,6 +4353,18 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         continue  # kicking would cost a cheaper play its mana
                 table.hand[i] = {**v, "base": c}
                 break
+
+    def foretell_spare(turn: int, sources: list) -> list:
+        """Exile cards face down for {2} with mana nothing else used, when they can't be cast this turn: next turn they cost their foretell price."""
+        for c in table.hand:
+            if id(c) in foretold or not any(v["variant"] == "foretell" for v in c.get("variants") or ()) or pay_for(c, sources) is not None:
+                continue
+            paid = _pay(sources, {}, 2)
+            if paid is None:
+                break
+            sources = paid
+            foretold[id(c)] = turn
+        return sources
 
     def cast_warps(turn: int, sources: list) -> list:
         """Cast cards for their warp price with the mana the full-price plays left over: the card does what it does on entering, then
@@ -4728,6 +4769,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for _ in range(copies):  # one copy for each spell cast before it this turn
                 deal_each(resolve({**c, "is_copy": True}, turn))
         sources = cast_warps(turn, sources)
+        sources = foretell_spare(turn, sources)
         for c in table.hand:
             c.pop("_x", None)
         table.hand[:] = [c.get("base") or c for c in table.hand]  # a kicked or warped version that wasn't cast goes back to being the card
@@ -5506,7 +5548,11 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
             return
         made = made[0]
         made.update(extra, variant=kind)
-        if kind != "warp" and all(made.get(k) == card.get(k) for k in ("profile", "draw", "tutor", "ritual", "reanimate", "look", "treasure", "lose", "gain")):
+        effect_keys = ("profile", "draw", "tutor", "ritual", "reanimate", "look", "treasure", "lose", "gain")
+        if kind == "foretell":
+            if not any(made.get(k) for k in effect_keys):
+                return  # a card the goldfish gets nothing from: nothing to save mana on
+        elif kind != "warp" and all(made.get(k) == card.get(k) for k in effect_keys):
             return  # the goldfish sees no difference: not worth the extra mana
         out.append(made)
 
@@ -5519,6 +5565,12 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
     team = _TEAMWORK_RE.search(plain)
     if team:
         build(cost, cmc, _paid_text(text), "team", tap_power=int(team.group(1)))
+    over = _OVERLOAD_RE.search(plain)
+    if over:  # every "target" becomes "each"
+        build(over.group(1), mana(over.group(1)), re.sub(r"\btarget\b", "each", _OVERLOAD_RE.sub("", plain)), "overload")
+    fore = _FORETELL_RE.search(plain)
+    if fore:
+        build(fore.group(1), mana(fore.group(1)), _paid_text(_FORETELL_RE.sub("", plain)), "foretell")
     warp = _WARP_RE.search(plain)
     if warp and card["permanent"] and card.get("profile"):
         bare = _WARP_RE.sub("", plain)
