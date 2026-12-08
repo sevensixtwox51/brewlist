@@ -461,6 +461,8 @@ RECRUIT_TOKEN = [1, 1, ["Human", "Soldier"], False, 1, []]
 # Call of the Ring: a card for 2 life each time you choose a Ring-bearer, which takes a creature
 _RING_DRAW_RE = re.compile(r"^whenever you choose a creature as your ring-bearer, you may pay (\d+) life\. if you do, draw a card")
 # a creature that draws when it connects (Gateway Sneak; Illvoi Infiltrator), with a discard after it if it loots
+_FILL_HAND_RE = re.compile(r"if you have fewer than (\w+) cards in hand, draw cards equal to the difference")  # Kozilek, the Great Distortion
+_SELF_CAST_RE = re.compile(r"^when you cast ~, (.*)")
 _HALVE_RE = re.compile(r"\b(?:they|that player|target opponent) loses? half (?:their|his or her) life, rounded (?:up|down)")  # Unstoppable Slasher
 _D20_TREASURE_RE = re.compile(r"^roll a d20\. you create a number of treasure tokens equal to the result")  # Ancient Copper Dragon: 10.5 on average
 _REGROW_HIT_RE = re.compile(r"\breturn target (land|creature|artifact|permanent|nonland permanent)? ?card from your graveyard to your hand")
@@ -667,7 +669,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "junk": 0, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
            "monarch": False, "extra_turn": False, "poison": 0, "investigate": 0, "connive": 0, "explore": 0, "scry": 0, "surveil": 0,
-           "discard": 0, "until": None, "recruit": 0, "halve": False, "regrow": None}
+           "discard": 0, "until": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
     if re.search(r"\brecruits?\b", plain):  # draw, discard, and a Soldier only if a nonland card went: not from the reminder
         effect = plain
@@ -679,6 +681,8 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     out["explore"] = 1 if _EXPLORE_RE.search(plain) and not re.search(r"\bif |\bunless ", plain) else 0
     looked = _INVESTIGATE_RE.search(plain)
     out["investigate"] = (2 if looked.group("twice") else 1) if looked and not re.search(r"\bif |\bunless ", plain) else 0
+    filled = _FILL_HAND_RE.search(effect)  # its own condition: the hand is short
+    out["fill_hand"] = _NUMBER_WORDS.get(filled.group(1), 0) if filled else 0
     # nothing behind a condition, and nothing that needs a target of the opponents' we don't have
     if not re.search(r"\bif |\bunless |opponent controls|counter target", effect):
         hoard = _TREASURE_RE.search(effect)
@@ -686,6 +690,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         if _D20_TREASURE_RE.match(effect):
             out["treasure"] = 10
         out["halve"] = bool(_HALVE_RE.search(effect))
+
         regrown = _REGROW_HIT_RE.search(effect)
         out["regrow"] = (regrown.group(1) or "card").replace("nonland permanent", "nonland") if regrown else None
         ramp = _LAND_FETCH_RE.search(effect) if " or " not in effect.split(",")[0] else None  # Spider-Man: a land onto the battlefield
@@ -798,7 +803,7 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
-                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"]
+                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"]
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"])
 
@@ -1094,7 +1099,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0}
+                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -1621,6 +1626,13 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if punish and is_permanent and not punish.group("extra"):  # Bowmasters also does something on entering
             continue
+        self_cast = _SELF_CAST_RE.match(ln)
+        if self_cast and is_permanent:  # Abundant Maw, Desolation Twin, Kozilek: what casting it does, before it resolves
+            said = self_cast.group(1).split(". ")[0]
+            effects = _effects_in(said)
+            if _has_effect(effects) and not said.startswith(("you may", "if ")) or effects.get("fill_hand"):
+                profile["cast_self"].append(_boosted(effects, red))
+                continue
         gate = _NONCREATURE_MV_RE.match(ln)
         if gate:  # "a noncreature spell with mana value 3 or greater": the same trigger with a floor
             ln = "whenever you cast a noncreature spell, " + ln[gate.end():]
@@ -2158,7 +2170,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -3749,6 +3761,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             life_paid += paid_life
             lost += paid_life
         type_line = card.get("type_line") or ""
+        for t in (card.get("profile") or {}).get("cast_self", []):  # "When you cast ~, ..."
+            apply_effects(t, turn, None)
         for _ in range((card.get("profile") or {}).get("has_cascade", 0)):
             cascade(card.get("mv", 0), turn)
         waiting = command_zone()
@@ -4197,6 +4211,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.battlefield.append(table.land_entry(found, turn, True))
                 land_arrived(found, turn)
                 land_entered(turn)
+        if a.get("fill_hand"):  # Kozilek: a card for each one the hand is short of
+            table.draw(max(0, a["fill_hand"] - len(table.hand)))
         if a.get("halve"):  # "they lose half their life, rounded up"
             deal_each(-(-max(0, LIFE - damage) // 2))
         if a.get("regrow") and table.regrow_hook:

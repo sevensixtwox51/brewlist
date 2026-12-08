@@ -148,6 +148,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | A creature that does something when it connects (a Treasure, a clue, a counter on itself or another creature, life and a card) | `hit_effects` | Stromkirk Noble; Undercover Crocodelf; Snooping Page | basics, damage_routes, counters |
 | "Whenever you draw a card" / "your second card each turn" payoffs (a counter, a drain, tokens): fire at the start of combat for the cards drawn since it came in, the second-card kind once | `draw_trigger` | Clinquant Skymage; Psychosis Crawler; Knights of Dol Amroth | profile |
 | "At the beginning of each opponent's draw step, you draw a card": a card for each opponent that is still standing, every turn after our first | `their_draw_step` | The Theorist, Jace Beleren | profile |
+| "When you cast ~, ..." (a drain, a token, a card for each one the hand is short of): goes off as the card is cast, before it resolves | `cast_self` | Abundant Maw; Desolation Twin; Kozilek, the Great Distortion | profile |
 | Something happens when a creature of yours enters (draw a card when one with power 4 or greater arrives) (power 2 or less too) | `creature_arrivals` | Temur Ascendancy; Garruk's Uprising; Wispdrinker Vampire; Vicious Clown | basics, damage_routes, counters |
 | "Whenever you attack": a team pump, a pump or counter on one attacker (+X for the attackers), tokens, amass (or a lone attacker: +1/+1, double strike) | `you_attack` | Lionheart Glimmer; Marshal of the Lost; Misty Mountains Raider; Araña, Heart of the Spider; Agents of S.H.I.E.L.D.; Squall, SeeD Mercenary | basics, damage_routes, counters |
 | Landfall | `landfall` | Spitfire Lagac | basics |
@@ -238,6 +239,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | A creature that tutors a card of a kind (creature of mana value 6+, a Goblin, an Equipment) into the hand when it enters | `tutor_hand` | Fierce Empath; Goblin Matron | treasure_ring_cascade |
 | "Roll a d20. You create a number of Treasure tokens equal to the result" counts as ten Treasures (the average is 10.5) | `treasure` | Ancient Copper Dragon | triggers |
 | "They lose half their life, rounded up" on a combat hit: the life left on the table is halved (rounded up) | `halve` | Unstoppable Slasher | triggers |
+| "If you have fewer than seven cards in hand, draw cards equal to the difference": the hand is filled up to that number | `fill_hand` | Kozilek, the Great Distortion | triggers |
 | A land or card back from your graveyard into your hand when the ability goes off ("return target land card from your graveyard to your hand"): the dearest fitting card | `regrow` | Carnivorous Cultivator // Enroot | triggers |
 | Food, Blood, Lander, Shard tokens: nothing to cash in, but they are artifacts | `junk` | Bill the Pony; Cat Collector | treasure_ring_cascade |
 | Eldrazi Spawn: a 0/1 creature that is also one colorless mana (from the next turn); spending the mana gives the creature up, and one that dies takes its mana | `spawn` | Pawn of Ulamog; Nest Invader | death_effects |

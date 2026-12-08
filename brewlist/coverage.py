@@ -206,6 +206,8 @@ _OPPONENT_THING_RE = re.compile(
     r"|^\u2022? ?target creature you control fights target creature an opponent controls"
     r"|^when ~ enters, target (?:player|opponent) sacrifices\b|^when ~ enters, each opponent discards\b|^target opponent reveals their hand\b|^target opponent discards\b"
     r"|^when ~ enters, target creature an opponent controls gets -\d+/-\d+"
+    r"|^when ~ enters, target opponent (?:reveals their hand\.|discards two cards\.|exiles a card from their hand\.|may have you [^.]*\.)"
+    r"|^when (?:you cast )?~(?: enters)?, target (?:player|opponent) (?:mills (?:\w+) cards|exiles the top half of their library, rounded up)\.?$"
     r"|^whenever ~ deals combat damage to a player, (?:that player (?:exiles the top card of their library|mills that many cards|discards a card at random)|you may destroy target artifact or enchantment that player controls)\.?$"
     r"|^~ costs \{\d+\} less to cast if it targets an? (?:tapped|attacking|blocking|nonland|creature|legendary|artifact|enchantment)\b"
     r"|^(?:when this aura enters, tap enchanted|you control enchanted|enchanted (?:creature|permanent|land) (?:gets -|loses all|doesn't untap|can't|has defender))"
