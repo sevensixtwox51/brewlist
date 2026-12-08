@@ -800,7 +800,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         out["hit_poison"] = _num(poisoned_one.group(1)) if poisoned_one else 0
     # life gained or lost by you: never reason enough to use an ability, but it sets off triggers
     for key, verb in (("gain", "gain"), ("lose", "lose")):
-        life = re.search(r"\byou (?:draw (?:a|an|one|two|three|\d+) cards? and )?" + verb + r" (\d+) life", effect)
+        life = re.search(r"\b(?:you (?:draw (?:a|an|one|two|three|\d+) cards? and )?|target player draws (?:a|an|one|two|three|\d+) cards? and )" + verb + r"s? (\d+) life", effect)
         if life:
             out[key] = int(life.group(1))
     group = _GROUP_DRAW_RE.search(effect)
@@ -3454,6 +3454,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         base = c["base"][0] if c.get("base") else c["power"]
         if c.get("cda") == "lands":
             base += sum(1 for p in table.battlefield if p["land"])
+        if c.get("cda") == "artifacts":  # Urza's Saga's Construct: +1/+1 for each artifact you control (itself too)
+            base += artifact_count()
         if c.get("self_boost"):
             bonus += self_boost_of(c)[0]
         return max(0, base + bonus) * (2 if c["ds"] else 1)
@@ -3732,7 +3734,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return_lands(turn)
         if profile["mass_polymorph"]:
             mass_polymorph(turn)
-        if not card["permanent"] and not card.get("is_copy"):
+        if card.get("paradigm") and not card.get("is_copy"):
+            paradigms.append(card)
+        elif not card["permanent"] and not card.get("is_copy"):
             yard.append(card)
         # Miirym: another nontoken Dragon arriving brings a token copy of itself
         if profile["creature"] and not card.get("is_token"):
@@ -4045,12 +4049,16 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if card.get("poison"):
             add_poison(card["poison"], True)
 
+    paradigms: list[dict] = []  # Decorum Dissertation: exiled after it first resolves, then a copy is cast at each first main phase
+
     def table_casts(turn: int) -> None:
         """Ramp and draw spells the mana table cast on its own also count for cast triggers."""
         for card in table.cast_log:
             on_spell_cast(card, turn, paid_here=False)
             riders(card, turn)
-            if not card.get("permanent", True):
+            if card.get("paradigm") and not card.get("is_copy"):
+                paradigms.append(card)
+            elif not card.get("permanent", True):
                 yard.append(card)
         table.cast_log.clear()
 
@@ -5255,6 +5263,17 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         table.begin_turn(turn)
         for cards in emblem_rules("draw_step"):  # Sarkhan
             table.draw(cards)
+        for entry in [e for e in table.battlefield if e.get("saga") and e["land"] and turn - e["came"] == 2]:  # Urza's Saga, chapter III: a cheap artifact, then the Saga goes
+            table.battlefield.remove(entry)
+            if entry["saga"]["fetch"]:
+                found = max((c for c in table.library if c.get("kind") == "rock" and c["mv"] <= 1), key=lambda c: c["amount"], default=None)
+                if found is not None:
+                    table.library.remove(found)
+                    table.battlefield.append({"makes": found["makes"], "amount": found["amount"], "ready_turn": turn + (1 if found.get("tapped") else 0), "land": False,
+                                              "artifact": True, "only": found.get("only"), "upgrade": found.get("upgrade")})
+                    artifact_entered(turn)
+        for card in list(paradigms):  # "at the beginning of each of your first main phases, you may cast a copy of this spell without paying its mana cost"
+            free_cast({**card, "is_copy": True, "paradigm": False}, turn)
         for card in table.cast_log:
             if card.get("kind") == "rock":
                 artifact_entered(turn)
@@ -5678,6 +5697,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 apply_effects(best, turn)
                 if pw_loyalty[id(perm)] <= 0 and perm in permanents:
                     kill_permanent(perm, turn)
+        for entry in [e for e in table.battlefield if e.get("saga") and e["land"] and e["saga"]["construct"] and turn - e["came"] == 1 and not e.get("built")]:
+            paid = _pay(sources, {}, 3)  # chapter II: {2}, {T}: a Construct that is as big as the artifacts you control (it counts itself)
+            if paid is not None:
+                sources = paid
+                entry["built"] = True
+                before = len(creatures)
+                make_tokens([(1, 0, frozenset({"Construct", "Artifact"}), False, 0, frozenset())], turn)
+                for body in creatures[before:]:
+                    body["cda"] = "artifacts"
         # repeatable activated abilities spend the mana the plays left over; a creature's {T} ability is used only
         # when it is worth more than the creature's attack
         pumped: dict[int, int] = {}  # id(creature) -> power an activated ability added this turn
@@ -6533,6 +6561,22 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
     return out
 
 
+def _choose_types(deck: list[dict], commander: dict | None) -> None:
+    """Cavern of Souls: any color for a creature spell of the chosen type, which is the creature type most of the deck's creatures
+    (and the commander) share. The land's mana then upgrades to any color for spells with that word."""
+    caverns = [c for c in deck if c.get("chosen_type_mana")]
+    if not caverns:
+        return
+    kinds = [w.lower() for c in [*deck, *([commander] if commander else [])] if c.get("creature")
+             for w in re.findall(r"[A-Za-z]+", (c.get("type_line") or "").split("//")[0].split("\u2014", 1)[1] if "\u2014" in (c.get("type_line") or "").split("//")[0] else "")
+             if w.lower() not in ("creature", "artifact", "enchantment", "legendary")]
+    if not kinds:
+        return
+    chosen = max(set(kinds), key=lambda k: (kinds.count(k), k))
+    for c in caverns:
+        c["upgrade"] = {"only": frozenset({chosen}), "makes": frozenset("WUBRG")}
+
+
 def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overrides: dict | None = None, variants: bool = True):
     """The shuffled-deck inputs both simulations share: (deck cards, commander, deck colors, combos, cards whose
     power had to be estimated)."""
@@ -6642,6 +6686,8 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
             card["look"] = seen if any(seen.values()) else None
         printed = info.get("oracle_text") or ""
         low_printed = printed.lower()
+        if card.get("draw") and not card["profile"] and not card["permanent"] and not card.get("lose"):
+            card["lose"] = _effects_in(low_printed)["lose"]  # Sign in Blood, Decorum Dissertation: draw, and lose life
         back_again = _FLASHBACK_RE.search(low_printed) or _ESCAPE_RE.search(low_printed)
         price = low_printed[back_again.end():].split("\n")[0].split("(")[0] if back_again and back_again.re is _FLASHBACK_RE else ""
         if price.startswith(",") and not re.match(r", pay \d+ life", price):
@@ -6657,6 +6703,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
             card["needs_yard"] = 7 if "you can't cast this spell unless there are seven or more cards in your graveyard" in low_printed else 0
         card["warp_yard"] = "cast this card from your graveyard using its warp ability" in low_printed  # Timeline Culler
         short = e.name.split(" // ")[0].lower()
+        card["paradigm"] = bool(re.search(r"(?m)^paradigm\b", low_printed)) and card["kind"] in ("spell", "draw")
         card["self_exile"] = any(ln.strip().rstrip(".") in ("exile " + short, "exile this spell", "exile ~") for ln in low_printed.split("\n"))  # Teferi's Protection
         card["reanimate_cost"] = bool(reanimates and re.search(r"you lose life equal to that card's mana value", text))
         card["reanimate"] = (("mass" if re.search(r"\b(?:all|each) (?:other )?creature cards?", text) else "single") if reanimates else None)
@@ -6674,6 +6721,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         if variants:
             card["variants"] = _variants_of(e, info, card)
         deck.extend([dict(card) for _ in range(e.quantity)])
+    _choose_types(deck, commander)
     return deck, commander, deck_colors, _combos_for(combos_included), estimated
 
 

@@ -232,7 +232,7 @@ _GRANT_RE = re.compile(r"^(?:[^.:\u2014]*?\b(?:has|have|gains?)\b) ((?:[a-z' ]+?
 
 def _grants_nothing(plain: str) -> bool:
     """A line that only hands out keywords the goldfish has no use for (first strike on your turn, deathtouch and lifelink on a wearer)."""
-    low = re.sub(r"^(?:when ~ enters|whenever ~ attacks|whenever equipped creature attacks), (?=(?:(?:another )?target (?:attacking |legendary )?creature(?: you control)?|it) gains? )", "", plain.lower())  # Nezumi Prowler, Hardened Escort's keyword half
+    low = re.sub(r"^(?:when ~ enters|whenever ~ attacks|whenever equipped creature attacks|whenever a [a-z ]+? you control(?: with power \d+ or greater)? attacks), (?=(?:(?:another )?target (?:attacking |legendary )?creature(?: you control)?|it) gains? )", "", plain.lower())  # Nezumi Prowler, Hardened Escort's keyword half
     if re.match(r"^(?:when|whenever|at the beginning|if|as long as)\b", low) and "as long as" not in low[:10]:
         return False
     m = _GRANT_RE.match(low)
@@ -274,6 +274,8 @@ def _kind_of_line(plain: str) -> str | None:
         return "gives up a creature or artifact for a small gain (surveil, +2/+0): the goldfish never makes that trade"
     if re.match(r"^exile (?:~|this spell)\.?$", low):
         return "the spell exiles itself instead of going to the graveyard: only recursion cares, and recursion skips it"
+    if re.match(r"^if you control a commander, you may cast ~ without paying its mana cost\.?$", low):
+        return "a free cast of a protection or counter spell, which the goldfish never needs"
     if re.match(r"^when ~ enters, if you cast it, you gain protection from everything until your next turn\.?$", low):
         return "protection for you for a turn: nothing attacks a goldfish player"
     if _grants_nothing(plain):

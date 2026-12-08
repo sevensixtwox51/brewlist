@@ -321,6 +321,9 @@ Added by `_prepare`, not part of the board profile.
 | A land that makes any color the deck needs ("the chosen color", "a land an opponent controls could produce") or whatever the other lands make (Reflecting Pool) | `reflect` | Reflecting Pool | pain_lands |
 | "Lands you control have \"{T}: Add one mana of any color\"": once the rock is out, every land pays any color | `lands_any` | Chromatic Lantern | pain_lands |
 | "Each land is a Swamp in addition to its other land types" (Urborg; Yavimaya): once it is out, every land you control also pays that color | `lands_are` | Urborg, Tomb of Yawgmoth | pain_lands |
+| Cavern of Souls: any color for a creature spell of the chosen type (read as the creature type most of the deck shares) | `chosen_type_mana` | Cavern of Souls | pain_lands |
+| Paradigm: once it has resolved it is exiled, and a free copy is cast at the beginning of each of your first main phases (draws, and loses life, again each turn) | `paradigm` | Decorum Dissertation | draw_spells |
+| Urza's Saga: a land that taps for {C} from chapter I, makes a Construct (as big as your artifacts) for {2} and itself on the turn of chapter II, and on chapter III finds an artifact with mana cost {0} or {1} (Sol Ring) before it is sacrificed | `saga` | Urza's Saga | pain_lands |
 | Protection spells (used by the resilience runs) | `protect` | Heroic Intervention | none yet |
 | One-shot mana | `ritual` | Dark Ritual; Jeska's Will | damage_routes |
 | Land ramp, only when casting the card (and paying its own cost, a Lander's {2} included) puts a land down; mana permanents and their other {T} abilities share one tap | `kind` | Cultivate; Sami's Curiosity; Relic of Sauron | ramp |

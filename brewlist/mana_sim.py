@@ -450,6 +450,17 @@ def _cash_of(text: str) -> dict | None:
     return {"cost": int(found.group(1) or 0), "cards": _LOOT_COUNT[found.group(2).lower()]} if found else None
 
 
+def _saga_land_of(low_text: str) -> dict | None:
+    """Urza's Saga: a land that taps for {C} from chapter I, can make a Construct during chapter II, and fetches a cheap artifact at chapter III
+    before it is sacrificed. None for any other card."""
+    if not re.search(r"^i \u2014 this saga gains \"\{t\}: add \{c\}\.\"", low_text, re.M):
+        return None
+    construct = re.search(r"^ii \u2014 this saga gains \"\{2\}, \{t\}: create a 0/0 colorless construct artifact creature token with 'this token gets \+1/\+1 for each (artifact) you control", low_text, re.M)
+    plain = re.search(r"^ii \u2014 this saga gains \"\{2\}, \{t\}: create a 0/0 colorless construct", low_text, re.M)
+    return {"construct": "artifacts" if construct else bool(plain),
+            "fetch": bool(re.search(r"^iii \u2014 search your library for an artifact card with mana cost \{0\} or \{1\}, put it onto the battlefield", low_text, re.M))}
+
+
 _EACH_LAND_IS_RE = re.compile(r"^each land is an? (swamp|forest|island|mountain|plains)(?: in addition to its other land types)?\.?$", re.I | re.M)  # Urborg, Yavimaya: every land taps for that color
 _BASIC_COLOR = {"swamp": "B", "forest": "G", "island": "U", "mountain": "R", "plains": "W"}
 _LANDS_ANY_RE = re.compile(r"^lands you control have \"\{t\}: add one mana of any (?:one )?color\.\"$", re.I | re.M)  # Chromatic Lantern: every land fixes
@@ -473,10 +484,14 @@ def _classify(entry: CardEntry, info: dict) -> dict:
         low_text = text.lower()
         if re.search(r"add one mana of the chosen color|mana of any type that a land an opponent controls could produce", low_text):  # Crossroads Village, Exotic Orchard: the color it needs most
             makes = set(makes) | set("WUBRG")
+        if _saga_land_of(low_text):
+            makes = set(makes) | {"C"}
         reflect = bool(re.search(r"add one mana of any (?:type|color) that a land you control could produce", low_text))  # Reflecting Pool: what the other lands make
         return {**base, "kind": "land", "makes": makes, "reflect": reflect, "amount": amount, "tapped": tapped, "tapped_rule": rule, "types": types,
                 "snow": "snow" in front.split("\u2014")[0].lower(), "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text), "manland": manland_of(text, entry.name), "scale": _land_scale(text),
-                "lands_are": ({_BASIC_COLOR[m.group(1).lower()]} if (m := _EACH_LAND_IS_RE.search(text)) else None)}
+                "lands_are": ({_BASIC_COLOR[m.group(1).lower()]} if (m := _EACH_LAND_IS_RE.search(text)) else None),
+                "saga": _saga_land_of(low_text),
+                "chosen_type_mana": bool(re.search(r"\{t\}: add one mana of any color\. spend this mana only to cast a creature spell of the chosen type", low_text))}
     if mv <= 3 and category in ("Artifacts", "Creatures", "Enchantments"):
         timed = _MAIN_PHASE_MANA_RE.search(text)  # "At the beginning of your first main phase, add {R}{R}.": a rock that pays from next turn on, with no tapping
         if timed:
@@ -740,7 +755,7 @@ class Table:
         return {"makes": land["makes"], "amount": land.get("amount", 1), "ready_turn": turn + (1 if tapped else 0), "land": True,
                 "artifact": is_artifact_card(land), "types": land.get("types", set()), "basic": land.get("basic", False), "snow": land.get("snow", False), "name": land.get("name"),
                 "scry": land.get("scry", 0), "pain": land.get("pain", 0), "manland": land.get("manland"), "came": turn, "scale": land.get("scale"),
-                "reflect": land.get("reflect", False), "lands_are": land.get("lands_are")}
+                "reflect": land.get("reflect", False), "lands_are": land.get("lands_are"), "upgrade": land.get("upgrade"), "saga": land.get("saga")}
 
     def play_land(self, turn: int) -> dict | None:
         """Plays the best land in hand as a land drop (untapped ones first, then ones that add a missing color); None without one."""
