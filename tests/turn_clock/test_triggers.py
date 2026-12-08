@@ -27,4 +27,11 @@ check('Attercop gets +1/+1 on landfall', profile_of('Attercop')['landfall'][0]['
 def hit(card):
     return sum(peek([(card, 12), ('Forest', 24)], None, 6, seed)['damage'] for seed in range(30))
 check('so a landfall creature hits harder than a vanilla one of the same size', hit('Attercop') > hit('Runeclaw Bear'), (hit('Attercop'), hit('Runeclaw Bear')))
+
+# a mana sink that pumps the whole team: each payment adds to every attacker
+check('Dawnwing Marshal: {4}{W} for +1/+1 to the team', profile_of('Dawnwing Marshal')['team_pump'][0]['amount'] == 1 and profile_of('Dawnwing Marshal')['team_pump'][0]['mana'] == 5, profile_of('Dawnwing Marshal')['team_pump'])
+without = instrumented(swap=('pump += sink["amount"]', 'pass'))
+def team_damage(n, seeds=40):
+    return sum(peek([('Dawnwing Marshal', 8), ('Plains', 24)], None, 9, seed, n=n)['damage'] for seed in range(seeds))
+check('with the sink, the same deck hits harder', team_damage(ns) > team_damage(without), (team_damage(ns), team_damage(without)))
 print('FAILURES:', fails or 'none')

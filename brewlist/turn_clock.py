@@ -956,7 +956,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None}
+                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "team_pump": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -1354,6 +1354,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 symbols = re.findall(r"\{([^}]+)\}", cost_part)
                 mana = sum(int(s) if s.isdigit() else 1 for s in symbols if s not in ("t", "q"))
                 pips = {col.upper(): symbols.count(col) for col in "wubrg" if col in symbols}
+                team = re.match(r"^(?:other )?creatures you control get \+(\d+)/\+\d+ until end of turn", effect_part.strip())
+                if team and is_permanent and "{t}" not in cost_part:  # a mana sink for the attack: each payment is +N for every attacker
+                    profile["team_pump"].append({"mana": mana, "pips": pips, "amount": int(team.group(1))})
                 effects = _effects_in(effect_part)
                 raised = _RAISE_RE.match(effect_part.strip())
                 if raised:
@@ -1867,7 +1870,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "hit_draw", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "team_pump")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -4806,6 +4809,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for foe in standing():  # Garruk: +5/+5 for attacking its holder
                 for c in attackers if foe.get("apex") else []:
                     c["temp"] = c.get("temp", 0) + foe["apex"]
+        for perm in permanents:  # {4}{W}: creatures you control get +1/+1 until end of turn, for as long as there is mana
+            for sink in perm["profile"]["team_pump"] if attackers else ():
+                for _ in range(12):
+                    paid = _pay(sources, sink["pips"], sink["mana"])
+                    if paid is None:
+                        break
+                    sources = paid
+                    pump += sink["amount"]
         blocked: dict = {}   # id(attacker) -> (damage the blockers soak up, whether the attacker dies); filled once the attack is settled
 
         def dealt(c: dict) -> int:
