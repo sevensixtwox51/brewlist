@@ -853,8 +853,27 @@ _TOUGHNESS_HIT_RE = re.compile(r"assigns? combat damage equal to (?:its|their) t
 _PAST_DEFENDER_WHO = (("each creature you control with defender", "all"), ("creatures you control", "all"),
                       ("wall creatures", "wall"), ("modified creatures you control", "modified"))
 _ARRIVAL_RE = re.compile(r"^whenever (another|a) creature you control(?: with power (\d+) or greater)? enters(?: the battlefield)?(?: under your control)?, (?:you may )?(.*)")
-_END_IF_RE = re.compile(r"^at the beginning of (?:your|each) end step, if (you gained (?:(\w+) or more )?life this turn|you've drawn (\w+) or more cards this turn|(?:an opponent|a player) lost (\w+) or more life this turn"
-                        r"|you didn't cast a spell this turn), (?:you may )?(.*)")
+_END_IF_RE = re.compile(r"^at the beginning of (?:your|each) (end step|upkeep), if (.+?), (?:you may )?(.*)")
+
+
+def _turn_cond(text: str) -> tuple | None:
+    """The "if ..." of an end-step or upkeep trigger, as (kind, number): gained, drew, lost, quiet, tapped, lands, died."""
+    n = lambda word: _NUMBER_WORDS.get(word, int(word) if str(word).isdigit() else 1)
+    if m := re.fullmatch(r"you gained (?:(\w+) or more )?life this turn", text):
+        return "gained", n(m.group(1) or "one")
+    if m := re.fullmatch(r"you've drawn (\w+) or more cards this turn", text):
+        return "drew", n(m.group(1))
+    if m := re.fullmatch(r"(?:an opponent|a player) lost (?:(\w+) or more )?life this turn", text):
+        return "lost", n(m.group(1) or "one")
+    if text == "you didn't cast a spell this turn":
+        return "quiet", 0
+    if m := re.fullmatch(r"you control (\w+) or more tapped creatures", text):
+        return "tapped", n(m.group(1))
+    if m := re.fullmatch(r"you control (\w+) or more lands", text):
+        return "lands", n(m.group(1))
+    if text == "a creature died under your control this turn":
+        return "died", 1
+    return None
 _YOU_ATTACK_RE = re.compile(r"^whenever you attack, (.*)")
 _ONE_PUMP_RE = re.compile(r"^target (?:attacking )?creature gets \+(\d+|x)/\+(?:\d+|x)(?: and gains [a-z, ]+?)? until end of turn(?:, where x is the number of attacking creatures)?\.?$")
 _WALL_ENTERS_RE = re.compile(r"^whenever (another|a) creature you control with defender enters(?: the battlefield)?, (.*)")
@@ -1361,14 +1380,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["wall_enters"].append({"other": walled.group(1) == "another", **_boosted(effects, red)})
             continue
         end_if = _END_IF_RE.match(ln) if is_permanent else None
-        if end_if:  # Lyra, Ob Nixilis the Ascended, Y'shtola: a payoff at the end step when the turn went a certain way
-            said = end_if.group(5).split(". ")[0].rstrip(".")
+        cond = _turn_cond(end_if.group(2)) if end_if else None
+        if cond:  # Lyra, Dragonmaster Outcast, Edgar: a payoff at the end step or upkeep when the turn went a certain way
+            said = end_if.group(3).split(". ")[0].rstrip(".")
             effects = _effects_in(said)
-            counted = lambda word: _NUMBER_WORDS.get(word, int(word) if str(word).isdigit() else 1)
-            cond = ("gained", counted(end_if.group(2) or "one")) if end_if.group(1).startswith("you gained") else \
-                ("drew", counted(end_if.group(3))) if end_if.group(3) else ("lost", counted(end_if.group(4))) if end_if.group(4) else ("quiet", 0)
             if _has_effect(effects):
-                profile["end_if"].append({"cond": cond, **_boosted(effects, red)})
+                profile["end_if"].append({"cond": cond, "when": "upkeep" if end_if.group(1) == "upkeep" else "end", **_boosted(effects, red)})
                 continue
         attacking = _YOU_ATTACK_RE.match(ln)
         if attacking and is_permanent:  # Lionheart Glimmer, Araña, Misty Mountains Raider, Marshal of the Lost
@@ -3861,6 +3878,22 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             gone.append(card)
         return gone
 
+    def turn_cond_holds(cond: tuple, turn: int) -> bool:
+        kind, need = cond
+        if kind == "gained":
+            return gained >= need
+        if kind == "drew":
+            return table.drawn >= need
+        if kind == "lost":
+            return damage - damage_turn_start >= need
+        if kind == "tapped":
+            return sum(1 for c in creatures if c.get("tapped") == turn) >= need
+        if kind == "lands":
+            return sum(1 for p in table.battlefield if p["land"]) >= need
+        if kind == "died":
+            return deaths_turn >= need
+        return spells_this_turn == 0
+
     def spare_to_discard() -> bool:
         """Whether a rummage can throw something away that is not needed: a land with plenty on the table, or a crowded hand."""
         lands_in_play = sum(1 for p in table.battlefield if p["land"])
@@ -4903,6 +4936,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 deal_each(next_chapter(saga, turn))
         discard(sum(p["profile"]["each_turn_discard"] for p in permanents))
         make_tokens(each_turn_tokens, turn)
+        for perm in list(permanents):  # "at the beginning of your upkeep, if you control six or more lands, create a 5/5 Dragon"
+            for t in perm["profile"]["end_if"]:
+                if t["when"] == "upkeep" and turn_cond_holds(t["cond"], turn):
+                    apply_effects(t, turn, perm["creature"])
         for perm in list(permanents):
             gain_life(perm["profile"]["each_turn_gain"])
             lost += perm["profile"]["each_turn_lose"]
@@ -5771,10 +5808,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 deal_each(resolve(card, turn))
         for perm in list(permanents):  # "at the beginning of your end step, if you gained life this turn, ..."
             for t in perm["profile"]["end_if"]:
-                kind, need = t["cond"]
-                met = (gained >= need if kind == "gained" else table.drawn >= need if kind == "drew"
-                       else damage - damage_turn_start >= need if kind == "lost" else spells_this_turn == 0)
-                if met:
+                if t["when"] == "end" and turn_cond_holds(t["cond"], turn):
                     apply_effects(t, turn, perm["creature"])
         for perm in [p for p in permanents if p["profile"]["fleeting"]]:
             goes_home = perm["profile"]["fleeting"] == "returns"
