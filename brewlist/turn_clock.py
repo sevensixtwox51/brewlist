@@ -209,6 +209,7 @@ _PING_RE = re.compile(r"^whenever a creature you control attacks, ~ deals (\d+) 
 _ETB_PING_RE = re.compile(r"^whenever (?:a|another) (?:other )?(?:creature or artifact|creature|artifact) (?:you control )?enters(?: the battlefield)?(?: under your control)?, ~ (?:deals (\d+) damage to each opponent|causes each opponent to lose (\d+) life)")
 _TUTOR_LABELS = {"tutor-to-hand", "tutor-card", "tutor-creature", "tutor-artifact", "tutor-mv", "tutor-to-top"}
 _LOYALTY_RE = re.compile(r"^\[?([+\u2212\-]?\d+|[+\u2212\-]x)\]?: (.+)")
+_ART_GROW_RE = re.compile(r"whenever (?:another|an) artifact you control enters, put a \+1/\+1 counter on (?:~|it|this creature)\.?$")
 _DRAW_PER_RE = re.compile(r"\bdraw a card for each (artifact|creature|land) you control")
 _DRAW_N_RE = re.compile(r"\bdraw (a|an|one|two|three|four|\d+) cards?")
 # a planeswalker that charges itself: Ajani Resolute (life), Tezzeret, Cruel Captain (artifacts)
@@ -1199,7 +1200,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1720,6 +1721,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if is_creature and _ATTACK_COUNTER_RE.match(ln):
             profile["attack_counter"] += 1
+            continue
+        if is_creature and _ART_GROW_RE.match(ln):  # Machinesmith Automaton, Tidus: grows as artifacts arrive
+            profile["art_grow"] += 1
             continue
         if not is_planeswalker and is_permanent and ":" in ln and not ln.startswith(("when", "whenever", "at the beginning")):
             costs = [c.strip() for c in ln.split(":", 1)[0].split(",")]
@@ -2365,7 +2369,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "stifle", "outlet", "draw_punish",
@@ -2848,6 +2852,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 c["ds"] = True
 
     def artifact_entered(turn: int, creature: bool = False) -> None:
+        for perm in permanents:  # Machinesmith Automaton: a counter for each artifact that comes in
+            if perm["profile"]["art_grow"] and perm["creature"] is not None:
+                add_counters(perm["creature"], perm["profile"]["art_grow"])
         if art_pings and not creature:  # Weftstalker Ardent: a noncreature artifact comes in (a creature one was counted as a creature)
             deal_each(sum(hit(*p) for p in art_pings) * (1 + extra_triggers("etb", {"artifact"})))
         for perm in permanents:
