@@ -1354,7 +1354,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["wall_enters"].append({"other": walled.group(1) == "another", **_boosted(effects, red)})
             continue
         arrived = _ARRIVAL_RE.match(ln)
-        if arrived and is_permanent:  # Garruk, Temur Ascendancy: a big creature of yours comes in
+        if arrived and is_permanent and not _ETB_PING_RE.match(ln):  # Garruk, Temur Ascendancy: a big creature of yours comes in
             said = arrived.group(3).split(". ")[0]
             effects = _effects_in(said)
             if _has_effect(effects) and not said.startswith(("if ", "pay ")):
