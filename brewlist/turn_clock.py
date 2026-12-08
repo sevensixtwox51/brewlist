@@ -562,6 +562,11 @@ def _tokens_in(ln: str) -> tuple[int, int, frozenset, bool, int, frozenset] | No
 
 
 # "{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control" (Krenko, Mob Boss; Horn of Gondor; Squirrel Girl)
+# The One Ring: "{T}: Put a burden counter on ~, then draw a card for each burden counter on ~" and its upkeep life loss
+_BURDEN_DRAW_RE = re.compile(r"^put a burden counter on ~, then draw a card for each burden counter on ~\.?$")
+_BURDEN_LOSE_RE = re.compile(r"^at the beginning of your upkeep, you lose 1 life for each burden counter on ~\.?$")
+# Rogue's Passage, Elvenking's Harper: "Target creature can't be blocked this turn" (one attacker walks past the blockers)
+_EVADE_RE = re.compile(r"^(?:another )?target creature(?: you control)?(?: with power (\d+) or less)? can't be blocked this turn\.?$")
 _SCALED_TOKENS_RE = re.compile(r"create x (\d+)/(\d+) ([^.]*?)creature tokens?,? where x is the number of ([a-z]+) you control")
 _X_TOKEN_RE = re.compile(r"create x (\d+)/(\d+) ([^.\n]*?)creature tokens?")
 
@@ -788,6 +793,9 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         if scaled_tokens:
             out["token_scale"] = {"power": int(scaled_tokens.group(1)), "tough": int(scaled_tokens.group(2)), "count": next(iter(_types_in(scaled_tokens.group(4)) or ()), None),
                                   "types": frozenset(w.capitalize() for w in re.findall(r"[a-z]+", scaled_tokens.group(3).lower()) if w not in _NOT_TOKEN_TYPES)}
+        evading = _EVADE_RE.match(effect.strip())
+        if evading:
+            out["evade"] = int(evading.group(1)) if evading.group(1) else 99
         poisoned_one = _POISON_ONE_RE.search(effect)
         out["hit_poison"] = _num(poisoned_one.group(1)) if poisoned_one else 0
     # life gained or lost by you: never reason enough to use an ability, but it sets off triggers
@@ -887,7 +895,7 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
-                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale")
+                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"])
 
@@ -1179,7 +1187,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
                      "dies_to": None, "revive": None, "returns_dead": False, "copies": None, "attach_equipment": False,
-                     "lifelink": False, "global_lifelink": False, "gain": 0, "lose": 0, "creature_gain": 0, "each_turn_gain": 0, "each_turn_lose": 0,
+                     "lifelink": False, "global_lifelink": False, "gain": 0, "lose": 0, "creature_gain": 0, "each_turn_gain": 0, "each_turn_lose": 0, "burden_lose": False,
                      "on_gain": [], "end_step_life": False, "opp_upkeep": 0, "opp_upkeep_red": False, "opp_lost": [],
                      "attack_sacrifice": None, "emblem": None, "loyalty_gain": None, "pact": None, "draw_on_loss": False, "tribe_mill_cast": None, "opp_cast": None,
                      "army_tempts": False, "tempt_wheel": 0, "cascade": 0,
@@ -1722,6 +1730,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 if team and is_permanent and "{t}" not in cost_part:  # a mana sink for the attack: each payment is +N for every attacker
                     profile["team_pump"].append({"mana": mana, "pips": pips, "amount": int(team.group(1))})
                 effects = _effects_in(effect_part)
+                if _BURDEN_DRAW_RE.match(effect_part.strip()):
+                    effects["draw"], effects["burden"] = 0, True
                 raised = _RAISE_RE.match(effect_part.strip())
                 if raised:
                     effects["raise"] = {"power": int(raised.group(1)), "type": raised.group(2).capitalize()}
@@ -1982,6 +1992,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             if effects["one"] and not _BURN_RE.search(ln):
                 profile["etb_special"].append(_boosted({**_effects_in(""), "one": effects["one"], "one_damage": effects["one_damage"],
                                                         "draw": effects["draw"], "gain": effects["gain"]}, red))
+        if _BURDEN_LOSE_RE.match(ln):
+            profile["burden_lose"] = True
+            continue
         if _EACH_TURN_RE.match(ln):
             sacrifice = _SACRIFICE_RE.search(ln)
             if sacrifice:
@@ -4163,6 +4176,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 + counter_worth(a["counters"]) + (a["raise"]["power"] if a.get("raise") else 0)
                 + (3 * len(unprepared()) if a.get("prepare_all") else 0)
                 + (4.5 if a.get("mv_tokens") else 0)  # about three tokens a spell
+                + (4 if a.get("burden") else 0)  # The One Ring: more cards each turn
                 + (scaled_tokens_count(a["token_scale"]) * a["token_scale"]["power"] * 4 if a.get("token_scale") else 0))
 
     def raisable() -> list[dict]:
@@ -4362,6 +4376,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         lost += a.get("lose", 0)
         gain_life(a.get("gain", 0))
         make_tokens(a["tokens"], turn)
+        if a.get("evade"):
+            options = [c for c in creatures if c["ready"] <= turn and c.get("tapped") != turn and may_attack(c) and power_of(c) <= a["evade"]]
+            if options:
+                max(options, key=power_of)["evaded"] = turn
         if a.get("token_scale"):
             rule = a["token_scale"]
             make_tokens([(scaled_tokens_count(rule), rule["power"], rule["types"], False, rule["tough"], frozenset())], turn)
@@ -5057,6 +5075,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             out.add("lifelink")
         if c["ds"]:
             out.add("double strike")
+        if c.get("evaded") == turn_now:  # "target creature can't be blocked this turn"
+            out.add("unblockable")
         return out
 
     def pick_variants(turn: int, sources: list) -> None:
@@ -5336,7 +5356,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     apply_effects(t, turn, perm["creature"])
         for perm in list(permanents):
             gain_life(perm["profile"]["each_turn_gain"])
-            lost += perm["profile"]["each_turn_lose"]
+            lost += perm["profile"]["each_turn_lose"] + (perm.get("burden", 0) if perm["profile"]["burden_lose"] else 0)
         each_turn_counters("start", turn)
         for perm in list(permanents):
             scaled = perm["profile"]["each_turn_scaling"]
@@ -5728,6 +5748,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     add_counters(max(chosen, key=lambda c: (may_attack(c), strike_of(c))), a["counters"]["target"])
                 else:
                     apply_effects(a, turn, body)
+                    if a.get("burden"):  # a burden counter, then a card for each one the permanent has
+                        perm["burden"] = perm.get("burden", 0) + 1
+                        table.draw(perm["burden"])
                 if a["once"] == "game":
                     spent_abilities.add((id(perm), id(a)))
                 if a.get("self_sac") and perm in permanents:  # the price was the permanent itself

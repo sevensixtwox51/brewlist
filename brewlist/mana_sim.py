@@ -450,6 +450,8 @@ def _cash_of(text: str) -> dict | None:
     return {"cost": int(found.group(1) or 0), "cards": _LOOT_COUNT[found.group(2).lower()]} if found else None
 
 
+_EACH_LAND_IS_RE = re.compile(r"^each land is an? (swamp|forest|island|mountain|plains)(?: in addition to its other land types)?\.?$", re.I | re.M)  # Urborg, Yavimaya: every land taps for that color
+_BASIC_COLOR = {"swamp": "B", "forest": "G", "island": "U", "mountain": "R", "plains": "W"}
 _LANDS_ANY_RE = re.compile(r"^lands you control have \"\{t\}: add one mana of any (?:one )?color\.\"$", re.I | re.M)  # Chromatic Lantern: every land fixes
 _MAIN_PHASE_MANA_RE = re.compile(r"^at the beginning of your first main phase, add ((?:\{[wubrgc]\})+)\.( spend this mana only [^\n]*)?$", re.I | re.M)
 
@@ -473,7 +475,8 @@ def _classify(entry: CardEntry, info: dict) -> dict:
             makes = set(makes) | set("WUBRG")
         reflect = bool(re.search(r"add one mana of any (?:type|color) that a land you control could produce", low_text))  # Reflecting Pool: what the other lands make
         return {**base, "kind": "land", "makes": makes, "reflect": reflect, "amount": amount, "tapped": tapped, "tapped_rule": rule, "types": types,
-                "snow": "snow" in front.split("\u2014")[0].lower(), "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text), "manland": manland_of(text, entry.name), "scale": _land_scale(text)}
+                "snow": "snow" in front.split("\u2014")[0].lower(), "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text), "manland": manland_of(text, entry.name), "scale": _land_scale(text),
+                "lands_are": ({_BASIC_COLOR[m.group(1).lower()]} if (m := _EACH_LAND_IS_RE.search(text)) else None)}
     if mv <= 3 and category in ("Artifacts", "Creatures", "Enchantments"):
         timed = _MAIN_PHASE_MANA_RE.search(text)  # "At the beginning of your first main phase, add {R}{R}.": a rock that pays from next turn on, with no tapping
         if timed:
@@ -737,7 +740,7 @@ class Table:
         return {"makes": land["makes"], "amount": land.get("amount", 1), "ready_turn": turn + (1 if tapped else 0), "land": True,
                 "artifact": is_artifact_card(land), "types": land.get("types", set()), "basic": land.get("basic", False), "snow": land.get("snow", False), "name": land.get("name"),
                 "scry": land.get("scry", 0), "pain": land.get("pain", 0), "manland": land.get("manland"), "came": turn, "scale": land.get("scale"),
-                "reflect": land.get("reflect", False)}
+                "reflect": land.get("reflect", False), "lands_are": land.get("lands_are")}
 
     def play_land(self, turn: int) -> dict | None:
         """Plays the best land in hand as a land drop (untapped ones first, then ones that add a missing color); None without one."""
@@ -996,8 +999,10 @@ class Table:
         for p in self.battlefield:  # Reflecting Pool: any color another land could make
             if p.get("reflect"):
                 p["makes"] = {col for q in self.battlefield if q is not p and q["land"] and not q.get("reflect") for col in q["makes"] if col in "WUBRG"}
+        also = {col for p in self.battlefield if p.get("lands_are") for col in p["lands_are"]}  # Urborg: every land is a Swamp
         sources = sorted(
-            ((set("WUBRG") if self.lands_any and p["land"] and not p.get("manland") and not isinstance(source_of(p), RestrictedMana) else source_of(p))
+            ((set("WUBRG") if self.lands_any and p["land"] and not p.get("manland") and not isinstance(source_of(p), RestrictedMana)
+              else (source_of(p) | also) if also and p["land"] and not p.get("manland") and not isinstance(source_of(p), RestrictedMana) else source_of(p))
              for p in self.battlefield if p["ready_turn"] <= turn for _ in range(p["amount"])),
             key=lambda x: (isinstance(x, RestrictedMana), len(x)),  # mana for only some spells is last in line
         )

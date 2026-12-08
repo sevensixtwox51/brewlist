@@ -111,6 +111,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Counters put on a target creature, spread over up to three targets ("distribute three +1/+1 counters among one, two, or three target creatures you control"), or on a target creature of a type you control | `etb_special` | Armament Dragon | counters |
 | At the beginning of your upkeep or end step, a scry, surveil, explore, investigate or connive every turn; or a payoff worded "draw a card if you've gained 3 or more life this turn" (read as the condition first) | `end_if` | Uurg, Spawn of Turg; Haliya, Guided by Light | triggers |
 | Whenever you cast an Aura, Equipment, or Vehicle spell (or any list of card types or subtypes: "a creature or Spacecraft spell"); "a creature spell" with X as its mana value (counters on a creature you control) | `on_cast` | Sram, Senior Edificer; Captain Jean-Luc Picard; Dancing from Dark to Dawn | triggers |
+| An upkeep life loss for each burden counter on it | `burden_lose` | The One Ring | triggers |
 | Whenever one or more creatures of a type you control (Ninja or Rogue, Heroes, Halflings, "a creature with deathtouch") attack or deal combat damage to a player: a Treasure, counters on itself, a token, or poison counters for the player hit (once, or for each creature when worded "a creature") | `team_hits` | Prosperous Thief; The Thing, Ben Grimm; Fynn, the Fangbearer; Meriadoc Brandybuck | triggers |
 | Tokens made when cast or when it enters | `tokens` | Raise the Alarm | counters, sacrifice_outlets |
 | A 0/0 token that gets its +1/+1 counters at once ("create a 0/0 Fractal token. Put three +1/+1 counters on it"): a creature of that size | `tokens` | Additive Evolution | counters |
@@ -259,6 +260,8 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | Food, Blood, Lander, Shard tokens: nothing to cash in, but they are artifacts | `junk` | Bill the Pony; Cat Collector | treasure_ring_cascade |
 | Eldrazi Spawn: a 0/1 creature that is also one colorless mana (from the next turn); spending the mana gives the creature up, and one that dies takes its mana | `spawn` | Pawn of Ulamog; Nest Invader | death_effects |
 | Life gained or lost by you | `gain`, `lose` | Archon of Cruelty; Dark Prophecy | damage_routes |
+| The One Ring: a burden counter, then a card for each counter on it (one, two, three... on the turns it is tapped) | `burden` | The One Ring | keywords |
+| "Target creature can't be blocked this turn" (a land or a creature: one attacker, or only one with small power) | `evade` | Rogue's Passage; Elvenking's Harper; Eardrum Rattler | blocks |
 | Create X tokens, where X is the number of a creature type you control ("{T}: Create X 1/1 Goblin tokens ..."): as many as the board has of that type, doubling each use | `token_scale` | Krenko, Mob Boss; Horn of Gondor | tokens |
 | Monarch, extra turn, poison | `monarch`, `extra_turn`, `poison` | Palace Jailer; Time Warp; Infectious Bite | keywords |
 | Poison counters for the one player a creature just hit ("that player gets two poison counters") | `hit_poison` | Fynn, the Fangbearer | keywords |
@@ -317,6 +320,7 @@ Added by `_prepare`, not part of the board profile.
 | "At the beginning of your first main phase, add {U}{R}" (with or without "Spend this mana only to cast instant and sorcery spells"): a rock that pays from the turn after it arrives, with no tapping | `only` | Abstract Paintmage | pain_lands |
 | A land that makes any color the deck needs ("the chosen color", "a land an opponent controls could produce") or whatever the other lands make (Reflecting Pool) | `reflect` | Reflecting Pool | pain_lands |
 | "Lands you control have \"{T}: Add one mana of any color\"": once the rock is out, every land pays any color | `lands_any` | Chromatic Lantern | pain_lands |
+| "Each land is a Swamp in addition to its other land types" (Urborg; Yavimaya): once it is out, every land you control also pays that color | `lands_are` | Urborg, Tomb of Yawgmoth | pain_lands |
 | Protection spells (used by the resilience runs) | `protect` | Heroic Intervention | none yet |
 | One-shot mana | `ritual` | Dark Ritual; Jeska's Will | damage_routes |
 | Land ramp, only when casting the card (and paying its own cost, a Lander's {2} included) puts a land down; mana permanents and their other {T} abilities share one tap | `kind` | Cultivate; Sami's Curiosity; Relic of Sauron | ramp |
@@ -362,6 +366,8 @@ These are under-read or wrong today. Fix by family.
 
 **Not modeled**
 
+- **Mana creatures have no body.** A card the mana table plays as a mana source (a dork, a land-fetching creature such as Solemn Simulacrum or Simulacrum Shaper) is never a creature in the game, so it never attacks and its other triggers (a death draw, a cast trigger, an every-turn trigger) are not read. About thirty cards in the collection are held back by this.
+- **The One Ring's protection** (until your next turn) is not read; the goldfish has nobody to protect against and the Duel does not give the player a turn of safety.
 - Defenders whose condition the game can't check stay home (graveyard counts, scrying, Gates, an artifact entering,
   a spell of one color), as do abilities paid with energy, lands or Merfolk, Dark Maze, and The Kingpin of Crime's,
   Bill the Pony's and Plagon's toughness damage.

@@ -69,6 +69,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # lines that change nothing because the opponents never hold, cast or block anything the goldfish follows
 _INTERACTION = [
     re.compile(r"^counter target\b"),
+    re.compile(r"^you draw a card at the beginning of the next turn's upkeep\.?$"),  # Arcane Denial: the other half of a counterspell
     re.compile(r"^(?:destroy|exile) (?:up to \w+ )?target (?:nonland |nontoken |tapped |attacking |nonartifact |noncreature )*"
                r"(?:creature|permanent|artifact|enchantment|planeswalker|land|nonland permanent)\b"),
     re.compile(r"^(?:return|put) target (?:nonland )?(?:creature|permanent) [^.]*(?:to its owner's hand|on top of|into its owner's library)"),
@@ -273,6 +274,8 @@ def _kind_of_line(plain: str) -> str | None:
         return "gives up a creature or artifact for a small gain (surveil, +2/+0): the goldfish never makes that trade"
     if re.match(r"^exile (?:~|this spell)\.?$", low):
         return "the spell exiles itself instead of going to the graveyard: only recursion cares, and recursion skips it"
+    if re.match(r"^when ~ enters, if you cast it, you gain protection from everything until your next turn\.?$", low):
+        return "protection for you for a turn: nothing attacks a goldfish player"
     if _grants_nothing(plain):
         return "hands out keywords the goldfish can't use"
     if _STRUCTURE_RE.match(low):
@@ -298,7 +301,7 @@ _CLAUSES = [
 
 
 # sentences the goldfish has nothing to do with: sorcery-speed timing, a shock land's other branch (it pays the life), a removal spell's exile
-_NOTHING_TO_ADD_RE = re.compile(r"^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead|^exile (?:~|this spell)\.?$|^untap that creature\.?$|^you lose \d+ life\.?$|^as it enters, choose a color\.?$|^put the rest on the bottom of your library in (?:a random|any) order\.?$|^it has \"sacrifice this token: add \{c\}\.\"$", re.I)  # a spell that exiles itself only matters to recursion, which skips it
+_NOTHING_TO_ADD_RE = re.compile(r"^when that mana is spent to cast a creature spell that shares a creature type with your commander, scry 1\.?$|^you draw a card at the beginning of the next turn's upkeep\.?$|^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead|^exile (?:~|this spell)\.?$|^untap that creature\.?$|^you lose \d+ life\.?$|^as it enters, choose a color\.?$|^put the rest on the bottom of your library in (?:a random|any) order\.?$|^it has \"sacrifice this token: add \{c\}\.\"$", re.I)  # a spell that exiles itself only matters to recursion, which skips it
 
 
 def _ignored_clause(reader: Reader, entry, info: dict, lines: list[str], i: int, whole) -> tuple[str, str] | None:
