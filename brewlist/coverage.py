@@ -265,7 +265,7 @@ _CLAUSES = [
 
 
 # sentences the goldfish has nothing to do with: sorcery-speed timing, a shock land's other branch (it pays the life), a removal spell's exile
-_NOTHING_TO_ADD_RE = re.compile(r"^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead|^exile (?:~|this spell)\.?$", re.I)  # a spell that exiles itself only matters to recursion, which skips it
+_NOTHING_TO_ADD_RE = re.compile(r"^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead|^exile (?:~|this spell)\.?$|^untap that creature\.?$", re.I)  # a spell that exiles itself only matters to recursion, which skips it
 
 
 def _ignored_clause(reader: Reader, entry, info: dict, lines: list[str], i: int, whole) -> tuple[str, str] | None:

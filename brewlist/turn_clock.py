@@ -1640,7 +1640,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 equip_double = True
         if ln.startswith("living weapon"):
             living_weapon = True
-        if is_equipment and re.match(r"^when (?:this equipment|~) enters, (?:you may )?attach it to (?:up to one )?target creature you control\.?$", ln):
+        if is_equipment and re.match(r"^when (?:this equipment|~) enters, (?:you may )?attach it to (?:up to one )?target creature you control\.?(?: (?:that creature gains [a-z ]+ until end of turn|untap that creature)\.?)?$", ln):
             attach_free = True
         tapped_in = _ENTERS_TAPPED_RE.match(ln) if is_creature else None
         if tapped_in:
@@ -1781,7 +1781,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         raw = (stats.get(normalize_name(name)) or {}).get("l")
         profile["loyalty"] = {"start": int(raw) if raw is not None and str(raw).isdigit() else 4, "abilities": loyalty_abilities}
     gear_rules = {"walls": walls["gear_walls"], "toughness_hits": walls["gear_toughness"], "tough": equip_tough}
-    if is_equipment and (equip_bonus or equip_haste or equip_double or living_weapon or equip_base or equip_combat or profile["tap_hits"]
+    if is_equipment and (equip_bonus or equip_tough or equip_haste or equip_double or living_weapon or equip_base or equip_combat or profile["tap_hits"]
                          or walls["gear_walls"] or walls["gear_toughness"]):
         plain = equip_cost if equip_cost is not None else equip_legend if equip_legend is not None else 3
         profile["equipment"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double,
