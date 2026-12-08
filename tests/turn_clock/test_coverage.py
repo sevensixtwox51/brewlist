@@ -22,6 +22,10 @@ check('a keyword line is ignored, not a gap', audit('Serra Angel')['base'] == 'r
 check('Counterspell is ignored: the opponents cast nothing', marks('Counterspell') == ['ignored'], marks('Counterspell'))
 check('a pain land: the mana and the damage to you are both read', marks('Battlefield Forge') == ['read', 'read'], marks('Battlefield Forge'))
 
+# a card's own cost cut is read by the cost rules; one that needs the other side is ignored on purpose
+check('Ghalta: the cost cut is read', 'read' in marks('Ghalta the Unstoppable') and 'unread' not in marks('Ghalta the Unstoppable')[:1], marks('Ghalta the Unstoppable'))
+check('Static Snare: counting attackers is ignored, the goldfish never meets it', 'unread' not in marks('Static Snare'), marks('Static Snare'))
+
 # the blind spot: a line that is read, but whose condition, count or later sentence changes nothing
 check('Cabal Coffers: "for each Swamp" is ignored, so the line is partial',
       [(x['mark'], x.get('why')) for x in audit('Cabal Coffers')['lines']] == [('partial', 'its count')], audit('Cabal Coffers')['lines'])

@@ -338,6 +338,11 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
             out.append({"text": plain, "mark": "read", "why": "mana"})  # a second line like it can hide this one from the test below
         elif isinstance(whole, dict) and whole.get("manland") and mana_sim._MANLAND_RE.match(plain):
             out.append({"text": plain, "mark": "read", "why": "creature land: animated with spare mana, attacks", "i": i})
+        elif clock._SELF_LESS_RE.match(plain.lower()) and clock._cost_rules_of(plain, name):
+            if any("never" in (r.get("count"), r.get("cond")) for r in clock._cost_rules_of(plain, name)):
+                out.append({"text": plain, "mark": "ignored", "why": "a cost cut that needs the other side's board, a target or an attack: the goldfish never meets it"})
+            else:
+                out.append({"text": plain, "mark": "read", "why": "what makes the card cheaper: the cost rules", "i": i})
         elif duel.read_answer(name, type_line, plain, info.get("mana_cost") or ""):
             out.append({"text": plain, "mark": "read", "why": "answers the other side's creatures: the Duel referee casts it"})
         elif whole == "error" or without == "error":
