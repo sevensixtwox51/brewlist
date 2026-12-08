@@ -3609,6 +3609,34 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             gone.append(card)
         return gone
 
+    def regrow(kind: str, n: int) -> bool:
+        """Returns the best fitting cards of the graveyard to the hand (a Regrowth, an Eternal Witness); with n == 0 only asks if there is one.
+        The dearest spell that does something comes first, a land only when nothing else fits or it is what was asked for."""
+        def fits(c: dict) -> bool:
+            line = (c.get("type_line") or "").split("//")[0]
+            if kind == "creature":
+                return "Creature" in line
+            if kind == "nonland":
+                return "Land" not in line
+            if kind == "instant or sorcery":
+                return bool(re.search(r"Instant|Sorcery", line))
+            if kind in ("instant", "sorcery", "artifact", "land", "enchantment", "planeswalker"):
+                return kind.capitalize() in line
+            if kind == "permanent":
+                return not re.search(r"Instant|Sorcery", line)
+            return True
+        pool = [c for c in yard if fits(c) and not c.get("is_token")]
+        if n == 0:
+            return bool(pool)
+        for _ in range(n):
+            if not pool:
+                break
+            best = max(pool, key=lambda c: (c.get("kind") != "land", castable_value(c) if c.get("profile") else 0, c.get("mv", 0)))
+            pool.remove(best)
+            yard.remove(best)
+            table.hand.append(best)
+        return True
+
     hand_cards = [(c, c["hand_rule"]) for c in deck if c.get("hand_rule")]
     if commander and (commander.get("profile") or {}).get("hand_size"):
         hand_cards.append((commander, commander["profile"]["hand_size"]))
@@ -3967,6 +3995,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     table.discount_for = cut_of
     table.yard_sink = lambda cards: (yard.extend(cards), milled.extend(cards))
+    table.discard_hook = discard
+    table.regrow_hook = regrow
 
     def command_zone() -> dict | None:
         """The commander's profile while it is still in the command zone (eminence works from there)."""

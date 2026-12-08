@@ -256,6 +256,9 @@ Added by `_prepare`, not part of the board profile.
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
 | Card draw spells, with what they cost: "draw X" takes the mana left over, a sacrifice needs something to give up, a buff needs a creature. Only a card's arrival or your own upkeep, draw step or end step counts | `draw` | Divination; Village Rites; Finale of Revelation | draw_prices, free_things |
+| A loot ("draw a card, then discard a card", on entering or as a spell): cast with spare mana only when the hand has lands to throw away, and the spare land goes | `draw` | Faithless Looting; Cloistered Telepath | loots |
+| A land card put into the hand from the library ("search for a basic land card ... put it into your hand") | `draw` | Pilgrim's Eye; Changeling Wayfinder | loots |
+| A card back from the graveyard ("return target creature / permanent / instant or sorcery card from your graveyard to your hand"): the dearest spell that does something comes first | `draw` | Eternal Witness; Elvish Regrower; Zealous Lorecaster | loots |
 | Costs on top of the mana cost: a creature sacrificed, or mana paid instead of behold, a discard or tapping | `toll` | Arbiter of Woe; Silvergill Mentor | free_things |
 | Can't be cast until the graveyard has seven cards | `needs_yard` | Proft, Sinister Mastermind | free_things |
 | Tutors (nearest combo piece, else best damage card), plus an artifact's activation cost | `tutor` | Demonic Tutor; Wishclaw Talisman | draw_prices |

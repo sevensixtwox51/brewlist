@@ -208,6 +208,12 @@ def _x_draw(entry: CardEntry, cost: str, low: str) -> dict | None:
     return {"x": symbols, "less": {"two": 2, "three": 3}.get(back.group(1), 1) if back else 0}
 
 
+_FETCH_LINE_RE = re.compile(r"(?:^|\n)(?:when [^,\n]{1,60} enters(?: the battlefield)?, (?:you may )?)?search your library for (?:a|an|up to one) (basic )?land card(?: with [^,.]*)?,? (?:and )?(?:reveal (?:it|that card),? )?(?:and |then )?put (?:it|that card) into your hand")
+_REGROW_LINE_RE = re.compile(r"(?:^|\n)(?:when [^,\n]{1,60} enters(?: the battlefield)?, (?:you may )?)?(?:you may )?return (?:up to (one|two|three) )?(?:another )?target (creature|permanent|artifact|land|nonland|instant or sorcery|instant|sorcery|enchantment|planeswalker)? ?cards? from your graveyard to your hand")
+_LOOT_COUNT = {"a": 1, "one": 1, "two": 2, "three": 3}
+_LOOT_LINE_RE = re.compile(r"(?:^|\n)(?:when [^,\n]{1,60} enters(?: the battlefield)?, )?draw (a|one|two|three) cards?, then discard (?:a|one|two|three|that many) cards?\.")
+
+
 def _draw_info(entry: CardEntry, text: str, cost: str = "") -> dict | None:
     """The card-draw a card gives, as {"net": cards, "engine": repeats every turn}, or None. Net counts
     cards drawn minus cards discarded (Faithless Looting is 0). Only draw the player controls counts as an
@@ -241,6 +247,15 @@ def _draw_info(entry: CardEntry, text: str, cost: str = "") -> dict | None:
     text = _free_draw_text(text, permanent)
     result = _net_cards_drawn({"oracle_text": text, "type_line": entry.type_line})
     if not result or result[0] - sacrificed < 1:
+        regrown = _REGROW_LINE_RE.search(printed)  # a card back from the graveyard: nothing drawn, one more to cast
+        if regrown and not sacrificed and not fodder:
+            return {"net": 0, "engine": False, "regrow": regrown.group(2) or "card", "regrow_n": _LOOT_COUNT.get(regrown.group(1), 1)}
+        fetched = _FETCH_LINE_RE.search(printed)  # a land card into the hand: the land drop is made, no spell is drawn
+        if fetched and not sacrificed and not fodder and "with" not in fetched.group(0):
+            return {"net": 0, "engine": False, "fetch": "basic" if fetched.group(1) else "land"}
+        looted = _LOOT_LINE_RE.search(printed)  # draw, then discard as many: no cards up, a worse hand thrown away
+        if looted and not sacrificed and not fodder:
+            return {"net": 0, "engine": False, "loot": _LOOT_COUNT[looted.group(1)]}
         return None
     net, repeatable = result[0] - sacrificed, result[1]
     drawing = [line for line in text.lower().split("\n") if _net_cards_drawn({"oracle_text": line, "type_line": entry.type_line})]
@@ -503,6 +518,8 @@ class Table:
         self.board_types = None  # set by the Turn Clock: the permanent types on the battlefield, for "unless you control a planeswalker"
         self.max_hand = 7      # set by the Turn Clock: Reliquary Tower makes it None (no maximum)
         self.drawn = 0         # cards drawn this turn
+        self.regrow_hook = None   # set by the Turn Clock: (kind, n) puts the best fitting cards of the graveyard in the hand; (kind, 0) asks if there is one
+        self.discard_hook = None  # set by the Turn Clock: throws cards away from the hand (a loot)
         self.yard_sink = None     # set by the Turn Clock: where surveilled cards go (the graveyard)
         self.discount_for = None  # set by the Turn Clock: cards a spell costs less right now (affinity, delve, "costs {1} less if ...")
         self.life_symbols = 4  # Phyrexian symbols the deck pays life for over a game (2 life each)
@@ -628,6 +645,16 @@ class Table:
     def take(self, draw: dict, times: int = 1) -> None:
         """The cards of a card's one-off draw (see _draw_info)."""
         self.draw(draw["net"] * times, draw.get("until"))
+        if draw.get("regrow") and self.regrow_hook:
+            self.regrow_hook(draw["regrow"], draw.get("regrow_n", 1) * times)
+        if draw.get("fetch"):
+            found = next((c for c in self.library if c["kind"] == "land" and (c.get("basic") or draw["fetch"] == "land")), None)
+            if found:
+                self.library.remove(found)
+                self.hand.append(found)
+        if draw.get("loot") and self.discard_hook:
+            self.draw(draw["loot"] * times)
+            self.discard_hook(draw["loot"] * times)
 
     def start(self, draw: dict, times: int = 1) -> None:
         """A card with a draw arrives: what it draws at once, and the engine it leaves behind."""
@@ -662,6 +689,12 @@ class Table:
                     continue
                 if draw.get("creature") and not (self.has_creature and self.has_creature()):
                     continue
+                if draw.get("regrow") and not (self.regrow_hook and self.regrow_hook(draw["regrow"], 0)):
+                    continue  # nothing there to bring back
+                if draw.get("fetch") and sum(1 for x in self.hand if x["kind"] == "land") >= 3:
+                    continue  # lands enough
+                if draw.get("loot") and (not self.discard_hook or sum(1 for x in self.hand if x["kind"] == "land") < 2 + draw["loot"]):
+                    continue  # nothing spare to throw away
                 options.append(c)
                 price[id(c)] = cost
             if not options:
