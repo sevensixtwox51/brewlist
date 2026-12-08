@@ -116,6 +116,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | An upkeep life loss for each burden counter on it | `burden_lose` | The One Ring | triggers |
 | A landfall trigger that needs seven or more lands with different names (Field of the Dead: a 2/2 Zombie) | `landfall` | Field of the Dead | landfall |
 | Whenever one or more creatures of a type you control (Ninja or Rogue, Heroes, Halflings, "a creature with deathtouch") attack or deal combat damage to a player: a Treasure, counters on itself, a token, or poison counters for the player hit (once, or for each creature when worded "a creature") | `team_hits` | Prosperous Thief; The Thing, Ben Grimm; Fynn, the Fangbearer; Meriadoc Brandybuck | triggers |
+| A creature of yours dealing combat damage draws a card for each point ("draw that many cards") | `team_hits` | Starwinder | hit_draw_damage |
 | Tokens made when cast or when it enters | `tokens` | Raise the Alarm | counters, sacrifice_outlets |
 | A 0/0 token that gets its +1/+1 counters at once ("create a 0/0 Fractal token. Put three +1/+1 counters on it"): a creature of that size | `tokens` | Additive Evolution | counters |
 | Tokens every turn | `each_turn_tokens` | Skrelv's Hive | none yet |
@@ -381,6 +382,7 @@ These are under-read or wrong today. Fix by family.
 **Not modeled**
 
 - **Mana creatures with one-time or no body effects.** A mana dork or land-fetching creature the mana table plays now arrives as a creature too (it attacks, dies, takes its mana with it when it dies, and its death and every-turn triggers are read). What is still missing: tap abilities that are not mana (Dockside-style extras), and a creature the table cast being a target of the tutor and cheat rules before it is cast.
+- **A card exiled by combat damage, cast "until end of turn"** (Ragavan) is never cast: the game casts its spells before combat, so only the Treasure is read.
 - **The One Ring's protection** (until your next turn) is not read; the goldfish has nobody to protect against and the Duel does not give the player a turn of safety.
 - Defenders whose condition the game can't check stay home (graveyard counts, scrying, Gates, an artifact entering,
   a spell of one color), as do abilities paid with energy, lands or Merfolk, Dark Maze, and The Kingpin of Crime's,

@@ -1351,6 +1351,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if team_hits:  # "whenever one or more Ninja or Rogue creatures you control deal combat damage to a player, create a Treasure token"
             effect = team_hits.group(6).split(". ")[0].rstrip(".").replace(" on ~", " on ~")
             effects = _effects_in(effect)
+            if team_hits.group(5).startswith("deal") and effect == "draw that many cards":  # Starwinder: a card for each point of combat damage
+                profile["team_hits"].append({"types": _types_in(team_hits.group(3)), "kw": team_hits.group(4), "nontoken": bool(team_hits.group(2)), "per_creature": team_hits.group(1) is not None,
+                                             "when": "hit", "draw_damage": True, **_boosted(_effects_in(""), red)})
+                continue
             if _has_effect(effects) and not effect.startswith(("if ", "you may pay", "each player", "that player exiles")):
                 profile["team_hits"].append({"types": _types_in(team_hits.group(3)), "kw": team_hits.group(4), "nontoken": bool(team_hits.group(2)), "per_creature": team_hits.group(1) is not None,
                                              "when": "attack" if team_hits.group(5).startswith("attack") else "hit", **_boosted(effects, red)})
@@ -6300,6 +6304,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 for rule in perm["profile"]["team_hits"]:
                     if rule["when"] == when:
                         matching = [c for c in who if team_matches(rule, c)]
+                        if rule.get("draw_damage"):
+                            table.draw(min(10, sum(swing(c) for c in matching)))
+                            continue
                         for _ in range(len(matching) if rule["per_creature"] else min(1, len(matching))):
                             apply_effects(rule, turn, perm["creature"])
 
