@@ -45,7 +45,7 @@ from collections import Counter, defaultdict
 from contextlib import contextmanager
 
 from . import brewlist_core as core
-from . import mana_sim
+from . import duel, mana_sim
 from . import turn_clock as clock
 from .deck_builder import brew_to_card_entries
 
@@ -54,6 +54,9 @@ _FILLERS = {"Juggernaut": ("5", "3", 4), "Phyrexian Hulk": ("5", "4", 4)}
 # a plain creature of each color (power, toughness), so a pain land has a colored pip to pay
 _COLORED = {"W": ("Savannah Lions", "2", "1"), "U": ("Merfolk of the Pearl Trident", "1", "1"), "B": ("Drudge Skeletons", "1", "1"),
             "R": ("Raging Goblin", "1", "1"), "G": ("Grizzly Bears", "2", "2")}
+# a cheap legendary creature in each color, so mana only for legendary spells (Delighted Halfling) has something to pay for
+_LEGENDS = {"W": ("Isamaru, Hound of Konda", "2", "2"), "U": ("Caelorna, Coral Tyrant", "1", "1"), "B": ("Kalakscion, Hunger Tyrant", "1", "1"),
+            "R": ("Tyrox, Saurid Tyrant", "1", "1"), "G": ("Yisan, the Wanderer Bard", "1", "1")}
 _CHEAP = {"Bonesplitter": 3}  # one-mana noncreature spells, so tempo and prowess have something to show
 _BASICS = {"W": "Plains", "U": "Island", "B": "Swamp", "R": "Mountain", "G": "Forest"}
 PROBE_GAMES = 30
@@ -136,6 +139,11 @@ class Reader:
             got = self.index[core.normalize_name(name_c)]
             cards.append({"name": name_c, "quantity": 4, "type_line": got["type_line"], "color_identity": [col], "mana_cost": got["mana_cost"], "cmc": got["cmc"]})
             extra_stats[core.normalize_name(name_c)] = {"p": pw, "t": tg}
+        legend_color = next((c for c in "WUBRG" if c not in colors), colors[0])  # one the lands can't make: only an any-color source pays it
+        legend_name, lp, lt = _LEGENDS[legend_color]
+        got = self.index[core.normalize_name(legend_name)]
+        cards.append({"name": legend_name, "quantity": 3, "type_line": got["type_line"], "color_identity": [legend_color], "mana_cost": got["mana_cost"], "cmc": got["cmc"]})
+        extra_stats[core.normalize_name(legend_name)] = {"p": lp, "t": lt}
         for cheap, qty in _CHEAP.items():
             got = self.index[core.normalize_name(cheap)]
             cards.append({"name": cheap, "quantity": qty, "type_line": got.get("type_line") or "Artifact", "color_identity": [], "mana_cost": got.get("mana_cost"), "cmc": got.get("cmc")})
@@ -198,6 +206,7 @@ _OPPONENT_THING_RE = re.compile(
     r"|^\u2022? ?target creature you control fights target creature an opponent controls"
     r"|^when ~ enters, target (?:player|opponent) sacrifices\b|^when ~ enters, each opponent discards\b|^target opponent reveals their hand\b|^target opponent discards\b"
     r"|^when ~ enters, target creature an opponent controls gets -\d+/-\d+"
+    r"|^~ costs \{\d+\} less to cast if it targets an? (?:tapped|attacking|blocking|nonland|creature|legendary|artifact|enchantment)\b"
     r"|^(?:when this aura enters, tap enchanted|you control enchanted|enchanted (?:creature|permanent|land) (?:gets -|loses all|doesn't untap|can't|has defender))"
     r"|^as long as enchanted permanent is a creature, it (?:has (?:defender|lifelink)|gets -)")
 _GRANT_RE = re.compile(r"^(?:[^.:\u2014]*?\b(?:has|have|gains?)\b) ((?:[a-z' ]+?)(?:(?:,| and|, and) [a-z' ]+?)*?)(?: until end of turn)?\.?$")
@@ -327,6 +336,8 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
             out.append({"text": plain, "mark": "read", "why": "mana"})  # a second line like it can hide this one from the test below
         elif isinstance(whole, dict) and whole.get("manland") and mana_sim._MANLAND_RE.match(plain):
             out.append({"text": plain, "mark": "read", "why": "creature land: animated with spare mana, attacks", "i": i})
+        elif duel.read_answer(name, type_line, plain, info.get("mana_cost") or ""):
+            out.append({"text": plain, "mark": "read", "why": "answers the other side's creatures: the Duel referee casts it"})
         elif whole == "error" or without == "error":
             out.append({"text": plain, "mark": "unread", "why": "reading the card failed"})
         elif without != whole:

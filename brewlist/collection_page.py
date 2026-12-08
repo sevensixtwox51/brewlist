@@ -1378,8 +1378,8 @@ function covHtml(r) {
   const fams = (r.families || []).map((f) => '<details class="cov-fam"><summary><b>' + fmt(f.count) + '</b> ' + esc(f.text) + '</summary><div class="ins-tribes">'
     + f.cards.map((n) => '<span class="ins-chip">' + esc(n.split(' // ')[0]) + '</span>').join('') + (f.count > f.cards.length ? '<span class="ins-chip" style="color:var(--text-dim);">+' + fmt(f.count - f.cards.length) + ' more</span>' : '') + '</div></details>').join('');
   return '<div class="card ins-section" id="cov-card">' + head + sub + tiles + bar + stale
-    + '<h3 style="margin:16px 0 4px;font-size:1rem;">Wordings the simulations do not read yet</h3><p class="ins-sub">' + fmt(r.wordings) + ' different wordings across your cards, the most common first. Many are rules that do not matter in a goldfish game (what an opponent does, combat tricks).</p>'
-    + fams + (r.wordings > (r.families || []).length ? '<p class="ins-note">Showing the ' + (r.families || []).length + ' most common. Run <code>python3 -m brewlist.coverage --gaps</code> for the rest, or <code>--card "Name"</code> for one card.</p>' : '') + '</div>';
+    + '<details class="cov-wordings" style="margin-top:16px;"><summary style="cursor:pointer;font-weight:600;font-size:1rem;">Wordings the simulations do not read yet <span style="font-weight:400;color:var(--text-dim);font-size:0.85rem;">(' + fmt(r.wordings) + ')</span></summary><p class="ins-sub">' + fmt(r.wordings) + ' different wordings across your cards, the most common first. Many are rules that do not matter in a goldfish game (what an opponent does, combat tricks).</p>'
+    + fams + (r.wordings > (r.families || []).length ? '<p class="ins-note">Showing the ' + (r.families || []).length + ' most common. Run <code>python3 -m brewlist.coverage --gaps</code> for the rest, or <code>--card "Name"</code> for one card.</p>' : '') + '</details></div>';
 }
 
 function loadCoverage() {

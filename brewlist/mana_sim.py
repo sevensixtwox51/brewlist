@@ -98,15 +98,55 @@ _TAP_ADD_RE = re.compile(r"^(?:[A-Za-z' \-]{3,24} \u2014 )?((?:[^:\n.\"]*)\{T\}[
 _ONE_SHOT_COST_RE = re.compile(r"sacrifice|remove|discard|exile|untapped", re.I)
 
 
-def repeatable_mana(text: str) -> tuple[int, set[str]] | None:
+_RESTRICT_RE = re.compile(r"spend this mana only to ([^.\n]*)", re.I)
+_RESTRICT_WORDS = ("instant", "sorcery", "artifact", "enchantment", "legendary", "planeswalker", "creature", "dragon", "elemental", "elf", "villain", "omen",
+                   "noncreature", "ally", "wizard", "human", "goblin", "vampire", "zombie", "merfolk", "soldier", "knight", "angel", "demon", "spirit")
+
+
+def restriction_of(line: str) -> frozenset | None:
+    """The kinds of spell (or "ability") a "Spend this mana only to cast ..." line allows, or None when it doesn't restrict or
+    names something the table can't check (mana value, "to cast spells from exile" ...)."""
+    found = _RESTRICT_RE.search(line)
+    if not found:
+        return None
+    phrase = found.group(1).lower()
+    if re.search(r"mana value|from exile|from a graveyard|with flash|face down|spells with|your commander|by a|the chosen|kicked|x\b", phrase):
+        return None
+    allowed = {w for w in _RESTRICT_WORDS if re.search(r"\b" + w + r"s?\b", phrase)}
+    if re.search(r"\bactivate\b", phrase):
+        allowed.add("ability")
+    if "creature sources" in phrase:
+        allowed -= {"creature"}
+    if "noncreature" in allowed:
+        allowed.discard("creature")
+    return frozenset(allowed) if allowed else None
+
+
+class RestrictedMana(set):
+    """The colors one mana source makes when its mana can only be spent on some spells: `only` is the words (artifact, legendary,
+    instant, ability ...) at least one of which the spell or ability must have."""
+    only: frozenset = frozenset()
+
+
+class UpgradedMana(set):
+    """A source that makes some colors for anything and more of them for some spells (Delighted Halfling: {C}, or any color for a
+    legendary spell): `upgrade_only` is the words of the spells that get `upgrade_makes` as well."""
+    upgrade_only: frozenset = frozenset()
+    upgrade_makes: frozenset = frozenset()
+
+
+def repeatable_mana(text: str, restricted: bool = False):
     """(mana gained per turn, colors) from a nonland permanent's own tap ability, or None when it has none that works turn
     after turn without strings: a Signet's {1} is taken off what it adds, a filter that gains nothing isn't ramp."""
     if _NO_UNTAP_RE.search(text):
         return None
-    best, colors = 0, set()
+    best, colors, restricted_to = 0, set(), frozenset()
     for line in _TOKEN_TEXT_RE.sub("", text).split("\n"):
         match = _TAP_ADD_RE.match(line.strip())
-        if not match or _ONE_SHOT_COST_RE.search(match.group(1)) or _CONDITIONAL_MANA_RE.search(line):
+        only = restriction_of(line) if restricted else None
+        if restricted and (only is None or re.search(r"activate only|among legendary|for each charge counter", line, re.I)):
+            continue
+        if not match or _ONE_SHOT_COST_RE.search(match.group(1)) or (_CONDITIONAL_MANA_RE.search(line) and not restricted):
             continue
         what = match.group(2)
         low = what.lower()
@@ -124,8 +164,11 @@ def repeatable_mana(text: str) -> tuple[int, set[str]] | None:
         if amount - paid <= 0:
             continue
         best = max(best, amount - paid)
+        restricted_to = restricted_to | (only or frozenset())
         colors |= set(_BASIC_FOR_COLOR) if any_color else {s for s in symbols if s in _BASIC_FOR_COLOR}
-    return (best, colors) if best else None
+    if not best:
+        return None
+    return (best, colors, restricted_to) if restricted else (best, colors)
 
 
 _PAID_WITH_SACRIFICE_RE = re.compile(r"as an additional cost to cast this spell, sacrifice", re.I)
@@ -346,10 +389,16 @@ def _classify(entry: CardEntry, info: dict) -> dict:
                 "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text), "manland": manland_of(text, entry.name)}
     if mv <= 3:
         found = repeatable_mana(text) if category in ("Artifacts", "Creatures", "Enchantments") else None
+        locked = (repeatable_mana(text, restricted=True) if not found and category in ("Artifacts", "Creatures", "Enchantments") else None)
+        if locked and not _CONDITIONAL_MANA_RE.search(re.sub(_RESTRICT_RE, "", text)):
+            tapped = bool(_ENTERS_TAPPED_RE.search(text)) and not _CONDITIONAL_TAPPED_RE.search(text)
+            return {**base, "kind": "dork" if "Creature" in entry.type_line else "rock", "makes": locked[1], "amount": locked[0], "tapped": tapped, "only": locked[2]}
         if found:
             tapped = bool(_ENTERS_TAPPED_RE.search(text)) and not _CONDITIONAL_TAPPED_RE.search(text)
             kind = "dork" if "Creature" in entry.type_line else "rock"
-            return {**base, "kind": kind, "makes": found[1], "amount": found[0], "tapped": tapped}
+            more = repeatable_mana(text, restricted=True) if category in ("Artifacts", "Creatures", "Enchantments") else None
+            upgrade = ({"only": more[2], "makes": frozenset(more[1] - found[1])} if more and more[1] - found[1] else None)
+            return {**base, "kind": kind, "makes": found[1], "amount": found[0], "tapped": tapped, "upgrade": upgrade}
     front = entry.type_line.split("//")[0]
     short = entry.name.split(" // ")[0].lower()
     extra = (_land_ramp(text, not re.search(r"Instant|Sorcery", front), (short, short.split(",")[0]))
@@ -487,6 +536,14 @@ def _opening_hand(deck: list[dict], rng: random.Random) -> tuple[list[dict], lis
 
 def source_of(entry: dict) -> set:
     """One mana source as the color set the payment code works with (a pain land keeps its price)."""
+    if entry.get("upgrade"):
+        made = UpgradedMana(entry["makes"])
+        made.upgrade_only, made.upgrade_makes = entry["upgrade"]["only"], entry["upgrade"]["makes"]
+        return made
+    if entry.get("only"):
+        made = RestrictedMana(entry["makes"])
+        made.only = entry["only"]
+        return made
     if entry.get("pain"):
         made = PainMana(entry["makes"])
         made.price = entry["pain"]
@@ -771,8 +828,8 @@ class Table:
             else:
                 ready = turn + (1 if (c["tapped"] or c["kind"] == "dork") else 0)
                 battlefield.append({"makes": c["makes"], "amount": c["amount"], "ready_turn": ready, "land": False,
-                                    "artifact": c["kind"] == "rock"})
-                if ready <= turn:
+                                    "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade")})
+                if ready <= turn and not c.get("only"):
                     pool += c["amount"]
                     produced += c["amount"]
         if self.auto_draw:
@@ -785,7 +842,7 @@ class Table:
         self.prune()
         sources = sorted(
             (source_of(p) for p in self.battlefield if p["ready_turn"] <= turn for _ in range(p["amount"])),
-            key=len,
+            key=lambda x: (isinstance(x, RestrictedMana), len(x)),  # mana for only some spells is last in line
         )
         return sources[self.produced - self.pool:]
 

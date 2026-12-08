@@ -110,7 +110,7 @@ from .brewlist_core import PROJECT_DIR, CardEntry, categorize, gameplay_data_in_
 from .deck_builder import _card_tag_index, _color_pips, real_tutor_labels
 from .brewlist_core import budget_alt_data_in_index
 from . import emblems
-from .mana_sim import (LIFE_PIPS_PER_SPELL, SEED, PainMana, Table, _classify, source_of, _opening_hand, castable_cost, is_artifact_card,  # noqa: F401 -- _opening_hand re-exported for tests
+from .mana_sim import (LIFE_PIPS_PER_SPELL, SEED, PainMana, RestrictedMana, UpgradedMana, Table, _classify, source_of, _opening_hand, castable_cost, is_artifact_card,  # noqa: F401 -- _opening_hand re-exported for tests
                        own_mana, _draw_info)
 
 CARD_STATS_PATH = os.path.join(PROJECT_DIR, "data", "card_stats.json")
@@ -1974,28 +1974,49 @@ def _not_counted(entry: CardEntry, info: dict, stats: dict, profile: dict | None
 
 # -- paying costs ----------------------------------------------------------------------------------------------------
 
-class _NoncreatureMana(set):
+class _NoncreatureMana(RestrictedMana):
     """A source whose mana may only be spent on noncreature spells (The Emperor of Palamecia)."""
+    only = frozenset({"noncreature"})
 
 
-def _pay(sources: list[set], pips: dict[str, int], mv: int, noncreature: bool = False) -> list[set] | None:
+ABILITY = frozenset({"ability"})
+
+
+def _types_of(card: dict) -> frozenset:
+    """The words a spell is known by for mana that can only be spent on some of them: its types, supertypes and subtypes, lower
+    case, with "noncreature" for what isn't one."""
+    words = {w.lower() for w in re.findall(r"[A-Za-z]+", (card.get("type_line") or "").split("//")[0])}
+    words |= {w.lower() for w in card.get("subtypes") or ()}
+    if "creature" not in words:
+        words.add("noncreature")
+    return frozenset(words)
+
+
+def _pay(sources: list[set], pips: dict[str, int], mv: int, noncreature: bool = False, types: frozenset | None = None) -> list[set] | None:
     """Mana sources left after paying a spell (colored pips from distinct sources that make the color, the rest
-    generic from the least flexible sources), or None when it can't be paid."""
-    off_limits = [] if noncreature else [x for x in sources if isinstance(x, _NoncreatureMana)]
+    generic from the least flexible sources), or None when it can't be paid. `types`: what is being paid for (see _types_of);
+    mana that can only be spent on some things (a Delighted Halfling's, The Emperor's) is left alone otherwise. Without it a
+    payment is an ability."""
+    if types is None:
+        types = frozenset({"noncreature"}) if noncreature else ABILITY
+    off_limits = [x for x in sources if isinstance(x, RestrictedMana) and not (x.only & types)]
     if off_limits:
-        sources = [x for x in sources if not isinstance(x, _NoncreatureMana)]
+        sources = [x for x in sources if not any(x is y for y in off_limits)]
     if mv > len(sources):
         return None
     needed = [col for col, n in pips.items() for _ in range(n)]
+
+    def makes(x: set) -> set:
+        return x | x.upgrade_makes if isinstance(x, UpgradedMana) and x.upgrade_only & types else x
     # restricted mana goes first, then the sources that can do the least
-    order = sorted(range(len(sources)), key=lambda j: (not isinstance(sources[j], _NoncreatureMana), isinstance(sources[j], PainMana), len(sources[j])))
+    order = sorted(range(len(sources)), key=lambda j: (not isinstance(sources[j], RestrictedMana), isinstance(sources[j], PainMana), len(sources[j])))
     used: set[int] = set()
 
     def assign(i: int) -> bool:
         if i == len(needed):
             return True
         for j in order:
-            if j not in used and needed[i] in sources[j]:
+            if j not in used and needed[i] in makes(sources[j]):
                 used.add(j)
                 if assign(i + 1):
                     return True
@@ -2007,6 +2028,11 @@ def _pay(sources: list[set], pips: dict[str, int], mv: int, noncreature: bool = 
     rest = [sources[j] for j in order if j not in used]
     generic = mv - len(needed)
     return (rest[generic:] if generic > 0 else rest) + off_limits
+
+
+def free_mana(sources: list) -> int:
+    """The mana that can be spent on anything: a source that only pays for some spells isn't counted by the card-draw routines."""
+    return sum(1 for x in sources if not isinstance(x, RestrictedMana))
 
 
 def pain_paid(pool: list, left: list, cast: list) -> int:
@@ -3724,7 +3750,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             deal_each(resolve(card, turn))
         elif card.get("kind") in ("rock", "dork"):
             table.battlefield.append({"makes": card["makes"], "amount": card["amount"], "ready_turn": turn + 1, "land": False,
-                                      "artifact": card["kind"] == "rock"})
+                                      "artifact": card["kind"] == "rock", "only": card.get("only"), "upgrade": card.get("upgrade")})
         elif card.get("draw"):
             table.start(card["draw"])
             riders(card, turn)
@@ -4054,7 +4080,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if held_emblems and "all" in emblem_rules("free_spells") and any(card is c for c in table.hand):  # Tamiyo
             return sources
         pips, mv = cost_of(card, tax)
-        paid = _pay(sources, pips, mv, noncreature=not card.get("creature"))
+        paid = _pay(sources, pips, mv, types=_types_of(card))
         phyrexian = card.get("phyrexian")
         if paid is None and phyrexian:  # Dismember, Gitaxian Probe: short of mana, pay 2 life for each Phyrexian symbol instead
             room = (LIFE_PIPS_BUDGET - life_paid) // 2
@@ -4066,7 +4092,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     left -= take
                 if left:
                     continue
-                paid = _pay(sources, cheaper, max(0, mv - n), noncreature=not card.get("creature"))
+                paid = _pay(sources, cheaper, max(0, mv - n), types=_types_of(card))
                 if paid is not None:
                     life_paid += 2 * n
                     lost += 2 * n
@@ -4459,7 +4485,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """For the referee: cast a card it chose (removal, goad). Returns the mana left, or None when it can't be paid.
         `as_itself` False: only what the referee does with it happens, and the card goes to the graveyard."""
         nonlocal cast_count
-        paid = pay_for(card, sources) if cost is None else _pay(sources, *cost, noncreature=not card.get("creature"))
+        paid = pay_for(card, sources) if cost is None else _pay(sources, *cost, types=_types_of(card))
         if paid is None:
             return None
         table.hand.remove(card)
@@ -5022,7 +5048,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             again = c["again"]
             if len(yard) - 1 < again["exiles"] or (c.get("profile") and wheels(c) and not draw_punishers and len(table.hand) > 3):
                 continue
-            paid = _pay(sources, again["pips"], again["mv"], noncreature=True)
+            paid = _pay(sources, again["pips"], again["mv"], types=_types_of(c))
             if paid is None or c not in yard:
                 continue
             sources = paid
@@ -5074,7 +5100,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         sources = pay_past_defender(turn, sources, asleep, pumped)
         flexible = any(p["profile"]["cast_milled"] for p in permanents)  # hold the mana: attacking may mill something to cast
         if not flexible:
-            spent = table.cast_draw_spells(len(sources))  # card draw with the mana the damage plays left over
+            spent = table.cast_draw_spells(free_mana(sources))  # card draw with the mana the damage plays left over
             sources = sources[spent:]
             table_casts(turn)
         sources = animate_lands(turn, sources)
@@ -5377,7 +5403,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 deal_each(resolve(c, turn))
                 break
         if flexible:
-            sources = sources[table.cast_draw_spells(len(sources)):]
+            sources = sources[table.cast_draw_spells(free_mana(sources)):]
             table_casts(turn)
         table.land_drops = 1 + sum(p["profile"]["extra_drops"] for p in permanents)
         for land in table.play_extra(turn):  # Exploration came down this turn, or an "additional land" spell was cast
