@@ -72,7 +72,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | An ability paid by sacrificing the permanent itself, `self_sac` inside the ability (draw, a token, a Treasure): used with the mana left, and the permanent goes to the graveyard | `activated` | Centaur's Herald; Futurist Forge; Illvoi Galeblade | triggers |
 | A card that pays mana to come back from the graveyard (to the battlefield or the hand), with leftover mana | `yard_return` | Reassembling Skeleton; Teacher's Pest; Blessed Ghoul | triggers |
 | "{T}, Discard a card: Draw a card": used when there is a spare land or a crowded hand (`rummage` inside the ability) | `activated` | Ro Laren, Double Agent; Hallway Heckler | triggers |
-| A spell with {X} in its cost: cast last with the mana that is left (X of 1 for a creature, 2 otherwise), and X is the damage, the life each opponent loses, the life you gain, the number of tokens or the counters it enters with | `x_use` | Ghitu Fire; Exsanguinate; Secure the Wastes; Hangarback Walker | x_spells |
+| A spell with {X} in its cost: cast last with the mana that is left (X of 1 for a creature, 2 otherwise), and X is the damage, the life each opponent loses, the life you gain, the number of tokens, the counters it enters with, or the size of one Fractal token made with X counters | `x_use` | Ghitu Fire; Exsanguinate; Secure the Wastes; Hangarback Walker; Wild Hypothesis | x_spells |
 | A creature that draws when it deals combat damage to a player (and discards after, if it loots) | `hit_draw` | Illvoi Infiltrator; Gateway Sneak | triggers |
 | A Spacecraft: charged by tapping creatures (new arrivals for free, attackers only to finish it when it is worth about two turns of their damage), then a creature for good; what its "N+" lines grant isn't counted | `station` | Exploration Broodship; Debris Field Crusher | vehicles |
 | A Vehicle: not a creature (and not in any count of your creatures) until crewed; crewed by creatures that just arrived for free, then the weakest attackers, when it deals more than they would | `crew` | Smuggler's Copter; Cargo Ship | vehicles |
@@ -107,6 +107,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Haste and double strike printed on a creature | `haste`, `double_strike` | Raging Goblin; Jawbone Duelist | card_readings, keywords |
 | Flash (the Duel casts it at instant speed) | `flash` | Orcish Bowmasters | wheels |
 | Tokens made when cast or when it enters | `tokens` | Raise the Alarm | counters, sacrifice_outlets |
+| A 0/0 token that gets its +1/+1 counters at once ("create a 0/0 Fractal token. Put three +1/+1 counters on it"): a creature of that size | `tokens` | Additive Evolution | counters |
 | Tokens every turn | `each_turn_tokens` | Skrelv's Hive | none yet |
 | A boost for all your creatures | `anthem`, `anthem_other` | Glorious Anthem; It That Heralds the End | card_readings |
 | A boost for a named color, type or kind | `type_anthem` | Tempered Steel; Goblin Chieftain | card_readings |
@@ -181,6 +182,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
 | Enters with +1/+1 counters | `enters_counters` | Iron Apprentice | counters |
+| Enters with +1/+1 counters for each color of mana spent (Converge: counted from the colors the lands make, at most one per mana paid) or for each other creature and/or artifact you control | `enters_scaled` | Springmantle Cleric; Glinting Creeper; Luxknight Breacher | counters |
 | Counters every turn | `each_turn_counters` | Atraxa, Praetors' Voice | counters |
 | Counters when a creature enters | `creature_enters` | Cathars' Crusade | counters |
 | Counter and token doublers | `counter_boost`, `token_boost` | Doubling Season; Parallel Lives | counters |

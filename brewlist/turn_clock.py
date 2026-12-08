@@ -399,6 +399,8 @@ _UNMET_RE = re.compile(r"activate only if|\bif (?:you discarded|it's|you win|tha
 # Ball Lightning is sacrificed at the end step, Fleeting Effigy goes back to hand
 _FLEETING_RE = re.compile(r"^at the beginning of (?:the|your) end step, (sacrifice|return) (?:~|this creature)(?: to its owner's hand)?\.")
 _ENTERS_SHRUNK_RE = re.compile(r"^(?:~|this creature) enters(?: the battlefield)? with " + _N + r" -1/-1 counters? on it")
+# "~ enters with a +1/+1 counter on it for each color of mana spent to cast it" (Converge) / "... for each other creature and/or artifact you control": counted as it arrives
+_ENTERS_SCALED_RE = re.compile(r"^(?:converge \u2014 )?~ enters(?: the battlefield)? with " + _N + r" \+1/\+1 counters? on (?:it|him|her) for each (color of mana spent to cast it|other [^.]+? you control)\.?$")
 _ENTERS_COUNTERS_RE = re.compile(r"^~ enters(?: the battlefield)? with " + _N + r" (?:additional )?\+1/\+1 counters? on (?:it|him|her)")
 # Doubling Season, Hardened Scales, Vorinclex / Anointed Procession, Parallel Lives
 _COUNTER_BOOST_RE = re.compile(r"^if (?:an effect would put |you would put )?one or more (?:\+1/\+1 )?counters(?: would be put)? on [^.]*?"
@@ -519,6 +521,12 @@ def _tokens_in(ln: str) -> tuple[int, int, frozenset, bool, int, frozenset] | No
     if _OPPONENT_TOKEN_RE.search(ln):
         return None
     tok = _TOKEN_RE.search(ln)
+    if tok and int(tok.group(2)) <= 0:  # a 0/0 token that gets its counters at once is a creature of that size (Additive Evolution's Fractal)
+        grown = re.match(r"[^.]*?(?:\. )?(?:put|with) " + _N + r" \+1/\+1 counters? on (?:it|that token)", ln[tok.end():].lstrip(" ,"))
+        if grown and re.match(r"(?:and )?(?:put|with)", ln[tok.end():].lstrip(" ,.")) and _num(grown.group(1)) > 0:
+            size = _num(grown.group(1))
+            types = frozenset(w.capitalize() for w in re.findall(r"[a-z]+", tok.group(4).lower()) if w not in _NOT_TOKEN_TYPES)
+            return (_num(tok.group(1)), size, types, False, size, frozenset())
     if not tok or int(tok.group(2)) <= 0:  # a 0/0 token (amass, counters) isn't a real attacker here
         return None
     types = frozenset(w.capitalize() for w in re.findall(r"[a-z]+", tok.group(4).lower()) if w not in _NOT_TOKEN_TYPES)
@@ -553,6 +561,9 @@ def _x_use_of(low: str, mana_cost: str) -> dict | None:
         use["tokens"] = (int(tok.group(1)), int(tok.group(2)), types)
     if re.search(r"enters with x \+1/\+1 counters", text):
         use["counters"] = True
+    grown = re.search(r"create a 0/0 ([^.\n]*?)creature token\.? (?:and )?put x \+1/\+1 counters on it", text)  # Wild Hypothesis: one Fractal as big as X
+    if grown:
+        use["grown_token"] = frozenset(w.capitalize() for w in re.findall(r"[a-z]+", grown.group(1)) if w not in _NOT_TOKEN_TYPES)
     if not use:
         return None
     use["per"] = cost.count("{x}")
@@ -574,6 +585,8 @@ def _with_x(profile: dict, x: int) -> dict:
         out["tokens"] = list(profile["tokens"]) + [(x, power, types, False, tough, frozenset())]
     if use.get("counters"):
         out["enters_counters"] = x
+    if use.get("grown_token") and x > 0:
+        out["tokens"] = list(out["tokens"]) + [(1, x, use["grown_token"], False, x, frozenset())]
     return out
 
 
@@ -1121,7 +1134,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
                      "scaling": None, "extra_combat": None, "ping": 0, "etb_ping": 0, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
-                     "enters_counters": 0, "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
+                     "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
                      "dies_to": None, "revive": None, "returns_dead": False, "copies": None, "attach_equipment": False,
                      "lifelink": False, "global_lifelink": False, "gain": 0, "lose": 0, "creature_gain": 0, "each_turn_gain": 0, "each_turn_lose": 0,
@@ -1345,6 +1358,13 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if is_creature and re.match(r"^increment\b", ln):
             profile["increment"] = True
             continue
+        scaled_in = _ENTERS_SCALED_RE.match(ln) if is_creature else None
+        if scaled_in:
+            what = scaled_in.group(2)
+            term = None if what.startswith("color") else _boost_term(what.replace("and/or", "or"))
+            if what.startswith("color") or term:
+                profile["enters_scaled"].append({"per": _num(scaled_in.group(1)), "term": term})
+                continue
         enters = _ENTERS_COUNTERS_RE.match(ln)
         if enters and is_creature:
             profile["enters_counters"] += _num(enters.group(1))
@@ -2209,7 +2229,7 @@ def _useful(profile: dict) -> bool:
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "outlet", "draw_punish",
-            "extra_draws", "extra_drops", "hand_size", "land_tax", "behind_fetch", "discounts", "enters_counters", "increment", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
+            "extra_draws", "extra_drops", "hand_size", "land_tax", "behind_fetch", "discounts", "enters_counters", "enters_scaled", "increment", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
             "discount", "life_pips", "mana", "dies_to", "revive", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
             "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters", "creature_arrivals", "you_attack",
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
@@ -3268,11 +3288,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if everything and term["snow"]:
             total += sum(1 for p in permanents if "Snow" in (p["card"].get("type_line") or "") and not p["creature"])
             total += sum(1 for x in creatures if "Snow" in ((x.get("card") or {}).get("type_line") or ""))
-        elif "artifact" in words:
-            total += artifact_count()
-        elif not everything and not words & land_words:  # a creature type, or creatures themselves
-            total += sum(1 for x in creatures if ("creature" in words or words & {s.lower() for s in x["subtypes"]})
-                         and (not term["legend"] or "Legendary" in ((x.get("card") or {}).get("type_line") or "")))
+        elif "artifact" in words or (not everything and not words & land_words):
+            both = "artifact" in words and len(words) > 1  # "creature and/or artifact": an artifact creature is counted once
+            if "artifact" in words:
+                total += artifact_count()
+            rest = words - {"artifact"}
+            if rest:  # a creature type, or creatures themselves
+                total += sum(1 for x in creatures if ("creature" in rest or rest & {s.lower() for s in x["subtypes"]})
+                             and (not term["legend"] or "Legendary" in ((x.get("card") or {}).get("type_line") or ""))
+                             and not (both and ("Artifact" in x["subtypes"] or "Artifact" in ((x.get("card") or {}).get("type_line") or ""))))
         if term["other"] and (words & own_types or everything and (not term["snow"] or "snow" in own_types)):
             total -= 1
         return max(0, total)
@@ -3508,6 +3532,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if card["permanent"]:
                 permanents[-1]["creature"] = made
             add_counters(made, profile["enters_counters"])
+            for scaled_in in profile["enters_scaled"]:
+                if scaled_in["term"] is None:  # Converge: a color for each kind of mana the lands make, at most one per mana paid
+                    hues = {col for p in table.battlefield for col in p["makes"] if col in "WUBRG"}
+                    add_counters(made, scaled_in["per"] * min(len(hues), card["mv"]))
+                else:
+                    add_counters(made, scaled_in["per"] * boost_count(made, scaled_in["term"]))
             if profile["attach_equipment"]:
                 attach_best(made, turn)
             turn_card_red[0] = mono_red
@@ -4008,7 +4038,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if not p:
             return False
         effects = [*p["etb_special"], *p["on_attack"], *p["on_cast"], *p["activated"], *p["death"], *p["landfall"]]
-        return bool(p["enters_counters"] or p["each_turn_counters"] or p["creature_enters"] or p["loyalty"] or p["transform"]
+        return bool(p["enters_counters"] or p["enters_scaled"] or p["each_turn_counters"] or p["creature_enters"] or p["loyalty"] or p["transform"]
                     or any(e["counters"] for e in effects))
 
     def effect_value(a: dict) -> float:
@@ -4380,7 +4410,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         value += sum(effect_value(t) * 1.5 * spell_share.get(t["spell"], 1.0) for t in p["on_cast"])
         value += sum(effect_value(t) * 0.8 for t in p["landfall"])
         value += 12 * sum(d["amount"] for d in p["draw_punish"]) + (3 + 3 * len(draw_punishers)) * p["extra_draws"]
-        value += 1.5 * p["enters_counters"] + sum(counter_worth(c) for c in p["each_turn_counters"] + p["creature_enters"])
+        value += 1.5 * (p["enters_counters"] + 2 * len(p["enters_scaled"])) + sum(counter_worth(c) for c in p["each_turn_counters"] + p["creature_enters"])
         value += sum(effect_value(t) for t in p["on_counters"]) * 2 + (3 if p["token_boost"] else 0) + (3 if p["counter_boost"] else 0)
         value += (6 if p["discount"] else 0) + (4 if p["mana"] else 0) + (4 if p["life_pips"] else 0)
         value += (3 if p["attack_sacrifice"] else 0) + (6 if p["tribe_mill_cast"] else 0) + (6 if p["cascade"] else 0)
