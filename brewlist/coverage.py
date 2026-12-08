@@ -238,6 +238,8 @@ def _kind_of_line(plain: str) -> str | None:
         return "deck construction or private information: no game of goldfish changes"
     if _OPPONENT_THING_RE.match(low):
         return "something done to the opponents' cards or hands, which the goldfish doesn't follow"
+    if re.match(r"^exile (?:~|this spell)\.?$", low):
+        return "the spell exiles itself instead of going to the graveyard: only recursion cares, and recursion skips it"
     if _grants_nothing(plain):
         return "hands out keywords the goldfish can't use"
     if _STRUCTURE_RE.match(low):
@@ -263,7 +265,7 @@ _CLAUSES = [
 
 
 # sentences the goldfish has nothing to do with: sorcery-speed timing, a shock land's other branch (it pays the life), a removal spell's exile
-_NOTHING_TO_ADD_RE = re.compile(r"^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead", re.I)
+_NOTHING_TO_ADD_RE = re.compile(r"^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead|^exile (?:~|this spell)\.?$", re.I)  # a spell that exiles itself only matters to recursion, which skips it
 
 
 def _ignored_clause(reader: Reader, entry, info: dict, lines: list[str], i: int, whole) -> tuple[str, str] | None:

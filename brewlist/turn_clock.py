@@ -3668,7 +3668,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if kind == "permanent":
                 return not re.search(r"Instant|Sorcery", line)
             return True
-        pool = [c for c in yard if fits(c) and not c.get("is_token")]
+        pool = [c for c in yard if fits(c) and not c.get("is_token") and not c.get("self_exile")]
         if n == 0:
             return bool(pool)
         for _ in range(n):
@@ -5852,6 +5852,8 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
             card["toll"] = _toll_of(low_printed)
             card["needs_yard"] = 7 if "you can't cast this spell unless there are seven or more cards in your graveyard" in low_printed else 0
         card["warp_yard"] = "cast this card from your graveyard using its warp ability" in low_printed  # Timeline Culler
+        short = e.name.split(" // ")[0].lower()
+        card["self_exile"] = any(ln.strip().rstrip(".") in ("exile " + short, "exile this spell", "exile ~") for ln in low_printed.split("\n"))  # Teferi's Protection
         card["reanimate_cost"] = bool(reanimates and re.search(r"you lose life equal to that card's mana value", text))
         card["reanimate"] = (("mass" if re.search(r"\b(?:all|each) (?:other )?creature cards?", text) else "single") if reanimates else None)
         labels_here = real_tutor_labels({labels.get(t, t) for t in tags_by_name.get(normalize_name(e.name), ())}, _TUTOR_LABELS, e.name)

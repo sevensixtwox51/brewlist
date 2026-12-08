@@ -47,4 +47,8 @@ def yard_size(cards, games=60, turns=8):
 witness = yard_size([('Eternal Witness', 8), ('Faithless Looting', 6), ('Forest', 14), ('Mountain', 6), ('Juggernaut', 6)])
 control = yard_size([('Hill Giant', 8), ('Faithless Looting', 6), ('Forest', 14), ('Mountain', 6), ('Juggernaut', 6)])
 check('Eternal Witness takes cards out of the graveyard', witness < control - 0.3, (witness, control))
+deck, *_ = prep([("Teferi's Protection", 1), ('Island', 1)])
+check("Teferi's Protection exiles itself, so nothing can bring it back", next(x for x in deck if x['name'] == "Teferi's Protection")['self_exile'] is True, '')
+deck, *_ = prep([('Divination', 1), ('Island', 1)])
+check('Divination does not', next(x for x in deck if x['name'] == 'Divination')['self_exile'] is False, '')
 print('FAILURES:', fails or 'none')
