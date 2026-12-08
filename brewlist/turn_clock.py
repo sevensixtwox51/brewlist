@@ -509,6 +509,18 @@ _SELF_HIT_RE = re.compile(r"^whenever ~ deals combat damage to (?:a player|an op
 # "Whenever a creature you control [with a counter on it] deals combat damage to a player, you may draw a card" (Bident of Thassa, Phlox): a card for each one that connects;
 # "whenever one or more creatures you control with +1/+1 counters on them deal combat damage to a player, draw a card" (Haliya): one card
 _TEAM_HIT_DRAW_RE = re.compile(r"^whenever (?:(a) creature|one or more creatures) you control(?: (with a counter on it|with \+1/\+1 counters on them))? deals? combat damage to a player, (?:you may )?draw a card\.?$")
+_TEAM_HITS_RE = re.compile(r"^whenever (?:(a|another) |one or more )(nontoken )?([a-z]+(?: or [a-z]+)*)(?: creatures?)? you control(?: with (deathtouch|flying|trample|menace|haste|lifelink|first strike))? "
+                           r"(attacks?|deals? (?:combat )?damage to (?:a player|an opponent|that player))(?: a player| an opponent)?, (?:you may )?(.*)")
+
+
+def _types_in(words: str) -> frozenset | None:
+    """"Ninja or Rogue" / "Heroes" / "creature" as the subtypes a trigger names (None: any creature)."""
+    out = set()
+    for w in re.findall(r"[a-z]+", words):
+        if w in ("or", "creature", "creatures"):
+            continue
+        out.add((w[:-2] if w.endswith("oes") else w[:-1] if w.endswith("s") and not w.endswith("ss") else w).capitalize())
+    return frozenset(out) or None
 # "Whenever one or more [creature] cards leave your graveyard [during your turn], ..." (Attuned Hunter, Spirit Mascot, Owlin Historian, Fang, Teval, Soul Enervation)
 _YARD_LEAVE_RE = re.compile(r"^whenever one or more (creature )?cards leave your graveyard( during your turn)?, (.*?)( this ability triggers only once each turn\.?)?$")
 _HIT_DRAW_RE = re.compile(r"^whenever ~ deals combat damage to (?:a player|an opponent), (?:you may )?draw (a|two|three) cards?(, then discard (a|two) cards?)?\.?$")
@@ -517,6 +529,7 @@ _CONNECT_DRAW_RE = re.compile(r"^when one or more of your opponents are dealt co
 _EXTRA_TURN_RE = re.compile(r"(?:^|\. |you )take an extra turn after this one|^target player takes an extra turn after this one")
 _MONARCH_RE = re.compile(r"(?<!whenever )(?<!when )you become the monarch")
 _POISON_RE = re.compile(r"each opponent gets (a|an|one|two|three|\d+) poison counters?")
+_POISON_ONE_RE = re.compile(r"that player gets (a|an|one|two|three|\d+) poison counters?")  # Fynn: the one that was hit
 _INVESTIGATE_RE = re.compile(r"(?<!whenever you )\binvestigate\b(?P<twice> twice)?(?!d)")
 _CONNIVE_RE = re.compile(r"(?<!whenever it )\bconnives?\b")
 _SCRY_RE = re.compile(r"(?<!target player )(?<!opponent )\b(scry|surveil) (\d+)\b")
@@ -723,7 +736,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
            "mill": 0, "polymorph": None, "assimilate": 0, "group_draw": None, "counters": _counters_in(effect),
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "junk": 0, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
-           "monarch": False, "extra_turn": False, "poison": 0, "investigate": 0, "connive": 0, "explore": 0, "scry": 0, "surveil": 0,
+           "monarch": False, "extra_turn": False, "poison": 0, "hit_poison": 0, "investigate": 0, "connive": 0, "explore": 0, "scry": 0, "surveil": 0,
            "discard": 0, "until": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
     if re.search(r"\brecruits?\b", plain):  # draw, discard, and a Soldier only if a nonland card went: not from the reminder
@@ -769,6 +782,8 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         out["extra_turn"] = bool(_EXTRA_TURN_RE.search(effect))
         poisoned = _POISON_RE.search(effect)
         out["poison"] = _num(poisoned.group(1)) if poisoned else 0
+        poisoned_one = _POISON_ONE_RE.search(effect)
+        out["hit_poison"] = _num(poisoned_one.group(1)) if poisoned_one else 0
     # life gained or lost by you: never reason enough to use an ability, but it sets off triggers
     for key, verb in (("gain", "gain"), ("lose", "lose")):
         life = re.search(r"\byou (?:draw (?:a|an|one|two|three|\d+) cards? and )?" + verb + r" (\d+) life", effect)
@@ -866,7 +881,7 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
-                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"]
+                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"])
 
@@ -1163,7 +1178,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_sacrifice": None, "emblem": None, "loyalty_gain": None, "pact": None, "draw_on_loss": False, "tribe_mill_cast": None, "opp_cast": None,
                      "army_tempts": False, "tempt_wheel": 0, "cascade": 0,
                      "copy_prepared": False, "prepare_when": None, "prepare": None, "turns_back": 0,
-                     "each_turn_treasure": 0, "each_turn_tempt": 0, "connect_treasure": 0, "ring_draw": 0, "connect_draw": 0, "yard_leave": [], "team_hit_draw": None, "hit_draw": None, "hit_effects": [], "on_tempt": [], "has_cascade": 0,
+                     "each_turn_treasure": 0, "each_turn_tempt": 0, "connect_treasure": 0, "ring_draw": 0, "connect_draw": 0, "yard_leave": [], "team_hit_draw": None, "team_hits": [], "hit_draw": None, "hit_effects": [], "on_tempt": [], "has_cascade": 0,
                      "toughness": 0, "keywords": frozenset(), "team_kw": frozenset(),
                      "storm": False, "extort": 0, "toxic": 0, "mobilize": 0, "annihilator": 0,
                      "grants": [], "empower": 0, "devotion_gate": None, "fleeting": None, "shrunk": 0, "walls_attack": None, "flash": False,
@@ -1307,6 +1322,14 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if team_hit and is_permanent:
             profile["team_hit_draw"] = {"each": bool(team_hit.group(1)), "counters": bool(team_hit.group(2))}
             continue
+        team_hits = _TEAM_HITS_RE.match(ln) if is_permanent and not _CONNECT_TREASURE_RE.match(ln) else None
+        if team_hits:  # "whenever one or more Ninja or Rogue creatures you control deal combat damage to a player, create a Treasure token"
+            effect = team_hits.group(6).split(". ")[0].rstrip(".").replace(" on ~", " on ~")
+            effects = _effects_in(effect)
+            if _has_effect(effects) and not effect.startswith(("if ", "you may pay", "each player", "that player exiles")):
+                profile["team_hits"].append({"types": _types_in(team_hits.group(3)), "kw": team_hits.group(4), "nontoken": bool(team_hits.group(2)), "per_creature": team_hits.group(1) is not None,
+                                             "when": "attack" if team_hits.group(5).startswith("attack") else "hit", **_boosted(effects, red)})
+                continue
         hit_draw = _CONNECT_DRAW_RE.match(ln)
         if hit_draw and is_permanent:
             profile["connect_draw"] = _num(hit_draw.group(1))
@@ -2286,7 +2309,7 @@ def _useful(profile: dict) -> bool:
             "discount", "life_pips", "mana", "dies_to", "revive", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
             "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters", "creature_arrivals", "you_attack",
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
-            "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
+            "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "team_hits", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
             "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
@@ -4422,6 +4445,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if a.get("extra_turn"):
             extra_turns += 1
         add_poison(a.get("poison", 0), True)
+        if a.get("hit_poison"):
+            add_poison(a["hit_poison"], False)
         for _ in range(a.get("connive", 0)):
             table.draw(1)
             if any(c.get("kind") != "land" for c in discard(1)):
@@ -6065,8 +6090,22 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 elif "toxic" in words:
                     perm = next((p for p in permanents if p["creature"] is c), None)
                     add_poison((perm["profile"]["toxic"] if perm else 1) * times(c), False)
+        def team_matches(rule: dict, c: dict) -> bool:
+            return (any(c is x for x in creatures) and (not rule["types"] or bool(rule["types"] & c["subtypes"])) and (not rule["nontoken"] or not c.get("token"))
+                    and (not rule["kw"] or rule["kw"] in keywords_of(c)))
+
+        def team_fire(when: str, who: list) -> None:
+            for perm in [p for p in permanents if p["profile"]["team_hits"]]:
+                for rule in perm["profile"]["team_hits"]:
+                    if rule["when"] == when:
+                        matching = [c for c in who if team_matches(rule, c)]
+                        for _ in range(len(matching) if rule["per_creature"] else min(1, len(matching))):
+                            apply_effects(rule, turn, perm["creature"])
+
+        team_fire("attack", attackers)
         connected = bool(attackers) and (not link or through > 0) and (link or not blocked or any(swing(c) > 0 for c in attackers))
         if connected:  # combat damage dealt: without a duel nothing blocks
+            team_fire("hit", [c for c in attackers if link or swing(c) > 0])
             if any("Army" in c["subtypes"] for c in attackers):
                 for perm in [p for p in permanents if p["profile"]["army_tempts"]]:
                     tempt(turn)

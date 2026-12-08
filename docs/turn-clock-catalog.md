@@ -111,6 +111,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Counters put on a target creature, spread over up to three targets ("distribute three +1/+1 counters among one, two, or three target creatures you control"), or on a target creature of a type you control | `etb_special` | Armament Dragon | counters |
 | At the beginning of your upkeep or end step, a scry, surveil, explore, investigate or connive every turn; or a payoff worded "draw a card if you've gained 3 or more life this turn" (read as the condition first) | `end_if` | Uurg, Spawn of Turg; Haliya, Guided by Light | triggers |
 | Whenever you cast an Aura, Equipment, or Vehicle spell (or any list of card types or subtypes: "a creature or Spacecraft spell"); "a creature spell" with X as its mana value (counters on a creature you control) | `on_cast` | Sram, Senior Edificer; Captain Jean-Luc Picard; Dancing from Dark to Dawn | triggers |
+| Whenever one or more creatures of a type you control (Ninja or Rogue, Heroes, Halflings, "a creature with deathtouch") attack or deal combat damage to a player: a Treasure, counters on itself, a token, or poison counters for the player hit (once, or for each creature when worded "a creature") | `team_hits` | Prosperous Thief; The Thing, Ben Grimm; Fynn, the Fangbearer; Meriadoc Brandybuck | triggers |
 | Tokens made when cast or when it enters | `tokens` | Raise the Alarm | counters, sacrifice_outlets |
 | A 0/0 token that gets its +1/+1 counters at once ("create a 0/0 Fractal token. Put three +1/+1 counters on it"): a creature of that size | `tokens` | Additive Evolution | counters |
 | Tokens every turn | `each_turn_tokens` | Skrelv's Hive | none yet |
@@ -259,6 +260,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | Eldrazi Spawn: a 0/1 creature that is also one colorless mana (from the next turn); spending the mana gives the creature up, and one that dies takes its mana | `spawn` | Pawn of Ulamog; Nest Invader | death_effects |
 | Life gained or lost by you | `gain`, `lose` | Archon of Cruelty; Dark Prophecy | damage_routes |
 | Monarch, extra turn, poison | `monarch`, `extra_turn`, `poison` | Palace Jailer; Time Warp; Infectious Bite | keywords |
+| Poison counters for the one player a creature just hit ("that player gets two poison counters") | `hit_poison` | Fynn, the Fangbearer | keywords |
 | Investigate, connive, explore | `investigate`, `connive`, `explore` | Thraben Inspector; Raffine's Informant; Merfolk Branchwalker | keywords |
 | Scry and surveil on entering or as a spell resolves (a land stays only while the deck wants one, a spell too dear for the lands out goes to the bottom or the graveyard) | `scry`, `surveil` | Cloudreader Sphinx; A.I.M. Synthoids | scry |
 | Heartwood tokens | `heartwood` | Aerid Konstrari | more_commanders |

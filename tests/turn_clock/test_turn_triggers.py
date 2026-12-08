@@ -18,4 +18,14 @@ check('Picard makes an Officer for a creature or Spacecraft spell', spells('Capt
 check('a historic spell is not a card type', not profile_of('Diligent Excavator')['on_cast'], profile_of('Diligent Excavator')['on_cast'])
 got = [x['spell'] for x in profile_of('Dancing from Dark to Dawn')['on_cast']]
 check('Dancing from Dark to Dawn counts the creature spell\'s mana value', 'a creature spell' in got, got)
+def hits(name):
+    return [(sorted(x['types'] or []), x['kw'], x['per_creature'], x['when'], x['treasure'], x['hit_poison']) for x in profile_of(name)['team_hits']]
+check('Prosperous Thief makes a Treasure when Ninjas or Rogues connect, once', hits('Prosperous Thief') == [(['Ninja', 'Rogue'], None, False, 'hit', 1, 0)], hits('Prosperous Thief'))
+check('Fynn poisons for each deathtouch creature that connects', hits('Fynn, the Fangbearer') == [([], 'deathtouch', True, 'hit', 0, 2)], hits('Fynn, the Fangbearer'))
+check('Meriadoc triggers when Halflings attack', hits('Meriadoc Brandybuck')[0][:4] == (['Halfling'], None, False, 'attack'), hits('Meriadoc Brandybuck'))
+def switched(label, cards, commander, name):
+    on = total(cards, commander); saved = getattr(t, name); setattr(t, name, re.compile('never matches')); off = total(cards, commander); setattr(t, name, saved)
+    check(label, on < off, ('kill turn', round(off, 2), '->', round(on, 2)))
+check('The Thing puts two counters on itself when a Hero connects', [(sorted(x['types']), x['counters']['self']) for x in profile_of('The Thing, Ben Grimm')['team_hits']] == [(['Hero'], 2)], profile_of('The Thing, Ben Grimm')['team_hits'])
+switched('Fynn poisons the table with deathtouch creatures', [('Forest', 38), ('Typhoid Rats', 30)], 'Fynn, the Fangbearer', '_TEAM_HITS_RE')
 print('FAILURES:', fails or 'none')
