@@ -209,7 +209,7 @@ _LOYALTY_RE = re.compile(r"^\[?([+\u2212\-]?\d+|[+\u2212\-]x)\]?: (.+)")
 _DRAW_N_RE = re.compile(r"\bdraw (a|an|one|two|three|four|\d+) cards?")
 # a planeswalker that charges itself: Ajani Resolute (life), Tezzeret, Cruel Captain (artifacts)
 _LOYALTY_GAIN_RE = re.compile(r"^whenever (you gain life|an artifact you control enters), put a loyalty counter on ~\.")
-_PUMP_SELF_RE = re.compile(r"~ gets? \+(\d+)/\+0 until end of turn")
+_PUMP_SELF_RE = re.compile(r"~ gets? \+(\d+)/\+\d+ until end of turn")
 _WIN_FEATURES = ("win the game", "loses the game", "infinite damage", "infinite lifeloss", "infinite combat")
 _CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell|a (?:white|blue|black|red|green) spell), (.*)")
 _LANDFALL_RE = re.compile(r"^whenever a land (?:you control )?enters(?: the battlefield)?(?: under your control)?, (.*)")
@@ -956,7 +956,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None}
+                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -1020,6 +1020,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         tax = _LAND_TAX_RE.search(whole)
         profile["land_tax"] = _NUMBER_WORDS.get(tax.group(1), 3) if tax else 0
         profile["behind_fetch"] = int(bool(_BEHIND_FETCH_RE.search(whole)))
+    if is_creature and re.search(r"(?:^|\n)~'s power and toughness are each equal to the number of lands you control", low):
+        profile["cda"] = "lands"  # its size is the lands in play: it is built from 0 and read off the table
     profile["x_use"] = _x_use_of(low, entry.mana_cost or info.get("mana_cost") or "")
     profile["mass_polymorph"] = bool(_MASS_POLYMORPH_RE.search(whole))
     profile["self_scaling"] = "greatest" if _GRAVE_GREATEST_RE.search(whole) else "count" if _GRAVE_COUNT_RE.search(whole) else None
@@ -1865,7 +1867,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "hit_draw", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -2768,6 +2770,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             dead = [x["profile"]["power"] for x in yard if x.get("creature") and x.get("profile")]
             bonus += max(dead, default=0) if c["grows"] == "greatest" else len(dead)
         base = c["base"][0] if c.get("base") else c["power"]
+        if c.get("cda") == "lands":
+            base += sum(1 for p in table.battlefield if p["land"])
         return max(0, base + bonus) * (2 if c["ds"] else 1)
 
     def is_one_of(c: dict, who: tuple | None) -> bool:
@@ -2942,6 +2946,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                                 turn if (profile["haste"] or global_haste) else turn + 1, token=bool(card.get("is_token")),
                                 tough=profile["toughness"], kw=profile["keywords"])
             made["card"] = card
+            if profile["cda"]:
+                made["cda"] = profile["cda"]
+                made["power"] = made["tough"] = 0
             made["sick"] = made["ready"]
             if profile["enters_tapped"]:  # tapped, so no attack this turn even with haste; each stun counter costs an untap
                 made["floor"] = turn + 1 + profile["stun"]
@@ -3144,6 +3151,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for perm, t in trigger_sources("landfall"):
                 if not (again and perm.get("emblem")):
                     apply_effects(t, turn, perm["creature"])
+                    if isinstance(t["pump"], int) and t["pump"] and perm["creature"] is not None:  # "gets +2/+2 until end of turn"
+                        perm["creature"]["temp"] = perm["creature"].get("temp", 0) + t["pump"]
 
     def return_lands(turn: int) -> None:
         for land in [c for c in yard if c.get("kind") == "land"]:
