@@ -64,6 +64,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 |---|---|---|---|
 | A mana sink that pumps the whole team until end of turn ("{4}{W}: Creatures you control get +1/+1"): paid as often as the spare mana allows before blocks | `team_pump` | Dawnwing Marshal; Dwarven Provisioner | triggers |
 | A creature whose power and toughness are the lands you control | `cda` | Harmonious Grovestrider; Lumra, Bellow of the Woods | triggers |
+| A creature that grows for each thing you control, or while a condition holds (lands, Mountains, artifacts, a creature type, your life, spells cast this turn, equipment attached) | `self_boost` | Desert Were-Worm; Gigantoad; Boneclub Berserker; Angel of Vitality | triggers |
 | A spell with {X} in its cost: cast last with the mana that is left (X of 1 for a creature, 2 otherwise), and X is the damage, the life each opponent loses, the life you gain, the number of tokens or the counters it enters with | `x_use` | Ghitu Fire; Exsanguinate; Secure the Wastes; Hangarback Walker | x_spells |
 | A creature that draws when it deals combat damage to a player (and discards after, if it loots) | `hit_draw` | Illvoi Infiltrator; Gateway Sneak | triggers |
 | A Spacecraft: charged by tapping creatures (new arrivals for free, attackers only to finish it when it is worth about two turns of their damage), then a creature for good; what its "N+" lines grant isn't counted | `station` | Exploration Broodship; Debris Field Crusher | vehicles |

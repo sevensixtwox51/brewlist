@@ -267,6 +267,73 @@ _COUNTER_FLIP_RE = re.compile(r"whenever you cast a noncreature spell, if at lea
                               r"then if it has (\w+) or more \+1/\+1 counters on it, transform")
 _MANA_FLIP_RE = re.compile(r"^((?:\{[^}]+\})+): .*\btransform ~")
 _GRAVE_GREATEST_RE = re.compile(r"~ gets \+x/\+(?:0|x), where x is the greatest power among creature cards in (?:all graveyards|your graveyard)")
+_NUMBER_WORD_N = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8}
+_BOOST_EACH_RE = re.compile(r"^~ gets ([+-]\d+)/([+-]\d+) for each (.+?)\.?$")
+_BOOST_WHEN_RE = re.compile(r"^as long as (.+?), ~ gets ([+-]\d+)/([+-]\d+)\.?$")
+_BOOST_TAIL_RE = re.compile(r"^~ gets ([+-]\d+)/([+-]\d+) as long as (.+?)\.?$")
+_BOOST_TERM_RE = re.compile(r"^(other )?((?:basic |snow |legendary |nonbasic )*)([a-z]+(?: or [a-z]+)?)( card)?( in your graveyard)?$")
+_BOOST_NOT_A_THING = {"opponent", "player", "spell", "counter", "color", "colors", "card", "cards", "turn", "life", "mana", "creatures"}
+
+
+def _boost_term(text: str) -> dict | None:
+    """One thing to count in "for each ..." or "as long as you control ...": {words, other, basic, snow, legend, yard}."""
+    text = re.sub(r" you control$", "", text.strip())
+    if text in ("aura and equipment attached to it", "equipment attached to it"):
+        return {"words": ["attached"], "other": False, "basic": False, "snow": False, "legend": False, "yard": False}
+    match = _BOOST_TERM_RE.match(text)
+    if not match:
+        return None
+    other, adjectives, noun, _, yard = match.groups()
+    words = []
+    for word in re.split(r" or | and ", noun):
+        word = word[:-3] + "f" if word.endswith("ves") else word.rstrip("s") if word.endswith("s") and not word.endswith("ss") else word
+        words.append(word)
+    if not words or set(words) & _BOOST_NOT_A_THING or "nonbasic" in adjectives:
+        return None
+    return {"words": words, "other": bool(other), "basic": "basic" in adjectives, "snow": "snow" in adjectives,
+            "legend": "legendary" in adjectives, "yard": bool(yard)}
+
+
+def _boost_condition(text: str) -> dict | None:
+    """The "as long as ..." part: a count of what you control, your life total, or the spells cast this turn."""
+    life = re.match(r"you have (\d+) or more life$", text)
+    if life:
+        return {"kind": "life", "n": int(life.group(1))}
+    spells = re.match(r"you've cast (\w+) or more spells this turn$", text)
+    if spells and spells.group(1) in _NUMBER_WORD_N:
+        return {"kind": "spells", "n": _NUMBER_WORD_N[spells.group(1)]}
+    if text == "you control a creature with a counter on it":
+        return {"kind": "counter"}
+    count = re.match(r"you control (a|an|\w+) (?:or more )?(.+)$", text)
+    if count and count.group(1) in _NUMBER_WORD_N:
+        n = _NUMBER_WORD_N[count.group(1)]
+        term = _boost_term(count.group(2))
+        if term:
+            return {"kind": "count", "n": n, "term": term}
+    return None
+
+
+def _self_boosts(lines: list[str]) -> list[dict]:
+    """"~ gets +1/+0 for each Mountain you control" and "as long as you control seven or more lands, ~ gets +2/+2":
+    the creature's own size, re-read from the table each time it is asked for."""
+    rules = []
+    for line in lines:
+        each = _BOOST_EACH_RE.match(line)
+        if each:
+            terms = [_boost_term(part) for part in re.split(r" and each ", each.group(3))]
+            if terms and all(terms):
+                rules.append({"a": int(each.group(1)), "b": int(each.group(2)), "each": terms})
+            continue
+        when = _BOOST_WHEN_RE.match(line)
+        tail = _BOOST_TAIL_RE.match(line)
+        if when or tail:
+            cond = _boost_condition((when.group(1) if when else tail.group(3)))
+            if cond:
+                a, b = (when.group(2), when.group(3)) if when else (tail.group(1), tail.group(2))
+                rules.append({"a": int(a), "b": int(b), "cond": cond})
+    return rules
+
+
 _GRAVE_COUNT_RE = re.compile(r"~ gets \+1/\+[01] for each creature card in (?:all graveyards|your graveyard)")
 _CAST_MILLED_RE = re.compile(r"play a land and cast a spell from among cards in graveyards that were put there from libraries this turn")
 # Panharmonicon, Yarok, Isshin, Teysa Karlov: "If a ... causes a triggered ability ... to trigger, ... an additional time"
@@ -960,7 +1027,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "team_pump": []}
+                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "self_boost": [], "team_pump": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -1029,6 +1096,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["behind_fetch"] = int(bool(_BEHIND_FETCH_RE.search(whole)))
     if is_creature and re.search(r"(?:^|\n)~'s power and toughness are each equal to the number of lands you control", low):
         profile["cda"] = "lands"  # its size is the lands in play: it is built from 0 and read off the table
+    profile["self_boost"] = _self_boosts(lines) if is_creature else []
     profile["x_use"] = _x_use_of(low, entry.mana_cost or info.get("mana_cost") or "")
     profile["mass_polymorph"] = bool(_MASS_POLYMORPH_RE.search(whole))
     profile["self_scaling"] = "greatest" if _GRAVE_GREATEST_RE.search(whole) else "count" if _GRAVE_COUNT_RE.search(whole) else None
@@ -1907,7 +1975,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "hit_draw", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "team_pump")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "team_pump")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -2929,6 +2997,51 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """Haste lets it attack now, but not one that came in tapped (or stunned) and hasn't untapped yet."""
         c["ready"] = max(c.get("floor", 0), min(c["ready"], turn))
 
+    def boost_count(c: dict, term: dict) -> int:
+        """How many of one thing a self-boosting creature counts (never itself when the line says "other")."""
+        words, own = set(term["words"]), c.get("card") or {}
+        own_types = {w.lower() for w in re.findall(r"[A-Za-z]+", own.get("type_line") or "")} | {s.lower() for s in c["subtypes"]}
+        if term["words"] == ["attached"]:
+            return sum(1 for item in equipment if item["on"] is c)
+        if term["yard"]:
+            return sum(1 for x in yard if words & type_words(x))
+        land_words = {"land", "mountain", "island", "swamp", "forest", "plain"}
+        everything = "permanent" in words
+        total = 0
+        if everything or words & land_words:
+            total += sum(1 for p in table.battlefield if p["land"] and (not term["basic"] or p.get("basic")) and (not term["snow"] or p.get("snow"))
+                         and (everything or "land" in words or words & p.get("types", set())))
+        if everything and term["snow"]:
+            total += sum(1 for p in permanents if "Snow" in (p["card"].get("type_line") or "") and not p["creature"])
+            total += sum(1 for x in creatures if "Snow" in ((x.get("card") or {}).get("type_line") or ""))
+        elif "artifact" in words:
+            total += artifact_count()
+        elif not everything and not words & land_words:  # a creature type, or creatures themselves
+            total += sum(1 for x in creatures if ("creature" in words or words & {s.lower() for s in x["subtypes"]})
+                         and (not term["legend"] or "Legendary" in ((x.get("card") or {}).get("type_line") or "")))
+        if term["other"] and (words & own_types or everything and (not term["snow"] or "snow" in own_types)):
+            total -= 1
+        return max(0, total)
+
+    def self_boost_of(c: dict) -> tuple[int, int]:
+        """The power and toughness a creature gives itself from what is in play, what it counts, or the turn."""
+        dp = dt = 0
+        for rule in c["self_boost"]:
+            cond = rule.get("cond")
+            if cond is None:
+                times = sum(boost_count(c, term) for term in rule["each"])
+            elif cond["kind"] == "count":
+                times = int(boost_count(c, cond["term"]) >= cond["n"])
+            elif cond["kind"] == "life":
+                times = int(life_banked + gained - lost >= cond["n"])
+            elif cond["kind"] == "spells":
+                times = int(spells_this_turn >= cond["n"])
+            else:
+                times = int(any(x["counters"] > 0 for x in creatures))
+            dp += rule["a"] * times
+            dt += rule["b"] * times
+        return dp, dt
+
     def power_of(c: dict) -> int:
         bonus = c["bonus"] + c["counters"] + c.get("temp", 0) - c.get("minus", 0)  # -1/-1 counters (persist)
         bonus += sum(n for n, who, skip in boosts if (skip is None or skip["creature"] is not c) and is_one_of(c, who))
@@ -2938,6 +3051,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         base = c["base"][0] if c.get("base") else c["power"]
         if c.get("cda") == "lands":
             base += sum(1 for p in table.battlefield if p["land"])
+        if c.get("self_boost"):
+            bonus += self_boost_of(c)[0]
         return max(0, base + bonus) * (2 if c["ds"] else 1)
 
     def is_one_of(c: dict, who: tuple | None) -> bool:
@@ -3112,6 +3227,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                                 turn if (profile["haste"] or global_haste) else turn + 1, token=bool(card.get("is_token")),
                                 tough=profile["toughness"], kw=profile["keywords"])
             made["card"] = card
+            if profile["self_boost"]:
+                made["self_boost"] = profile["self_boost"]
             if profile["cda"]:
                 made["cda"] = profile["cda"]
                 made["power"] = made["tough"] = 0
@@ -4325,7 +4442,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def toughness_of(c: dict) -> int:
         base = c.get("base") or (c["power"], c["tough"])
-        return base[1] + power_of(c) // (2 if c["ds"] else 1) - base[0]
+        size = base[1] + power_of(c) // (2 if c["ds"] else 1) - base[0]
+        if c.get("self_boost"):
+            dp, dt = self_boost_of(c)
+            size += dt - dp  # power_of already carries the power part
+        return size
 
     def damage_toughness(c: dict) -> int:
         """Toughness as it would be dealt in combat: bonuses that add more or less toughness than power counted."""

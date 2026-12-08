@@ -386,7 +386,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
         front = entry.type_line.split("//")[0]
         types = {w.lower() for w in re.findall(r"[A-Za-z]+", front.split("\u2014")[1])} if "\u2014" in front else set()
         return {**base, "kind": "land", "makes": makes, "amount": amount, "tapped": tapped, "tapped_rule": rule, "types": types,
-                "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text), "manland": manland_of(text, entry.name)}
+                "snow": "snow" in front.split("\u2014")[0].lower(), "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text), "manland": manland_of(text, entry.name)}
     if mv <= 3:
         found = repeatable_mana(text) if category in ("Artifacts", "Creatures", "Enchantments") else None
         locked = (repeatable_mana(text, restricted=True) if not found and category in ("Artifacts", "Creatures", "Enchantments") else None)
@@ -632,7 +632,7 @@ class Table:
         if tapped is None:
             tapped = self.enters_tapped(land, turn)
         return {"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if tapped else 0), "land": True,
-                "artifact": is_artifact_card(land), "types": land.get("types", set()), "basic": land.get("basic", False), "name": land.get("name"),
+                "artifact": is_artifact_card(land), "types": land.get("types", set()), "basic": land.get("basic", False), "snow": land.get("snow", False), "name": land.get("name"),
                 "scry": land.get("scry", 0), "pain": land.get("pain", 0), "manland": land.get("manland"), "came": turn}
 
     def play_land(self, turn: int) -> dict | None:
