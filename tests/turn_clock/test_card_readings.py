@@ -44,7 +44,7 @@ check('Vexing Devil deals 4 each time', hurt >= 8 and hurt % 1 < 1, hurt)
 
 # Sagas happen a chapter a turn
 oath = prof('Oath of the Grey Host')
-check('Oath: nothing, then drain, then spirits', oath['chapters'][0] is None and oath['chapters'][1]['profile']['drain'] == 3
+check('Oath: a Food (an artifact, nothing more), then drain, then spirits', (oath['chapters'][0] is None or (not oath['chapters'][0]['profile']['drain'] and not oath['chapters'][0]['profile']['tokens'])) and oath['chapters'][1]['profile']['drain'] == 3
       and oath['chapters'][2]['profile']['tokens'] and not oath['tokens'] and not oath['drain'], oath['chapters'])
 def first_turn(cards, cmd, test, seed):
     for turn in range(1, 13):

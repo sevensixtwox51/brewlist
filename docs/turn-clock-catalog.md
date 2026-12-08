@@ -227,6 +227,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | A creature cheated from the library, or assimilated | `polymorph`, `assimilate` | Jace, Multiverse Architect; The Borg Queen | commander_rules |
 | Everyone draws or wheels | `group_draw` | Wheel of Fortune | wheels |
 | Treasure, the Ring, discover | `treasure`, `tempt`, `discover` | Big Score; Nazgûl; Trumpeting Carnosaur | treasure_ring_cascade |
+| Food, Blood, Lander, Shard tokens: nothing to cash in, but they are artifacts | `junk` | Bill the Pony; Cat Collector | treasure_ring_cascade |
 | Eldrazi Spawn: a 0/1 creature that is also one colorless mana (from the next turn); spending the mana gives the creature up, and one that dies takes its mana | `spawn` | Pawn of Ulamog; Nest Invader | death_effects |
 | Life gained or lost by you | `gain`, `lose` | Archon of Cruelty; Dark Prophecy | damage_routes |
 | Monarch, extra turn, poison | `monarch`, `extra_turn`, `poison` | Palace Jailer; Time Warp; Infectious Bite | keywords |

@@ -439,6 +439,7 @@ _MANY_DIE_RE = re.compile(r"^whenever one or more (other )?creatures( you contro
 # Skullclamp: what the creature wearing it does when it dies
 _WEARER_DIES_RE = re.compile(r"^whenever equipped creature dies, (.*)")
 _SHRINKS_RE = re.compile(r"equipped creature gets \+\d+/-(\d+)")
+_JUNK_RE = re.compile(r"\bcreates? (a|an|one|two|three|four|five) (?:tapped )?(?:food|blood|lander|shard|vibranium|gold) tokens?")
 _TREASURE_RE = re.compile(r"(?<!they )(?<!player )(?<!opponent )(?<!controller )\bcreates? (a|an|one|two|three|four|five|\d+) (?:tapped )?treasure tokens?")
 _TEMPT_RE = re.compile(r"(?<!when )(?<!whenever )the ring tempts you")
 _ON_TEMPT_RE = re.compile(r"^whenever the ring tempts you, (.*)")
@@ -651,7 +652,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     out = {"tokens": [], "each": 0, "one": 0, "draw": 0, "pump": 0, "emblem": _emblem_of(*given) if given else None, "each_damage": False, "one_damage": False,
            "mill": 0, "polymorph": None, "assimilate": 0, "group_draw": None, "counters": _counters_in(effect),
            "heartwood": 1 if "create a heartwood token" in effect else 0,
-           "treasure": 0, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
+           "treasure": 0, "junk": 0, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
            "monarch": False, "extra_turn": False, "poison": 0, "investigate": 0, "connive": 0, "explore": 0, "scry": 0, "surveil": 0,
            "discard": 0, "until": None, "recruit": 0}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
@@ -669,6 +670,8 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     if not re.search(r"\bif |\bunless |opponent controls|counter target", effect):
         hoard = _TREASURE_RE.search(effect)
         out["treasure"] = _num(hoard.group(1)) if hoard else 0
+        junk = _JUNK_RE.search(effect)  # Food, Blood, Lander: artifacts with nothing the goldfish cashes in, but they are artifacts
+        out["junk"] = _num(junk.group(1)) if junk else 0
         spawned = _SPAWN_RE.search(effect)
         out["spawn"] = _num(spawned.group(1)) if spawned else 0
         out["tempt"] = len(_TEMPT_RE.findall(effect))
@@ -775,7 +778,7 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
-                or e["treasure"] or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"]
+                or e["treasure"] or e.get("junk") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"]
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"])
 
@@ -1729,7 +1732,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["mill"] += here["mill"]
         profile["gain"] += here["gain"]
         profile["lose"] += here["lose"]
-        extras = {k: here[k] for k in ("heartwood", "treasure", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
+        extras = {k: here[k] for k in ("heartwood", "treasure", "junk", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
                                        "connive", "explore", "scry", "surveil")}
         if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(extras.values())) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"],
@@ -2306,6 +2309,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     damage_turn_start = 0             # damage dealt before this turn, for "for each 1 life your opponents have lost this turn"
     monarch = False
     clues = 0
+    junk_artifacts = 0             # Food, Blood and the like: they only count as artifacts
     extra_turns = 0                # extra turns waiting, played as another untap, card and attack
     returning: list[dict] = []     # cards coming back at the next end step (Avacyn)
     came_back: dict[int, int] = {}   # how many times a card that returns by itself (persist) has already come back
@@ -3816,7 +3820,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         deal_each(resolve({**card, "profile": profile, "is_token": True}, turn))
 
     def artifact_count() -> int:
-        return (sum(1 for s in table.battlefield if s.get("artifact"))
+        return (sum(1 for s in table.battlefield if s.get("artifact")) + junk_artifacts
                 + sum(1 for p in permanents if "Artifact" in (p["card"].get("type_line") or ""))
                 + sum(1 for c in creatures if c["token"] and "Artifact" in c["subtypes"]))
 
@@ -3989,6 +3993,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if any(c.get("kind") != "land" for c in discard(1)):
                 make_tokens([RECRUIT_TOKEN], turn)
         treasures(turn, a.get("treasure", 0))
+        if a.get("junk"):
+            nonlocal junk_artifacts
+            for _ in range(min(a["junk"] * 2 ** sum(1 for p in permanents if p["profile"]["token_boost"]), 20)):
+                junk_artifacts += 1
+                artifact_entered(turn)
         spawns(turn, a.get("spawn", 0))
         for _ in range(a.get("tempt", 0)):
             tempt(turn)
