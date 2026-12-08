@@ -115,6 +115,7 @@ CARD_STATS_PATH = os.path.join(PROJECT_DIR, "data", "card_stats.json")
 
 GAMES_DEFAULT = 2000
 MAX_TURN = 12
+TRACE = False  # coverage.py's play check: have _game also report the board it ended with
 LIFE = 40
 OPPONENTS = 3
 COMMANDER_DAMAGE = 21
@@ -2037,6 +2038,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     came_back: dict[int, int] = {}   # how many times a card that returns by itself (persist) has already come back
     commander_in_hand = False      # no commander tax from there (The Scarab God)
     gained = lost = 0              # your life gained and lost this turn
+    history: list = []             # TRACE only: what the game looked like at the start of each turn
     gain_depth = 0
     tempted = 0                    # times the Ring has tempted you
     red_noncombat = 0              # red noncombat damage this turn (what turns Temple of Power back)
@@ -4245,6 +4247,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 perm["creature"] = None
         life_banked += gained - lost
         gained = lost = 0
+        if TRACE:
+            history.append((damage, cast_count, life_banked, len(table.hand), len(table.battlefield), table_damage, len(creatures), len(table.mana_sources(turn))))
         used_this_turn.clear()
         if link:
             for c in creatures:
@@ -5184,7 +5188,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         how = ("combo" if combo_whole[0] else "combo_one") if combo_won else (causes.most_common(1)[0][0] if causes else None)
         if how == "life":
             how = "combat" if combat_life * 2 >= table_damage else "drain"
-    return {"kill_turn": kill_turn, "table_turn": table_turn, "commander_turn": commander_cast, "cast": cast_count,
+    board = None
+    if TRACE:
+        board = {"creatures": sorted((power_of(c), len(c["subtypes"]), bool(c["token"])) for c in creatures), "yard": sorted(c["name"] for c in yard),
+                 "permanents": sorted((p["card"]["name"], (p["creature"] or {}).get("counters", 0)) for p in permanents),
+                 "loyalty": sorted(pw_loyalty.values()), "hand": len(table.hand), "lands": len(table.battlefield),
+                 "life": life_banked + gained - lost, "history": history}
+    return {"kill_turn": kill_turn, "table_turn": table_turn, "commander_turn": commander_cast, "cast": cast_count, "board": board,
             "damage": damage, "combo_kill": combo_fired and kill_turn is not None, "how": how,
             "combo": combo_used[0] if how in ("combo", "combo_one") else None,
             "combo_used": combo_used[0], "combo_whole": combo_whole[0], "kill_turn_first": kill_turn}

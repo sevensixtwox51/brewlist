@@ -26,3 +26,7 @@ data/ai_config.json
 
 # Local harness config (not meant to be shared)
 .claude/
+
+# a downloaded copy of another project, read for ideas only
+phase-main.zip
+forge-master.zip

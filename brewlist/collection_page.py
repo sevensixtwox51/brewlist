@@ -1363,9 +1363,10 @@ function covHtml(r) {
   const tiles = '<div class="stat-tiles">'
     + tile(fmt(s.verified), 'Fully read', pct(s.verified) + ' of ' + fmt(s.cards) + ' cards, and a test names them', ' title="Every rules line changes the card or is a rule the goldfish never meets, and a test checks the card by name."')
     + tile(fmt(s.read), 'Read, not checked', pct(s.read), ' title="Every line is read, but no test names the card yet."')
-    + tile(fmt(s.gaps), 'With gaps', pct(s.gaps), ' title="At least one line of rules text does not change how the simulations play the card."')
+    + tile(fmt(s.unseen || 0), 'Read, unseen in play', pct(s.unseen || 0), ' title="Every line is read, but at least one never changed any of the probe games: a condition the probe deck cannot meet, or a field the game does not use. Worth a look."')
+    + tile(fmt(s.gaps), 'With gaps', pct(s.gaps), ' title="At least one line of rules text is not read, or is read without its condition, count or limit."')
     + tile(fmt(s.nothing), 'No rules text', 'vanilla or unknown', '') + '</div>';
-  const bar = '<div class="ins-colorbar" style="margin-bottom:14px;"><div style="width:' + pct(s.verified) + ';background:#4f9d69;"></div><div style="width:' + pct(s.read) + ';background:#c9a227;"></div><div style="width:' + pct(s.gaps) + ';background:#b5533c;"></div></div>';
+  const bar = '<div class="ins-colorbar" style="margin-bottom:14px;"><div style="width:' + pct(s.verified) + ';background:#4f9d69;"></div><div style="width:' + pct(s.read) + ';background:#c9a227;"></div><div style="width:' + pct(s.unseen || 0) + ';background:#8a8f98;"></div><div style="width:' + pct(s.gaps) + ';background:#b5533c;"></div></div>';
   let stale = '';
   if (job.running) stale = '<div class="hl-job"><div class="ph-note">Auditing now. This takes a few minutes.</div></div>';
   else if (r.pending || r.code_changed) {

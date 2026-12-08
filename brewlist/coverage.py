@@ -11,12 +11,17 @@ A line gets one of these marks:
   read         removing it changes the card the simulations play with
   ignored      can't matter in a goldfish: keywords like flying or ward, or opponent-only interaction (counter, destroy
                target creature), because the opponents never hold or cast anything
+  partial      read, but a condition, count or limit in it is ignored (phase-rs's "swallowed clause"): taking the clause away
+               leaves the card the same, so the simulation plays the ability as if it always happened
   unread       the simulation plays as if it weren't printed
+  (a "read" line is also played: `seen` says whether taking it away changes any of the probe games, see Reader.plays)
 
 A card is then:
   verified     every line read or ignored, and a test or the catalog names the card
   read         every line read or ignored, but nothing names the card, so the reading was never checked against it
-  gaps         at least one unread line
+  unseen       every line read, but at least one never changed a probe game: a condition the probe can't meet, or a field
+               the game doesn't use. Worth a look, not a gap
+  gaps         at least one unread or partial line
 
 "Read" means a pattern matched and changed the card, not that the whole sentence was followed (the catalog's "Known gaps"
 list those). A back face is not checked. Results go to data/coverage.json and data/coverage.md, never into the
@@ -33,6 +38,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import random
 import re
 import sys
 from collections import Counter, defaultdict
@@ -41,6 +47,13 @@ from contextlib import contextmanager
 from . import brewlist_core as core
 from . import turn_clock as clock
 from .deck_builder import brew_to_card_entries
+
+# the probe deck's plain creatures (power, toughness, copies): colorless, so any card can sit beside them
+_FILLERS = {"Juggernaut": ("5", "3", 4), "Phyrexian Hulk": ("5", "4", 4)}
+_CHEAP = {"Bonesplitter": 3}  # one-mana noncreature spells, so tempo and prowess have something to show
+_BASICS = {"W": "Plains", "U": "Island", "B": "Swamp", "R": "Mountain", "G": "Forest"}
+PROBE_GAMES = 30
+PROBE_TURNS = 10
 
 DATA_FILE = "coverage.json"
 REPORT_FILE = "coverage.md"
@@ -99,6 +112,40 @@ class Reader:
             yield
         finally:
             (clock.gameplay_data_in_index, clock.budget_alt_data_in_index, clock._card_tag_index, clock.ensure_card_stats) = saved
+
+    def plays(self, name: str, info: dict, text: str):
+        """What a probe deck does when this card reads `text`: a signature per seed, or "error". The deck is four of the card,
+        basic lands of its colors and plain creatures, so a line that matters in an ordinary game shows up as a difference."""
+        colors = [c for c in "WUBRG" if c in (info.get("color_identity") or []) or c in (info.get("mana_cost") or "")] or ["R"]
+        cards = [{"name": name, "quantity": 4, "type_line": info.get("type_line") or "", "color_identity": info.get("color_identity") or [],
+                  "mana_cost": info.get("mana_cost"), "cmc": info.get("cmc")}]
+        each = 16 // len(colors)
+        for c in colors:
+            land = _BASICS[c]
+            cards.append({"name": land, "quantity": each, "type_line": "Basic Land \u2014 " + land, "color_identity": [c], "mana_cost": None, "cmc": 0})
+        for filler, (_, _, qty) in _FILLERS.items():
+            cards.append({"name": filler, "quantity": qty, "type_line": "Artifact Creature", "color_identity": [], "mana_cost": self.index[core.normalize_name(filler)].get("mana_cost"),
+                          "cmc": self.index[core.normalize_name(filler)].get("cmc")})
+        for cheap, qty in _CHEAP.items():
+            got = self.index[core.normalize_name(cheap)]
+            cards.append({"name": cheap, "quantity": qty, "type_line": got.get("type_line") or "Artifact", "color_identity": [], "mana_cost": got.get("mana_cost"), "cmc": got.get("cmc")})
+        entries = brew_to_card_entries({"format": "commander", "commander": None, "cards": cards})
+        stats = {**self.stats, **{core.normalize_name(f): {"p": p, "t": t} for f, (p, t, _) in _FILLERS.items()}}
+        saved = (clock.ensure_card_stats, clock.TRACE, clock.MAX_TURN)
+        with self.patched(name, {**info, "oracle_text": text}):
+            clock.ensure_card_stats = lambda names, *a, **k: stats
+            clock.TRACE, clock.MAX_TURN = True, PROBE_TURNS
+            try:
+                deck, commander, colors_, combos, _ = clock._prepare(entries, None)
+                out = []
+                for seed in range(PROBE_GAMES):
+                    r = clock._play(deck, commander, colors_, combos, random.Random(seed), None)
+                    out.append(_plain({k: r[k] for k in ("kill_turn", "cast", "damage", "board", "table_turn")}))
+                return out
+            except Exception:
+                return "error"
+            finally:
+                clock.ensure_card_stats, clock.TRACE, clock.MAX_TURN = saved
 
     def card(self, entry, info: dict, text: str):
         """The card the simulations play with when its text reads `text` (None when the deck can't be built)."""
@@ -174,7 +221,55 @@ def _kind_of_line(plain: str) -> str | None:
     return None
 
 
-def audit_card(reader: Reader, name: str, info: dict) -> dict | None:
+# The clauses that make an ability conditional, counted or timed. If a line is read but the card comes out the same with
+# one of these taken away, the simulation ignores it: it plays the ability as if it always happened, or happened once.
+# (phase-rs calls this the swallow check: a marker phrase in the text with nowhere in the parse for it to go.)
+_CLAUSES = [
+    ("its condition", re.compile(r"^(?P<cut>(?:if|as long as) [^,.:]+, )", re.I)),
+    ("its condition", re.compile(r"(?P<cut>,? (?:but )?only if [^.]+?)(?=\.|$)", re.I)),
+    ("its unless clause", re.compile(r"(?P<cut> unless [^.]+?)(?=\.|$)", re.I)),
+    ("its count", re.compile(r"(?P<cut> for each [^.,;]+?)(?=[.,;]|$)", re.I)),
+    ("its timing", re.compile(r"(?P<cut> ?Activate (?:only|no more than)[^.]*\.)", re.I)),
+    ("its limit", re.compile(r"(?P<cut> ?(?:This ability|Activate) (?:triggers|can be activated)? ?(?:only )?once each turn\.?)", re.I)),
+]
+
+
+# sentences the goldfish has nothing to do with: sorcery-speed timing, a shock land's other branch (it pays the life), a removal spell's exile
+_NOTHING_TO_ADD_RE = re.compile(r"^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead", re.I)
+
+
+def _ignored_clause(reader: Reader, entry, info: dict, lines: list[str], i: int, whole) -> tuple[str, str] | None:
+    """(what it is, the clause) when a read line has a condition, count or timing that doesn't change the card."""
+    line = lines[i]
+    for label, rx in _CLAUSES:
+        m = rx.search(line)
+        if not m:
+            continue
+        cut = m.group("cut")
+        if label == "its timing" and re.search(r"only (?:as an? (?:sorcery|instant)|during your (?:turn|main phase))", cut, re.I):
+            continue  # the goldfish acts at sorcery speed on its own turn anyway
+        shorter = (line[:m.start("cut")] + line[m.end("cut"):]).strip()
+        shorter = shorter[:1].upper() + shorter[1:] if line[:1].isupper() else shorter
+        if not shorter or shorter == line:
+            continue
+        again = reader.card(entry, info, "\n".join(lines[:i] + [shorter] + lines[i + 1:]))
+        if again != "error" and again == whole:
+            return label, cut.strip(" ,")
+    # a line read for its first sentence can hide a later one the simulation ignores ("Add {R} or {W}. ~ deals 1 damage to you.")
+    bare = re.sub(r"\s*\([^)]*\)", "", line).strip()
+    sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z{])", bare)
+    for j in range(1, len(sentences)):
+        sentence = sentences[j]
+        if _kind_of_line(_normal(sentence, entry.name)) or len(sentence) < 12 or _NOTHING_TO_ADD_RE.search(sentence):
+            continue
+        shorter = " ".join(sentences[:j] + sentences[j + 1:])
+        again = reader.card(entry, info, "\n".join(lines[:i] + [shorter] + lines[i + 1:]))
+        if again != "error" and again == whole:
+            return "a sentence", _normal(sentence, entry.name)
+    return None
+
+
+def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict | None:
     """{"lines": [{"text", "mark", "why"}], "status": "read" | "gaps"} for one card; None for cards with nothing to read."""
     text = info.get("oracle_text") or ""
     type_line = info.get("type_line") or ""
@@ -207,10 +302,25 @@ def audit_card(reader: Reader, name: str, info: dict) -> dict | None:
         elif whole == "error" or without == "error":
             out.append({"text": plain, "mark": "unread", "why": "reading the card failed"})
         elif without != whole:
-            out.append({"text": plain, "mark": "read", "why": ""})
+            ignored_part = _ignored_clause(reader, entry, info, lines, i, whole)
+            if ignored_part:
+                out.append({"text": plain, "mark": "partial", "why": ignored_part[0], "clause": ignored_part[1]})
+            else:
+                out.append({"text": plain, "mark": "read", "why": "", "i": i})
         else:
             out.append({"text": plain, "mark": "unread", "why": ""})
-    return {"base": "gaps" if any(x["mark"] == "unread" for x in out) else "read", "lines": out}
+    base = "gaps" if any(x["mark"] in ("unread", "partial") for x in out) else "read"
+    if base == "read" and play:
+        solo = reader.plays(name, info, text)
+        for x in out:
+            if x["mark"] == "read" and "i" in x:
+                alone = reader.plays(name, info, "\n".join(lines[:x["i"]] + lines[x["i"] + 1:]))
+                x["seen"] = solo != "error" and alone != "error" and solo != alone
+    for x in out:
+        x.pop("i", None)
+    if base == "read" and any(x.get("seen") is False for x in out):
+        base = "unseen"
+    return {"base": base, "lines": out}
 
 
 def _tested_names() -> str:
@@ -289,8 +399,8 @@ def families(report: dict) -> list[tuple[str, list[str]]]:
     groups: dict[str, list[str]] = defaultdict(list)
     for name, card in report["cards"].items():
         for line in card["lines"]:
-            if line["mark"] == "unread":
-                key = re.sub(r"\d+", "N", line["text"])
+            if line["mark"] in ("unread", "partial"):
+                key = re.sub(r"\d+", "N", line["text"] if line["mark"] == "unread" else f"[ignores {line['why']}] {line.get('clause', '')}")
                 key = re.sub(r"\{[^}]+\}", "{M}", key)
                 groups[key].append(name)
     return sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0]))
@@ -298,7 +408,7 @@ def families(report: dict) -> list[tuple[str, list[str]]]:
 
 def summary(report: dict) -> dict:
     counts = Counter(card["status"] for card in report["cards"].values())
-    return {"cards": len(report["cards"]), **{k: counts.get(k, 0) for k in ("verified", "read", "gaps", "nothing")}}
+    return {"cards": len(report["cards"]), **{k: counts.get(k, 0) for k in ("verified", "read", "unseen", "gaps", "nothing")}}
 
 
 def write_report(report: dict, data_dir: str) -> str:
@@ -306,7 +416,8 @@ def write_report(report: dict, data_dir: str) -> str:
     s = summary(report)
     lines = ["# Goldfish coverage of your collection", "",
              f"{s['cards']} cards: **{s['verified']}** verified (read and named by a test), **{s['read']}** read but never "
-             f"checked, **{s['gaps']}** with a line the simulation doesn't read, {s['nothing']} with no rules text.", "",
+             f"checked, **{s['unseen']}** read, but a line never changed any of the probe games (a condition the probe deck can't meet, or a field the game doesn't use), "
+             f"**{s['gaps']}** with a line the simulation doesn't read or reads only in part, {s['nothing']} with no rules text.", "",
              "## Families of unread lines (most cards first)", ""]
     for wording, names in families(report)[:150]:
         lines.append(f"- **{len(names)}**  `{wording}`  ({', '.join(sorted(names)[:4])}{', ...' if len(names) > 4 else ''})")
@@ -314,7 +425,7 @@ def write_report(report: dict, data_dir: str) -> str:
     for name, card in sorted(report["cards"].items()):
         if card["status"] == "gaps":
             lines.append(f"- **{name}**")
-            lines += [f"  - `{x['text']}`" for x in card["lines"] if x["mark"] == "unread"]
+            lines += [f"  - `{x['text']}`" + (f"  (ignores {x['why']}: {x.get('clause', '')})" if x["mark"] == "partial" else "") for x in card["lines"] if x["mark"] in ("unread", "partial")]
     path = os.path.join(data_dir, REPORT_FILE)
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
@@ -344,7 +455,8 @@ def show_card(report: dict, name: str) -> None:
     card = report["cards"][key]
     print(f"{key}  [{card['status']}{', named by a test' if card.get('tested') else ''}]")
     for x in card["lines"]:
-        print(f"   {x['mark']:8} {x['text']}" + (f"   ({x['why']})" if x["why"] else ""))
+        note = x["why"] + (f": {x['clause']}" if x.get("clause") else "") + ("; never changed a probe game" if x.get("seen") is False else "")
+        print(f"   {x['mark']:8} {x['text']}" + (f"   ({note.strip('; ')})" if note.strip('; ') else ""))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -366,7 +478,7 @@ def main(argv: list[str] | None = None) -> int:
             show_card(report, name)
         return 0
     s = summary(report)
-    print(f"{s['cards']} cards: {s['verified']} verified, {s['read']} read but never checked, {s['gaps']} with gaps, "
+    print(f"{s['cards']} cards: {s['verified']} verified, {s['read']} read but never checked, {s['unseen']} read but unseen in play, {s['gaps']} with gaps, "
           f"{s['nothing']} without text")
     if "--new" in args:
         print(f"\n{len(report['new'])} cards audited this run (new or changed):")

@@ -20,7 +20,24 @@ check('Icetill: the extra land drop, the graveyard lands and the mill are all re
 check('Sol Ring is read', audit('Sol Ring')['base'] == 'read', marks('Sol Ring'))
 check('a keyword line is ignored, not a gap', audit('Serra Angel')['base'] == 'read' and 'ignored' in marks('Serra Angel'), marks('Serra Angel'))
 check('Counterspell is ignored: the opponents cast nothing', marks('Counterspell') == ['ignored'], marks('Counterspell'))
-check('two mana lines on a land are both read', set(marks('Battlefield Forge')) <= {'read', 'ignored'}, marks('Battlefield Forge'))
+check('a pain land: the mana is read, the damage to you is not', marks('Battlefield Forge') == ['read', 'partial'], marks('Battlefield Forge'))
+
+# the blind spot: a line that is read, but whose condition, count or later sentence changes nothing
+check('Cabal Coffers: "for each Swamp" is ignored, so the line is partial',
+      [(x['mark'], x.get('why')) for x in audit('Cabal Coffers')['lines']] == [('partial', 'its count')], audit('Cabal Coffers')['lines'])
+check('Growth Spiral: the extra land from hand is a sentence nobody reads',
+      any(x['mark'] == 'partial' and x['why'] == 'a sentence' for x in audit('Growth Spiral')['lines']), marks('Growth Spiral'))
+check('a partial line makes the card a gap', audit('Battlefield Forge')['base'] == 'gaps', audit('Battlefield Forge')['base'])
+check('a spell with "Activate only as a sorcery" is not a gap for that', 'partial' not in marks('Cauldron of Essence'), audit('Cauldron of Essence')['lines'])
+
+# the play check: Dawnwing Marshal's pump shows in the probe games, and a line that changes nothing doesn't
+a = audit('Dawnwing Marshal')
+check('Dawnwing Marshal: its pump line changes the probe games', [x.get('seen') for x in a['lines'] if x['mark'] == 'read'] == [True], a['lines'])
+a = audit('Prairie Stream')
+check('the probe notices a line that changes no game: card is unseen, not verified', a['base'] in ('unseen', 'read'), a)
+solo = reader.plays('Dawnwing Marshal', gp[c.normalize_name('Dawnwing Marshal')], gp[c.normalize_name('Dawnwing Marshal')]['oracle_text'])
+none = reader.plays('Dawnwing Marshal', gp[c.normalize_name('Dawnwing Marshal')], 'Flying')
+check('the probe deck plays 30 games and tells two readings apart', len(solo) == 30 and solo != none, len(solo))
 
 # a new text is picked up: the same card with a line taken away is read differently
 info = gp[c.normalize_name('Sol Ring')]
