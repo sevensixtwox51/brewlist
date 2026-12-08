@@ -225,6 +225,8 @@ _MV_AMASS_RE = re.compile(r"^amass ([a-z]+?)s? x,")
 _MV_PUMP_RE = re.compile(r"^~ gets \+x/\+0 until end of turn")
 _BIG_SPELL_RE = re.compile(r"^if at least (\w+) mana was spent to cast it, (.*)")
 _TEAM_TEMP_RE = re.compile(r"(?:other )?creatures you control get \+(\d+)/\+\d+(?: and gain [a-z, ]+?)? until end of turn")
+# Field of the Dead: "Whenever ~ or another land you control enters, if you control seven or more lands with different names, create a 2/2 black Zombie creature token"
+_DISTINCT_LANDS_RE = re.compile(r"^whenever ~ or another land you control enters, if you control (\w+) or more lands with different names, (.*)")
 _LANDFALL_RE = re.compile(r"^whenever a land (?:you control )?enters(?: the battlefield)?(?: under your control)?, (.*)")
 _BURN_RE = re.compile(r"\bdeals (\d+) damage (?:to (?:any target|any other target|target (?:player|opponent))|divided as you choose among [^.]*?\btargets)")
 _FLOOR_RE = re.compile(r"if a red source you control would deal an amount of noncombat damage less than ~'s power to an opponent")
@@ -1781,6 +1783,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         gate = _NONCREATURE_MV_RE.match(ln)
         if gate:  # "a noncreature spell with mana value 3 or greater": the same trigger with a floor
             ln = "whenever you cast a noncreature spell, " + ln[gate.end():]
+        distinct = _DISTINCT_LANDS_RE.match(ln)
+        if distinct and is_permanent:
+            effects = _effects_in(distinct.group(2).split(". ")[0].rstrip("."))
+            if _has_effect(effects) or _tokens_in(distinct.group(2)):
+                profile["landfall"].append({"distinct": _NUMBER_WORDS.get(distinct.group(1), 7), **_boosted(effects, red)})
+                continue
         cast = _CAST_TRIGGER_RE.match(ln)
         land = _LANDFALL_RE.match(ln)
         kind = None if cast else _KIND_CAST_RE.match(ln)
@@ -3847,6 +3855,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         become_prepared("landfall")
         for again in range(1 + extra_triggers("etb", {"land"})):
             for perm, t in trigger_sources("landfall"):
+                if t.get("distinct") and len({p.get("name") for p in table.battlefield if p["land"]}) < t["distinct"]:  # Field of the Dead: seven differently named lands
+                    continue
                 if not (again and perm.get("emblem")):
                     apply_effects(t, turn, perm["creature"])
                     if isinstance(t["pump"], int) and t["pump"] and perm["creature"] is not None:  # "gets +2/+2 until end of turn"
@@ -5448,6 +5458,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 target = tutor_target(card)
                 if target is None:
                     continue
+                victim = None
+                if card["tutor"].get("sacrifice"):  # the price is a creature: the smallest one (a token first), never the commander
+                    victim = next(iter(sorted(weak_creatures(), key=lambda c: (not c["token"], power_of(c)))), None)
+                    if victim is None:
+                        continue
                 paid = pay_for(card, sources, card["tutor"]["activate"])
                 if paid is None:
                     continue
@@ -5455,6 +5470,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.hand.remove(card)
                 table.library.remove(target)
                 table.hand.append(target)
+                if victim is not None:  # last: its death triggers can reshuffle the library or the hand
+                    remove_creature(victim, turn)
                 cast_count += 1
                 on_spell_cast(card, turn)
                 yard.append(card)
@@ -6710,14 +6727,15 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         labels_here = real_tutor_labels({labels.get(t, t) for t in tags_by_name.get(normalize_name(e.name), ())}, _TUTOR_LABELS, e.name)
         card["tutor"] = None
         search = _search_ability(low_printed) if card["permanent"] else 0
+        gives_up = bool(re.search(r"as an additional cost to cast this spell, sacrifice a creature\.", low_printed))  # Diabolic Intent
         if (search is not None and labels_here and card["kind"] == "spell" and "Creature" not in type_line and not _only_to_graveyard(low_printed)
-                and "additional cost to cast this spell, sacrifice" not in low_printed):
+                and ("additional cost to cast this spell, sacrifice" not in low_printed or gives_up)):
             types = {"Creature"} if labels_here == {"tutor-creature"} else {"Artifact"} if labels_here == {"tutor-artifact"} else None
             limit = re.search(r"search your library[^.]*?card with mana value (\d+) or less", low_printed)
             named = re.search(r"search your library[^.]*? for an? (legendary|artifact) creature card", low_printed)
             card["tutor"] = {"types": _searched_types(low_printed) or types, "max_mv": int(limit.group(1)) if limit else None,
                              "every": [named.group(1).capitalize(), "Creature"] if named else [],
-                             "activate": search}  # mana for the ability that does the searching
+                             "activate": search, "sacrifice": gives_up}  # mana for the ability that does the searching; a creature given up to cast it
         if variants:
             card["variants"] = _variants_of(e, info, card)
         deck.extend([dict(card) for _ in range(e.quantity)])

@@ -99,6 +99,16 @@ def _plain(value):
     return value
 
 
+class _TagsWithout:
+    """The tag index with one card's tags missing: a tutor's tags belong to its name, so a probe that takes the search away has to take them too."""
+
+    def __init__(self, base, key: str):
+        self.base, self.key = base, key
+
+    def get(self, name, default=None):
+        return default if name == self.key else self.base.get(name, default)
+
+
 class Reader:
     """Builds a card the way the simulations do, from text we can change, without the per-call cost of the real lookups."""
 
@@ -114,7 +124,10 @@ class Reader:
         key = core.normalize_name(name)
         clock.gameplay_data_in_index = lambda: {**self.index, key: info}
         clock.budget_alt_data_in_index = lambda: self.budget_alt
-        clock._card_tag_index = lambda groups: self.tags
+        tags_by_name, labels = self.tags
+        if "search your library" not in (info.get("oracle_text") or "").lower():  # without its search it is no tutor, whatever its name is tagged
+            tags_by_name = _TagsWithout(tags_by_name, key)
+        clock._card_tag_index = lambda groups: (tags_by_name, labels)
         clock.ensure_card_stats = lambda names, *a, **k: self.stats
         try:
             yield

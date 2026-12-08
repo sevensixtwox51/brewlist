@@ -112,6 +112,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | At the beginning of your upkeep or end step, a scry, surveil, explore, investigate or connive every turn; or a payoff worded "draw a card if you've gained 3 or more life this turn" (read as the condition first) | `end_if` | Uurg, Spawn of Turg; Haliya, Guided by Light | triggers |
 | Whenever you cast an Aura, Equipment, or Vehicle spell (or any list of card types or subtypes: "a creature or Spacecraft spell"); "a creature spell" with X as its mana value (counters on a creature you control) | `on_cast` | Sram, Senior Edificer; Captain Jean-Luc Picard; Dancing from Dark to Dawn | triggers |
 | An upkeep life loss for each burden counter on it | `burden_lose` | The One Ring | triggers |
+| A landfall trigger that needs seven or more lands with different names (Field of the Dead: a 2/2 Zombie) | `landfall` | Field of the Dead | landfall |
 | Whenever one or more creatures of a type you control (Ninja or Rogue, Heroes, Halflings, "a creature with deathtouch") attack or deal combat damage to a player: a Treasure, counters on itself, a token, or poison counters for the player hit (once, or for each creature when worded "a creature") | `team_hits` | Prosperous Thief; The Thing, Ben Grimm; Fynn, the Fangbearer; Meriadoc Brandybuck | triggers |
 | Tokens made when cast or when it enters | `tokens` | Raise the Alarm | counters, sacrifice_outlets |
 | A 0/0 token that gets its +1/+1 counters at once ("create a 0/0 Fractal token. Put three +1/+1 counters on it"): a creature of that size | `tokens` | Additive Evolution | counters |
@@ -305,7 +306,7 @@ Added by `_prepare`, not part of the board profile.
 | A look at the top few cards that puts the best fitting one or two into the hand, as a spell or when a creature enters ("look at the top four ... put one of them into your hand and the rest on the bottom", "you may reveal a creature or land card from among them", "reveal the top four cards. You may put a land card from among them into your hand. Put the rest into your graveyard", "put all land cards revealed this way into your hand"): a land while the deck still wants one, then the dearest spell it can cast soon; the rest go to the bottom or the graveyard | `draw` | Impulse; Forbidden Alchemy; Boughside Wanderers; Satyr Wayfinder; Mulch | loots |
 | Costs on top of the mana cost: a creature sacrificed, or mana paid instead of behold, a discard or tapping | `toll` | Arbiter of Woe; Silvergill Mentor | free_things |
 | Can't be cast until the graveyard has seven cards | `needs_yard` | Proft, Sinister Mastermind | free_things |
-| Tutors (nearest combo piece, else best damage card), plus an artifact's activation cost | `tutor` | Demonic Tutor; Wishclaw Talisman | draw_prices |
+| Tutors (nearest combo piece, else best damage card), plus an artifact's activation cost | `tutor` | Demonic Tutor; Wishclaw Talisman; Diabolic Intent | draw_prices |
 | Flashback and escape | `again` | Think Twice | keywords |
 | A cantrip that scries or surveils first | `look` | Consider; Opt | scry |
 | Reanimation (used by the resilience runs); Reanimate also costs the creature's mana value in life | `reanimate`, `reanimate_cost` | Reanimate | reanimation |
