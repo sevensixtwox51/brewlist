@@ -253,6 +253,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | The whole team gets +X/+0 until end of turn, X counting your artifacts | `team_temp` | Craterclaw Colossus | etb_library |
 | A creature put from the library into the graveyard on entering (kept for a reanimation spell in hand) | `entomb_one` | Corpse Connoisseur | etb_library |
 | A basic land put on top of the library (the next draw) | `land_top` | Old Thrush | etb_library |
+| "Put target creature card from your graveyard on top of your library" when a land enters untapped: the best creature there becomes the next draw (nothing if it entered tapped or the graveyard has no creature) | `yard_top` | Witch's Cottage | none yet |
 | Tokens, life lost by each opponent or by one, cards drawn | `tokens`, `each`, `each_damage`, `one`, `one_damage`, `draw` | Guttersnipe; Inferno Titan; Blood Artist; Siege-Gang Commander; Pelakka Wurm; Elspeth, Sun's Champion | basics, commander_rules, mana |
 | A pump on itself, or an emblem (see below) | `pump`, `emblem` | Shivan Dragon; Elspeth, Sun's Champion | commander_returns, emblems |
 | Self-mill and counters | `mill`, `counters` | Stitcher's Supplier; Edgar Markov | counters |
@@ -334,6 +335,7 @@ Added by `_prepare`, not part of the board profile.
 | A land that taps for two or three colorless (Ancient Tomb's {C}{C} and the 2 damage to you) | `amount`, `pain` | Ancient Tomb | pain_lands |
 | A land that makes a color for each land of a type you control (Cabal Coffers: Swamps less the {2}); a one-time rock (Basalt Monolith) | `scale`, `once` | Cabal Coffers; Basalt Monolith | pain_lands |
 | A land that pays {2} to make mana of the color you are most devoted to (net of the {2}; it taps for {C} when that is no better) | `devotion_mana` | Nykthos, Shrine to Nyx | none yet |
+| A land that turns mana into permanent +1/+1 counters on itself and becomes a creature of that size ("{4}: put two +1/+1 counters on it, then it becomes a 0/0 creature"): each {4} left over, repeated, then it attacks | `grow_land` | Crawling Barrens | none yet |
 | A mana rock that sacrifices itself for cards ("{1}, {T}, Sacrifice: Draw a card"): cashed in once six lands are out and the mana would go unused, losing its own tap that turn. Rocks above mana value 3 are not in the mana table | `cash` | Mind Stone; Commander's Sphere | cash_in |
 | A multikicker rock ({T}: add {C} for each charge counter): cast once kicked, for {2}, as a rock making one mana | `paid_mv` | Everflowing Chalice | none yet |
 | "At the beginning of your first main phase, add {U}{R}" (with or without "Spend this mana only to cast instant and sorcery spells"): a rock that pays from the turn after it arrives, with no tapping | `only` | Abstract Paintmage | pain_lands |

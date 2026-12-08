@@ -396,6 +396,7 @@ _PAIN_RE = re.compile(r"^\{t\}(?:, pay (\d+) life)?: add ([^.]*)\.(?: [^.]*deals
 
 
 _MANLAND_RE = re.compile(r"^((?:\{[^}]+\})+): (?:until end of turn, )?(?:this land|~) becomes an? (\d+)/(\d+) [^.\"]*?creature(?: with ([^.\"]*?))?(?: until end of turn)?(?:\.|\s*\")", re.I | re.M)
+_GROW_LAND_RE = re.compile(r"^\{(\d+)\}: put (two|one|three) \+1/\+1 counters? on (?:~|this land)\. then you may have it become a 0/0 ", re.I | re.M)  # Crawling Barrens
 _MANLAND_TEAM_RE = re.compile(r"whenever (?:this land|~|this creature) attacks, other creatures you control get \+(\d+)/\+\d+ until end of turn", re.I)
 _MANLAND_KEYWORDS = ("flying", "double strike", "first strike", "haste", "menace", "trample", "lifelink", "deathtouch", "reach", "indestructible")
 
@@ -491,6 +492,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
                 "snow": "snow" in front.split("\u2014")[0].lower(), "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text), "manland": manland_of(text, entry.name), "scale": _land_scale(text),
                 "lands_are": ({_BASIC_COLOR[m.group(1).lower()]} if (m := _EACH_LAND_IS_RE.search(text)) else None),
                 "saga": _saga_land_of(low_text),
+                "grow_land": ({"mana": int(g.group(1)), "counters": {"one": 1, "two": 2, "three": 3}[g.group(2).lower()]} if (g := _GROW_LAND_RE.search(text)) else None),
                 "taxed": bool(re.search(r"when (?:~|this land) enters, sacrifice it unless you tap an untapped permanent you control", low_text)),  # Command Bridge
                 "devotion_mana": bool(re.search(r"\{2\}, \{t\}: choose a color\. add an amount of mana of that color equal to your devotion to that color", low_text)),  # Nykthos
                 "chosen_type_mana": bool(re.search(r"\{t\}: add one mana of any color\. spend this mana only to cast a creature spell of the chosen type", low_text))}

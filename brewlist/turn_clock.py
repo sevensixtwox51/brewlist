@@ -753,7 +753,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "junk": 0, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
            "monarch": False, "extra_turn": False, "poison": 0, "hit_poison": 0, "investigate": 0, "connive": 0, "explore": 0, "scry": 0, "surveil": 0,
-           "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
+           "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "yard_top": 0, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
     if re.search(r"\brecruits?\b", plain):  # draw, discard, and a Soldier only if a nonland card went: not from the reminder
         effect = plain
@@ -774,6 +774,8 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         out["team_temp"] = "artifacts"
     if re.search(r"search your library for a basic land card, reveal (?:it|that card), then shuffle and put that card on top", effect):  # Old Thrush
         out["land_top"] = 1
+    if re.search(r"put target creature card from your graveyard on top of your library", effect):  # Witch's Cottage
+        out["yard_top"] = 1
     if re.search(r"you may search your library for a creature card, put that card into your graveyard, then shuffle", effect):  # Corpse Connoisseur
         out["entomb_one"] = 1
     out["reveal_top"] = bool(_REVEAL_TOP_RE.search(effect))
@@ -913,7 +915,7 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
-                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
+                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"] or e.get("draw_per"))
 
@@ -2076,7 +2078,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["gain"] += here["gain"]
         profile["lose"] += here["lose"]
         extras = {k: here[k] for k in ("heartwood", "treasure", "junk", "land_fetch", "tutor_hand", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
-                                       "connive", "explore", "scry", "surveil", "land_hand", "land_top", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n")}
+                                       "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n")}
         if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(v for k, v in extras.items() if k != "target_pump_n")) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"],
                                                     "group_draw": here["group_draw"], "counters": here["counters"], **extras}, red))
@@ -3942,7 +3944,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             artifact_entered(turn)
         mountain_entered(land, turn)
         if land.get("land_profile"):
-            deal_each(resolve({**land, "profile": land["land_profile"], "permanent": True, "draw": None}, turn))
+            kept = land["land_profile"]
+            if any(e["ready_turn"] > turn for e in table.battlefield if e.get("card") is land):  # "when it enters untapped": a tapped one does nothing
+                kept = {**kept, "etb_special": [x for x in kept["etb_special"] if not x.get("yard_top")]}
+            deal_each(resolve({**land, "profile": kept, "permanent": True, "draw": None}, turn))
             if permanents and permanents[-1]["card"].get("name") == land.get("name"):  # its mana is the table's: tapping it for an ability spends that mana
                 permanents[-1]["entry"] = next((e for e in reversed(table.battlefield) if e.get("card") is land), None)
 
@@ -4571,6 +4576,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             found = next((c for c in table.library if c.get("kind") == "land" and c.get("basic")), None)
             if found is not None:
                 table.library.remove(found)
+                table.library.insert(0, found)
+        for _ in range(a.get("yard_top", 0)):  # Witch's Cottage: the best creature in the graveyard is the next draw
+            found = max((c for c in yard if c.get("profile") and c["profile"]["creature"]), key=lambda c: c["profile"]["power"], default=None)
+            if found is not None:
+                yard.remove(found)
+                left_yard(found)
                 table.library.insert(0, found)
         for _ in range(a.get("entomb_one", 0)):  # the best creature of the library goes to the graveyard, for a reanimation spell
             pool = [c for c in table.library if c.get("profile") and c["profile"]["creature"]]
@@ -5265,6 +5276,24 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """Creature lands (Mishra's Factory, Needle Spires): pay the animation price with mana the spells left over, keeping back the
         land's own mana, since it taps to attack. Animated, it is a creature until the next turn (a land that came in this turn is
         summoning sick, and one that already made mana can't attack)."""
+        for entry in [p for p in table.battlefield if (p.get("card") or {}).get("grow_land") and p.get("came", turn) < turn and not p.get("animated") == turn]:
+            g = entry["card"]["grow_land"]  # Crawling Barrens: each {4} is two more counters, kept for good; it fights as big as it has grown
+            rest = list(sources)
+            own = next((i for i, x in enumerate(rest) if set(x) == set(entry["makes"])), None)
+            if own is None:
+                continue
+            rest.pop(own)
+            paid = _pay(rest, {}, g["mana"])
+            if paid is None:
+                continue
+            while paid is not None:
+                sources, entry["grown"] = paid, entry.get("grown", 0) + g["counters"]
+                paid = _pay(sources, {}, g["mana"])
+            entry["animated"] = turn
+            body = {"power": entry["grown"], "subtypes": {"Land"}, "ds": False, "ready": turn, "bonus": 0, "counters": 0,
+                    "token": False, "decayed": False, "tough": entry["grown"], "kw": frozenset(), "born": turn, "land_of": entry}
+            creatures.append(body)
+            quicken(body)
         for entry in [p for p in table.battlefield if p.get("manland") and p.get("came", turn) < turn and not p.get("animated") == turn]:
             m = entry["manland"]
             rest = list(sources)
@@ -6048,7 +6077,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for foe in standing():  # Garruk: +5/+5 for attacking its holder
                 for c in attackers if foe.get("apex") else []:
                     c["temp"] = c.get("temp", 0) + foe["apex"]
-        pump += sum(c["land_of"]["manland"]["team"] for c in attackers if c.get("land_of"))  # Restless Prairie: the rest get +1/+1
+        pump += sum((c["land_of"].get("manland") or {}).get("team", 0) for c in attackers if c.get("land_of"))  # Restless Prairie: the rest get +1/+1
         for perm in permanents:  # {4}{W}: creatures you control get +1/+1 until end of turn, for as long as there is mana
             for sink in perm["profile"]["team_pump"] if attackers else ():
                 for _ in range(12):
@@ -6831,6 +6860,8 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         card["land_profile"] = None
         if card["kind"] == "land" and profile:
             kept = {**profile, "mana": None}
+            if card.get("grow_land"):  # Crawling Barrens: its {4} is the table's (animate_lands), not a sink for a creature that isn't there
+                kept["activated"] = []
             card["land_profile"] = kept if _useful(kept) else None
         if card["kind"] == "land":  # a gain land, or a shock or fetch land's life payment
             words = (info.get("oracle_text") or "").lower()
