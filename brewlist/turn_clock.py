@@ -215,7 +215,10 @@ _LOYALTY_GAIN_RE = re.compile(r"^whenever (you gain life|an artifact you control
 _PUMP_ONE_RE = re.compile(r"^(?:untap target creature\. it|target creature(?: you control)?|up to one target creature(?: you control)?) gets? \+(\d+)/[+-]\d+(?: and gains? [a-z, ]+?)? until end of turn(?: and gains? [a-z, ]+)?(?:\.? if .*)?\.?$")
 _PUMP_SELF_RE = re.compile(r"~ gets? \+(\d+)/\+\d+ until end of turn")
 _WIN_FEATURES = ("win the game", "loses the game", "infinite damage", "infinite lifeloss", "infinite combat")
-_CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell|a (?:white|blue|black|red|green) spell), (.*)")
+_CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell|a (?:white|blue|black|red|green) spell|your second spell each turn"
+                              r"|a spell with mana value \d+ or greater), (.*)")
+_BIG_SPELL_RE = re.compile(r"^if at least (\w+) mana was spent to cast it, (.*)")
+_TEAM_TEMP_RE = re.compile(r"creatures you control get \+(\d+)/\+\d+(?: and gain [a-z, ]+?)? until end of turn")
 _LANDFALL_RE = re.compile(r"^whenever a land (?:you control )?enters(?: the battlefield)?(?: under your control)?, (.*)")
 _BURN_RE = re.compile(r"\bdeals (\d+) damage (?:to (?:any target|any other target|target (?:player|opponent))|divided as you choose among [^.]*?\btargets)")
 _FLOOR_RE = re.compile(r"if a red source you control would deal an amount of noncombat damage less than ~'s power to an opponent")
@@ -1512,9 +1515,17 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             effect = said[0]
             if len(said) > 1 and said[1].startswith("then discard "):  # Muse Seeker: the card goes straight back
                 effect += ". " + said[1].split(" unless ")[0].rstrip(".")
+            big = _BIG_SPELL_RE.match(effect) if cast else None
+            if big and big.group(1) in _NUMBER_WORDS:  # "...a noncreature spell, if at least four mana was spent to cast it, ..."
+                effect = big.group(2)
             effects = _effects_in(effect)
-            if _has_effect(effects) and not effect.startswith(("if ", "you may pay")):
+            team = _TEAM_TEMP_RE.search(effect) if cast else None  # a cast trigger's team pump; an activated one is the mana sink's
+            if (_has_effect(effects) or team) and not effect.startswith(("if ", "you may pay")):
                 trigger = _boosted(effects, red)
+                if team:
+                    trigger["team_temp"] = int(team.group(1))
+                if big and big.group(1) in _NUMBER_WORDS:
+                    trigger["min_mv"] = _NUMBER_WORDS[big.group(1)]
                 if cast:
                     profile["on_cast"].append({"spell": cast.group(1), **trigger})
                 else:
@@ -3587,6 +3598,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             if t["spell"] == "a creature spell" and not card.get("creature"):
                 continue
+            if t["spell"] == "your second spell each turn" and spells_this_turn != 2:
+                continue
+            if t["spell"].startswith("a spell with mana value") and card.get("mv", 0) < int(re.search(r"\d+", t["spell"]).group()):
+                continue
+            if card.get("mv", 0) < t.get("min_mv", 0):
+                continue
             instant = "Instant" in type_line or "Sorcery" in type_line
             repeats = 1 + extra_triggers("cast") if instant and not source.get("emblem") else 1
             for _ in range(repeats):
@@ -3705,6 +3722,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
            for c0 in [commander or {}, *nonland] for t0 in (c0.get("profile") or {}).get("on_cast", []) if t0["spell"].startswith("kind:")
            for word in [t0["spell"][5:]]},
         **{f"a {word} spell": sum(1 for c in nonland if c.get("devo", {}).get(letter)) / len(nonland) for word, letter in _COLOR_WORDS.items()},
+        "your second spell each turn": 0.6,
+        **{f"a spell with mana value {n} or greater": sum(1 for c in nonland if c.get("mv", 0) >= n) / len(nonland) for n in range(2, 10)},
     }
 
     def has_trigger(card: dict, event: str) -> bool:
@@ -3910,6 +3929,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         gain_life(a.get("gain", 0))
         make_tokens(a["tokens"], turn)
         mill(a["mill"])
+        for c in creatures if a.get("team_temp") else ():  # "creatures you control get +1/+0 until end of turn"
+            c["temp"] = c.get("temp", 0) + a["team_temp"]
         for _ in range(a["assimilate"]):
             add_counters(new_creature(ASSIMILATED_POWER, {"Artifact", "Borg"}, False, token_ready(turn), token=False), 1)
         if a["polymorph"] and weak_creatures():
@@ -4010,7 +4031,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             value += 0.5 * sum(effect_value(a) for a in chapter["etb_special"])
         # a trigger is worth what it does times how often it would fire: about 1.5 spells a turn, of which the matching
         # share of the deck, and a land drop most turns
-        value += sum(effect_value(t) * 1.5 * spell_share[t["spell"]] for t in p["on_cast"])
+        value += sum(effect_value(t) * 1.5 * spell_share.get(t["spell"], 1.0) for t in p["on_cast"])
         value += sum(effect_value(t) * 0.8 for t in p["landfall"])
         value += 12 * sum(d["amount"] for d in p["draw_punish"]) + (3 + 3 * len(draw_punishers)) * p["extra_draws"]
         value += 1.5 * p["enters_counters"] + sum(counter_worth(c) for c in p["each_turn_counters"] + p["creature_enters"])
