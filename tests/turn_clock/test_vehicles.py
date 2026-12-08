@@ -35,4 +35,18 @@ def damage(extra, seeds=60, turns=7):
 more = damage([("Smuggler's Copter", 1)])
 base = damage([('Mountain', 1)])
 check('crewing adds damage over a land in that slot', more > base, (round(more, 1), round(base, 1)))
+
+# a Spacecraft is charged by tapping creatures (new arrivals first) and is a creature once it holds enough counters
+ship = profile_of('Exploration Broodship')
+check('Exploration Broodship: station 8, a 4/4 once charged', (ship['station'], ship['power'], ship['toughness']) == (8, 4, 4), (ship['station'], ship['power']))
+ns4 = instrumented(', ships=[c["card"]["name"] for c in creatures if c.get("card") and "Spacecraft" in c["card"].get("type_line", "")], charging=[(v["card"]["name"], v["charge"]) for v in vehicles]')
+BIG = [('Grizzly Bears', 1), ('Runeclaw Bear', 1), ('Craw Wurm', 1), ('Trained Armodon', 1), ('Kalonian Tusker', 1), ('Elvish Mystic', 1), ('Fyndhorn Elves', 1), ('Llanowar Elves', 1)]
+FOREST = [('Forest', 22)]
+made = 0
+for seed in range(40):
+    got = peek(BIG + FOREST + [('Exploration Broodship', 1)], None, 9, seed, n=ns4)
+    made += bool(got['ships'])
+check('with creatures to charge it, the Broodship becomes a creature in some games', made >= 5, made)
+none = sum(bool(peek([('Exploration Broodship', 1)] + FOREST, None, 9, seed, n=ns4)['ships']) for seed in range(15))
+check('with no creature it never does', none == 0, none)
 print('FAILURES:', fails or 'none')

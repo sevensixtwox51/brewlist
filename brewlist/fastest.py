@@ -648,7 +648,7 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) 
            "blocks": clock.BLOCKS}
 
     # card powers and loyalties not in the app's cache yet are fetched once here, not by every process at once
-    wanted = [r["name"] for r in _STATE["view"] if any(t in r["type_line"] for t in ("Creature", "Planeswalker", "Vehicle"))]
+    wanted = [r["name"] for r in _STATE["view"] if any(t in r["type_line"] for t in ("Creature", "Planeswalker", "Vehicle", "Spacecraft"))]
     emit(0, 1, "Reading your cards")
     clock.ensure_card_stats(wanted)
 

@@ -256,7 +256,7 @@ def run(data_dir: str, rebuild: bool = False, only: list[str] | None = None, pro
     if only:
         wanted = {core.normalize_name(n) for n in only}
         cards = {n: i for n, i in cards.items() if core.normalize_name(n) in wanted}
-    creatures = [n for n, i in cards.items() if any(t in (i.get("type_line") or "") for t in ("Creature", "Planeswalker", "Vehicle"))]
+    creatures = [n for n, i in cards.items() if any(t in (i.get("type_line") or "") for t in ("Creature", "Planeswalker", "Vehicle", "Spacecraft"))]
     stats = clock.ensure_card_stats(creatures)
     reader = Reader(stats)
     tested = _tested_names()

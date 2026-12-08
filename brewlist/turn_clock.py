@@ -847,7 +847,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         aliases.add(first)
     for alias in sorted(aliases, key=len, reverse=True):
         low = re.sub(r"(?<!\w)" + re.escape(alias.lower()) + r"(?!\w)", "~", low)  # whole words: "Pawn" is not in "spawn"
-    low = re.sub(r"\bthis (?:creature|permanent|artifact|enchantment|equipment|aura|spell|vehicle)\b", "~", low)
+    low = re.sub(r"\bthis (?:creature|permanent|artifact|enchantment|equipment|aura|spell|vehicle|spacecraft)\b", "~", low)
     lines = [ln.strip() if _REMINDER_IS_EFFECT_RE.search(ln) else _REMINDER_RE.sub("", ln).strip() for ln in low.split("\n")]
     # what only happens on a flashback isn't part of the first cast (Moment of Glory), and tokens counted off creatures
     # you gave up for them aren't free ones (The Eagles Are Coming!)
@@ -905,7 +905,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0}
+                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -919,7 +919,13 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     if is_vehicle:  # a Vehicle is a creature only while crewed: it keeps its own size and keywords for the turns it is
         crew = next((int(m.group(1)) for m in (re.match(r"^crew (\d+)", ln) for ln in low.split("\n")) if m), 0)
         profile["crew"] = crew
-    if is_creature or (is_vehicle and profile["crew"]):
+    if "Spacecraft" in type_line and not is_creature and any(ln.startswith("station") for ln in low.split("\n")):
+        # a Spacecraft is a creature once it holds enough charge counters: the biggest "N+" line is the one that gives it its size
+        profile["station"] = max((int(m.group(1)) for m in (re.match(r"^(\d+)\+ \|", ln) for ln in low.split("\n")) if m), default=0)
+        # what the "N+" lines give only counts once it is charged: not read, rather than counted from the start
+        lines = [ln for ln in lines if not re.match(r"^\d+\+ \|", ln.lower())]
+        low = "\n".join(ln for ln in low.split("\n") if not re.match(r"^\d+\+ \|", ln))
+    if is_creature or ((is_vehicle and profile["crew"]) or profile["station"]):
         raw = (stats.get(normalize_name(name)) or {}).get("p")
         profile["power"], profile["estimated"] = _power(raw, mv)
         if "—" in type_line:
@@ -1804,7 +1810,7 @@ def _useful(profile: dict) -> bool:
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
             "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga")
-    return bool(((profile["creature"] or profile["crew"]) and profile["power"] > 0) or any(profile[k] for k in keys))
+    return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
 def _without_group_draw(profile: dict) -> dict | None:
@@ -2615,11 +2621,50 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def token_ready(turn: int) -> int:
         return turn if global_haste else turn + 1
 
+    def station_up(group: list, turn: int) -> list:
+        """Spacecraft: tap creatures to charge them. Creatures that just arrived do it for free; attackers only to finish the job, when the
+        Spacecraft is worth what they would have dealt in a couple of turns. Charged enough, it is a creature for good."""
+        group = list(group)
+        for car in [v for v in vehicles if v.get("station")]:
+            need = car["station"] - car["charge"]
+            for c in sorted([c for c in creatures if c["ready"] > turn and c.get("tapped") != turn and not c.get("away")], key=power_of, reverse=True):
+                if need <= 0:
+                    break
+                c["tapped"] = turn
+                car["charge"] += power_of(c)
+                need -= power_of(c)
+            if need > 0:
+                pool = sorted(group, key=power_of, reverse=True)
+                used, got = [], 0
+                for c in pool:
+                    if got >= need:
+                        break
+                    used.append(c)
+                    got += power_of(c)
+                lost = sum(power_of(c) for c in used)
+                if got >= need and lost <= 2 * power_of(car):
+                    for c in used:
+                        c["tapped"] = turn
+                    car["charge"] += got
+                    group = [c for c in group if not any(c is x for x in used)]
+                    need -= got
+            if need <= 0:
+                vehicles.remove(car)
+                car["station"] = 0
+                creatures.append(car)
+                perm = next((p for p in permanents if p.get("vehicle") is car), None)
+                if perm is not None:
+                    perm["creature"] = car
+                    perm["vehicle"] = None
+                if car["ready"] <= turn and may_attack(car):
+                    group.append(car)
+        return group
+
     def crew_vehicles(group: list, turn: int, asleep: list) -> list:
         """Crews each Vehicle that is ready when that adds damage: creatures that can't attack this turn (just arrived) crew for
         free, then the weakest attackers, as many as it takes. Crewed, the Vehicle attacks in their place."""
         group = list(group)
-        for car in sorted(vehicles, key=power_of, reverse=True):
+        for car in sorted([v for v in vehicles if not v.get("station")], key=power_of, reverse=True):
             if car["ready"] > turn or car.get("crewed") == turn or not may_attack(car):
                 continue
             need = car["vehicle"]
@@ -2825,12 +2870,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         times = 1 + extra_triggers("etb", kinds) if card["permanent"] else 1
         if card.get("draw"):  # an enters-the-battlefield or spell draw on a card the clock casts for its damage
             table.start(card["draw"], times)
-        if profile["crew"] and card["permanent"]:
+        if (profile["crew"] or profile["station"]) and card["permanent"]:
             # a Vehicle isn't a creature until it is crewed: it waits here, out of every count of your creatures, with the
             # same size and rules as a creature so the attack can use it (crew_vehicles)
             car = {"power": profile["power"], "subtypes": set(profile["subtypes"]), "ds": profile["double_strike"], "ready": turn + 1, "bonus": 0,
                    "counters": 0, "token": False, "decayed": False, "tough": profile["toughness"], "kw": profile["keywords"], "born": turn,
-                   "vehicle": profile["crew"], "card": card, "lifelink": profile["lifelink"], "haste": False, "flash": False}
+                   "vehicle": profile["crew"], "station": profile["station"], "charge": 0, "card": card, "lifelink": profile["lifelink"], "haste": False, "flash": False}
             vehicles.append(car)
             permanents[-1]["vehicle"] = car
         if profile["creature"]:
@@ -4676,6 +4721,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         attackers = [c for c in creatures if c["ready"] <= turn and c.get("tapped") != turn and not any(c is x for x in asleep)
                      and may_attack(c)]
         if vehicles and not link:
+            attackers = station_up(attackers, turn)
             attackers = crew_vehicles(attackers, turn, asleep)
         if link:
             attackers = link.choose_attackers(attackers)
@@ -5182,7 +5228,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
     """The shuffled-deck inputs both simulations share: (deck cards, commander, deck colors, combos, cards whose
     power had to be estimated)."""
     gameplay = gameplay_data_in_index()
-    creature_names = [e.name for e in entries if any(w in (e.type_line or "") for w in ("Creature", "Planeswalker", "Vehicle"))]
+    creature_names = [e.name for e in entries if any(w in (e.type_line or "") for w in ("Creature", "Planeswalker", "Vehicle", "Spacecraft"))]
     walkers = {e.name for e in entries if "Planeswalker" in (e.type_line or "")}
     two_faced = {e.name for e in entries if (gameplay.get(normalize_name(e.name)) or {}).get("layout") in ("transform", "prepare")}
     stats = ensure_card_stats(creature_names + sorted(two_faced - set(creature_names)), walkers, two_faced)
