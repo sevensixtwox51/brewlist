@@ -4876,11 +4876,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         nonlocal monarch
         monarch = mine
 
+    def pay_life(amount: int) -> None:
+        nonlocal lost
+        lost += amount
+
     if link:  # what the other side and the referee need from this one
         link.bind(SimpleNamespace(
             creatures=creatures, permanents=permanents, table=table, yard=yard, commander=commander, equipment=equipment,
             power_of=power_of, strike_of=strike_of, toughness_of=toughness_of, keywords_of=keywords_of, remove_creature=remove_creature,
-            gain_life=gain_life, pay_for=pay_for, cast_cost=cost_of, on_spell_cast=on_spell_cast, refresh=refresh,
+            gain_life=gain_life, lose_life=pay_life, pay_for=pay_for, cast_cost=cost_of, on_spell_cast=on_spell_cast, refresh=refresh,
             they_lost=they_lost, together=together, new_turn=flip_deaths.clear,
             damage=lambda: damage, commander_damage=lambda: cmd_damage, net_life=lambda: life_banked + gained - lost,
             held=lambda: last_sources, turn=lambda: turn_now, cast_from_hand=cast_from_hand, monarch=lambda: monarch, crown=crown,

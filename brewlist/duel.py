@@ -65,6 +65,9 @@ _SINGLES = (
     (re.compile(r"target creature has base power and toughness 0/0"), "exile"),
 )
 _EACH_EDICT_RE = re.compile(r"each player sacrifices (?:a|an) (?:\w+ )?creature")
+# "As an additional cost to cast ~, sacrifice a creature [or pay {4}]" / "pay X life" / "behold a Dragon or pay {1}": the price the referee has to be able to meet
+_EXTRA_COST_RE = re.compile(r"^as an additional cost to cast ~, (?:sacrifice (?:an? |another )?([a-z, ]+?)|pay (x|\d+) life|(?:behold an? [a-z]+|blight \d+)(?= or pay))(?: or pay \{(\d+)\})?\.?\s*$", re.M)
+_OPTIONAL_COST_RE = re.compile(r"^as an additional cost to cast ~, (?:you may |choose a creature you control or reveal)", re.M)
 _OVERLOAD_RE = re.compile(r"^overload ((?:\{[^}]+\})+)", re.M)
 _GOAD_ALL_RE = re.compile(r"goad (?:all|each) creatures?(?: you don't control| your opponents control)")
 _GOAD_ONE_RE = re.compile(r"goad (?:up to \w+ )?(?:other |another )?target creature")
@@ -157,6 +160,12 @@ def read_answer(name: str, type_line: str, oracle: str, mana_cost: str = "") -> 
         found["wipe"] = {"mode": single["mode"], "amount": single["amount"] or 99, "one_sided": True, "extra": 0, "cost": _cost(overload.group(1))}
     if not found:
         return None
+    price = _EXTRA_COST_RE.search(text)
+    if price:
+        found["extra_cost"] = {"sacrifice": price.group(1), "life": price.group(2), "or_pay": int(price.group(3) or 0),
+                               "forced": price.group(1) is None and price.group(2) is None}
+    elif _OPTIONAL_COST_RE.search(text):
+        found["extra_cost"] = {}  # an extra the goldfish never needs to pay
     found["enters"] = permanent
     found["cheaper_per_creature"] = "costs {1} less to cast for each creature on the battlefield" in text
     return found
@@ -315,8 +324,29 @@ class Seat:
         return (mv >= answer.get("min_mv", 0) and mv <= answer.get("max_mv", 99)
                 and power >= answer.get("min_power", 0) and power <= answer.get("max_power", 999))
 
-    def _cost_of(self, card, answer: dict, wipe: bool) -> tuple:
+    def _extra_price(self, answer: dict, victims: list, worth: float) -> tuple | None:
+        """What the spell's additional cost comes to: (mana added to the price, what to do once it is cast), or None when this
+        side can't or won't pay it: a creature to sacrifice that is worth less than what the spell gets, life it can afford, or
+        the mana instead when the card allows that."""
+        cost = answer.get("extra_cost")
+        if not cost:
+            return 0, None
+        side, foe = self.side, self.foe
+        if cost.get("forced"):
+            return cost["or_pay"], None
+        if cost.get("life"):
+            need = max((foe.side.toughness_of(c) for c in victims), default=0) if cost["life"] == "x" else int(cost["life"])
+            if need > 0 and self.life() - need < 6:
+                return None
+            return 0, (lambda: side.lose_life(need))
+        fodder = min(side.creatures, key=self.value, default=None)
+        if fodder is not None and self.value(fodder) < min(worth, _REMOVAL_WORTH):
+            return 0, (lambda: self._take(fodder, "sacrifice") if any(fodder is c for c in side.creatures) else None)
+        return (cost["or_pay"], None) if cost.get("or_pay") else None
+
+    def _cost_of(self, card, answer: dict, wipe: bool, extra: int = 0) -> tuple:
         pips, mv = self.side.cast_cost(card)
+        mv += extra
         how = answer["wipe" if wipe else "single"]
         if "cost" in how:
             return how["cost"]
@@ -379,9 +409,13 @@ class Seat:
                 continue
             how = answer.get("wipe")
             if how and self._wipe_worth_it(how):
-                paid = side.cast_from_hand(card, turn, sources, self._cost_of(card, answer, True), as_itself=answer["enters"])
+                victims = [c for c in foe.side.creatures if foe._can_hit(c, how, False, 0)]
+                price = self._extra_price(answer, victims, 99)
+                paid = side.cast_from_hand(card, turn, sources, self._cost_of(card, answer, True, price[0]), as_itself=answer["enters"]) if price else None
                 if paid is not None:
                     sources = paid
+                    if price[1]:
+                        price[1]()
                     self._wipe(how)
                     self.stats["answers_cast"] += 1
                     continue
@@ -391,10 +425,13 @@ class Seat:
                 worth = bool(target) and (answer["enters"] or foe.value(target[0]) >= _REMOVAL_WORTH or how.get("each"))
                 if how.get("each") and side.creatures and not answer["enters"]:
                     worth = bool(target) and len(foe.side.creatures) >= 1 and min(map(self.value, side.creatures)) < max(map(foe.value, foe.side.creatures))
-                if worth:
-                    paid = side.cast_from_hand(card, turn, sources, self._cost_of(card, answer, False), as_itself=answer["enters"])
+                price = self._extra_price(answer, target, foe.value(target[0]) if target else 0) if worth else None
+                if worth and price:
+                    paid = side.cast_from_hand(card, turn, sources, self._cost_of(card, answer, False, price[0]), as_itself=answer["enters"])
                     if paid is not None:
                         sources = paid
+                        if price[1]:
+                            price[1]()
                         self._single(how, target[0])
                         self.stats["answers_cast"] += 1
                         continue

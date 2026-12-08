@@ -350,6 +350,8 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
                 out.append({"text": plain, "mark": "ignored", "why": "a cost cut that needs the other side's board, a target or an attack: the goldfish never meets it"})
             else:
                 out.append({"text": plain, "mark": "read", "why": "what makes the card cheaper: the cost rules", "i": i})
+        elif plain.lower().startswith("as an additional cost to cast") and "extra_cost" in (duel.read_answer(name, type_line, info.get("oracle_text") or "", info.get("mana_cost") or "") or {}):
+            out.append({"text": plain, "mark": "read", "why": "the price of an answer: the Duel referee pays it (a creature, life, or the mana instead)"})
         elif duel.read_answer(name, type_line, plain, info.get("mana_cost") or ""):
             out.append({"text": plain, "mark": "read", "why": "answers the other side's creatures: the Duel referee casts it"})
         elif whole == "error" or without == "error":
@@ -362,6 +364,10 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
                 out.append({"text": plain, "mark": "read", "why": "", "i": i})
         else:
             out.append({"text": plain, "mark": "unread", "why": ""})
+    priced = [x for x in out if x["mark"] == "unread" and x["text"].lower().startswith("as an additional cost to cast")]
+    if priced and all(x["mark"] == "ignored" for x in out if x not in priced):  # a counterspell's price: nothing the goldfish pays
+        for x in priced:
+            x.update(mark="ignored", why="the price of a spell that only answers the opponents' cards")
     base = "gaps" if any(x["mark"] in ("unread", "partial") for x in out) else "read"
     if base == "read" and play:
         solo = reader.plays(name, info, text)
