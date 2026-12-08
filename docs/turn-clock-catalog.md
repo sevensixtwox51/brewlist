@@ -62,6 +62,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
+| A Vehicle: not a creature (and not in any count of your creatures) until crewed; crewed by creatures that just arrived for free, then the weakest attackers, when it deals more than they would | `crew` | Smuggler's Copter; Cargo Ship | vehicles |
 | A spell burns a player or "any target" | `burn`, `burn_any`, `burn_red` | Lightning Strike | basics, duel |
 | A spell that only burns creatures (used for reflection) | `creature_burn` | Thunder Magic | basics, damage_routes |
 | Each opponent loses life or takes damage, once | `drain`, `drain_red` | Blood for the Blood God! | none yet |
