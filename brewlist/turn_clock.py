@@ -1186,7 +1186,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "extra_combat": None, "ping": 0, "etb_ping": 0, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -2071,6 +2071,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["scaling"] = _scaling(scaled.group(1))
                 profile["scaling_red"] = red and "damage" in scaled.group(0)
                 profile["scaling_one"] = _one_target(scaled.group(0))
+                profile["scaling_gain"] = bool(re.search(r"you gain (?:life equal to the life lost|that much life)", ln))  # Gray Merchant
                 break
         anthem = _ANTHEM_RE.search(ln)
         # "as long as you have 7 life more than you started with" (Leyline of Hope) isn't a bonus you simply have
@@ -3741,7 +3742,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if profile["scaling_one"]:
                     deal_one(hit(scaling_value(profile["scaling"]), profile["scaling_red"]))
                 else:
-                    gain += hit(scaling_value(profile["scaling"]), profile["scaling_red"])
+                    lost_by_them = hit(scaling_value(profile["scaling"]), profile["scaling_red"])
+                    gain += lost_by_them
+                    if profile["scaling_gain"]:
+                        gain_life(lost_by_them)
             if profile["burn"]:
                 if profile["burn_any"]:
                     aim(profile["burn"], profile["burn_red"], turn)
@@ -4094,6 +4098,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for card in table.cast_log:
             on_spell_cast(card, turn, paid_here=False)
             riders(card, turn)
+            if card.get("body_profile") is not None:  # a mana creature the table cast: its mana is the table's, the creature is the game's
+                bp = {**card["body_profile"], "etb_special": [{**x, "land_fetch": 0} for x in card["body_profile"]["etb_special"]]}  # the table already fetched
+                deal_each(resolve({**card, "profile": bp, "draw": None}, turn))
+                body = permanents[-1]["creature"] if permanents and permanents[-1]["card"].get("name") == card.get("name") else None
+                mine = next((e for e in table.battlefield if e.get("card") is card), None)
+                if mine is not None and body is not None:
+                    mine["body"] = body  # a dork that dies takes its mana with it
             if card.get("paradigm") and not card.get("is_copy"):
                 paradigms.append(card)
             elif not card.get("permanent", True):
@@ -6695,6 +6706,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
             card["mv"] = max(price, card["mv"])
         card["type_line"] = type_line
         card["profile"] = profile if card["kind"] == "spell" else None
+        card["body_profile"] = profile if card["kind"] in ("dork", "landramp") and "Creature" in type_line else None  # the creature that taps for mana or fetches a land
         # a land's own abilities besides its mana (Eye of Ugin's discount, Reliquary Tower's hand size): set up when it is played
         card["land_profile"] = None
         if card["kind"] == "land" and profile:

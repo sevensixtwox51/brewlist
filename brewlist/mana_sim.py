@@ -1000,7 +1000,8 @@ class Table:
             else:
                 ready = turn + (1 if (c["tapped"] or c["kind"] == "dork") else 0)
                 battlefield.append({"makes": c["makes"], "amount": c["amount"], "ready_turn": ready, "land": False,
-                                    "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade"), "once": c.get("once", False), "cash": c.get("cash")})
+                                    "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade"), "once": c.get("once", False), "cash": c.get("cash"),
+                                    "card": c})
                 if c.get("lands_any"):
                     self.lands_any = True
                 if ready <= turn and not c.get("only"):

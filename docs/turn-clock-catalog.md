@@ -82,7 +82,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | A spell that only burns creatures (used for reflection) | `creature_burn` | Thunder Magic | basics, damage_routes |
 | Each opponent loses life or takes damage, once | `drain`, `drain_red` | Blood for the Blood God! | none yet |
 | The same every turn | `each_turn_drain` | Unholy Annex // Ritual Chamber | none yet |
-| Damage that counts the board (devotion, creatures, power) | `scaling`, `scaling_red`, `scaling_one` | Gray Merchant of Asphodel; Eternal Flame | doublers, mana |
+| Damage that counts the board (devotion, creatures, power) | `scaling`, `scaling_red`, `scaling_one`, `scaling_gain` | Gray Merchant of Asphodel; Eternal Flame | doublers, mana |
 | A scaling drain each turn | `each_turn_scaling` | The Scarab God | commander_returns |
 | A ping whenever your creature attacks | `ping`, `ping_red` | Hellrider | none yet |
 | A ping whenever your creature enters | `etb_ping`, `etb_red` | Impact Tremors | none yet |
@@ -311,6 +311,7 @@ Added by `_prepare`, not part of the board profile.
 | Flashback and escape | `again` | Think Twice | keywords |
 | A cantrip that scries or surveils first | `look` | Consider; Opt | scry |
 | Reanimation (used by the resilience runs); Reanimate also costs the creature's mana value in life, Victimize brings two back for a creature of yours (`two`), Animate Dead brings it back a point weaker | `reanimate`, `reanimate_cost`, `reanimate_weaker` | Reanimate; Victimize; Animate Dead | reanimation |
+| A creature the mana table casts as a mana source or land fetch (Solemn Simulacrum): its body and its other triggers, with the land fetch left to the table | `body_profile` | Solemn Simulacrum | mana_body |
 | A land that starts on the battlefield from the opening hand when you go second (a card exiled for it; the luck counter makes any color) | `opening_start` | Gemstone Caverns | opening_start |
 | Kicker, Teamwork and Warp: a second version of the card read from its text once the cost is paid (Burst Lightning's 4 damage, Baloth Gorger's counters). Kicked when the mana is there and no cheaper play loses its mana; teamwork taps creatures that couldn't attack anyway; warp is cast with the mana the full-price plays left, leaves at the end step and comes back to hand for its full price (Timeline Culler also from the graveyard, paying 2 life). Evoke is cast for its price on a turn the full price can't be paid: what it does on entering, then it is sacrificed. Encore exiles a creature card from the graveyard for its price: a hasty copy for each opponent, each doing its entering effect, sacrificed at the end step | `variants`, `warp_yard` | Burst Lightning; Baloth Gorger; Nova Hellkite; Timeline Culler; Mulldrifter; Elvish Dreadlord | variants, evoke, encore |
 | A land that enters tapped unless a player has 13 or less life, or unless your opponents control eight or more lands: read against what the goldfish has dealt and the lands it gives each opponent | `tapped_rule` | Bleeding Woods; Turbulent Crater | life_lands |
@@ -373,7 +374,7 @@ These are under-read or wrong today. Fix by family.
 
 **Not modeled**
 
-- **Mana creatures have no body.** A card the mana table plays as a mana source (a dork, a land-fetching creature such as Solemn Simulacrum or Simulacrum Shaper) is never a creature in the game, so it never attacks and its other triggers (a death draw, a cast trigger, an every-turn trigger) are not read. About thirty cards in the collection are held back by this.
+- **Mana creatures with one-time or no body effects.** A mana dork or land-fetching creature the mana table plays now arrives as a creature too (it attacks, dies, takes its mana with it when it dies, and its death and every-turn triggers are read). What is still missing: tap abilities that are not mana (Dockside-style extras), and a creature the table cast being a target of the tutor and cheat rules before it is cast.
 - **The One Ring's protection** (until your next turn) is not read; the goldfish has nobody to protect against and the Duel does not give the player a turn of safety.
 - Defenders whose condition the game can't check stay home (graveyard counts, scrying, Gates, an artifact entering,
   a spell of one color), as do abilities paid with energy, lands or Merfolk, Dark Maze, and The Kingpin of Crime's,
