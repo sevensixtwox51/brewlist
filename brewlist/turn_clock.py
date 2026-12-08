@@ -3000,6 +3000,18 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     watches_lands = any((c.get("profile") or {}).get("land_tax") or (c.get("profile") or {}).get("behind_fetch") for c in deck)
     opp_lands = [0] * opponents  # lands each opponent has, made up: a land drop on most turns, and a random seat at the table
     seat = rng.randrange(opponents + 1) if watches_lands else 0
+    gem = next((c for c in table.hand if c.get("opening_start")), None)
+    if gem is not None and rng.random() < opponents / (opponents + 1):  # Gemstone Caverns: it starts on the battlefield when you go second, a card exiled for it
+        table.hand.remove(gem)
+        others = [c for c in table.hand if c["kind"] == "land"]
+        spells = [c for c in table.hand if c["kind"] != "land"]
+        if table.hand:
+            gone = max(spells, key=lambda c: c.get("mv", 0)) if spells and len(others) < 4 else (others or spells)[0]
+            table.hand.remove(gone)
+        entry = table.land_entry(gem, 1, tapped=False)
+        entry["makes"] = set("WUBRG")  # the luck counter: any color
+        table._mark_played(gem)
+        table.battlefield.append(entry)
 
     def opp_ahead() -> bool:
         return max(opp_lands, default=0) > sum(1 for p in table.battlefield if p["land"])
@@ -6755,6 +6767,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         card["self_exile"] = any(ln.strip().rstrip(".") in ("exile " + short, "exile this spell", "exile ~") for ln in low_printed.split("\n"))  # Teferi's Protection
         card["reanimate_cost"] = bool(reanimates and re.search(r"you lose life equal to that card's mana value", text))
         card["reanimate"] = (("mass" if re.search(r"\b(?:all|each) (?:other )?creature cards?", text) else "two" if sac_reanimate else "single") if reanimates else None)
+        card["opening_start"] = bool(re.search(r"if this card is in your opening hand and you're not the starting player, you may begin the game with [^.]{1,40} on the battlefield with a luck counter", low_printed))
         card["reanimate_weaker"] = bool(reanimates and re.search(r"enchanted creature gets -1/-0", text))  # Animate Dead
         labels_here = real_tutor_labels({labels.get(t, t) for t in tags_by_name.get(normalize_name(e.name), ())}, _TUTOR_LABELS, e.name)
         card["tutor"] = None

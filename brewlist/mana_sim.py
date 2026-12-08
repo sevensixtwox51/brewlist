@@ -491,6 +491,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
                 "snow": "snow" in front.split("\u2014")[0].lower(), "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text), "manland": manland_of(text, entry.name), "scale": _land_scale(text),
                 "lands_are": ({_BASIC_COLOR[m.group(1).lower()]} if (m := _EACH_LAND_IS_RE.search(text)) else None),
                 "saga": _saga_land_of(low_text),
+                "taxed": bool(re.search(r"when (?:~|this land) enters, sacrifice it unless you tap an untapped permanent you control", low_text)),  # Command Bridge
                 "chosen_type_mana": bool(re.search(r"\{t\}: add one mana of any color\. spend this mana only to cast a creature spell of the chosen type", low_text))}
     if mv <= 3 and category in ("Artifacts", "Creatures", "Enchantments"):
         timed = _MAIN_PHASE_MANA_RE.search(text)  # "At the beginning of your first main phase, add {R}{R}.": a rock that pays from next turn on, with no tapping
@@ -767,6 +768,8 @@ class Table:
         land = lands_in_hand[0]
         self.hand.remove(land)
         self._mark_played(land)
+        if land.get("taxed") and not self.battlefield:
+            return land  # Command Bridge with nothing to tap: it is sacrificed
         self.battlefield.append(self.land_entry(land, turn))
         if land.get("scry"):
             self.scry(land["scry"])
