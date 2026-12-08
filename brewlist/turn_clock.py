@@ -938,7 +938,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     profile: dict = {"on_cast": [], "landfall": [], "burn": 0, "floor": False, "red": red,
                      "drain_red": False, "each_turn_red": False, "etb_red": False, "ping_red": False, "burn_red": False, "scaling_red": False,
                      "creature": is_creature, "tokens": [], "drain": 0, "each_turn_tokens": [], "each_turn_drain": 0,
-                     "anthem": 0, "tribe_anthem": None, "pump": 0, "pump_one": 0, "global_haste": False, "all_haste": False, "haste": False, "enters_tapped": False, "stun": 0, "clamp": None, "untap_by": None, "attack_lands": 0, "attack_counter": 0, "double_strike": False,
+                     "anthem": 0, "tribe_anthem": None, "pump": 0, "pump_one": 0, "evolve": False, "global_haste": False, "all_haste": False, "haste": False, "enters_tapped": False, "stun": 0, "clamp": None, "untap_by": None, "attack_lands": 0, "attack_counter": 0, "double_strike": False,
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
@@ -1272,6 +1272,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if re.match(r"^at the beginning of each upkeep, if no spells were cast last turn, transform ~\.?$", ln) and is_creature:
             profile["transform"] = {"quiet": True}  # the goldfish's opponents cast nothing, so it turns over at your next upkeep
+            continue
+        if ln == "evolve" and is_creature:
+            profile["evolve"] = True  # a counter whenever a bigger creature enters under your control
             continue
         if _COUNTER_FLIP_RE.search(ln):
             continue
@@ -1895,7 +1898,7 @@ def _creature_types() -> frozenset:
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
     keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "equipment",
-            "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "anthem", "tribe_anthem", "pump", "cheat", "on_attack",
+            "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "outlet", "draw_punish",
             "extra_draws", "extra_drops", "hand_size", "land_tax", "behind_fetch", "discounts", "enters_counters", "increment", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
@@ -2607,6 +2610,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             red = (turn_card_red[0] if bite["by_entering"] else perm["profile"]["red"])
             for _ in range(1 if perm.get("emblem") else 1 + extra_triggers("etb", kinds)):
                 aim(sum(1 for x in creatures if bite["count"] in x["subtypes"]) if bite.get("count") else power, red, turn_now)
+        for perm in list(permanents):  # Evolve: a creature with more power or more toughness comes in
+            watcher = perm["creature"]
+            if perm["profile"]["evolve"] and watcher is not None and watcher is not c and (power_of(c) > power_of(watcher) or toughness_of(c) > toughness_of(watcher)):
+                add_counters(watcher, 1)
         for perm in list(permanents):  # Arcades draws for each wall
             if "defender" not in kw or (perm["profile"]["creature"] and perm["creature"] is None):  # or that is itself arriving
                 continue
