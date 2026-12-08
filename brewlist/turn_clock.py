@@ -5505,22 +5505,34 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             dead = [c for c in yard if c.get("creature")]
             if not dead:
                 break
-            revived = dead if spell["reanimate"] == "mass" else [max(dead, key=lambda c: c["profile"]["power"] if c.get("profile") else 0)]
+            by_power = sorted(dead, key=lambda c: -(c["profile"]["power"] if c.get("profile") else 0))
+            revived = dead if spell["reanimate"] == "mass" else by_power[:2] if spell["reanimate"] == "two" else by_power[:1]
             if sum(c["profile"]["power"] for c in revived if c.get("profile")) < spell["mv"]:
                 continue  # not worth the turn's mana: wait for something bigger in the graveyard
+            price = None
+            if spell["reanimate"] == "two":  # Victimize: a creature of yours goes first, a token before a card, never the commander
+                price = next(iter(sorted(weak_creatures(), key=lambda c: (not c["token"], power_of(c)))), None)
+                if price is None:
+                    continue
             paid = pay_for(spell, sources)
             if paid is None:
                 continue
             sources = paid
+            if price is not None:
+                remove_creature(price, turn)
             table.hand.remove(spell)
             cast_count += 1
             on_spell_cast(spell, turn)
             yard.append(spell)
             for back in revived:
+                if not any(back is y for y in yard):
+                    continue  # a death trigger moved it
                 yard.remove(back)
                 lost += back.get("mv", 0) if spell.get("reanimate_cost") else 0  # Reanimate
                 if back.get("profile"):
                     deal_each(resolve(back, turn))
+                    if spell.get("reanimate_weaker") and permanents and permanents[-1]["card"] is back and permanents[-1]["creature"] is not None:
+                        permanents[-1]["creature"]["bonus"] -= 1  # Animate Dead's -1/-0
         if link:  # answer the other board first
             sources = link.answers(turn, sources)
         pick_variants(turn, sources)
@@ -6446,7 +6458,9 @@ def _combos_for(combos_included: list[dict] | None) -> list[dict]:
 
 
 _PROTECT_RE = re.compile(r"(?:gain|gains|get|gets|has|have)[^.]*(?:indestructible|hexproof|protection from|shroud)|phases? out|\bregenerate\b")
-_REANIMATE_RE = re.compile(r"(?:return|put) (?:target |up to \w+ target |all |each )?(?:other )?creature cards? [^.]*from (?:your|a|any) graveyard[^.]*(?:to|onto) the battlefield")
+_REANIMATE_RE = re.compile(r"(?:return|put) (?:target |up to \w+ target |all |each )?(?:other )?creature cards? [^.]*from (?:your|a|any) graveyard[^.]*(?:to|onto) the battlefield"
+                           r"|choose two target creature cards in your graveyard\. sacrifice a creature\. if you do, return the chosen cards to the battlefield"  # Victimize
+                           r"|return enchanted creature card to the battlefield under your control")  # Animate Dead
 
 
 def _back_profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
@@ -6701,6 +6715,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         card["cycling"] = _cycling_of(info.get("oracle_text") or "")
         card["protect"] = bool("Instant" in type_line and card["mv"] <= 3 and "you control" in text and _PROTECT_RE.search(text))
         reanimates = _REANIMATE_RE.search(text) if card["kind"] == "spell" and "Creature" not in type_line else None
+        sac_reanimate = bool(reanimates and "choose two target creature cards" in text)  # Victimize: two come back, for a creature of yours
         if card["profile"] and not card["permanent"] and (card.get("draw") or card["protect"]):
             plain = {**card["profile"], "creature_burn": 0, "sweep": None, "etb_special": [
                 x for x in card["profile"]["etb_special"] if x["polymorph"] or x["assimilate"] or x["group_draw"]]}
@@ -6739,7 +6754,8 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         card["paradigm"] = bool(re.search(r"(?m)^paradigm\b", low_printed)) and card["kind"] in ("spell", "draw")
         card["self_exile"] = any(ln.strip().rstrip(".") in ("exile " + short, "exile this spell", "exile ~") for ln in low_printed.split("\n"))  # Teferi's Protection
         card["reanimate_cost"] = bool(reanimates and re.search(r"you lose life equal to that card's mana value", text))
-        card["reanimate"] = (("mass" if re.search(r"\b(?:all|each) (?:other )?creature cards?", text) else "single") if reanimates else None)
+        card["reanimate"] = (("mass" if re.search(r"\b(?:all|each) (?:other )?creature cards?", text) else "two" if sac_reanimate else "single") if reanimates else None)
+        card["reanimate_weaker"] = bool(reanimates and re.search(r"enchanted creature gets -1/-0", text))  # Animate Dead
         labels_here = real_tutor_labels({labels.get(t, t) for t in tags_by_name.get(normalize_name(e.name), ())}, _TUTOR_LABELS, e.name)
         card["tutor"] = None
         search = _search_ability(low_printed) if card["permanent"] else 0
