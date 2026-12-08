@@ -281,6 +281,27 @@ class PainMana(set):
 _PAIN_RE = re.compile(r"^\{t\}(?:, pay (\d+) life)?: add ([^.]*)\.(?: [^.]*deals (\d+) damage to you\.)?", re.I | re.M)
 
 
+_MANLAND_RE = re.compile(r"^((?:\{[^}]+\})+): (?:until end of turn, )?(?:this land|~) becomes an? (\d+)/(\d+) [^.\"]*?creature(?: with ([^.\"]*?))?(?: until end of turn)?(?:\.|\s*\")", re.I | re.M)
+_MANLAND_TEAM_RE = re.compile(r"whenever (?:this land|~|this creature) attacks, other creatures you control get \+(\d+)/\+\d+ until end of turn", re.I)
+_MANLAND_KEYWORDS = ("flying", "double strike", "first strike", "haste", "menace", "trample", "lifelink", "deathtouch", "reach", "indestructible")
+
+
+def manland_of(text: str, name: str = "") -> dict | None:
+    """A creature land (Mishra's Factory, Needle Spires, Restless Anchorage): {"mana", "pips", "power", "tough", "kw"} for "{1}: This
+    land becomes a 2/2 ... creature until end of turn", or None. Ones whose size depends on something else are not read."""
+    plain = (text or "").replace(name, "~") if name else (text or "")
+    found = _MANLAND_RE.search(plain)
+    if not found:
+        return None
+    symbols = re.findall(r"\{([^}]+)\}", found.group(1))
+    if any(sym.lower() in ("t", "x", "e") or "/" in sym for sym in symbols):
+        return None
+    words = (found.group(4) or "").lower()
+    return {"mana": sum(int(x) if x.isdigit() else 1 for x in symbols), "pips": {c.upper(): sum(1 for x in symbols if x.lower() == c) for c in "wubrg" if c in "".join(symbols).lower()},
+            "power": int(found.group(2)), "tough": int(found.group(3)), "kw": frozenset(w for w in _MANLAND_KEYWORDS if w in words),
+            "team": int(team.group(1)) if (team := _MANLAND_TEAM_RE.search(plain)) else 0}
+
+
 def pain_of(text: str) -> int:
     """Life a land costs for a colored mana: "This land deals 1 damage to you" or "{T}, Pay 1 life: Add {G} or {U}" (0 for none)."""
     price = 0
@@ -305,7 +326,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
         front = entry.type_line.split("//")[0]
         types = {w.lower() for w in re.findall(r"[A-Za-z]+", front.split("\u2014")[1])} if "\u2014" in front else set()
         return {**base, "kind": "land", "makes": makes, "amount": amount, "tapped": tapped, "tapped_rule": rule, "types": types,
-                "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text)}
+                "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text), "manland": manland_of(text, entry.name)}
     if mv <= 3:
         found = repeatable_mana(text) if category in ("Artifacts", "Creatures", "Enchantments") else None
         if found:
@@ -530,7 +551,7 @@ class Table:
             tapped = self.enters_tapped(land, turn)
         return {"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if tapped else 0), "land": True,
                 "artifact": is_artifact_card(land), "types": land.get("types", set()), "basic": land.get("basic", False), "name": land.get("name"),
-                "scry": land.get("scry", 0), "pain": land.get("pain", 0)}
+                "scry": land.get("scry", 0), "pain": land.get("pain", 0), "manland": land.get("manland"), "came": turn}
 
     def play_land(self, turn: int) -> dict | None:
         """Plays the best land in hand as a land drop (untapped ones first, then ones that add a missing color); None without one."""

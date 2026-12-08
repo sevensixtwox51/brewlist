@@ -4369,6 +4369,28 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             foretold[id(c)] = turn
         return sources
 
+    def animate_lands(turn: int, sources: list) -> list:
+        """Creature lands (Mishra's Factory, Needle Spires): pay the animation price with mana the spells left over, keeping back the
+        land's own mana, since it taps to attack. Animated, it is a creature until the next turn (a land that came in this turn is
+        summoning sick, and one that already made mana can't attack)."""
+        for entry in [p for p in table.battlefield if p.get("manland") and p.get("came", turn) < turn and not p.get("animated") == turn]:
+            m = entry["manland"]
+            rest = list(sources)
+            own = next((i for i, x in enumerate(rest) if set(x) == set(entry["makes"])), None)
+            if own is None:
+                continue  # its mana is already spent
+            rest.pop(own)
+            paid = _pay(rest, m["pips"], m["mana"])
+            if paid is None:
+                continue
+            sources = paid
+            entry["animated"] = turn
+            body = {"power": m["power"], "subtypes": {"Land"}, "ds": "double strike" in m["kw"], "ready": turn, "bonus": 0, "counters": 0,
+                    "token": False, "decayed": False, "tough": m["tough"], "kw": m["kw"] - {"double strike"}, "born": turn, "land_of": entry}
+            creatures.append(body)
+            quicken(body)
+        return sources
+
     def cast_warps(turn: int, sources: list) -> list:
         """Cast cards for their warp price with the mana the full-price plays left over: the card does what it does on entering, then
         leaves at the end step and is back in hand to cast for its full price (a haste creature attacks before it goes)."""
@@ -4429,6 +4451,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             car.pop("crewed", None)
             if any(car is x for x in creatures):
                 creatures.remove(car)
+        creatures[:] = [c for c in creatures if not c.get("land_of")]  # a creature land is a land again
         for perm in permanents:
             if perm.get("vehicle") is not None:
                 perm["creature"] = None
@@ -5007,6 +5030,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             spent = table.cast_draw_spells(len(sources))  # card draw with the mana the damage plays left over
             sources = sources[spent:]
             table_casts(turn)
+        sources = animate_lands(turn, sources)
         attackers = [c for c in creatures if c["ready"] <= turn and c.get("tapped") != turn and not any(c is x for x in asleep)
                      and may_attack(c)]
         if vehicles and not link:
@@ -5017,6 +5041,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for foe in standing():  # Garruk: +5/+5 for attacking its holder
                 for c in attackers if foe.get("apex") else []:
                     c["temp"] = c.get("temp", 0) + foe["apex"]
+        pump += sum(c["land_of"]["manland"]["team"] for c in attackers if c.get("land_of"))  # Restless Prairie: the rest get +1/+1
         for perm in permanents:  # {4}{W}: creatures you control get +1/+1 until end of turn, for as long as there is mana
             for sink in perm["profile"]["team_pump"] if attackers else ():
                 for _ in range(12):
@@ -5271,6 +5296,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 gain_life(dealt(c) * times(c))
         for c in [c for c in attackers if blocked.get(id(c), (0, False))[1]]:  # what a block killed
             remove_creature(c, turn)
+            table.battlefield[:] = [x for x in table.battlefield if x is not c.get("land_of")]  # the land goes with it
         for c in [c for c in attackers if c["decayed"]]:  # sacrificed at end of combat
             remove_creature(c, turn)
         for perm in list(permanents):  # "at the beginning of your end step, you may sacrifice a Zombie. If you do, draw"
