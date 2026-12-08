@@ -11,6 +11,10 @@ check('Spock keeps a noncreature nonland card', (draw_of('Spock, Always Your Fri
 check('a creature digs when it enters (Boughside Wanderers)', (draw_of('Boughside Wanderers') or {}).get('dig', {}).get('n') == 4, draw_of('Boughside Wanderers'))
 check('Pictures of Spider-Man keeps up to two creatures', (draw_of('Pictures of Spider-Man') or {}).get('dig', {}).get('take') == 2, draw_of('Pictures of Spider-Man'))
 check('a dig on an attack trigger is not an enters dig (Weatherlight)', not (draw_of('Weatherlight') or {}).get('dig'), draw_of('Weatherlight'))
+check('Satyr Wayfinder: a land of the top four, the rest to the graveyard', (draw_of('Satyr Wayfinder') or {}).get('dig') == {'take': 1, 'types': ['land'], 'never': [], 'yard': True, 'n': 4}, draw_of('Satyr Wayfinder'))
+check('Grisly Salvage: a creature or a land', set((draw_of('Grisly Salvage') or {}).get('dig', {}).get('types', [])) == {'creature', 'land'}, draw_of('Grisly Salvage'))
+check('Mulch takes every land', (draw_of('Mulch') or {}).get('dig', {}).get('take', 0) > 3, draw_of('Mulch'))
+check('Codecracker Hound: one of two into the hand, the other to the graveyard', (draw_of('Codecracker Hound') or {}).get('dig') == {'take': 1, 'types': [], 'never': [], 'yard': True, 'n': 2}, draw_of('Codecracker Hound'))
 def hand_lands(cards, seeds=60):
     out = 0
     for s in range(seeds):

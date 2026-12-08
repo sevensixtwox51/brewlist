@@ -262,8 +262,11 @@ _RUMMAGE_LINE_RE = re.compile(r"(?:^|\n)(?:when [^,\n]{1,60} enters(?: the battl
 _LOOT_LINE_RE = re.compile(r"(?:^|\n)(?:when [^,\n]{1,60} enters(?: the battlefield)?, )?draw (a|one|two|three) cards?, then discard (?:a|one|two|three|that many) cards?\.")
 
 
-_DIG_HEAD = r"(?:^|\n)(when [^,\n]{1,60} enters(?: the battlefield)?, )?(?:you may )?look at the top (\w+) cards? of your library\. "
-_DIG_PICK_RE = re.compile(_DIG_HEAD + r"put (one|two) of them into your hand and (?:the rest|the other) (on the bottom of your library|into your graveyard)")
+_DIG_HEAD = r"(?:^|\n)(when [^,\n]{1,60} enters(?: the battlefield)?, )?(?:you may )?(?:look at|reveal) the top (\w+) cards? of your library\. "
+# "Reveal the top four cards. You may put a land card from among them into your hand. Put the rest into your graveyard" (Satyr Wayfinder) and the same after a mill (Ainok Wayfarer)
+_DIG_PUT_RE = re.compile(_DIG_HEAD + r"(?:you may put (?:a|an) ([a-z]+(?: or [a-z]+)*) card from among them into your hand|put all (land) cards revealed this way into your hand and the rest)(?:\. put the rest)? into your graveyard")
+_MILL_PICK_RE = re.compile(r"(?:^|\n)(when [^,\n]{1,60} enters(?: the battlefield)?, )mill (\w+) cards?\. you may put (?:a|an) ([a-z]+) card from among them into your hand\.")
+_DIG_PICK_RE = re.compile(_DIG_HEAD + r"put (one|two)(?: of them)? into your hand and (?:the rest|the other) (on the bottom of your library|into your graveyard)")
 _DIG_REVEAL_RE = re.compile(_DIG_HEAD + r"you may reveal (?:up to (one|two) |an? )?([a-z, ]+?) cards? from among them and put (?:it|them) into your hand\.?(?: put the rest on the bottom of your library)?")
 _DIG_TYPES = ("artifact", "creature", "land", "enchantment", "planeswalker", "instant", "sorcery")
 
@@ -277,6 +280,15 @@ def _dig_of(entry: CardEntry, printed: str) -> dict | None:
     picked = _DIG_PICK_RE.search(printed)
     if picked:
         found = {"take": _LOOT_COUNT[picked.group(3)], "types": [], "never": [], "yard": picked.group(4).endswith("graveyard")}
+        number = picked.group(2)
+    elif _DIG_PUT_RE.search(printed) or _MILL_PICK_RE.search(printed):
+        put = _DIG_PUT_RE.search(printed)
+        picked = put or _MILL_PICK_RE.search(printed)
+        kind = (picked.group(3) or picked.group(4)) if put else picked.group(3)
+        kinds = kind.split(" or ")
+        if any(k not in _DIG_TYPES for k in kinds):
+            return None
+        found = {"take": 99 if put and picked.group(4) else 1, "types": kinds, "never": [], "yard": True}  # Mulch takes every land it finds
         number = picked.group(2)
     else:
         picked = _DIG_REVEAL_RE.search(printed)

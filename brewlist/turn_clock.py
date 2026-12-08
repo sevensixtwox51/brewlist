@@ -394,8 +394,10 @@ WHEEL_HAND = 5  # cards "that many" or "the greatest number discarded" is assume
 _N = r"(a|an|one|two|three|four|five|six|seven|\d+)"
 _COUNTER_SELF_RE = re.compile(r"\bputs? " + _N + r" (?:additional )?\+1/\+1 counters? on (?:~|him|her)(?![a-z])")
 _COUNTER_EACH_RE = re.compile(r"\bput " + _N + r" \+1/\+1 counters? on each (other )?([a-z]+)(?: creature)?(?: token)? you control")
-_COUNTER_TARGET_RE = re.compile(r"\bput " + _N + r" \+1/\+1 counters? on (?:each of )?(?:up to (?:one|two|three) )?(?:other )?(?:another )?"
-                                r"target (?:other )?(?:attacking )?(?:[a-z]+ )?creature(?! an opponent| you don't)")
+_COUNTER_TARGET_RE = re.compile(r"\b(?:put " + _N + r" \+1/\+1 counters? on (?:each of )?(?:up to (?:one|two|three) )?(?:other )?(?:another )?"
+                                r"target (?:other )?(?:attacking )?(?:[a-z]+ )?creature(?! an opponent| you don't)"
+                                r"|put " + _N + r" \+1/\+1 counters? on (?:another )?target (?!land|artifact|permanent|planeswalker|creature|player|opponent|spell)[a-z]+ you control"
+                                r"|distribute " + _N + r" \+1/\+1 counters among (?:one|up to \w+)(?:, \w+,)?(?: or \w+)? target creatures you control)")
 _PROLIFERATE_RE = re.compile(r"(?<![a-z])proliferate(?P<twice> twice)?(?! x)(?![a-z])")
 _AMASS_RE = re.compile(r"\bamass (?:([a-z]+) )?(\d+|one|two|three|four|five)\b")
 # conditions on an activated ability that a goldfish can't check: leave the whole ability alone
@@ -707,7 +709,7 @@ def _counters_in(effect: str) -> dict | None:
     return {"self": _num(own.group(1)) if own else 0,
             "each": (_num(each.group(1)), "creature" if each.group(3) in ("creature", "creatures") else each.group(3).rstrip("s").capitalize(),
                      bool(each.group(2)), _counted_only(effect[each.end():])) if each else None,
-            "target": _num(target.group(1)) if target else 0,
+            "target": _num(next(g for g in target.groups() if g)) if target else 0,
             "proliferate": (2 if proliferate.group("twice") else 1) if proliferate else 0,
             "amass": (_num(amass.group(2)), kind) if amass else None}
 
