@@ -337,6 +337,7 @@ def _self_boosts(lines: list[str]) -> list[dict]:
     return rules
 
 
+_DRAW_TRIGGER_RE = re.compile(r"^(?:[a-z' ]+ \u2014 )?whenever you draw (a card|your second card each turn), (.*)")  # Clinquant Skymage, Psychosis Crawler, Sheoldred
 _COMBAT_PUMP_RE = re.compile(r"^at the beginning of combat on your turn, (another )?(?:up to (one|two) )?target creatures? you control (?:each )?gets? "
                              r"\+(\d+|x)/\+(\d+|x)(?: and gains? [a-z, ]+?)? until end of turn(?:, where x is ~'s power)?\.?$")
 _COMBAT_COUNTERS_RE = re.compile(r"^at the beginning of combat on your turn, put x \+1/\+1 counters on another target creature you control, where x is ~'s power\.(?: that creature gains haste until end of turn\.)?$")
@@ -1065,7 +1066,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": []}
+                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -1143,6 +1144,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                                            "power": None if x_power else int(pumped_at.group(3)), "x_power": x_power})
         if _COMBAT_COUNTERS_RE.match(ln):
             profile["combat_counters"] = True
+        drawn_for = _DRAW_TRIGGER_RE.match(ln)
+        if drawn_for:  # "Whenever you draw a card, each opponent loses 1 life" / "...your second card each turn, put a +1/+1 counter on ~"
+            said = drawn_for.group(2).split(". ")[0]
+            gained = _effects_in(said)
+            if _has_effect(gained) and not said.startswith(("if ", "you may pay")):
+                profile["draw_trigger"].append({"when": "second" if drawn_for.group(1).startswith("your second") else "each", **_boosted(gained, red)})
     profile["x_use"] = _x_use_of(low, entry.mana_cost or info.get("mana_cost") or "")
     profile["mass_polymorph"] = bool(_MASS_POLYMORPH_RE.search(whole))
     profile["self_scaling"] = "greatest" if _GRAVE_GREATEST_RE.search(whole) else "count" if _GRAVE_COUNT_RE.search(whole) else None
@@ -2074,7 +2081,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -3308,7 +3315,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         gain = 0
         if card["permanent"]:
             permanents.append({"card": card, "profile": profile, "creature": creature, "commander": card is commander,
-                               "prepared": bool(profile["prepare"]) and profile["prepare_when"] == "enters"})
+                               "drew_at": (turn, table.drawn), "prepared": bool(profile["prepare"]) and profile["prepare_when"] == "enters"})
             refresh()  # before anything enters, so a haste or anthem permanent already counts for its own tokens
             if profile["global_haste"]:  # what came in earlier this turn can attack now
                 for c in creatures:
@@ -5461,6 +5468,16 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if ready_now:
                 best = max(ready_now, key=lambda c: power_of(c) + pumped.get(id(c), 0))
                 pumped[id(best)] = pumped.get(id(best), 0) + bonus * (2 if best["ds"] else 1)
+        for perm in list(permanents):  # "Whenever you draw a card ...": the cards drawn so far this turn, from when it came in
+            if not perm["profile"]["draw_trigger"] or perm not in permanents:
+                continue
+            came_turn, came_drawn = perm["drew_at"]
+            before = max(came_drawn if came_turn == turn else 0, perm.get("drew_done", (0, 0))[1] if perm.get("drew_done", (0, 0))[0] == turn else 0)
+            for t in perm["profile"]["draw_trigger"]:
+                times = max(0, table.drawn - before) if t["when"] == "each" else int(before < 2 <= table.drawn)
+                for _ in range(times):
+                    apply_effects(t, turn, perm["creature"])
+            perm["drew_done"] = (turn, table.drawn)
         for perm in permanents:  # the beginning of combat: "another target creature you control gets +1/+0 until end of turn"
             if perm["creature"] is None and not perm["profile"]["combat_pump"] and not perm["profile"]["combat_counters"]:
                 continue
