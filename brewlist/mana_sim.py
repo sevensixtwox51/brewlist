@@ -438,6 +438,7 @@ def _cash_of(text: str) -> dict | None:
     return {"cost": int(found.group(1) or 0), "cards": _LOOT_COUNT[found.group(2).lower()]} if found else None
 
 
+_LANDS_ANY_RE = re.compile(r"^lands you control have \"\{t\}: add one mana of any (?:one )?color\.\"$", re.I | re.M)  # Chromatic Lantern: every land fixes
 _MAIN_PHASE_MANA_RE = re.compile(r"^at the beginning of your first main phase, add ((?:\{[wubrgc]\})+)\.( spend this mana only [^\n]*)?$", re.I | re.M)
 
 
@@ -479,7 +480,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
             more = repeatable_mana(text, restricted=True) if category in ("Artifacts", "Creatures", "Enchantments") else None
             upgrade = ({"only": more[2], "makes": frozenset(more[1] - found[1])} if more and more[1] - found[1] else None)
             return {**base, "kind": kind, "makes": found[1], "amount": found[0], "tapped": tapped, "upgrade": upgrade,
-                    "cash": _cash_of(text) if kind == "rock" else None}
+                    "cash": _cash_of(text) if kind == "rock" else None, "lands_any": bool(_LANDS_ANY_RE.search(text))}
     if category == "Artifacts" and _NO_UNTAP_RE.search(text):  # Basalt Monolith: {C}{C}{C} once; paying {3} to untap it nets nothing
         big = re.search(r"^\{t\}: add ((?:\{c\}){2,4})\.?$", text, re.I | re.M)
         if big and re.search(r"^\{\d+\}: untap ", text, re.I | re.M):
@@ -653,6 +654,7 @@ class Table:
         self.alive = None      # set by the Turn Clock: whether a creature is still on the battlefield (an Eldrazi Spawn's mana goes with it)
         self.sacrificed = None  # set by the Turn Clock: gives up the creature a spent one-shot mana source was
         self.turn = 0
+        self.lands_any = False  # Chromatic Lantern is out: every land makes any color
         self.impulse_engines: list[int] = []  # engines whose card is gone if not played: how many turns it keeps
         self.cast_log: list[dict] = []  # ramp and draw spells cast here, for the Turn Clock's cast triggers
         self.land_played: dict | None = None  # the card played as this turn's (first) land drop
@@ -961,6 +963,8 @@ class Table:
                 ready = turn + (1 if (c["tapped"] or c["kind"] == "dork") else 0)
                 battlefield.append({"makes": c["makes"], "amount": c["amount"], "ready_turn": ready, "land": False,
                                     "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade"), "once": c.get("once", False), "cash": c.get("cash")})
+                if c.get("lands_any"):
+                    self.lands_any = True
                 if ready <= turn and not c.get("only"):
                     pool += c["amount"]
                     produced += c["amount"]
@@ -973,7 +977,8 @@ class Table:
         """The colors of each unspent mana this turn (the ramp's cost taken from the least colorful first)."""
         self.prune()
         sources = sorted(
-            (source_of(p) for p in self.battlefield if p["ready_turn"] <= turn for _ in range(p["amount"])),
+            ((set("WUBRG") if self.lands_any and p["land"] and not p.get("manland") and not isinstance(source_of(p), RestrictedMana) else source_of(p))
+             for p in self.battlefield if p["ready_turn"] <= turn for _ in range(p["amount"])),
             key=lambda x: (isinstance(x, RestrictedMana), len(x)),  # mana for only some spells is last in line
         )
         return sources[self.produced - self.pool:]

@@ -308,6 +308,7 @@ Added by `_prepare`, not part of the board profile.
 | A land that makes a color for each land of a type you control (Cabal Coffers: Swamps less the {2}); a one-time rock (Basalt Monolith) | `scale`, `once` | Cabal Coffers; Basalt Monolith | pain_lands |
 | A mana rock that sacrifices itself for cards ("{1}, {T}, Sacrifice: Draw a card"): cashed in once six lands are out and the mana would go unused, losing its own tap that turn. Rocks above mana value 3 are not in the mana table | `cash` | Mind Stone; Commander's Sphere | cash_in |
 | "At the beginning of your first main phase, add {U}{R}" (with or without "Spend this mana only to cast instant and sorcery spells"): a rock that pays from the turn after it arrives, with no tapping | `only` | Abstract Paintmage | pain_lands |
+| "Lands you control have \"{T}: Add one mana of any color\"": once the rock is out, every land pays any color | `lands_any` | Chromatic Lantern | pain_lands |
 | Protection spells (used by the resilience runs) | `protect` | Heroic Intervention | none yet |
 | One-shot mana | `ritual` | Dark Ritual; Jeska's Will | damage_routes |
 | Land ramp, only when casting the card (and paying its own cost, a Lander's {2} included) puts a land down; mana permanents and their other {T} abilities share one tap | `kind` | Cultivate; Sami's Curiosity; Relic of Sauron | ramp |
