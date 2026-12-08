@@ -492,7 +492,10 @@ def _classify(entry: CardEntry, info: dict) -> dict:
                 "lands_are": ({_BASIC_COLOR[m.group(1).lower()]} if (m := _EACH_LAND_IS_RE.search(text)) else None),
                 "saga": _saga_land_of(low_text),
                 "taxed": bool(re.search(r"when (?:~|this land) enters, sacrifice it unless you tap an untapped permanent you control", low_text)),  # Command Bridge
+                "devotion_mana": bool(re.search(r"\{2\}, \{t\}: choose a color\. add an amount of mana of that color equal to your devotion to that color", low_text)),  # Nykthos
                 "chosen_type_mana": bool(re.search(r"\{t\}: add one mana of any color\. spend this mana only to cast a creature spell of the chosen type", low_text))}
+    if category == "Artifacts" and re.search(r"^multikicker \{2\}", text, re.I | re.M) and re.search(r"^\{t\}: add \{c\} for each charge counter on", text, re.I | re.M):
+        return {**base, "kind": "rock", "mv": 2, "makes": {"C"}, "amount": 1, "tapped": False, "paid_mv": True}  # Everflowing Chalice: kicked once, for {2}
     if mv <= 3 and category in ("Artifacts", "Creatures", "Enchantments"):
         timed = _MAIN_PHASE_MANA_RE.search(text)  # "At the beginning of your first main phase, add {R}{R}.": a rock that pays from next turn on, with no tapping
         if timed:
@@ -683,6 +686,7 @@ class Table:
         self.battlefield: list[dict] = []  # {"makes", "amount", "ready_turn", "land"}
         self.played: set[str] = set()  # normalized names of lands and ramp already on the battlefield
         self.auto_draw = True  # cast pure card-draw spells with mana left over after ramp (the Turn Clock turns this off)
+        self.devotion = None   # set by the clock: color -> devotion, for Nykthos
         self.engines = 0       # extra cards drawn every turn by draw engines on the battlefield
         self.fodder = None     # set by the Turn Clock: fodder(kind) gives a function that sacrifices one, or None
         self.has_creature = None  # set by the Turn Clock: whether there is a creature of yours to target
@@ -981,6 +985,12 @@ class Table:
             if p.get("scale"):
                 kin = sum(1 for q in battlefield if q["land"] and p["scale"]["type"] in q.get("types", ()) and q["ready_turn"] <= turn)
                 p["amount"] = max(0, kin - p["scale"]["cost"])
+        for p in battlefield:  # Nykthos: {2}, tap for the color you are most devoted to (it still taps for {C} when that is no better)
+            if p["land"] and (p.get("card") or {}).get("devotion_mana") and self.devotion:
+                best = max("WUBRG", key=self.devotion)
+                net = self.devotion(best) - 2
+                p["amount"] = max(1, net)
+                p["makes"] = {"C"} | ({best} if net > 1 else set())
         produced = sum(p["amount"] for p in battlefield if p["ready_turn"] <= turn)
         pool = produced
         ramp = sorted((c for c in hand if c["kind"] in ("rock", "dork", "landramp")), key=lambda c: c["mv"])

@@ -3183,6 +3183,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def devotion_to(colors: list[str]) -> int:
         return int(sum(p["card"]["devo"].get(col, 0) for p in permanents for col in colors))
 
+    table.devotion = lambda color: devotion_to([color])
+
     def death_watchers() -> list[tuple[dict, dict]]:
         """(permanent, death trigger) for every death trigger on the battlefield, once per time it will go off."""
         if frozen is not None:
@@ -6817,7 +6819,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         card = _classify(e, info)
         price = card["mv"]
         card.update(base)
-        if card["kind"] == "landramp":
+        if card["kind"] == "landramp" or card.get("paid_mv"):  # a card whose cost is what it takes to cast it (Chalice, kicked once)
             card["mv"] = max(price, card["mv"])
         card["type_line"] = type_line
         card["profile"] = profile if card["kind"] == "spell" else None

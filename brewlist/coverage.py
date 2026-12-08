@@ -212,7 +212,7 @@ _MANA_LINE_RE = re.compile(r"^\{t\}(?:, pay \d+ life)?: add (?:\{[wubrgc]\}(?:,?
 
 
 # lines about the deck's construction or about what only you may see, which no game of goldfish can change
-_PAPER_RE = re.compile(r"^a deck can have\b|^look at target player's hand\.?$|^you may look at the top card of your library any time\b|^devoid$|^your [^.]* life total (?:is|can't)\b.*never\b")
+_PAPER_RE = re.compile(r"^a deck can have\b|^look at target player's hand\.?$|^you may look at the top card of your library any time\b|^devoid$|^spells your opponents cast that target ~ cost an additional \d+ life to cast\.?$|^your [^.]* life total (?:is|can't)\b.*never\b")
 # something done to an opponent's permanent or hand, or an Aura that does it: the opponents hold and cast nothing the goldfish follows
 _OPPONENT_THING_RE = re.compile(
     r"^(?:when ~ enters, )?(?:exile|tap|detain|destroy|return|bounce) (?:up to (?:one|two|three) )?(?:other )?target [^.]*?\b(?:an opponent|opponents|you don't|target opponent|target player) controls?\b"
