@@ -11,4 +11,9 @@ def mana_on_four(cards, seeds=60):
 rich = mana_on_four([('Ancient Tomb', 10), ('Swamp', 10)])
 plain = mana_on_four([('Wastes', 10), ('Swamp', 10)])
 check('a deck of Tombs has more mana on the table', rich > plain + 0.1, (rich, plain))
+mono, *_ = prep([('Basalt Monolith', 1), ('Swamp', 1)], None)
+rock = next(c for c in mono[0:2] if c.get('kind') == 'rock')
+check('Basalt Monolith is {C}{C}{C} once (the {3} untap nets nothing)', rock['amount'] == 3 and rock['once'], rock)
+def big_turn(cards, seeds=60):
+    return sum(max(len(peek(cards, None, 5, s)['creatures']), 0) for s in range(seeds)) / seeds
 print('FAILURES:', fails or 'none')

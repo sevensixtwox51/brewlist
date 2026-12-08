@@ -408,6 +408,10 @@ def _classify(entry: CardEntry, info: dict) -> dict:
             more = repeatable_mana(text, restricted=True) if category in ("Artifacts", "Creatures", "Enchantments") else None
             upgrade = ({"only": more[2], "makes": frozenset(more[1] - found[1])} if more and more[1] - found[1] else None)
             return {**base, "kind": kind, "makes": found[1], "amount": found[0], "tapped": tapped, "upgrade": upgrade}
+    if category == "Artifacts" and _NO_UNTAP_RE.search(text):  # Basalt Monolith: {C}{C}{C} once; paying {3} to untap it nets nothing
+        big = re.search(r"^\{t\}: add ((?:\{c\}){2,4})\.?$", text, re.I | re.M)
+        if big and re.search(r"^\{\d+\}: untap ", text, re.I | re.M):
+            return {**base, "kind": "rock", "makes": {"C"}, "amount": big.group(1).count("{"), "tapped": False, "once": True}
     front = entry.type_line.split("//")[0]
     short = entry.name.split(" // ")[0].lower()
     extra = (_land_ramp(text, not re.search(r"Instant|Sorcery", front), (short, short.split(",")[0]))
@@ -837,7 +841,7 @@ class Table:
             else:
                 ready = turn + (1 if (c["tapped"] or c["kind"] == "dork") else 0)
                 battlefield.append({"makes": c["makes"], "amount": c["amount"], "ready_turn": ready, "land": False,
-                                    "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade")})
+                                    "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade"), "once": c.get("once", False)})
                 if ready <= turn and not c.get("only"):
                     pool += c["amount"]
                     produced += c["amount"]
