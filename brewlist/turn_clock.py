@@ -209,6 +209,7 @@ _PING_RE = re.compile(r"^whenever a creature you control attacks, ~ deals (\d+) 
 _ETB_PING_RE = re.compile(r"^whenever (?:a|another) (?:other )?(?:creature or artifact|creature|artifact) (?:you control )?enters(?: the battlefield)?(?: under your control)?, ~ (?:deals (\d+) damage to each opponent|causes each opponent to lose (\d+) life)")
 _TUTOR_LABELS = {"tutor-to-hand", "tutor-card", "tutor-creature", "tutor-artifact", "tutor-mv", "tutor-to-top"}
 _LOYALTY_RE = re.compile(r"^\[?([+\u2212\-]?\d+|[+\u2212\-]x)\]?: (.+)")
+_TOKEN_DRAW_RE = re.compile(r"whenever one or more (?:creature )?tokens you control enter, (?:you may )?draw a card\.?$")
 _ART_GROW_RE = re.compile(r"whenever (?:another|an) artifact you control enters, put a \+1/\+1 counter on (?:~|it|this creature)\.?$")
 _DRAW_PER_RE = re.compile(r"\bdraw a card for each (artifact|creature|land) you control")
 _DRAW_N_RE = re.compile(r"\bdraw (a|an|one|two|three|four|\d+) cards?")
@@ -1202,7 +1203,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "token_draw": 0, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1220,7 +1221,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
+                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -1291,6 +1292,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["behind_fetch"] = int(bool(_BEHIND_FETCH_RE.search(whole)))
     if is_creature and re.search(r"(?:^|\n)~'s power and toughness are each equal to the number of lands you control", low):
         profile["cda"] = "lands"  # its size is the lands in play: it is built from 0 and read off the table
+    if is_creature and re.search(r"(?:^|\n)~'s power and toughness are each equal to the number of cards in your hand", low):
+        profile["cda"] = "hand"  # Psychosis Crawler: the hand at the time it fights
     profile["self_boost"] = (_self_boosts(lines) + _attack_boosts(lines)) if is_creature else []
     for ln in lines if is_permanent else ():  # "At the beginning of combat on your turn, another target creature you control gets +1/+0"
         pumped_at = _COMBAT_PUMP_RE.match(ln)
@@ -1309,6 +1312,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["draw_trigger"].append({"when": "second" if drawn_for.group(1).startswith("your second") else "each", **_boosted(gained, red)})
     profile["x_use"] = _x_use_of(low, entry.mana_cost or info.get("mana_cost") or "")
     profile["mass_polymorph"] = bool(_MASS_POLYMORPH_RE.search(whole))
+    profile["end_double"] = is_permanent and bool(re.search(r"at the beginning of each end step, each opponent loses life equal to the life that player lost this turn", whole))  # Archfiend of Despair
     profile["self_scaling"] = "greatest" if _GRAVE_GREATEST_RE.search(whole) else "count" if _GRAVE_COUNT_RE.search(whole) else None
     profile["cast_milled"] = is_permanent and bool(_CAST_MILLED_RE.search(whole))
     profile["return_lands"] = "return all land cards from your graveyard to the battlefield" in whole
@@ -1723,6 +1727,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if is_creature and _ATTACK_COUNTER_RE.match(ln):
             profile["attack_counter"] += 1
+            continue
+        if is_permanent and _TOKEN_DRAW_RE.match(ln):  # Mister Fantastic: a card whenever tokens arrive
+            profile["token_draw"] += 1
             continue
         if is_creature and _ART_GROW_RE.match(ln):  # Machinesmith Automaton, Tidus: grows as artifacts arrive
             profile["art_grow"] += 1
@@ -2371,7 +2378,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "token_draw", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "stifle", "outlet", "draw_punish",
@@ -2381,7 +2388,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "team_hits", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -2704,6 +2711,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     extra_combat_once = 0
     extra_combat_costs: list[int] = []
     cheat = None
+    damage_before = [0]  # what had been dealt when the turn began
     damage = 0          # dealt to one opponent
     table_damage = 0    # dealt across all three (an each-opponent effect hits every one of them)
     combat_life = 0     # the part of it that came from attacking
@@ -3536,6 +3544,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         base = c["base"][0] if c.get("base") else c["power"]
         if c.get("cda") == "lands":
             base += sum(1 for p in table.battlefield if p["land"])
+        if c.get("cda") == "hand":
+            base += len(table.hand)
         if c.get("cda") == "artifacts":  # Urza's Saga's Construct: +1/+1 for each artifact you control (itself too)
             base += artifact_count()
         if c.get("self_boost"):
@@ -3877,6 +3887,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if "cda:artifacts" in kw:  # "gets +1/+1 for each artifact you control"
                     for body in creatures[before:]:
                         body["cda"] = "artifacts"
+        if any(count for count, *_ in tokens):
+            for perm in list(permanents):  # Mister Fantastic: once for each batch that arrives
+                if perm["profile"]["token_draw"]:
+                    table.draw(perm["profile"]["token_draw"] * (1 + extra_triggers("etb", {"token"})))
 
     def mill(n: int) -> None:
         if n:
@@ -5403,6 +5417,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if TRACE:
             history.append((damage, cast_count, life_banked, len(table.hand), len(table.battlefield), table_damage, len(creatures), len(table.mana_sources(turn))))
         used_this_turn.clear()
+        damage_before[0] = damage
         if link:
             for c in creatures:
                 c["away"] = False  # untap
@@ -6518,6 +6533,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             emblems_at_end(turn, attackers, sources)
         if monarch:
             table.draw(1)
+        for perm in [p for p in permanents if p["profile"]["end_double"]]:  # Archfiend of Despair: what they lost this turn, lost again
+            deal_each(damage - damage_before[0])
         for perm in [p for p in permanents if p["profile"]["end_step_life"]]:  # Betor
             others = [c for c in creatures if c is not perm["creature"]]
             if gained and others:

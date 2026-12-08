@@ -63,7 +63,8 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
 | A mana sink that pumps the whole team until end of turn ("{4}{W}: Creatures you control get +1/+1"): paid as often as the spare mana allows before blocks | `team_pump` | Dawnwing Marshal; Dwarven Provisioner | triggers |
-| A creature whose power and toughness are the lands you control | `cda` | Harmonious Grovestrider; Lumra, Bellow of the Woods | triggers |
+| A creature whose power and toughness are the lands you control, or the cards in your hand (counted when it fights, after the spells are cast) | `cda` | Harmonious Grovestrider; Lumra, Bellow of the Woods; Psychosis Crawler | triggers |
+| "At the beginning of each end step, each opponent loses life equal to the life that player lost this turn": the turn's damage and life loss, dealt again at your end step | `end_double` | Archfiend of Despair | triggers |
 | A creature that grows for each thing you control, or while a condition holds (lands, Mountains, artifacts, a creature type, your life, spells cast this turn, equipment attached, two or more creature or instant/sorcery cards in your graveyard) | `self_boost` | Desert Were-Worm; Gigantoad; Boneclub Berserker; Angel of Vitality; Killmonger, Scourge of Wakanda | triggers |
 | A creature that pumps itself when it attacks (for each other creature or each of a kind you control, or while you control a creature with power 4 or greater); counted only on turns it swings | `self_boost` | Eagle of the Great Shelf; Bag End Porter; Courageous Goblin; Ruby, Daring Tracker | triggers |
 | "At the beginning of combat on your turn" it pumps a creature (+N/+0, up to two, or +its power), or puts counters equal to its power on another creature (that creature gains haste, so a new body can swing at once) | `combat_pump`, `combat_counters` | Haradrim Spearmaster; Markov Waltzer; War Machine, Legacy of Iron; Halana and Alena, Partners | triggers |
@@ -88,6 +89,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | A ping whenever your creature attacks | `ping`, `ping_red` | Hellrider | none yet |
 | A ping whenever your creature enters (and, for "creature or artifact", a noncreature artifact: `art_ping`) | `etb_ping`, `etb_red`, `art_ping` | Impact Tremors; Weftstalker Ardent | none yet |
 | A creature that gets a +1/+1 counter whenever an artifact enters under your control ("another" leaves out its own arrival) | `art_grow` | Machinesmith Automaton; Tidus, Blitzball Star | none yet |
+| A card drawn whenever tokens you control enter (once for each batch a spell or ability makes; a trigger doubler or Torpor Orb changes it) | `token_draw` | Mister Fantastic, Reed Richards | none yet |
 | Which turn-trigger damage is red (for a damage floor) | `each_turn_red` | Quakebringer | none yet |
 | A damage floor for red sources | `floor` | Ojer Axonil, Deepest Might // Temple of Power | basics, commander_returns, mana, prepare |
 | Damage when a creature attacks | `attack_hits` | Raid Bombardment | damage_routes |
