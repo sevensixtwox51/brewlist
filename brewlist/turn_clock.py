@@ -322,6 +322,29 @@ def _boost_condition(text: str) -> dict | None:
     return None
 
 
+# "Whenever ~ attacks, it gets +1/+1 until end of turn for each other creature you control" / "..., where X is the number of legendary creatures you control" /
+# "Whenever ~ attacks while you control a creature with power 4 or greater, ~ gets +2/+2 until end of turn": its size while it swings
+_ATTACK_BOOST_RE = re.compile(r"^whenever ~ attacks(?: while you control a creature with power (\d+) or greater)?, (?:it|~) gets ([+-]\d+|\+x)/([+-]\d+|\+x)(?: and gains? [a-z, ]+?)? until end of turn"
+                              r"(?: and gains? [a-z, ]+?)?(?:,? where x is the number of (.+?)| for each (.+?))?\.?$")
+
+
+def _attack_boosts(lines: list[str]) -> list[dict]:
+    rules = []
+    for line in lines:
+        found = _ATTACK_BOOST_RE.match(line)
+        if not found:
+            continue
+        floor, a, b, where, each = found.groups()
+        count = where or each
+        if count:
+            term = _boost_term(count)
+            if term:
+                rules.append({"a": 1 if "x" in a else int(a), "b": 1 if "x" in b else int(b), "each": [term], "attack": True})
+        elif "x" not in a + b:
+            rules.append({"a": int(a), "b": int(b), "cond": {"kind": "big", "n": int(floor)} if floor else {"kind": "always"}, "attack": True})
+    return rules
+
+
 def _self_boosts(lines: list[str]) -> list[dict]:
     """"~ gets +1/+0 for each Mountain you control" and "as long as you control seven or more lands, ~ gets +2/+2":
     the creature's own size, re-read from the table each time it is asked for."""
@@ -1173,7 +1196,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["behind_fetch"] = int(bool(_BEHIND_FETCH_RE.search(whole)))
     if is_creature and re.search(r"(?:^|\n)~'s power and toughness are each equal to the number of lands you control", low):
         profile["cda"] = "lands"  # its size is the lands in play: it is built from 0 and read off the table
-    profile["self_boost"] = _self_boosts(lines) if is_creature else []
+    profile["self_boost"] = (_self_boosts(lines) + _attack_boosts(lines)) if is_creature else []
     for ln in lines if is_permanent else ():  # "At the beginning of combat on your turn, another target creature you control gets +1/+0"
         pumped_at = _COMBAT_PUMP_RE.match(ln)
         if pumped_at:
@@ -3248,8 +3271,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """The power and toughness a creature gives itself from what is in play, what it counts, or the turn."""
         dp = dt = 0
         for rule in c["self_boost"]:
+            if rule.get("attack") and c.get("swung") != turn_now:
+                continue  # "whenever ~ attacks, it gets +1/+1": only while it swings
             cond = rule.get("cond")
-            if cond is None:
+            if cond is not None and cond["kind"] == "always":
+                times = 1
+            elif cond is not None and cond["kind"] == "big":
+                times = int(any(x["power"] + x["counters"] + x["bonus"] >= cond["n"] for x in creatures if x is not c))
+            elif cond is None:
                 times = sum(boost_count(c, term) for term in rule["each"])
             elif cond["kind"] == "count":
                 times = int(boost_count(c, cond["term"]) >= cond["n"])
@@ -5624,6 +5653,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if ready_now:
                 best = max(ready_now, key=lambda c: power_of(c) + pumped.get(id(c), 0))
                 pumped[id(best)] = pumped.get(id(best), 0) + bonus * (2 if best["ds"] else 1)
+        for c in attackers:
+            c["swung"] = turn  # "whenever ~ attacks, it gets +1/+1 for each ...": counted from here on
         for perm in list(permanents):  # "Whenever you draw a card ...": the cards drawn so far this turn, from when it came in
             if not perm["profile"]["draw_trigger"] or perm not in permanents:
                 continue
