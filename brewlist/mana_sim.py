@@ -756,7 +756,7 @@ class Table:
         return {"makes": land["makes"], "amount": land.get("amount", 1), "ready_turn": turn + (1 if tapped else 0), "land": True,
                 "artifact": is_artifact_card(land), "types": land.get("types", set()), "basic": land.get("basic", False), "snow": land.get("snow", False), "name": land.get("name"),
                 "scry": land.get("scry", 0), "pain": land.get("pain", 0), "manland": land.get("manland"), "came": turn, "scale": land.get("scale"),
-                "reflect": land.get("reflect", False), "lands_are": land.get("lands_are"), "upgrade": land.get("upgrade"), "saga": land.get("saga")}
+                "reflect": land.get("reflect", False), "lands_are": land.get("lands_are"), "upgrade": land.get("upgrade"), "saga": land.get("saga"), "card": land}
 
     def play_land(self, turn: int) -> dict | None:
         """Plays the best land in hand as a land drop (untapped ones first, then ones that add a missing color); None without one."""

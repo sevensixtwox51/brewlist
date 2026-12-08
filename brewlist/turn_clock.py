@@ -1717,7 +1717,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 and not ln.startswith(("equip", "cycling", "channel")) and not _PAST_DEFENDER_RE.search(ln)):
             cost_part, effect_part = ln.split(":", 1)
             life_cost = sum(int(m.group(1)) for c in cost_part.split(",") if (m := re.fullmatch(r"\s*pay (\d+) life\s*", c)))
-            self_sac = any(re.fullmatch(r"\s*sacrifice ~\s*", c) for c in cost_part.split(",")) and "Land" not in type_line.split("\u2014")[0] and not re.search(r"(?:^|\n)[^\n:]*\{t\}[^\n:]*: add ", low)  # "{2}, Sacrifice ~: Draw a card"; a mana rock is the mana table's
+            self_sac = any(re.fullmatch(r"\s*sacrifice ~\s*", c) for c in cost_part.split(","))  # "{2}, Sacrifice ~: Draw a card" (a land or rock gives up its mana too)
             rummage = any(re.fullmatch(r"\s*discard a card\s*", c) for c in cost_part.split(","))  # "{T}, Discard a card: Draw a card"
             payable = all(_MANA_COST_RE.fullmatch(c.strip()) or re.fullmatch(r"\s*pay \d+ life\s*", c) or (self_sac and re.fullmatch(r"\s*sacrifice ~\s*", c))
                           or re.fullmatch(r"\s*discard a card\s*", c) for c in cost_part.split(",")) and "{x}" not in cost_part and "{e}" not in cost_part
@@ -1727,8 +1727,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["yard_return"] = {"mana": sum(int(x) if x.isdigit() else 1 for x in symbols), "to": back.group(1),
                                           "pips": {col.upper(): symbols.count(col) for col in "wubrg" if col in symbols}}
                 continue
+            lands_gate = re.search(r"activate only if you control (\w+) or more lands", effect_part)  # Cryptic Caves
             if (payable and not effect_part.strip().startswith("add ") and "exiled with" not in effect_part
-                    and not _UNMET_RE.search(effect_part)):
+                    and not _UNMET_RE.search(re.sub(r"activate only if you control \w+ or more lands\.?", "", effect_part))):
                 symbols = re.findall(r"\{([^}]+)\}", cost_part)
                 mana = sum(int(s) if s.isdigit() else 1 for s in symbols if s not in ("t", "q"))
                 pips = {col.upper(): symbols.count(col) for col in "wubrg" if col in symbols}
@@ -1756,7 +1757,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 if _has_effect(effects) and (known_x or not re.search(r"\bx\b", effect_part)):
                     # Exhaust and Power-up abilities work once a game; others may say once, or once each turn
                     once = "turn" if "only once each turn" in raw_line or raw_line.startswith("boast") else "game" if "only once" in raw_line or raw_line.startswith(("exhaust", "power-up")) else None
-                    profile["activated"].append({"mana": mana, "pips": pips, "tap": "{t}" in cost_part, "once": once, "life": life_cost, "self_sac": self_sac, "rummage": rummage, **_boosted(effects, red)})
+                    profile["activated"].append({"mana": mana, "pips": pips, "tap": "{t}" in cost_part, "once": once, "life": life_cost, "self_sac": self_sac, "rummage": rummage,
+                                                 "min_lands": _num(lands_gate.group(1)) if lands_gate else 0, **_boosted(effects, red)})
         triggered = ln.startswith(("when", "whenever", "at the beginning"))
         activated = ":" in ln.split(".")[0] and not triggered
         if _ADDITIONAL_COMBAT_RE.search(ln) and not is_equipment:  # Equipment is read with its wearer, below
@@ -3882,6 +3884,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         mountain_entered(land, turn)
         if land.get("land_profile"):
             deal_each(resolve({**land, "profile": land["land_profile"], "permanent": True, "draw": None}, turn))
+            if permanents and permanents[-1]["card"].get("name") == land.get("name"):  # its mana is the table's: tapping it for an ability spends that mana
+                permanents[-1]["entry"] = next((e for e in reversed(table.battlefield) if e.get("card") is land), None)
 
     def land_entered(turn: int) -> None:
         become_prepared("landfall")
@@ -4105,6 +4109,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 mine = next((e for e in table.battlefield if e.get("card") is card), None)
                 if mine is not None and body is not None:
                     mine["body"] = body  # a dork that dies takes its mana with it
+                if mine is not None and permanents and permanents[-1]["card"].get("name") == card.get("name"):
+                    permanents[-1]["entry"] = mine
             if card.get("paradigm") and not card.get("is_copy"):
                 paradigms.append(card)
             elif not card.get("permanent", True):
@@ -4983,6 +4989,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def unused_for_tapping(perm, sources: list, turn: int) -> list | None:
         """The mana left once `perm` isn't tapped for its own, for a {T} ability; None when that mana was already spent."""
         own = perm["profile"]["mana"]
+        entry = perm.get("entry")
+        if not own and entry is not None and entry in table.battlefield:  # a land or rock the table runs
+            own = {"tap": True, "colors": entry["makes"], "amount": entry["amount"]}
         if not own or not own["tap"] or (perm["creature"] is not None and perm["creature"].get("tapped") != turn):
             return sources
         amount = own["amount"] if own["amount"] != "power" else 1
@@ -5801,6 +5810,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             if a.get("rummage") and not spare_to_discard():
                 continue
+            if a.get("min_lands") and sum(1 for x in table.battlefield if x["land"]) < a["min_lands"]:
+                continue
             if a.get("self_sac") and body is not None and (effect_value(a) < strike_of(body) or body["ready"] <= turn and may_attack(body)):
                 continue  # a creature that can attack is worth more than the ability it would give up
             if a["tap"]:
@@ -5851,6 +5862,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     spent_abilities.add((id(perm), id(a)))
                 if a.get("self_sac") and perm in permanents:  # the price was the permanent itself
                     kill_permanent(perm, turn)
+                    if perm.get("entry") in table.battlefield:
+                        table.battlefield.remove(perm["entry"])  # and the mana it made
                     break
         for c in [c for c in yard if (c.get("profile") or {}).get("yard_return")]:  # "{1}{B}: Return this card from your graveyard to the battlefield"
             back = c["profile"]["yard_return"]
@@ -6707,6 +6720,9 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         card["type_line"] = type_line
         card["profile"] = profile if card["kind"] == "spell" else None
         card["body_profile"] = profile if card["kind"] in ("dork", "landramp") and "Creature" in type_line else None  # the creature that taps for mana or fetches a land
+        if card["kind"] == "rock" and profile and not card.get("cash"):  # an artifact that taps for mana and does something else (the table cashes in a Mind Stone itself)
+            kept = {**profile, "mana": None}
+            card["body_profile"] = kept if _useful(kept) else None
         # a land's own abilities besides its mana (Eye of Ugin's discount, Reliquary Tower's hand size): set up when it is played
         card["land_profile"] = None
         if card["kind"] == "land" and profile:

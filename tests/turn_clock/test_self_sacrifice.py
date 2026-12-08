@@ -3,7 +3,9 @@ exec(open(os.path.dirname(os.path.abspath(sys.argv[0])) + '/harness.py').read())
 for name in ("Centaur's Herald", 'Futurist Forge', 'Illvoi Galeblade', 'Melded Moxite', 'Yavimaya Elder'):
     acts = profile_of(name)['activated']
     check(name + ' has a sacrifice-itself ability', any(a['self_sac'] for a in acts), '')
-check('a mana rock that cashes itself in is left to the mana table', not any(a.get('self_sac') for a in profile_of('Mind Stone')['activated']), '')
+cards_, *_ = prep([('Mind Stone', 1), ('Swamp', 3)], 'Tyrox, Saurid Tyrant')
+stone = next(c for c in cards_ if c['name'] == 'Mind Stone')
+check('a mana rock that cashes itself in is left to the mana table', stone['cash'] and stone['body_profile'] is None, (stone['cash'], stone['body_profile']))
 def tokens(cards, seeds=50):
     return sum(sum(1 for c in peek(cards, None, 8, s)['creatures'] if c[2]) for s in range(seeds)) / seeds
 herald = tokens([("Centaur's Herald", 6), ('Forest', 16), ('Plains', 6)])
