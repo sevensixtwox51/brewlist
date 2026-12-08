@@ -4003,6 +4003,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     table.yard_sink = lambda cards: (yard.extend(cards), milled.extend(cards))
     table.discard_hook = discard
     table.regrow_hook = regrow
+    table.most_opponent_lands = lambda: min(opp_lands, default=0)  # "your opponents control": every one of them
+    table.lowest_life = lambda: min(LIFE - damage, LIFE + life_banked + gained - lost)  # the opponents' life is what the goldfish has hit
 
     def command_zone() -> dict | None:
         """The commander's profile while it is still in the command zone (eminence works from there)."""

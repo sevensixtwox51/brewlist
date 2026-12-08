@@ -78,8 +78,10 @@ def tapped_rule(text: str, type_line: str = "") -> tuple[bool, dict | None]:
         return False, {"kind": "opponents_min", "n": _NUMBER.get(m.group(1), 2)}
     if re.match(r"it's your first, second, or third turn", cond):
         return False, {"kind": "turn_max", "n": 3}
-    if re.match(r"a player has \d+ or less life", cond):
-        return True, None  # nobody is that low this early
+    if m := re.match(r"your opponents control (\w+) or more lands", cond):
+        return False, {"kind": "opp_lands_min", "n": _NUMBER.get(m.group(1), 8)}
+    if m := re.match(r"a player has (\d+) or less life", cond):
+        return False, {"kind": "life_max", "n": int(m.group(1))}
     return False, None
 LIFE_PIPS_PER_SPELL = 2  # black pips K'rrik is assumed to pay with life on each spell
 
@@ -518,6 +520,8 @@ class Table:
         self.board_types = None  # set by the Turn Clock: the permanent types on the battlefield, for "unless you control a planeswalker"
         self.max_hand = 7      # set by the Turn Clock: Reliquary Tower makes it None (no maximum)
         self.drawn = 0         # cards drawn this turn
+        self.most_opponent_lands = None  # set by the Turn Clock: the most lands any opponent has ("unless your opponents control eight or more")
+        self.lowest_life = None   # set by the Turn Clock: the lowest life total at the table right now ("unless a player has 13 or less life")
         self.regrow_hook = None   # set by the Turn Clock: (kind, n) puts the best fitting cards of the graveyard in the hand; (kind, 0) asks if there is one
         self.discard_hook = None  # set by the Turn Clock: throws cards away from the hand (a loot)
         self.yard_sink = None     # set by the Turn Clock: where surveilled cards go (the graveyard)
@@ -553,6 +557,10 @@ class Table:
             return self.opponents < rule["n"]
         if kind == "turn_max":
             return turn > rule["n"]
+        if kind == "opp_lands_min":
+            return not (self.most_opponent_lands and self.most_opponent_lands() >= rule["n"])
+        if kind == "life_max":
+            return not (self.lowest_life and self.lowest_life() <= rule["n"])
         if kind == "reveal":
             return not any(c is not land and c["kind"] == "land" and set(rule["types"]) & c.get("types", set()) for c in self.hand)
         if kind == "fetch_min_lands":
