@@ -110,7 +110,7 @@ from .brewlist_core import PROJECT_DIR, CardEntry, categorize, gameplay_data_in_
 from .deck_builder import _card_tag_index, _color_pips, real_tutor_labels
 from .brewlist_core import budget_alt_data_in_index
 from . import emblems
-from .mana_sim import (LIFE_PIPS_PER_SPELL, SEED, PainMana, RestrictedMana, UpgradedMana, Table, _classify, source_of, _opening_hand, castable_cost, is_artifact_card,  # noqa: F401 -- _opening_hand re-exported for tests
+from .mana_sim import (_FETCH_LINE_RE, LIFE_PIPS_PER_SPELL, SEED, PainMana, RestrictedMana, UpgradedMana, Table, _classify, source_of, _opening_hand, castable_cost, is_artifact_card,  # noqa: F401 -- _opening_hand re-exported for tests
                        own_mana, _draw_info)
 
 CARD_STATS_PATH = os.path.join(PROJECT_DIR, "data", "card_stats.json")
@@ -252,7 +252,7 @@ _PER_CREATURE_LESS = "~ costs {1} less to cast for each creature on the battlefi
 _RITUAL_RE = re.compile(r"^(?:• )?add ((?:\{[wubrgc]\})+)\.$")
 _HAND_RITUAL_RE = re.compile(r"^(?:• )?add \{([wubrg])\} for each card in target opponent's hand\.$")
 RITUAL_OPPONENT_HAND = 4  # Jeska's Will: how many cards an opponent is assumed to be holding
-_MILL_RE = re.compile(r"(?:^|, |\. |: |and |then |each player |you )mills? (a|one|two|three|four|five|six|seven|\d+) cards?")
+_MILL_RE = re.compile(r"(?:^|, |\. |: |and |then |each player |you |you may )mills? (a|one|two|three|four|five|six|seven|\d+) cards?")
 _POLYMORPH_RE = re.compile(r"(?:exile|put|destroy)s? [^.]*creature[^.]*\. [^\n]*?until (?:you|they) reveals? a (creature or planeswalker|creature) card[^\n]*onto the battlefield")
 _MASS_POLYMORPH_RE = re.compile(r"exile all creatures you control[^\n]*until you reveal that many creature cards")
 _RECAST_RE = re.compile(r"cast a permanent spell of each permanent type from your graveyard")
@@ -472,6 +472,7 @@ _WEARER_DIES_RE = re.compile(r"^whenever equipped creature dies, (.*)")
 _SHRINKS_RE = re.compile(r"equipped creature gets \+\d+/-(\d+)")
 _TUTOR_HAND_RE = re.compile(r"search your library for (?:a|an) (?!basic |land |snow )(?:([a-z' ]+?) )?card(?: with mana value (\d+)(?: or (greater|less))?)?, (?:reveal (?:it|that card), )?(?:and )?put (?:it|that card) into your hand")
 # basic lands to the hand (Sultai Monument, Seek the Horizon, Yavimaya Elder): a land drop or two a turn ahead
+_REVEAL_TOP_RE = re.compile(r"reveal the top card of your library\. if it's a land card, put it onto the battlefield\. otherwise, put that card into your hand\.?")  # Coiling Oracle
 _LAND_HAND_RE = re.compile(r"search your library for (?:up to (one|two|three) |an? )(?:basic )?(?:land|plains|island|swamp|mountain|forest)(?:(?:, | or |, or )(?:plains|island|swamp|mountain|forest))* cards?, "
                            r"(?:reveal (?:it|them|that card), )?put (?:it|them|that card) into your hand")
 _LAND_FETCH_RE = re.compile(r"search your library for (?:a|an) (basic )?(?:land|plains|island|swamp|mountain|forest) card(?: or [^,]*)?, (?:reveal it, )?put (?:it|that card) onto the battlefield( tapped)?")
@@ -698,7 +699,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "junk": 0, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
            "monarch": False, "extra_turn": False, "poison": 0, "investigate": 0, "connive": 0, "explore": 0, "scry": 0, "surveil": 0,
-           "discard": 0, "until": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
+           "discard": 0, "until": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
     if re.search(r"\brecruits?\b", plain):  # draw, discard, and a Soldier only if a nonland card went: not from the reminder
         effect = plain
@@ -713,8 +714,9 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     aimed = _TARGET_PUMP_RE.match(effect)
     out["target_pump"] = int(aimed.group(2)) if aimed else 0
     out["target_pump_n"] = {None: 1, "two": 2, "three": 3}[aimed.group(1)] if aimed else 1
-    landed = _LAND_HAND_RE.search(effect)
+    landed = None if _FETCH_LINE_RE.search(effect) else _LAND_HAND_RE.search(effect)  # the table already fetches a plain "land card" itself
     out["land_hand"] = (_NUMBER_WORDS.get(landed.group(1), 1) if landed.group(1) else 1) if landed else 0
+    out["reveal_top"] = bool(_REVEAL_TOP_RE.search(effect))
     out["discard_random"] = 1 if "then discard a card at random" in effect else 0
     out["double_counters"] = bool(re.search(r"^double the number of \+1/\+1 counters on ~", effect))
     filled = _FILL_HAND_RE.search(effect)  # its own condition: the hand is short
@@ -839,7 +841,7 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
-                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"]
+                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"]
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"])
 
@@ -1918,7 +1920,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["gain"] += here["gain"]
         profile["lose"] += here["lose"]
         extras = {k: here[k] for k in ("heartwood", "treasure", "junk", "land_fetch", "tutor_hand", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
-                                       "connive", "explore", "scry", "surveil", "land_hand", "discard_random", "target_pump", "target_pump_n")}
+                                       "connive", "explore", "scry", "surveil", "land_hand", "reveal_top", "discard_random", "target_pump", "target_pump_n")}
         if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(v for k, v in extras.items() if k != "target_pump_n")) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"],
                                                     "group_draw": here["group_draw"], "counters": here["counters"], **extras}, red))
@@ -4259,6 +4261,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 gone = rng.choice(table.hand)
                 table.hand.remove(gone)
                 yard.append(gone)
+        if a.get("reveal_top") and table.library:  # Coiling Oracle: a land is played for free, anything else is a card
+            top = table.library.pop(0)
+            if top.get("kind") == "land":
+                table.battlefield.append(table.land_entry(top, turn, False))
+                land_arrived(top, turn)
+                land_entered(turn)
+            else:
+                table.hand.append(top)
         for _ in range(a.get("land_hand", 0)):  # a land from the library into the hand, for a later land drop
             found = next((c for c in sorted(table.library, key=lambda c: -len(c.get("makes", ())))
                           if c.get("kind") == "land" and not c.get("tapped_rule")), None) or next((c for c in table.library if c.get("kind") == "land"), None)

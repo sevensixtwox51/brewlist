@@ -201,7 +201,7 @@ _MANA_LINE_RE = re.compile(r"^\{t\}(?:, pay \d+ life)?: add (?:\{[wubrgc]\}(?:,?
 _PAPER_RE = re.compile(r"^a deck can have\b|^you may look at the top card of your library any time\b|^devoid$|^your [^.]* life total (?:is|can't)\b.*never\b")
 # something done to an opponent's permanent or hand, or an Aura that does it: the opponents hold and cast nothing the goldfish follows
 _OPPONENT_THING_RE = re.compile(
-    r"^(?:when ~ enters, )?(?:exile|tap|detain|destroy|return|bounce) (?:up to one )?(?:other )?target [^.]*?\b(?:an opponent|opponents|you don't|target opponent|target player) controls?\b"
+    r"^(?:when ~ enters, )?(?:exile|tap|detain|destroy|return|bounce) (?:up to (?:one|two|three) )?(?:other )?target [^.]*?\b(?:an opponent|opponents|you don't|target opponent|target player) controls?\b"
     r"|^(?:when ~ enters, )?(?:~|it) deals \d+ damage to (?:up to one )?target (?:creature|planeswalker|battle) an opponent controls"
     r"|^\u2022? ?target creature you control fights target creature an opponent controls"
     r"|^when ~ enters, target (?:player|opponent) sacrifices\b|^when ~ enters, each opponent discards\b|^target opponent reveals their hand\b|^target opponent discards\b"
@@ -209,6 +209,9 @@ _OPPONENT_THING_RE = re.compile(
     r"|^when ~ enters, target opponent (?:reveals their hand\.|discards two cards\.|exiles a card from their hand\.|may have you [^.]*\.)"
     r"|^when (?:you cast )?~(?: enters)?, target (?:player|opponent) (?:mills (?:\w+) cards|exiles the top half of their library, rounded up)\.?$"
     r"|^whenever ~ deals combat damage to a player, (?:that player (?:exiles the top card of their library|mills that many cards|discards a card at random)|you may destroy target artifact or enchantment that player controls)\.?$"
+    r"|^\{[^}]+\}(?:, \{t\})?(?:, sacrifice (?:~|this \w+))?: exile each opponent's graveyard\.?$"
+    r"|^when ~ enters, exile (?:target player's graveyard|target card from a graveyard)\.?$"
+    r"|^when ~ enters, for each opponent, tap up to one target creature that player controls\. put a stun counter on each of those creatures\.?$"
     r"|^whenever ~ attacks, (?:tap|exile) (?:up to one )?target [^.]*?(?:an opponent controls|from a graveyard)\.?$"
     r"|^whenever ~ attacks, put target creature card from defending player's graveyard onto the battlefield under your control\.?$"
     r"|^whenever ~ attacks, if defending player controls no [a-z ]+ creatures, (?:it|~) gains [a-z, ]+ until end of turn\.?$"

@@ -256,6 +256,9 @@ def _x_draw(entry: CardEntry, cost: str, low: str) -> dict | None:
 _FETCH_LINE_RE = re.compile(r"(?:^|\n)(?:when [^,\n]{1,60} enters(?: the battlefield)?, (?:you may )?)?search your library for (?:a|an|up to one) (basic )?land card(?: with [^,.]*)?,? (?:and )?(?:reveal (?:it|that card),? )?(?:and |then )?put (?:it|that card) into your hand")
 _REGROW_LINE_RE = re.compile(r"(?:^|\n)(?:when [^,\n]{1,60} enters(?: the battlefield)?, (?:you may )?)?(?:you may )?return (?:up to (one|two|three) )?(?:another )?target (creature|permanent|artifact|land|nonland|instant or sorcery|instant|sorcery|enchantment|planeswalker)? ?cards? from your graveyard to your hand")
 _LOOT_COUNT = {"a": 1, "one": 1, "two": 2, "three": 3}
+# "discard a card, then draw a card" / "discard up to two cards, then draw that many cards" (Fear of Missing Out, Joshua): the same trade the other way round, with no
+# drawn card to throw away
+_RUMMAGE_LINE_RE = re.compile(r"(?:^|\n)(?:when [^,\n]{1,60} enters(?: the battlefield)?, )?(?:you may )?discard (?:up to )?(a|one|two|three) cards?(?:, then|\. if you do,) draw (?:a|one|two|three|that many) cards?\.")
 _LOOT_LINE_RE = re.compile(r"(?:^|\n)(?:when [^,\n]{1,60} enters(?: the battlefield)?, )?draw (a|one|two|three) cards?, then discard (?:a|one|two|three|that many) cards?\.")
 
 
@@ -334,6 +337,9 @@ def _draw_info(entry: CardEntry, text: str, cost: str = "") -> dict | None:
         looted = _LOOT_LINE_RE.search(printed)  # draw, then discard as many: no cards up, a worse hand thrown away
         if looted and not sacrificed and not fodder:
             return {"net": 0, "engine": False, "loot": _LOOT_COUNT[looted.group(1)]}
+        rummaged = _RUMMAGE_LINE_RE.search(printed)
+        if rummaged and not sacrificed and not fodder:
+            return {"net": 0, "engine": False, "loot": _LOOT_COUNT[rummaged.group(1)], "rummage": True}
         dug = _dig_of(entry, printed) if not sacrificed and not fodder else None  # the best of the top few cards into the hand
         if dug:
             return {"net": 0, "engine": False, "dig": dug}
@@ -808,8 +814,12 @@ class Table:
             for _ in range(times):
                 self.dig(**draw["dig"])
         if draw.get("loot") and self.discard_hook:
-            self.draw(draw["loot"] * times)
-            self.discard_hook(draw["loot"] * times)
+            if draw.get("rummage"):  # the card goes first: it can't be the one just drawn
+                self.discard_hook(draw["loot"] * times)
+                self.draw(draw["loot"] * times)
+            else:
+                self.draw(draw["loot"] * times)
+                self.discard_hook(draw["loot"] * times)
 
     def start(self, draw: dict, times: int = 1) -> None:
         """A card with a draw arrives: what it draws at once, and the engine it leaves behind."""
