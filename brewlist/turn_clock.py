@@ -382,6 +382,8 @@ _CAST_MILLED_RE = re.compile(r"play a land and cast a spell from among cards in 
 # Panharmonicon, Yarok, Isshin, Teysa Karlov: "If a ... causes a triggered ability ... to trigger, ... an additional time"
 _DOUBLE_RE = re.compile(r"^if (?:a|an|one or more) (permanent|creature|artifact|artifact or creature|creature or artifact)s?(?: you control)? "
                         r"(attacking|dying|entering)\b.*?causes .*?triggered abilit.*additional time")
+# Elesh Norn, Mother of Machines (opponents' permanents) and Torpor Orb (creatures, for everyone): entering causes no triggers
+_STIFLE_RE = re.compile(r"^(permanents|creatures)(?: entering(?: the battlefield)?)? don't cause (?:abilities of permanents your opponents control|abilities) to trigger\.?$")
 _CAST_DOUBLE_RE = re.compile(r"^if you casting or copying an instant or sorcery spell causes .*additional time")
 # Nekusar, Underworld Dreams, Sheoldred: damage or life loss for each card an opponent draws
 _DRAW_PUNISH_RE = re.compile(r"(?:^|\band )whenever (?:an opponent|a player) draws a card(?P<extra> except the first one they draw in each of their draw steps)?, "
@@ -1185,7 +1187,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
                      "scaling": None, "extra_combat": None, "ping": 0, "etb_ping": 0, "loyalty": None, "activated": [], "equipment": None, "aura": None,
-                     "doubles": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
+                     "doubles": None, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
                      "dies_to": None, "revive": None, "returns_dead": False, "copies": None, "attach_equipment": False,
@@ -1477,6 +1479,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             types = frozenset(double.group(1).split(" or ")) if double and double.group(1) != "permanent" else None
             event = {"attacking": "attack", "dying": "death", "entering": "etb"}[double.group(2)] if double else "cast"
             profile["doubles"] = {"event": event, "types": types}
+            continue
+        stifle = _STIFLE_RE.match(ln)
+        if stifle and is_permanent:
+            profile["stifle"] = {"types": None if stifle.group(1) == "permanents" else frozenset({"creature"}), "mine": "opponents" not in ln}
             continue
         if is_permanent and (_DIES_TO_LAND_RE.match(ln) or _DIES_TO_HAND_RE.match(ln)):
             profile["dies_to"] = "land" if _DIES_TO_LAND_RE.match(ln) else "hand"
@@ -2331,7 +2337,7 @@ def _useful(profile: dict) -> bool:
     keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
-            "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "outlet", "draw_punish",
+            "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "stifle", "outlet", "draw_punish",
             "extra_draws", "extra_drops", "hand_size", "land_tax", "behind_fetch", "discounts", "enters_counters", "enters_scaled", "increment", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
             "discount", "life_pips", "mana", "dies_to", "revive", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
             "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters", "creature_arrivals", "you_attack",
@@ -2706,9 +2712,19 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return dealt
 
     def extra_triggers(event: str, kinds: set = frozenset({"creature"})) -> int:
-        """How many more times a triggered ability goes off for this event (Isshin, Teysa Karlov, Yarok)."""
+        """How many more times a triggered ability goes off for this event (Isshin, Teysa Karlov, Yarok); -1 when entering
+        causes no trigger at all (Elesh Norn, Torpor Orb)."""
+        if event == "etb" and stifled(kinds):
+            return -1
         return sum(1 for p in permanents if (d := p["profile"]["doubles"]) and d["event"] == event
                    and (d["types"] is None or d["types"] & kinds))
+
+    def stifled(kinds: set) -> bool:
+        """Whether a permanent of these kinds entering sets off nothing: Torpor Orb is anyone's, Elesh Norn's is the other side's."""
+        def covers(p: dict) -> bool:
+            s_ = p["profile"]["stifle"]
+            return bool(s_) and s_["mine"] and (s_["types"] is None or bool(s_["types"] & kinds))
+        return any(covers(p) for p in permanents) or bool(link and link.stifled(kinds))
 
     def boosted_count(n: int, loyalty: bool = False) -> int:
         """How many counters really land after Hardened Scales, Doubling Season and the like."""

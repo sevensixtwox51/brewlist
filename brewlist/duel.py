@@ -186,7 +186,7 @@ def _answers_for(deck: list[dict], commander: dict | None) -> dict:
 # -- one side of the table ---------------------------------------------------------------------------------------------
 
 _ENGINE_KEYS = ("on_cast", "landfall", "anthem", "tribe_anthem", "type_anthem", "on_attack", "death", "each_turn_tokens", "each_turn_drain",
-                "draw_punish", "activated", "doubles", "etb_ping", "ping", "on_gain", "creature_enters", "each_turn_counters", "discount",
+                "draw_punish", "activated", "doubles", "stifle", "etb_ping", "ping", "on_gain", "creature_enters", "each_turn_counters", "discount",
                 "global_haste", "extra_combat", "outlet")
 
 
@@ -266,6 +266,15 @@ class Seat:
 
     def life(self) -> int:
         return self.side.net_life() - self.foe.side.damage()
+
+    def _enters_off(self, card: dict) -> bool:
+        kinds = {w.lower() for w in (card.get("type_line") or "").split("—")[0].split()}
+        return self.foe.stifled(kinds) or any((st := p["profile"]["stifle"]) and st["mine"] and (st["types"] is None or bool(st["types"] & kinds))
+                                               for p in self.side.permanents)
+
+    def stifled(self, kinds: set) -> bool:
+        """Whether the other side's Elesh Norn or Torpor Orb keeps this side's entering permanents from triggering anything."""
+        return any((st := p["profile"]["stifle"]) and (st["types"] is None or bool(st["types"] & kinds)) for p in self.foe.side.permanents)
 
     def hasted(self) -> bool:
         """Whether something of the other side's gives all creatures haste, this side's too."""
@@ -406,6 +415,8 @@ class Seat:
         for card in list(side.table.hand):
             answer = self.answer_cards.get(card.get("name"))
             if not answer or not foe.side.creatures or not any(card is c for c in side.table.hand):
+                continue
+            if answer["enters"] and self._enters_off(card):  # its answer is a trigger on entering, which Elesh Norn or Torpor Orb stops
                 continue
             how = answer.get("wipe")
             if how and self._wipe_worth_it(how):

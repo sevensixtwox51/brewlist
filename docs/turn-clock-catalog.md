@@ -178,6 +178,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Saga chapters, one a turn | `chapters` | Oath of the Grey Host | card_readings |
 | A Saga that gives itself up for a hoard | `hoard_saga` | The Misty Mountains Cold | card_readings |
 | Trigger doublers | `doubles` | Isshin, Two Heavens as One; Panharmonicon | doublers |
+| "Permanents entering don't cause abilities (of your opponents' permanents) to trigger" — no enters, landfall or creature-arrival triggers on that side; in a duel it also keeps an enters-removal creature from removing anything | `stifle` | Elesh Norn, Mother of Machines; Torpor Orb | stifle |
 | Discarding every turn | `each_turn_discard` | Ultimate Green Goblin | card_readings |
 | Treasure every turn, or on combat damage | `each_turn_treasure`, `connect_treasure` | Smaug the Magnificent; Professional Face-Breaker | card_readings, treasure_ring_cascade |
 | Cascade printed on a card, and "cascade, cascade" | `has_cascade`, `cascade` | Bloodbraid Elf; Zhulodok, Void Gorger | treasure_ring_cascade, more_commanders |
