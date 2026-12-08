@@ -404,6 +404,55 @@ def _tokens_in(ln: str) -> tuple[int, int, frozenset, bool, int, frozenset] | No
             frozenset(k for k in _COMBAT_KEYWORDS if tail.lstrip().startswith("with ") and k in tail))
 
 
+_X_TOKEN_RE = re.compile(r"create x (\d+)/(\d+) ([^.\n]*?)creature tokens?")
+
+
+def _x_use_of(low: str, mana_cost: str) -> dict | None:
+    """What a spell with {X} in its cost does with X: "damage" ("any" target, or "one" player), "drain" (each opponent loses X), "gain"
+    (you gain X), "tokens" ((power, toughness, types) made X times) and "counters" (it enters with X +1/+1 counters). "per" is how many
+    mana each X costs. None for a spell that doesn't use X in a way the clock follows."""
+    cost = (mana_cost or "").lower()
+    if "{x}" not in cost:
+        return None
+    text = re.sub(r"\([^)]*\)", "", low)
+    use: dict = {}
+    hit = re.search(r"(?:deals|deal) x damage to (any target|target (?:opponent|player)|each opponent)", text)
+    if hit:
+        use["damage"] = "any" if hit.group(1) == "any target" else "one"
+    if "each opponent loses x life" in text:
+        use["drain"] = True
+    if re.search(r"you gain x life|gain life equal to the life lost this way", text):
+        use["gain"] = True
+    tok = _X_TOKEN_RE.search(text)
+    if tok and int(tok.group(1)) > 0:
+        types = frozenset(w.capitalize() for w in re.findall(r"[a-z]+", tok.group(3)) if w not in _NOT_TOKEN_TYPES)
+        use["tokens"] = (int(tok.group(1)), int(tok.group(2)), types)
+    if re.search(r"enters with x \+1/\+1 counters", text):
+        use["counters"] = True
+    if not use:
+        return None
+    use["per"] = cost.count("{x}")
+    return use
+
+
+def _with_x(profile: dict, x: int) -> dict:
+    """The profile of an X spell cast with X = x: the damage, drain, life, tokens and counters filled in."""
+    use = profile["x_use"]
+    out = dict(profile)
+    if use.get("damage"):
+        out["burn"], out["burn_any"], out["burn_red"] = x, use["damage"] == "any", profile["red"]
+    if use.get("drain"):
+        out["drain"], out["drain_red"] = x, profile["red"]
+    if use.get("gain"):
+        out["gain"] = x
+    if use.get("tokens"):
+        power, tough, types = use["tokens"]
+        out["tokens"] = list(profile["tokens"]) + [(x, power, types, False, tough, frozenset())]
+    if use.get("counters"):
+        out["enters_counters"] = x
+    return out
+
+
 def _num(word: str) -> int:
     return int(word) if word.isdigit() else _NUMBER_WORDS.get(word.lower(), 1)
 
@@ -907,7 +956,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0}
+                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -971,6 +1020,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         tax = _LAND_TAX_RE.search(whole)
         profile["land_tax"] = _NUMBER_WORDS.get(tax.group(1), 3) if tax else 0
         profile["behind_fetch"] = int(bool(_BEHIND_FETCH_RE.search(whole)))
+    profile["x_use"] = _x_use_of(low, entry.mana_cost or info.get("mana_cost") or "")
     profile["mass_polymorph"] = bool(_MASS_POLYMORPH_RE.search(whole))
     profile["self_scaling"] = "greatest" if _GRAVE_GREATEST_RE.search(whole) else "count" if _GRAVE_COUNT_RE.search(whole) else None
     profile["cast_milled"] = is_permanent and bool(_CAST_MILLED_RE.search(whole))
@@ -1815,7 +1865,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "hit_draw", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -2859,6 +2909,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """Apply a cast card's effects; returns damage dealt right now. `creature`: one already put onto the battlefield."""
         nonlocal extra_combat_once, lost
         profile = card["profile"]
+        if profile["x_use"] and card.get("_x"):
+            profile = _with_x(profile, card["_x"])
         if card["permanent"]:   # a spell that has resolved is spent: it does not stay "out" for a combo to count again
             on_battlefield.update(_name_keys(card.get("name", "")))
         gain = 0
@@ -3787,7 +3839,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def cost_of(card: dict, tax: int = 0) -> tuple[dict, int]:
         """(colored pips, total mana) to cast a card now, after cost reducers and paying life for mana."""
         toll = card.get("toll") or {}
-        pips, mv = dict(card["pips"]), card["mv"] + tax + toll.get("mana", 0)
+        pips, mv = dict(card["pips"]), card["mv"] + tax + toll.get("mana", 0) + card.get("_x", 0) * ((card.get("profile") or {}).get("x_use") or {}).get("per", 1)
         for color, n in toll.get("pips", {}).items():
             pips[color] = pips.get(color, 0) + n
         discounts = [(p["profile"]["discount"], p["card"]) for p in permanents if p["profile"]["discount"]]
@@ -4434,7 +4486,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         castable = [c for c in table.hand if c.get("profile")]
         # best value per mana, one-shot burn last: it takes the mana left once the permanents are down (and their triggers see it)
         # a sweeper that will come back at the opponents goes first, before the mana is spent on things it would destroy
-        castable.sort(key=lambda c: (not (c["profile"]["sweep"] and sweep_worth(c["profile"]["sweep"])), c["profile"]["storm"], wheels(c),
+        castable.sort(key=lambda c: (not (c["profile"]["sweep"] and sweep_worth(c["profile"]["sweep"])), bool(c["profile"]["x_use"]),
+                                     c["profile"]["storm"], wheels(c),
                                      bool((c["profile"]["burn"] or c["profile"]["creature_burn"] or c["profile"]["sweep"])
                                           and not c["permanent"]), -castable_value(c)))
         pump = sum(chapter_pump)
@@ -4444,6 +4497,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             p = c["profile"]
             if c not in table.hand:  # a wheel threw it away
                 continue
+            if p["x_use"]:  # X takes what mana is left: a creature from 1, anything else from 2
+                per = p["x_use"]["per"]
+                x = (len(sources) - cost_of({**c, "_x": 0})[1]) // per
+                while x >= (1 if p["creature"] else 2) and pay_for({**c, "_x": x}, sources) is None:
+                    x -= 1
+                if x < (1 if p["creature"] else 2):
+                    continue
+                c["_x"] = x
             if wheels(c) and not draw_punishers and len(table.hand) > 3:
                 continue  # hold the wheel until a punisher is out, unless the hand is nearly empty
             if not c["permanent"] and p["etb_special"] and all(x["counters"] for x in p["etb_special"]) and not _useful({**p, "etb_special": []}):
@@ -4502,6 +4563,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             deal_each(resolve(c, turn))
             for _ in range(copies):  # one copy for each spell cast before it this turn
                 deal_each(resolve({**c, "is_copy": True}, turn))
+        for c in table.hand:
+            c.pop("_x", None)
         sources = cast_spare_rituals(turn, sources)
         sources = cast_prepared(turn, sources)
         # Muldrotha: one permanent spell of each type from the graveyard each turn
