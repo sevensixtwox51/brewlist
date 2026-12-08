@@ -109,6 +109,8 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Haste and double strike printed on a creature | `haste`, `double_strike` | Raging Goblin; Jawbone Duelist | card_readings, keywords |
 | Flash (the Duel casts it at instant speed) | `flash` | Orcish Bowmasters | wheels |
 | Counters put on a target creature, spread over up to three targets ("distribute three +1/+1 counters among one, two, or three target creatures you control"), or on a target creature of a type you control | `etb_special` | Armament Dragon | counters |
+| At the beginning of your upkeep or end step, a scry, surveil, explore, investigate or connive every turn; or a payoff worded "draw a card if you've gained 3 or more life this turn" (read as the condition first) | `end_if` | Uurg, Spawn of Turg; Haliya, Guided by Light | triggers |
+| Whenever you cast an Aura, Equipment, or Vehicle spell (or any list of card types or subtypes: "a creature or Spacecraft spell"); "a creature spell" with X as its mana value (counters on a creature you control) | `on_cast` | Sram, Senior Edificer; Captain Jean-Luc Picard; Dancing from Dark to Dawn | triggers |
 | Tokens made when cast or when it enters | `tokens` | Raise the Alarm | counters, sacrifice_outlets |
 | A 0/0 token that gets its +1/+1 counters at once ("create a 0/0 Fractal token. Put three +1/+1 counters on it"): a creature of that size | `tokens` | Additive Evolution | counters |
 | Tokens every turn | `each_turn_tokens` | Skrelv's Hive | none yet |

@@ -216,7 +216,7 @@ _PUMP_ONE_RE = re.compile(r"^(?:untap target creature\. it|target creature(?: yo
 _PUMP_SELF_RE = re.compile(r"~ gets? \+(\d+)/\+\d+ until end of turn")
 _WIN_FEATURES = ("win the game", "loses the game", "infinite damage", "infinite lifeloss", "infinite combat")
 _CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell|a (?:white|blue|black|red|green) spell|your second spell each turn"
-                              r"|a spell with mana value \d+ or greater), (.*)")
+                              r"|a spell with mana value \d+ or greater|a creature spell(?=, [^.]*where x is (?:that spell's mana value|the amount of mana spent))), (.*)")
 _NONCREATURE_MV_RE = re.compile(r"^whenever you cast a noncreature spell with mana value (\d+) or greater, ")  # Y'shtola
 _MV_X_RE = re.compile(r"where x is (?:that spell's mana value|the amount of mana spent to cast that spell)")
 _MV_COUNTERS_RE = re.compile(r"^put x \+1/\+1 counters on (~|target creature you control)")
@@ -421,7 +421,7 @@ _ENTERS_PUT_RE = re.compile(r"^whenever (?:a|another) (?:other )?creature (?:you
 _DISCOUNT_RE = re.compile(r"^(?:as long as ~ is (?:in the command zone|on the battlefield)[^,]*, )?(other )?([a-z, ]*?) ?spells(?: you cast)? "
                           r"cost \{(\d+)\} less(?: to cast)?\.?$")
 _LIFE_PIPS_RE = re.compile(r"^for each \{([wubrg])\} in a cost, you may pay 2 life")
-_KIND_CAST_RE = re.compile(r"^whenever you cast (?:a|an|another) ([a-z]+) spell, (if ~ is in the command zone or on the battlefield, )?(.*)")
+_KIND_CAST_RE = re.compile(r"^whenever you cast (?:a|an|another) ((?!historic\b|kicked\b|colorless\b|multicolored\b|nonland\b)[a-z]+(?:, (?:or )?[a-z]+)*(?: or [a-z]+)?) spell, (if ~ is in the command zone or on the battlefield, )?(.*)")
 LIFE_PIPS_BUDGET = 20  # life you are assumed willing to pay for mana over a game, besides casting K'rrik
 # a commander's own rules, each a single known wording
 _MV_TOKENS_RE = re.compile(r"^create x (\d+)/(\d+) ([^.]*?)creature tokens, where x is the mana value of that spell(?P<haste>\. they gain haste)?")
@@ -942,13 +942,22 @@ _PAST_DEFENDER_WHO = (("each creature you control with defender", "all"), ("crea
                       ("wall creatures", "wall"), ("modified creatures you control", "modified"))
 _ALONE_RE = re.compile(r"^whenever a creature you control attacks(?: a player)? alone, (.*)")  # Yuriko, Squall, Agents of S.H.I.E.L.D.
 _ARRIVAL_RE = re.compile(r"^whenever (another|a) creature you control(?: with power (\d+) or (greater|less))? enters(?: the battlefield)?(?: under your control)?, (?:you may )?(.*)")
+_ALWAYS_RE = re.compile(r"^at the beginning of (?:your |each )?(end step|upkeep|second main phase|combat)(?: on your turn)?, (?!if )(?:you may )?(.*)")
+_SAFE_BREAK_RE = re.compile(r"\bthen\b|\bif\b|\bsacrifice\b|\bpay\b")
+_POST_COND_RE = re.compile(r"^(at the beginning of [^,]+), (.+?) if ((?:you've|you) (?:gained|drawn|cast)[^,.]*this turn)\.?$")
+
+
+def _front_condition(ln: str) -> str:
+    """"At the beginning of your end step, draw a card if you've gained 3 or more life this turn" as "..., if you've gained 3 or more life this turn, draw a card"."""
+    m = _POST_COND_RE.match(ln)
+    return f"{m.group(1)}, if {m.group(3)}, {m.group(2)}" if m else ln
 _END_IF_RE = re.compile(r"^(?:[a-z' ]+ \u2014 )?at the beginning of (?:your |each )?(end step|upkeep|second main phase|combat)(?: on your turn)?, if (.+?), (?:you may )?(.*)")
 
 
 def _turn_cond(text: str) -> tuple | None:
     """The "if ..." of an end-step or upkeep trigger, as (kind, number): gained, drew, lost, quiet, tapped, lands, died."""
     n = lambda word: _NUMBER_WORDS.get(word, int(word) if str(word).isdigit() else 1)
-    if m := re.fullmatch(r"you gained (?:(\w+) or more )?life this turn", text):
+    if m := re.fullmatch(r"you(?:'ve)? gained (?:(\w+) or more )?life this turn", text):
         return "gained", n(m.group(1) or "one")
     if m := re.fullmatch(r"you've drawn (\w+) or more cards this turn", text):
         return "drew", n(m.group(1))
@@ -1514,8 +1523,14 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             if _has_effect(effects):
                 profile["wall_enters"].append({"other": walled.group(1) == "another", **_boosted(effects, red)})
             continue
-        end_if = _END_IF_RE.match(ln) if is_permanent else None
+        ln_cond = _front_condition(ln) if is_permanent else ln
+        end_if = _END_IF_RE.match(ln_cond) if is_permanent else None
         cond = _turn_cond(end_if.group(2)) if end_if else None
+        if not end_if and is_permanent and (always := _ALWAYS_RE.match(ln)):  # "at the beginning of your upkeep, surveil 1": every turn, no condition
+            effects = _effects_in(always.group(2).split(". ")[0].rstrip("."))
+            if any(effects[k] for k in ("scry", "surveil", "explore", "investigate", "connive")) and not _SAFE_BREAK_RE.search(ln):
+                profile["end_if"].append({"cond": ("always", 0), "when": {"upkeep": "upkeep", "combat": "combat"}.get(always.group(1), "end"), "boost": 0, **_boosted(effects, red)})
+                continue
         if cond:  # Lyra, Dragonmaster Outcast, Edgar: a payoff at the end step or upkeep when the turn went a certain way
             said = end_if.group(3).split(". ")[0].rstrip(".")
             effects = _effects_in(said)
@@ -1734,7 +1749,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             effect = kind.group(3).split(". ")[0]
             effects = _effects_in(effect)
             if _has_effect(effects) and not effect.startswith(("if ", "you may pay")):
-                profile["on_cast"].append({"spell": "kind:" + kind.group(1).capitalize(), "eminence": bool(kind.group(2)), **_boosted(effects, red)})
+                kinds = [w.capitalize() for w in re.findall(r"[a-z]+", kind.group(1)) if w != "or"]
+                profile["on_cast"].append({"spell": "kind:" + "|".join(kinds), "eminence": bool(kind.group(2)), **_boosted(effects, red)})
             continue
         sized = _MV_TOKENS_RE.match(cast.group(2)) if cast else None
         if sized and is_permanent:
@@ -3914,7 +3930,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         eminence = [({"creature": None}, t) for t in waiting["on_cast"] if t.get("eminence")] if waiting else []
         for source, t in trigger_sources("on_cast") + eminence:
             if t["spell"].startswith("kind:"):
-                if t["spell"][5:] not in type_line:
+                if not any(k in type_line for k in t["spell"][5:].split("|")):  # "an Aura, Equipment, or Vehicle spell"
                     continue
                 apply_effects(t, turn, source["creature"])
                 continue
@@ -4066,10 +4082,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     spell_share = {
         "a spell": 1.0,
         "a noncreature spell": sum(1 for c in nonland if not c.get("creature")) / len(nonland),
+        "a creature spell": sum(1 for c in nonland if c.get("creature")) / len(nonland),
         "an instant or sorcery spell": sum(1 for c in nonland if re.search(r"Instant|Sorcery", c.get("type_line") or "")) / len(nonland),
-        **{"kind:" + word: sum(1 for c in nonland if word in (c.get("type_line") or "")) / len(nonland)
-           for c0 in [commander or {}, *nonland] for t0 in (c0.get("profile") or {}).get("on_cast", []) if t0["spell"].startswith("kind:")
-           for word in [t0["spell"][5:]]},
+        **{t0["spell"]: sum(1 for c in nonland if any(word in (c.get("type_line") or "") for word in t0["spell"][5:].split("|"))) / len(nonland)
+           for c0 in [commander or {}, *nonland] for t0 in (c0.get("profile") or {}).get("on_cast", []) if t0["spell"].startswith("kind:")},
         **{f"a {word} spell": sum(1 for c in nonland if c.get("devo", {}).get(letter)) / len(nonland) for word, letter in _COLOR_WORDS.items()},
         "your second spell each turn": 0.6,
         **{f"a spell with mana value {n} or greater": sum(1 for c in nonland if c.get("mv", 0) >= n) / len(nonland) for n in range(2, 10)},
@@ -4150,6 +4166,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def turn_cond_holds(cond: tuple, turn: int, perm: dict | None = None) -> bool:
         kind, need = cond
+        if kind == "always":
+            return True
         if kind == "self_tapped":
             return bool(perm and perm["creature"] is not None and perm["creature"].get("tapped") == turn)
         if kind == "attacked":
