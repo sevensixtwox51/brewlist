@@ -454,6 +454,9 @@ RECRUIT_TOKEN = [1, 1, ["Human", "Soldier"], False, 1, []]
 # Call of the Ring: a card for 2 life each time you choose a Ring-bearer, which takes a creature
 _RING_DRAW_RE = re.compile(r"^whenever you choose a creature as your ring-bearer, you may pay (\d+) life\. if you do, draw a card")
 # a creature that draws when it connects (Gateway Sneak; Illvoi Infiltrator), with a discard after it if it loots
+_HALVE_RE = re.compile(r"\b(?:they|that player|target opponent) loses? half (?:their|his or her) life, rounded (?:up|down)")  # Unstoppable Slasher
+_D20_TREASURE_RE = re.compile(r"^roll a d20\. you create a number of treasure tokens equal to the result")  # Ancient Copper Dragon: 10.5 on average
+_REGROW_HIT_RE = re.compile(r"\breturn target (land|creature|artifact|permanent|nonland permanent)? ?card from your graveyard to your hand")
 _SELF_HIT_RE = re.compile(r"^whenever ~ deals combat damage to (?:a player|an opponent), (.*)")
 _HIT_DRAW_RE = re.compile(r"^whenever ~ deals combat damage to (?:a player|an opponent), (?:you may )?draw (a|two|three) cards?(, then discard (a|two) cards?)?\.?$")
 # Fblthp: the first combat damage to an opponent draws, and the card goes back into the library
@@ -657,7 +660,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "junk": 0, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
            "monarch": False, "extra_turn": False, "poison": 0, "investigate": 0, "connive": 0, "explore": 0, "scry": 0, "surveil": 0,
-           "discard": 0, "until": None, "recruit": 0}
+           "discard": 0, "until": None, "recruit": 0, "halve": False, "regrow": None}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
     if re.search(r"\brecruits?\b", plain):  # draw, discard, and a Soldier only if a nonland card went: not from the reminder
         effect = plain
@@ -673,6 +676,11 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     if not re.search(r"\bif |\bunless |opponent controls|counter target", effect):
         hoard = _TREASURE_RE.search(effect)
         out["treasure"] = _num(hoard.group(1)) if hoard else 0
+        if _D20_TREASURE_RE.match(effect):
+            out["treasure"] = 10
+        out["halve"] = bool(_HALVE_RE.search(effect))
+        regrown = _REGROW_HIT_RE.search(effect)
+        out["regrow"] = (regrown.group(1) or "card").replace("nonland permanent", "nonland") if regrown else None
         ramp = _LAND_FETCH_RE.search(effect) if " or " not in effect.split(",")[0] else None  # Spider-Man: a land onto the battlefield
         out["land_fetch"] = 1 if ramp else 0
         junk = _JUNK_RE.search(effect)  # Food, Blood, Lander: artifacts with nothing the goldfish cashes in, but they are artifacts
@@ -783,7 +791,7 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
-                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"]
+                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"]
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"])
 
@@ -1198,7 +1206,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         own_connect = _SELF_HIT_RE.match(ln)
         if own_connect and is_creature:  # "whenever ~ deals combat damage to a player, create a Treasure / investigate / put a counter on it"
-            effect = own_connect.group(1).split(". ")[0].replace(" on it", " on ~")
+            effect = (own_connect.group(1).rstrip(".") if own_connect.group(1).startswith("roll a d20") else own_connect.group(1).split(". ")[0]).replace(" on it", " on ~")
             effects = _effects_in(effect)
             if _has_effect(effects) and not effect.startswith(("if ", "you may pay", "each player")):
                 profile["hit_effects"].append(_boosted(effects, red))
@@ -4087,6 +4095,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.battlefield.append(table.land_entry(found, turn, True))
                 land_arrived(found, turn)
                 land_entered(turn)
+        if a.get("halve"):  # "they lose half their life, rounded up"
+            deal_each(-(-max(0, LIFE - damage) // 2))
+        if a.get("regrow") and table.regrow_hook:
+            table.regrow_hook(a["regrow"], 1)
         if a.get("junk"):
             nonlocal junk_artifacts
             for _ in range(min(a["junk"] * 2 ** sum(1 for p in permanents if p["profile"]["token_boost"]), 20)):
