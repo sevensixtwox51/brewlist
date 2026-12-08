@@ -11,4 +11,10 @@ def dmg(ns):
 on_ = sum(peek(deck, None, 7, s)['damage'] for s in range(200)) / 200
 off_ = dmg(off)
 check('the pump at the beginning of combat adds damage', on_ > off_ + 0.5, (on_, off_))
+check('Halana and Alena: the creature it picks gains haste', profile_of('Halana and Alena, Partners')['combat_counters'] == 'haste', profile_of('Halana and Alena, Partners')['combat_counters'])
+no_haste = instrumented(swap=('                    if chosen["ready"] > turn and not any(chosen is a for a in attackers):', '                    if False:'))
+hdeck = [('Halana and Alena, Partners', 3), ('Grizzly Bears', 14), ('Mountain', 10), ('Forest', 10)]
+def hdmg(n_):
+    return sum(peek(hdeck, None, 6, s, None, n_)['damage'] for s in range(200)) / 200
+check('haste from Halana and Alena lets a new creature swing at once', hdmg(ns) > hdmg(no_haste), (hdmg(ns), hdmg(no_haste)))
 print('FAILURES:', fails or 'none')

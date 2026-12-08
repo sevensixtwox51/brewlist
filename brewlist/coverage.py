@@ -210,6 +210,7 @@ _OPPONENT_THING_RE = re.compile(
     r"|^when (?:you cast )?~(?: enters)?, target (?:player|opponent) (?:mills (?:\w+) cards|exiles the top half of their library, rounded up)\.?$"
     r"|^whenever ~ deals combat damage to a player, (?:that player (?:exiles the top card of their library|mills that many cards|discards a card at random)|you may destroy target artifact or enchantment that player controls)\.?$"
     r"|^\{[^}]+\}(?:, \{t\})?(?:, sacrifice (?:~|this \w+))?: exile each opponent's graveyard\.?$"
+    r"|^\{[^}]+\}(?:, \{t\})?: creatures your opponents control attack this turn if able\.?$"
     r"|^when ~ enters, exile (?:target player's graveyard|target card from a graveyard)\.?$"
     r"|^when ~ enters, for each opponent, tap up to one target creature that player controls\. put a stun counter on each of those creatures\.?$"
     r"|^whenever ~ attacks, (?:tap|exile) (?:up to one )?target [^.]*?(?:an opponent controls|from a graveyard)\.?$"

@@ -438,6 +438,9 @@ def _cash_of(text: str) -> dict | None:
     return {"cost": int(found.group(1) or 0), "cards": _LOOT_COUNT[found.group(2).lower()]} if found else None
 
 
+_MAIN_PHASE_MANA_RE = re.compile(r"^at the beginning of your first main phase, add ((?:\{[wubrgc]\})+)\.( spend this mana only [^\n]*)?$", re.I | re.M)
+
+
 def _classify(entry: CardEntry, info: dict) -> dict:
     """What one card does for the mana game: {kind: land|rock|dork|landramp|spell, mv, makes: set of
     colors, amount (mana per tap), tapped (enters tapped)}."""
@@ -454,6 +457,16 @@ def _classify(entry: CardEntry, info: dict) -> dict:
         types = {w.lower() for w in re.findall(r"[A-Za-z]+", front.split("\u2014")[1])} if "\u2014" in front else set()
         return {**base, "kind": "land", "makes": makes, "amount": amount, "tapped": tapped, "tapped_rule": rule, "types": types,
                 "snow": "snow" in front.split("\u2014")[0].lower(), "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text), "manland": manland_of(text, entry.name), "scale": _land_scale(text)}
+    if mv <= 3 and category in ("Artifacts", "Creatures", "Enchantments"):
+        timed = _MAIN_PHASE_MANA_RE.search(text)  # "At the beginning of your first main phase, add {R}{R}.": a rock that pays from next turn on, with no tapping
+        if timed:
+            amount = timed.group(1).count("{")
+            only = restriction_of(timed.group(0)) if timed.group(2) else None
+            if not timed.group(2) or only:
+                row = {**base, "kind": "rock", "makes": set(re.findall(r"[WUBRG]", timed.group(1).upper())) or {"C"}, "amount": amount, "tapped": True}
+                if only:
+                    row["only"] = only
+                return row
     if mv <= 3:
         found = repeatable_mana(text) if category in ("Artifacts", "Creatures", "Enchantments") else None
         locked = (repeatable_mana(text, restricted=True) if not found and category in ("Artifacts", "Creatures", "Enchantments") else None)

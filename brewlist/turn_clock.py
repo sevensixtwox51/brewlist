@@ -369,7 +369,7 @@ def _self_boosts(lines: list[str]) -> list[dict]:
 _DRAW_TRIGGER_RE = re.compile(r"^(?:[a-z' ]+ \u2014 )?whenever you draw (a card|your second card each turn), (.*)")  # Clinquant Skymage, Psychosis Crawler, Sheoldred
 _COMBAT_PUMP_RE = re.compile(r"^at the beginning of combat on your turn, (another )?(?:up to (one|two) )?target creatures? you control (?:each )?gets? "
                              r"\+(\d+|x)/\+(\d+|x)(?: and gains? [a-z, ]+?)? until end of turn(?:, where x is ~'s power)?\.?$")
-_COMBAT_COUNTERS_RE = re.compile(r"^at the beginning of combat on your turn, put x \+1/\+1 counters on another target creature you control, where x is ~'s power\.(?: that creature gains haste until end of turn\.)?$")
+_COMBAT_COUNTERS_RE = re.compile(r"^at the beginning of combat on your turn, put x \+1/\+1 counters on another target creature you control, where x is ~'s power\.(?P<haste> that creature gains haste until end of turn\.)?$")
 _GRAVE_COUNT_RE = re.compile(r"~ gets \+1/\+[01] for each creature card in (?:all graveyards|your graveyard)")
 _CAST_MILLED_RE = re.compile(r"play a land and cast a spell from among cards in graveyards that were put there from libraries this turn")
 # Panharmonicon, Yarok, Isshin, Teysa Karlov: "If a ... causes a triggered ability ... to trigger, ... an additional time"
@@ -499,6 +499,9 @@ _HALVE_RE = re.compile(r"\b(?:they|that player|target opponent) loses? half (?:t
 _D20_TREASURE_RE = re.compile(r"^roll a d20\. you create a number of treasure tokens equal to the result")  # Ancient Copper Dragon: 10.5 on average
 _REGROW_HIT_RE = re.compile(r"\breturn target (land|creature|artifact|permanent|nonland permanent)? ?card from your graveyard to your hand")
 _SELF_HIT_RE = re.compile(r"^whenever ~ deals combat damage to (?:a player|an opponent), (.*)")
+# "Whenever a creature you control [with a counter on it] deals combat damage to a player, you may draw a card" (Bident of Thassa, Phlox): a card for each one that connects;
+# "whenever one or more creatures you control with +1/+1 counters on them deal combat damage to a player, draw a card" (Haliya): one card
+_TEAM_HIT_DRAW_RE = re.compile(r"^whenever (?:(a) creature|one or more creatures) you control(?: (with a counter on it|with \+1/\+1 counters on them))? deals? combat damage to a player, (?:you may )?draw a card\.?$")
 _HIT_DRAW_RE = re.compile(r"^whenever ~ deals combat damage to (?:a player|an opponent), (?:you may )?draw (a|two|three) cards?(, then discard (a|two) cards?)?\.?$")
 # Fblthp: the first combat damage to an opponent draws, and the card goes back into the library
 _CONNECT_DRAW_RE = re.compile(r"^when one or more of your opponents are dealt combat damage during your turn, draw (a|two|three) cards?")
@@ -1142,7 +1145,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_sacrifice": None, "emblem": None, "loyalty_gain": None, "pact": None, "draw_on_loss": False, "tribe_mill_cast": None, "opp_cast": None,
                      "army_tempts": False, "tempt_wheel": 0, "cascade": 0,
                      "copy_prepared": False, "prepare_when": None, "prepare": None, "turns_back": 0,
-                     "each_turn_treasure": 0, "each_turn_tempt": 0, "connect_treasure": 0, "ring_draw": 0, "connect_draw": 0, "hit_draw": None, "hit_effects": [], "on_tempt": [], "has_cascade": 0,
+                     "each_turn_treasure": 0, "each_turn_tempt": 0, "connect_treasure": 0, "ring_draw": 0, "connect_draw": 0, "team_hit_draw": None, "hit_draw": None, "hit_effects": [], "on_tempt": [], "has_cascade": 0,
                      "toughness": 0, "keywords": frozenset(), "team_kw": frozenset(),
                      "storm": False, "extort": 0, "toxic": 0, "mobilize": 0, "annihilator": 0,
                      "grants": [], "empower": 0, "devotion_gate": None, "fleeting": None, "shrunk": 0, "walls_attack": None, "flash": False,
@@ -1226,8 +1229,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             x_power = "x" in pumped_at.group(3)
             profile["combat_pump"].append({"other": bool(pumped_at.group(1)), "targets": 2 if pumped_at.group(2) == "two" else 1,
                                            "power": None if x_power else int(pumped_at.group(3)), "x_power": x_power})
-        if _COMBAT_COUNTERS_RE.match(ln):
-            profile["combat_counters"] = True
+        counters_at = _COMBAT_COUNTERS_RE.match(ln)
+        if counters_at:
+            profile["combat_counters"] = "haste" if counters_at.group("haste") else True  # Halana and Alena: the creature it picks can attack at once
         drawn_for = _DRAW_TRIGGER_RE.match(ln)
         if drawn_for:  # "Whenever you draw a card, each opponent loses 1 life" / "...your second card each turn, put a +1/+1 counter on ~"
             said = drawn_for.group(2).split(". ")[0]
@@ -1271,6 +1275,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         ring = _RING_DRAW_RE.match(ln)
         if ring and is_permanent:
             profile["ring_draw"] = int(ring.group(1))
+            continue
+        team_hit = _TEAM_HIT_DRAW_RE.match(ln)
+        if team_hit and is_permanent:
+            profile["team_hit_draw"] = {"each": bool(team_hit.group(1)), "counters": bool(team_hit.group(2))}
             continue
         hit_draw = _CONNECT_DRAW_RE.match(ln)
         if hit_draw and is_permanent:
@@ -2233,7 +2241,7 @@ def _useful(profile: dict) -> bool:
             "discount", "life_pips", "mana", "dies_to", "revive", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
             "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters", "creature_arrivals", "you_attack",
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
-            "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
+            "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "team_hit_draw", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
             "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
@@ -5741,9 +5749,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     gain = rule["power"] if rule["power"] is not None else (power_of(perm["creature"]) if perm["creature"] else 0)
                     pumped[id(c)] = pumped.get(id(c), 0) + gain * (2 if c["ds"] else 1)
             if perm["profile"]["combat_counters"] and perm["creature"] is not None:
-                others = [c for c in creatures if c is not perm["creature"] and c["ready"] <= turn]
+                swift = perm["profile"]["combat_counters"] == "haste"
+                others = [c for c in creatures if c is not perm["creature"] and (c["ready"] <= turn or swift)]
                 if others:
-                    add_counters(max(others, key=power_of), power_of(perm["creature"]))
+                    chosen = max(others, key=lambda c: power_of(c) * (2 if c["ready"] > turn else 1))  # a new body also gets to swing
+                    add_counters(chosen, power_of(perm["creature"]))
+                    if chosen["ready"] > turn and not any(chosen is a for a in attackers):  # "That creature gains haste until end of turn": it swings today
+                        chosen["ready"] = turn
+                        chosen["swung"] = turn
+                        attackers.append(chosen)
         blocked: dict = {}   # id(attacker) -> (damage the blockers soak up, whether the attacker dies); filled once the attack is settled
 
         def dealt(c: dict) -> int:
@@ -5989,6 +6003,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.draw(drawn)
                 if tossed:
                     discard(tossed)
+            for perm in [p for p in permanents if p["profile"]["team_hit_draw"]]:
+                rule = perm["profile"]["team_hit_draw"]
+                hitters = [c for c in attackers if any(c is x for x in creatures) and (link or swing(c) > 0) and (not rule["counters"] or c["counters"] > 0)]
+                table.draw(len(hitters) if rule["each"] else min(1, len(hitters)))
             for perm in [p for p in permanents if p["profile"]["hit_effects"] and p["creature"] is not None
                          and any(p["creature"] is c for c in attackers) and (link or swing(p["creature"]) > 0)]:
                 for trigger in perm["profile"]["hit_effects"] * times(perm["creature"]):
