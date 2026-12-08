@@ -210,7 +210,7 @@ _OPPONENT_THING_RE = re.compile(
     r"|^when (?:you cast )?~(?: enters)?, target (?:player|opponent) (?:mills (?:\w+) cards|exiles the top half of their library, rounded up)\.?$"
     r"|^whenever ~ deals combat damage to a player, (?:that player (?:exiles the top card of their library|mills that many cards|discards a card at random)|you may destroy target artifact or enchantment that player controls)\.?$"
     r"|^\{[^}]+\}(?:, \{t\})?(?:, sacrifice (?:~|this \w+))?: exile each opponent's graveyard\.?$"
-    r"|^\{[^}]+\}(?:, \{t\})?: creatures your opponents control attack this turn if able\.?$"
+    r"|^(?:\{[^}]+\})+(?:, \{t\})?: creatures your opponents control attack this turn if able\.?$"
     r"|^when ~ enters, exile (?:target player's graveyard|target card from a graveyard)\.?$"
     r"|^when ~ enters, for each opponent, tap up to one target creature that player controls\. put a stun counter on each of those creatures\.?$"
     r"|^whenever equipped creature attacks, tap up to one target creature\.?$"
@@ -292,7 +292,7 @@ _CLAUSES = [
 
 
 # sentences the goldfish has nothing to do with: sorcery-speed timing, a shock land's other branch (it pays the life), a removal spell's exile
-_NOTHING_TO_ADD_RE = re.compile(r"^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead|^exile (?:~|this spell)\.?$|^untap that creature\.?$|^put the rest on the bottom of your library in (?:a random|any) order\.?$|^it has \"sacrifice this token: add \{c\}\.\"$", re.I)  # a spell that exiles itself only matters to recursion, which skips it
+_NOTHING_TO_ADD_RE = re.compile(r"^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead|^exile (?:~|this spell)\.?$|^untap that creature\.?$|^as it enters, choose a color\.?$|^put the rest on the bottom of your library in (?:a random|any) order\.?$|^it has \"sacrifice this token: add \{c\}\.\"$", re.I)  # a spell that exiles itself only matters to recursion, which skips it
 
 
 def _ignored_clause(reader: Reader, entry, info: dict, lines: list[str], i: int, whole) -> tuple[str, str] | None:

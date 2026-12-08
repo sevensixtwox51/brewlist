@@ -456,7 +456,11 @@ def _classify(entry: CardEntry, info: dict) -> dict:
         amount = land_amount(text)
         front = entry.type_line.split("//")[0]
         types = {w.lower() for w in re.findall(r"[A-Za-z]+", front.split("\u2014")[1])} if "\u2014" in front else set()
-        return {**base, "kind": "land", "makes": makes, "amount": amount, "tapped": tapped, "tapped_rule": rule, "types": types,
+        low_text = text.lower()
+        if re.search(r"add one mana of the chosen color|mana of any type that a land an opponent controls could produce", low_text):  # Crossroads Village, Exotic Orchard: the color it needs most
+            makes = set(makes) | set("WUBRG")
+        reflect = bool(re.search(r"add one mana of any (?:type|color) that a land you control could produce", low_text))  # Reflecting Pool: what the other lands make
+        return {**base, "kind": "land", "makes": makes, "reflect": reflect, "amount": amount, "tapped": tapped, "tapped_rule": rule, "types": types,
                 "snow": "snow" in front.split("\u2014")[0].lower(), "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text), "manland": manland_of(text, entry.name), "scale": _land_scale(text)}
     if mv <= 3 and category in ("Artifacts", "Creatures", "Enchantments"):
         timed = _MAIN_PHASE_MANA_RE.search(text)  # "At the beginning of your first main phase, add {R}{R}.": a rock that pays from next turn on, with no tapping
@@ -720,7 +724,8 @@ class Table:
             tapped = self.enters_tapped(land, turn)
         return {"makes": land["makes"], "amount": land.get("amount", 1), "ready_turn": turn + (1 if tapped else 0), "land": True,
                 "artifact": is_artifact_card(land), "types": land.get("types", set()), "basic": land.get("basic", False), "snow": land.get("snow", False), "name": land.get("name"),
-                "scry": land.get("scry", 0), "pain": land.get("pain", 0), "manland": land.get("manland"), "came": turn, "scale": land.get("scale")}
+                "scry": land.get("scry", 0), "pain": land.get("pain", 0), "manland": land.get("manland"), "came": turn, "scale": land.get("scale"),
+                "reflect": land.get("reflect", False)}
 
     def play_land(self, turn: int) -> dict | None:
         """Plays the best land in hand as a land drop (untapped ones first, then ones that add a missing color); None without one."""
@@ -976,6 +981,9 @@ class Table:
     def mana_sources(self, turn: int) -> list[set[str]]:
         """The colors of each unspent mana this turn (the ramp's cost taken from the least colorful first)."""
         self.prune()
+        for p in self.battlefield:  # Reflecting Pool: any color another land could make
+            if p.get("reflect"):
+                p["makes"] = {col for q in self.battlefield if q is not p and q["land"] and not q.get("reflect") for col in q["makes"] if col in "WUBRG"}
         sources = sorted(
             ((set("WUBRG") if self.lands_any and p["land"] and not p.get("manland") and not isinstance(source_of(p), RestrictedMana) else source_of(p))
              for p in self.battlefield if p["ready_turn"] <= turn for _ in range(p["amount"])),

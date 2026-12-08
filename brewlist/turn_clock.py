@@ -507,6 +507,8 @@ _SELF_HIT_RE = re.compile(r"^whenever ~ deals combat damage to (?:a player|an op
 # "Whenever a creature you control [with a counter on it] deals combat damage to a player, you may draw a card" (Bident of Thassa, Phlox): a card for each one that connects;
 # "whenever one or more creatures you control with +1/+1 counters on them deal combat damage to a player, draw a card" (Haliya): one card
 _TEAM_HIT_DRAW_RE = re.compile(r"^whenever (?:(a) creature|one or more creatures) you control(?: (with a counter on it|with \+1/\+1 counters on them))? deals? combat damage to a player, (?:you may )?draw a card\.?$")
+# "Whenever one or more [creature] cards leave your graveyard [during your turn], ..." (Attuned Hunter, Spirit Mascot, Owlin Historian, Fang, Teval, Soul Enervation)
+_YARD_LEAVE_RE = re.compile(r"^whenever one or more (creature )?cards leave your graveyard( during your turn)?, (.*?)( this ability triggers only once each turn\.?)?$")
 _HIT_DRAW_RE = re.compile(r"^whenever ~ deals combat damage to (?:a player|an opponent), (?:you may )?draw (a|two|three) cards?(, then discard (a|two) cards?)?\.?$")
 # Fblthp: the first combat damage to an opponent draws, and the card goes back into the library
 _CONNECT_DRAW_RE = re.compile(r"^when one or more of your opponents are dealt combat damage during your turn, draw (a|two|three) cards?")
@@ -1150,7 +1152,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_sacrifice": None, "emblem": None, "loyalty_gain": None, "pact": None, "draw_on_loss": False, "tribe_mill_cast": None, "opp_cast": None,
                      "army_tempts": False, "tempt_wheel": 0, "cascade": 0,
                      "copy_prepared": False, "prepare_when": None, "prepare": None, "turns_back": 0,
-                     "each_turn_treasure": 0, "each_turn_tempt": 0, "connect_treasure": 0, "ring_draw": 0, "connect_draw": 0, "team_hit_draw": None, "hit_draw": None, "hit_effects": [], "on_tempt": [], "has_cascade": 0,
+                     "each_turn_treasure": 0, "each_turn_tempt": 0, "connect_treasure": 0, "ring_draw": 0, "connect_draw": 0, "yard_leave": [], "team_hit_draw": None, "hit_draw": None, "hit_effects": [], "on_tempt": [], "has_cascade": 0,
                      "toughness": 0, "keywords": frozenset(), "team_kw": frozenset(),
                      "storm": False, "extort": 0, "toxic": 0, "mobilize": 0, "annihilator": 0,
                      "grants": [], "empower": 0, "devotion_gate": None, "fleeting": None, "shrunk": 0, "walls_attack": None, "flash": False,
@@ -1283,6 +1285,13 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if ring and is_permanent:
             profile["ring_draw"] = int(ring.group(1))
             continue
+        left = _YARD_LEAVE_RE.match(ln)
+        if left and is_permanent:
+            said = _effects_in(left.group(3).split(". ")[0] if "you draw a card and you lose" not in left.group(3) else left.group(3))
+            if _has_effect(said) or said["gain"] or said["lose"]:
+                profile["yard_leave"].append({"creatures": bool(left.group(1)), "mine": bool(left.group(2)), "once": bool(left.group(4)) or "triggers only once" in ln,
+                                              **_boosted(said, red)})
+                continue
         team_hit = _TEAM_HIT_DRAW_RE.match(ln)
         if team_hit and is_permanent:
             profile["team_hit_draw"] = {"each": bool(team_hit.group(1)), "counters": bool(team_hit.group(2))}
@@ -2259,7 +2268,7 @@ def _useful(profile: dict) -> bool:
             "discount", "life_pips", "mana", "dies_to", "revive", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
             "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters", "creature_arrivals", "you_attack",
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
-            "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "team_hit_draw", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
+            "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
             "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
@@ -2502,6 +2511,16 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return done.value
 
 
+class _Yard(list):
+    """The graveyard: a list that tells `leave` (set by the game) when a card is taken out, for "whenever cards leave your graveyard"."""
+    leave = None
+
+    def remove(self, card) -> None:
+        super().remove(card)
+        if self.leave is not None:
+            self.leave(card)
+
+
 def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combos: list[dict], rng: random.Random,
           scenario: str | dict | None = None, link=None):
     """One game, a turn at a time: yields after each of your turns and returns the result. With `link` (duel.py) there is
@@ -2522,7 +2541,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     cast_kinds: set[str] = set()   # "noncreature" / "instant": what has been cast this turn
     gaps: list[tuple] = []         # (toughness minus power, which creatures, source to skip) of the anthems out
     entered = 0                    # lands that came in this turn
-    yard: list[dict] = []          # your graveyard: spells cast, permanents that were destroyed, cards milled
+    yard: _Yard = _Yard()          # your graveyard: spells cast, permanents that were destroyed, cards milled
     milled: list[dict] = []        # the cards milled this turn
     commander_tax = 0
     pw_loyalty: dict[int, int] = {}
@@ -3032,6 +3051,20 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return frozen
         mine = [(p, d) for p in permanents if not p.get("emblem") for d in p["profile"]["death"]]
         return mine * (1 + extra_triggers("death")) + [(p, d) for p in permanents if p.get("emblem") for d in p["profile"]["death"]]
+
+    def left_yard(card: dict) -> None:
+        """A card left the graveyard (cast from it, returned, exiled to pay): the permanents that watch for that."""
+        for perm in list(permanents):
+            for t in perm["profile"]["yard_leave"]:
+                if t["creatures"] and not card.get("creature"):
+                    continue
+                key = (id(perm), id(t))
+                if t["once"] and key in used_this_turn:
+                    continue
+                used_this_turn.add(key) if t["once"] else None
+                apply_effects(t, turn_now, perm["creature"])
+
+    yard.leave = left_yard
 
     def own_watchers() -> list[tuple[dict, dict]]:
         """The ones your own creatures' deaths can set off."""
