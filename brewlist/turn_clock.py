@@ -901,7 +901,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None}
+                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -951,6 +951,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     if is_permanent:
         profile["extra_drops"] = _extra_drops_of(whole)[0]
         profile["hand_size"] = _hand_rule(whole)
+        profile["discounts"] = _global_cuts_of(lines)
+        tax = _LAND_TAX_RE.search(whole)
+        profile["land_tax"] = _NUMBER_WORDS.get(tax.group(1), 3) if tax else 0
+        profile["behind_fetch"] = int(bool(_BEHIND_FETCH_RE.search(whole)))
     profile["mass_polymorph"] = bool(_MASS_POLYMORPH_RE.search(whole))
     profile["self_scaling"] = "greatest" if _GRAVE_GREATEST_RE.search(whole) else "count" if _GRAVE_COUNT_RE.search(whole) else None
     profile["cast_milled"] = is_permanent and bool(_CAST_MILLED_RE.search(whole))
@@ -1630,8 +1634,101 @@ def _search_ability(text: str) -> int | None:
     return sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", cost) if x not in ("t", "q"))
 
 
+# -- what makes a spell cheaper ----------------------------------------------------------------------------------------
+
+# "for each ..." and "where X is ..." phrases, as the thing counted (see `count_cut` in _game)
+_CUT_COUNTS = [
+    (r"creature that died this turn|permanent sacrificed this turn", "died"), (r"creature in your party", "party"),
+    (r"card type among cards in your graveyard", "yard_types"), (r"instant and sorcery card in your graveyard", "yard_spells"),
+    (r"creature you control with power 4 or greater", "power4"), (r"greatest power among creatures you control", "top_power"),
+    (r"greatest toughness among creatures you control", "top_toughness"),
+    (r"total power of creatures you control with flying", "flying_power"), (r"differently named lands you control", "land_names"),
+    (r"(?:attacking creature|creature your opponents control|artifacts an opponent controls)", "never"),
+    (r"1 life your opponents have lost this turn", "opp_life"),
+]
+# "if ..." and "as long as ..." phrases
+_CUT_CONDS = [
+    (r"you control an? (legendary creature)$", "legendary"), (r"you control a creature with power 4 or greater", "power4"),
+    (r"you control a permanent with mana value 4 or greater", "mv4"), (r"you've cast another spell this turn", "another_spell"),
+    (r"you've cast a noncreature spell this turn", "noncreature_spell"), (r"you've drawn two or more cards this turn", "drew_two"),
+    (r"you've gained 3 or more life this turn", "gained3"), (r"(?:a creature died this turn|a creature card was put into your graveyard)", "died"),
+    (r"there are four or more card types among cards in your graveyard", "delirium"),
+    (r"creatures you control have total toughness 10 or greater", "toughness10"),
+    (r"a nonland permanent left the battlefield this turn", "died"), (r"it targets", "never"), (r"one or more cards left your graveyard", "never"),
+    (r"you control an? ([a-z]+)$", "type"),
+]
+_SELF_LESS_RE = re.compile(r"^~ costs ((?:\{[^}]+\})+) less to cast(?:,? where x is (.+?)| for each (.+?)| if (.+?)| as long as (.+?)| during your turn)?\.?$")
+_AFFINITY_RE = re.compile(r"^affinity for ([a-z ]+?)(?: \(|$)")
+
+
+def _cut_key(phrase: str, table: list) -> tuple[str, str] | None:
+    for pattern, key in table:
+        found = re.search(pattern, phrase)
+        if found:
+            return key, (found.group(1) if found.groups() else "")
+    return None
+
+
+def _cost_rules_of(text: str, name: str = "") -> list[dict]:
+    """What makes the card itself cheaper: [{"less": N | None, "count": key, "cond": key}] for "costs {1} less ... for each / if",
+    plus {"affinity": what}, {"delve"}, {"convoke"} and {"improvise"}. A condition about the opponents' board never holds in a
+    goldfish ("never")."""
+    low = re.sub(r"\([^)]*\)", "", text.lower())
+    for alias in {name.split(" // ")[0].lower(), name.split(",")[0].lower()} - {""}:
+        low = low.replace(alias, "~")
+    out = []
+    for raw in low.split("\n"):
+        ln = re.sub(r"^[^\u2014{}]{2,30} \u2014 ", "", raw.strip())
+        found = _SELF_LESS_RE.match(ln)
+        if found:
+            cost = re.findall(r"\{([^}]+)\}", found.group(1))
+            less = sum(int(x) for x in cost if x.isdigit())
+            rule: dict = {"less": less or None}
+            if "{x}" in found.group(1):
+                key = _cut_key(found.group(2) or "", _CUT_COUNTS)
+                rule = {"less": None, "count": key[0]} if key else {}
+            elif found.group(3):
+                key = _cut_key(found.group(3), _CUT_COUNTS)
+                rule = {"less": less or 1, "count": key[0]} if key else {}
+            elif found.group(4) or found.group(5):
+                key = _cut_key(found.group(4) or found.group(5), _CUT_CONDS)
+                rule = {"less": less, "cond": key[0], "word": key[1]} if key else {}
+            if rule:
+                out.append(rule)
+            continue
+        if m := _AFFINITY_RE.match(ln):
+            out.append({"affinity": m.group(1)})
+        elif ln in ("delve", "convoke", "improvise"):
+            out.append({ln: True})
+    return out
+
+
+_GLOBAL_CUTS = [
+    (re.compile(r"^the first (legendary )?creature spell you cast each turn costs \{(\d+)\} less to cast"), lambda m: {"less": int(m.group(2)), "first": "legendary creature" if m.group(1) else "creature"}),
+    (re.compile(r"^the second spell you cast each turn costs \{(\d+)\} less to cast"), lambda m: {"less": int(m.group(1)), "nth": 2}),
+    (re.compile(r"^spells you cast from your graveyard cost \{(\d+)\} less to cast"), lambda m: {"less": int(m.group(1)), "from_yard": True}),
+    (re.compile(r"^colorless spells you cast with mana value (\d+) or greater cost \{(\d+)\} less to cast"), lambda m: {"less": int(m.group(2)), "colorless": True, "mv_min": int(m.group(1))}),
+    (re.compile(r"^creature spells you cast cost \{(\d+)\} less to cast for each 1 life your opponents have lost this turn"), lambda m: {"less": int(m.group(1)), "per_life": True, "creature": True}),
+    (re.compile(r"^spells you cast of the chosen type cost \{(\d+)\} less to cast"), lambda m: {"less": int(m.group(1)), "chosen": "type"}),
+    (re.compile(r"^creature spells (?:you cast )?of the chosen type cost \{(\d+)\} less to cast"), lambda m: {"less": int(m.group(1)), "chosen": "creature_type"}),
+]
+
+
+def _global_cuts_of(lines: list[str]) -> list[dict]:
+    out = []
+    for ln in lines:
+        for rx, make in _GLOBAL_CUTS:
+            if m := rx.match(ln):
+                out.append(make(m))
+    return out
+
+
 # land drops and the hand limit
 _DROPS_RE = re.compile(r"you may play (an|one|two|three|any number of) (?:additional )?lands?(?: on each of your turns| this turn)?")
+# cards that look at the opponents' lands
+_LAND_TAX_RE = re.compile(r"at the beginning of your upkeep, if an opponent controls more lands than you, you may search your library for up to (\w+) basic land cards[^.]*put them into your hand")
+_BEHIND_FETCH_RE = re.compile(r"when ~ enters, if an opponent controls more lands than you, (?:search your library for an? basic [a-z ]*card, put it onto the battlefield tapped|create a lander token)")
+OPPONENT_LAND_CHANCE = 0.85  # how often an opponent makes a land drop
 _HAND_NONE_RE = re.compile(r"(?:^|\. |\n)you have no maximum hand size(?:\.|$| for the rest)")
 _HAND_IS_RE = re.compile(r"(?:^|\. |\n)your maximum hand size is (?!increased)(\w+)")
 _HAND_PLUS_RE = re.compile(r"your maximum hand size is increased by (\w+)")
@@ -1692,7 +1789,7 @@ def _useful(profile: dict) -> bool:
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "anthem", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "outlet", "draw_punish",
-            "extra_draws", "extra_drops", "hand_size", "enters_counters", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
+            "extra_draws", "extra_drops", "hand_size", "land_tax", "behind_fetch", "discounts", "enters_counters", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
             "discount", "life_pips", "mana", "dies_to", "revive", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
             "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters",
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
@@ -1854,6 +1951,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     last_sources: list = []        # mana left open at the end of your last turn
     poison = table_poison = 0      # poison counters on one opponent, and across all of them
     spells_this_turn = 0
+    cast_this_turn: list[dict] = []   # what was cast so far this turn, for "the first creature spell each turn costs less"
+    deaths_turn = 0                   # creatures that died this turn
+    damage_turn_start = 0             # damage dealt before this turn, for "for each 1 life your opponents have lost this turn"
     monarch = False
     clues = 0
     extra_turns = 0                # extra turns waiting, played as another untap, card and attack
@@ -2201,6 +2301,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     table.fodder = draw_fodder
     table.has_creature = lambda: bool(creatures)
     table.opponents = opponents
+    watches_lands = any((c.get("profile") or {}).get("land_tax") or (c.get("profile") or {}).get("behind_fetch") for c in deck)
+    opp_lands = [0] * opponents  # lands each opponent has, made up: a land drop on most turns, and a random seat at the table
+    seat = rng.randrange(opponents + 1) if watches_lands else 0
+
+    def opp_ahead() -> bool:
+        return max(opp_lands, default=0) > sum(1 for p in table.battlefield if p["land"])
     table.board_types = lambda: ({"creature"} if creatures else set()) | {
         w.lower() for p in permanents for w in (p["card"].get("type_line") or "").split("\u2014")[0].split()}
     table.alive = lambda body: any(c is body for c in creatures)
@@ -2330,6 +2436,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def creature_died(dead: dict, turn: int, watchers: list, own: dict | None = None, theirs: bool = False) -> None:
         """Death triggers for one creature. `own`: the permanent that died, whose "~ or another" triggers see itself.
         `theirs`: it was the other side's creature (a duel)."""
+        nonlocal deaths_turn
+        deaths_turn += 1
         fired: set = set()  # "only once each turn" triggers that went off for this death (a doubled one goes off twice)
         for perm, d in watchers:
             if (d.get("only") or d.get("whose") == "own") if theirs else d.get("whose") == "theirs":
@@ -2718,6 +2826,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 for _ in range(times):
                     deal_one(hit(power_of(bearer) // (2 if bearer["ds"] else 1), creature_red(bearer)))
         lost += profile["lose"]
+        if profile["behind_fetch"] and opp_ahead():  # Loyal Warhound: a basic land onto the battlefield tapped
+            found = next((c for c in table.library if c["kind"] == "land" and c.get("basic")), None)
+            if found is not None:
+                table.library.remove(found)
+                table.battlefield.append(table.land_entry(found, turn, True))
+                land_entered(turn)
         if profile["empower"]:
             empower_jace(profile["empower"] * times)
         for _ in range(times):
@@ -2960,6 +3074,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         clock paid for it, so any life paid for its mana comes off the budget."""
         nonlocal life_paid, lost, spells_this_turn
         spells_this_turn += 1
+        cast_this_turn.append(card)
         if not card.get("creature"):
             cast_kinds.add("noncreature")
         if re.search(r"Instant|Sorcery", card.get("type_line") or ""):
@@ -3402,6 +3517,140 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             value += 12 * doubled_share("death") + p["outlet"]["each"] + p["outlet"]["one"]  # nothing a tutor should chase on its own
         return value / max(1, card["mv"])
 
+    def type_words(card: dict) -> set:
+        return {w.lower() for w in re.findall(r"[A-Za-z]+", card.get("type_line") or "")}
+
+    def yard_types() -> int:
+        kinds = {"artifact", "creature", "enchantment", "instant", "land", "planeswalker", "sorcery", "battle", "kindred"}
+        return len(set().union(*(type_words(c) & kinds for c in yard)) if yard else set())
+
+    def cut_count(key: str) -> int:
+        """The number a "costs {1} less for each ..." rule counts."""
+        if key == "died":
+            return deaths_turn
+        if key == "party":
+            return len({"cleric", "rogue", "warrior", "wizard"} & {s.lower() for c in creatures for s in c["subtypes"]})
+        if key == "yard_types":
+            return yard_types()
+        if key == "yard_spells":
+            return sum(1 for c in yard if type_words(c) & {"instant", "sorcery"})
+        if key == "power4":
+            return sum(1 for c in creatures if power_of(c) >= 4)
+        if key == "top_power":
+            return max((power_of(c) for c in creatures), default=0)
+        if key == "top_toughness":
+            return max((toughness_of(c) for c in creatures), default=0)
+        if key == "flying_power":
+            return sum(power_of(c) for c in creatures if "flying" in keywords_of(c))
+        if key == "land_names":
+            return len({p.get("name") for p in table.battlefield if p["land"] and p.get("name")})
+        if key == "opp_life":
+            return max(0, damage - damage_turn_start)
+        return 0
+
+    def cut_holds(rule: dict) -> bool:
+        """Whether the condition of a "costs {N} less if ..." rule is met right now."""
+        cond, word = rule["cond"], rule.get("word", "")
+        if cond == "legendary":
+            return any("Legendary" in ((c.get("card") or {}).get("type_line") or "") for c in creatures)
+        if cond == "power4":
+            return any(power_of(c) >= 4 for c in creatures)
+        if cond == "mv4":
+            return any(p["card"].get("mv", 0) >= 4 for p in permanents)
+        if cond == "another_spell":
+            return spells_this_turn >= 1
+        if cond == "noncreature_spell":
+            return "noncreature" in cast_kinds
+        if cond == "drew_two":
+            return table.drawn >= 2
+        if cond == "gained3":
+            return gained >= 3
+        if cond == "died":
+            return deaths_turn > 0
+        if cond == "delirium":
+            return yard_types() >= 4
+        if cond == "toughness10":
+            return sum(toughness_of(c) for c in creatures) >= 10
+        if cond == "type":
+            return any(word in {s.lower() for s in c["subtypes"]} for c in creatures) or any(word in type_words(p["card"]) for p in permanents)
+        return False
+
+    def affinity_count(what: str) -> int:
+        if what == "artifacts":
+            return artifact_count()
+        if what == "creatures":
+            return len(creatures)
+        if what == "artifact creatures":
+            return sum(1 for c in creatures if "Artifact" in c["subtypes"] or "artifact" in type_words(c.get("card") or {}))
+        word = (what[:-3] + "f") if what.endswith("ves") else what.rstrip("s")
+        return sum(1 for c in creatures if word in {s.lower() for s in c["subtypes"]}) + sum(1 for p in table.battlefield if p["land"] and word in p.get("types", ()))
+
+    def popular(kind: str) -> str:
+        """What a "choose a type" cost reducer would name: the card type, or creature type, the deck has most of."""
+        words = Counter()
+        for c in deck:
+            if kind == "type":
+                words.update(type_words(c) & {"artifact", "creature", "enchantment", "instant", "sorcery"})
+            elif c.get("creature"):
+                words.update(w.lower() for w in re.findall(r"[A-Za-z]+", (c.get("type_line") or "").split("\u2014")[-1]))
+        return words.most_common(1)[0][0] if words else ""
+
+    def cut_of(card: dict, skip_delve: bool = False) -> int:
+        """The generic mana a spell costs less right now: its own rules (a count, a condition, affinity, delve, convoke,
+        improvise) and what the permanents out say about it (the first creature spell each turn, a chosen type)."""
+        cut = 0
+        for rule in card.get("cost_rules") or ():
+            if "affinity" in rule:
+                cut += affinity_count(rule["affinity"])
+            elif "improvise" in rule:
+                cut += sum(1 for p in permanents if "Artifact" in (p["card"].get("type_line") or "") and not p["creature"])
+            elif "convoke" in rule:
+                cut += sum(1 for c in creatures if c["ready"] > turn_now)  # ones too new to attack
+            elif "delve" in rule:
+                continue
+            elif "count" in rule:
+                cut += (rule["less"] or 1) * cut_count(rule["count"])
+            elif "cond" not in rule or cut_holds(rule):
+                cut += rule["less"] or 0
+        for perm in permanents:
+            for rule in perm["profile"]["discounts"]:
+                less = rule["less"]
+                if "first" in rule:
+                    kind = rule["first"]
+                    mine = lambda c: c.get("creature") and ("legendary" in type_words(c) or kind == "creature")
+                    if not (mine(card) and not any(mine(c) for c in cast_this_turn)):
+                        continue
+                elif "nth" in rule:
+                    if len(cast_this_turn) + 1 != rule["nth"]:
+                        continue
+                elif "from_yard" in rule:
+                    if not any(card is c for c in yard):
+                        continue
+                elif "colorless" in rule:
+                    if card.get("devo") or card.get("mv", 0) < rule["mv_min"]:
+                        continue
+                elif "per_life" in rule:
+                    if not card.get("creature"):
+                        continue
+                    less *= cut_count("opp_life")
+                elif "chosen" in rule:
+                    perm.setdefault("chosen", popular(rule["chosen"]))
+                    if rule["chosen"] == "type" and perm["chosen"] not in type_words(card):
+                        continue
+                    if rule["chosen"] == "creature_type" and not (card.get("creature") and perm["chosen"] in {w.lower() for w in re.findall(r"[A-Za-z]+", (card.get("type_line") or "").split("\u2014")[-1])}):
+                        continue
+                cut += less
+        if any("delve" in r for r in card.get("cost_rules") or ()) and not skip_delve:
+            cut += delve_cut(card, cut)
+        return cut
+
+    def delve_cut(card: dict, other: int) -> int:
+        """Cards in the graveyard that pay for a delve spell's generic mana (they are exiled when it is cast)."""
+        generic = max(0, card.get("mv", 0) - sum(card.get("pips", {}).values()) - other)
+        return min(len([c for c in yard if c is not card]), generic)
+
+    table.discount_for = cut_of
+
     def command_zone() -> dict | None:
         """The commander's profile while it is still in the command zone (eminence works from there)."""
         return commander["profile"] if commander and commander_cast is None else None
@@ -3436,15 +3685,38 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             mv = max(sum(pips.values()), mv - d["less"])
         if (card.get("profile") or {}).get("per_creature_less"):  # Blasphemous Act
             mv = max(sum(pips.values()), mv - len(creatures))
+        mv = max(sum(pips.values()), mv - cut_of(card))
         for color, n in life_pips(pips).items():
             pips[color] -= n
             mv -= n
         return pips, max(0, mv)
 
     def pay_for(card: dict, sources: list, tax: int = 0) -> list | None:
+        nonlocal life_paid, lost
         if held_emblems and "all" in emblem_rules("free_spells") and any(card is c for c in table.hand):  # Tamiyo
             return sources
-        return _pay(sources, *cost_of(card, tax), noncreature=not card.get("creature"))
+        pips, mv = cost_of(card, tax)
+        paid = _pay(sources, pips, mv, noncreature=not card.get("creature"))
+        phyrexian = card.get("phyrexian")
+        if paid is None and phyrexian:  # Dismember, Gitaxian Probe: short of mana, pay 2 life for each Phyrexian symbol instead
+            room = (LIFE_PIPS_BUDGET - life_paid) // 2
+            for n in range(min(sum(phyrexian.values()), room), 0, -1):
+                cheaper, left = dict(pips), n
+                for color, count in phyrexian.items():
+                    take = min(count, cheaper.get(color, 0), left)
+                    cheaper[color] = cheaper.get(color, 0) - take
+                    left -= take
+                if left:
+                    continue
+                paid = _pay(sources, cheaper, max(0, mv - n), noncreature=not card.get("creature"))
+                if paid is not None:
+                    life_paid += 2 * n
+                    lost += 2 * n
+                    break
+        if paid is not None and any("delve" in r for r in card.get("cost_rules") or ()):
+            for gone in [c for c in yard if c is not card][:delve_cut(card, cut_of(card, skip_delve=True))]:
+                yard.remove(gone)  # exiled to pay
+        return paid
 
     def survives(c: dict, amount: int) -> bool:
         return "indestructible" in keywords_of(c) or amount < toughness_of(c)
@@ -3792,10 +4064,25 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         flip_deaths.clear()
         red_noncombat = 0
         spells_this_turn = 0
+        cast_this_turn.clear()
+        deaths_turn = 0
+        damage_turn_start = damage
         cast_kinds.clear()
         for c in creatures:
             c["temp"] = 0  # prowess and exalted wear off
         lands_before = sum(1 for p in table.battlefield if p["land"])
+        if watches_lands:
+            for i in range(opponents):
+                if (i < seat or turn > 1) and rng.random() < OPPONENT_LAND_CHANCE:
+                    opp_lands[i] += 1
+            for perm in permanents:  # Land Tax: three basic lands into the hand at upkeep when an opponent is ahead on lands
+                if perm["profile"]["land_tax"] and opp_ahead():
+                    for _ in range(perm["profile"]["land_tax"]):
+                        found = next((c for c in table.library if c["kind"] == "land" and c.get("basic")), None)
+                        if found is None:
+                            break
+                        table.library.remove(found)
+                        table.hand.append(found)
         table.land_drops = 1 + sum(p["profile"]["extra_drops"] for p in permanents)
         table.begin_turn(turn)
         for cards in emblem_rules("draw_step"):  # Sarkhan
@@ -4897,6 +5184,9 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
         if card["profile"] and card["profile"]["chapters"]:
             card["draw"] = None  # drawn by the chapter that says so
         card["ritual"] = _ritual_of(type_line, info.get("oracle_text") or "") if card["kind"] == "spell" else None
+        phyrexian = Counter(x[0] for x in re.findall(r"\{([WUBRG])/P\}", cost))
+        card["phyrexian"] = dict(phyrexian) if phyrexian and e.section != "commander" else None
+        card["cost_rules"] = _cost_rules_of(info.get("oracle_text") or "", e.name)
         card["hand_rule"] = _hand_rule(info.get("oracle_text") or "")
         card["extra_now"] = _extra_drops_of(info.get("oracle_text") or "")[1] if not card["permanent"] else 0
         card["cycling"] = _cycling_of(info.get("oracle_text") or "")

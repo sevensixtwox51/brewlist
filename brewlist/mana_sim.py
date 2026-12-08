@@ -454,6 +454,9 @@ class Table:
         self.opponents = 3     # for "enters tapped unless you have two or more opponents"
         self.board_types = None  # set by the Turn Clock: the permanent types on the battlefield, for "unless you control a planeswalker"
         self.max_hand = 7      # set by the Turn Clock: Reliquary Tower makes it None (no maximum)
+        self.drawn = 0         # cards drawn this turn
+        self.discount_for = None  # set by the Turn Clock: cards a spell costs less right now (affinity, delve, "costs {1} less if ...")
+        self.life_symbols = 4  # Phyrexian symbols the deck pays life for over a game (2 life each)
         self.extra_now = 0     # "you may play an additional land this turn" spells cast so far this turn
         self.drops_used = 0
         self.produced = 0   # mana the table can make this turn
@@ -498,7 +501,7 @@ class Table:
         if tapped is None:
             tapped = self.enters_tapped(land, turn)
         return {"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if tapped else 0), "land": True,
-                "artifact": is_artifact_card(land), "types": land.get("types", set()), "basic": land.get("basic", False),
+                "artifact": is_artifact_card(land), "types": land.get("types", set()), "basic": land.get("basic", False), "name": land.get("name"),
                 "scry": land.get("scry", 0)}
 
     def play_land(self, turn: int) -> dict | None:
@@ -567,6 +570,7 @@ class Table:
 
     def draw(self, n: int, until: int | None = None) -> None:
         """`until`: cards exiled to be played, gone at the end of this turn (0) or the next (1)."""
+        self.drawn += n
         for _ in range(n):
             if self.library:
                 card = self.library.pop(0)
@@ -593,15 +597,24 @@ class Table:
         spent = 0
         while True:
             options = []
+            price = {}
             for c in self.hand:
                 draw = c.get("draw")
-                if not draw or c.get("profile") or c["kind"] != "spell" or c["mv"] + 2 * draw.get("x", 0) > budget - spent:
+                if not draw or c.get("profile") or c["kind"] != "spell":
+                    continue
+                cost = c["mv"]
+                if self.discount_for and cost:
+                    cost = max(sum(c.get("pips", {}).values()), cost - self.discount_for(c))
+                if cost + 2 * draw.get("x", 0) > budget - spent and c.get("phyrexian") and self.life_symbols:
+                    cost = max(0, cost - min(sum(c["phyrexian"].values()), self.life_symbols))  # pay life for the Phyrexian symbols
+                if cost + 2 * draw.get("x", 0) > budget - spent:
                     continue
                 if draw.get("sacrifice") and not (self.fodder and self.fodder(draw["sacrifice"])):
                     continue
                 if draw.get("creature") and not (self.has_creature and self.has_creature()):
                     continue
                 options.append(c)
+                price[id(c)] = cost
             if not options:
                 return spent
             card = min(options, key=lambda c: ("x" in c["draw"], c["mv"], -c["draw"]["net"]))
@@ -610,7 +623,10 @@ class Table:
             if give_up:
                 give_up()  # after the spell has left the hand: a death trigger can change the hand
             self.cast_log.append(card)
-            spent += card["mv"]
+            card["_paid_mv"] = price[id(card)]
+            if price[id(card)] < card["mv"] - (self.discount_for(card) if self.discount_for else 0):
+                self.life_symbols -= card["mv"] - (self.discount_for(card) if self.discount_for else 0) - price[id(card)]
+            spent += price[id(card)]
             self._mark_played(card)
             if "x" in card["draw"]:
                 x = (budget - spent) // card["draw"]["x"]
@@ -623,6 +639,7 @@ class Table:
     def begin_turn(self, turn: int) -> int:
         hand, battlefield, deck_colors = self.hand, self.battlefield, self.deck_colors
         self.turn = turn
+        self.drawn = 0
         self.hand[:] = [c for c in self.hand if c.get("until", turn) >= turn]  # exiled cards nobody got to
         self.draw(1 + self.engines)
         for keeps in self.impulse_engines:

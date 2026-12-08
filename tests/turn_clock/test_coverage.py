@@ -9,7 +9,7 @@ def marks(name):
     return [x['mark'] for x in audit(name)['lines']]
 
 # the gaps found by hand are found by the audit
-for name, unread in (('Cloud Key', 2), ('Land Tax', 1), ('Omniscience', 1), ('Eye of Ugin', 1)):
+for name, unread in (('Omniscience', 1), ('Eye of Ugin', 1)):
     a = audit(name)
     check(f'{name}: gaps, {unread} unread', a['base'] == 'gaps' and marks(name).count('unread') == unread, marks(name))
 a = audit('Icetill Explorer')
