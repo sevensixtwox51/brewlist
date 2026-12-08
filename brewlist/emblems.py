@@ -60,7 +60,7 @@ _OWN_RULES = (
     (r"^whenever a mountain you control enters, ~ deals (\d+) damage to any target", "mountain_damage", lambda m: int(m.group(1))),
     (r"^whenever an artifact you control enters, ~ deals (\d+) damage to any target", "artifact_damage", lambda m: int(m.group(1))),
     (r"^tap an untapped artifact you control: ~ deals (\d+) damage to any target", "tap_artifacts", lambda m: int(m.group(1))),
-    (r"^mountains you control have '\{t\}: this land deals (\d+) damage to any target", "tap_mountains", lambda m: int(m.group(1))),
+    (r"^mountains you control have '\{t\}: (?:this land|~) deals (\d+) damage to any target", "tap_mountains", lambda m: int(m.group(1))),
     (r"^swamps you control have '\{t\}: add ((?:\{b\}){2,})", "swamp_mana", lambda m: m.group(1).count("{b}") - 1),
     (r"^at the beginning of your precombat main phase, add \{([wubrg])\} for each creature you control", "creature_mana",
      lambda m: m.group(1).upper()),

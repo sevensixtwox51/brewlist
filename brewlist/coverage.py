@@ -187,7 +187,7 @@ def _normal(line: str, name: str) -> str:
     plain = re.sub(r"\s*\([^)]*\)", "", line).strip()
     for alias in (name.split(" // ")[0], name.split(",")[0]):
         plain = re.sub(re.escape(alias), "~", plain, flags=re.I)
-    plain = re.sub(r"\bthis (?:creature|spell|artifact|enchantment|permanent)\b", "~", plain, flags=re.I)
+    plain = re.sub(r"\bthis (?:creature|spell|artifact|enchantment|permanent|land)\b", "~", plain, flags=re.I)
     return plain
 
 
@@ -215,6 +215,9 @@ _OPPONENT_THING_RE = re.compile(
     r"|^when ~ enters, (?:if you cast it, )?target opponent reveals their hand\."
     r"|^when ~ enters, each other player may put a creature card from their hand onto the battlefield\.?$"
     r"|^when ~ enters, exile (?:target player's graveyard|target card from a graveyard)\.?$"
+    r"|^(?:\{[^}]+\}, )*(?:\{t\}, )?(?:sacrifice (?:~|a land)(?: and a [a-z ]+ you control)?|return ~ to its owner's hand): destroy target (?:nonbasic )?(?:land|permanent)\b[^.]*\.?$"
+    r"|^\{t\}: ~ deals \d+ damage to target attacking creature\b"
+    r"|^~ has hexproof as long as it's untapped\.?$"
     r"|^when ~ enters, for each opponent, tap up to one target creature that player controls\. put a stun counter on each of those creatures\.?$"
     r"|^whenever equipped creature attacks, tap up to one target creature\.?$"
     r"|^whenever ~ attacks, (?:tap|exile) (?:up to one )?target [^.]*?(?:an opponent controls|from a graveyard)\.?$"

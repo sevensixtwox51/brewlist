@@ -1104,7 +1104,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         aliases.add(first)
     for alias in sorted(aliases, key=len, reverse=True):
         low = re.sub(r"(?<!\w)" + re.escape(alias.lower()) + r"(?!\w)", "~", low)  # whole words: "Pawn" is not in "spawn"
-    low = re.sub(r"\bthis (?:creature|permanent|artifact|enchantment|equipment|aura|spell|vehicle|spacecraft)\b", "~", low)
+    low = re.sub(r"\bthis (?:creature|permanent|artifact|enchantment|equipment|aura|spell|vehicle|spacecraft|land)\b", "~", low)
     lines = [ln.strip() if _REMINDER_IS_EFFECT_RE.search(ln) else _REMINDER_RE.sub("", ln).strip() for ln in low.split("\n")]
     # what only happens on a flashback isn't part of the first cast (Moment of Glory), and tokens counted off creatures
     # you gave up for them aren't free ones (The Eagles Are Coming!)
