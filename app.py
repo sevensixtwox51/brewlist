@@ -6973,6 +6973,48 @@ def collection_history_build():
     return jsonify(running=True, started=True)
 
 
+_COV_LOCK = threading.Lock()
+_COV_JOB = {"running": False, "error": None}
+
+
+@app.route("/collection/coverage", methods=["GET"])
+def collection_coverage():
+    """How much of your collection the goldfish simulations read, line by line (brewlist/coverage.py)."""
+    if not os.path.isfile(COLLECTION_PATH):
+        return jsonify(error="No ManaBox collection on file yet -- upload your export first."), 400
+    from brewlist import coverage as _coverage
+    with _COV_LOCK:
+        job = dict(_COV_JOB)
+    return jsonify(**_coverage.status(DATA_DIR), job=job)
+
+
+@app.route("/collection/coverage/run", methods=["POST"])
+def collection_coverage_run():
+    """Audits the collection again in a process of its own: new and changed cards, or all of them after the rules changed."""
+    if not os.path.isfile(COLLECTION_PATH):
+        return jsonify(error="No ManaBox collection on file yet -- upload your export first."), 400
+    with _COV_LOCK:
+        if _COV_JOB["running"]:
+            return jsonify(running=True, started=False)
+        _COV_JOB.update(running=True, error=None)
+
+    def _run():
+        err = None
+        try:
+            done = subprocess.run([sys.executable, "-m", "brewlist.coverage", "--data", DATA_DIR], cwd=APP_DIR,
+                                  capture_output=True, text=True, timeout=1800)
+            if done.returncode:
+                err = (done.stderr or done.stdout).strip().split("\n")[-1][:300] or "the audit failed"
+        except Exception as e:  # noqa: BLE001 -- shown on the page
+            err = str(e) or e.__class__.__name__
+        with _COV_LOCK:
+            _COV_JOB.update(running=False, error=err)
+
+    threading.Thread(target=_run, daemon=True).start()
+    return jsonify(running=True, started=True)
+
+
+
 @app.route("/collection/history/total", methods=["GET"])
 def collection_history_total():
     """What the collection you own today was worth on each past day, the change over 7/30/90 days, and the biggest movers."""

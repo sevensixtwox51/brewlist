@@ -27,4 +27,28 @@ info = gp[c.normalize_name('Sol Ring')]
 entry = cov._entry('Sol Ring', info)
 check('the reading changes when the mana line goes', reader.card(entry, info, info['oracle_text']) != reader.card(entry, info, ''), '')
 check('a basic land has nothing to audit', cov.audit_card(reader, 'Island', gp[c.normalize_name('Island')]) is None, '')
+
+# the Collection Insights panel: nothing audited yet, then counts, a stale card and grouped wordings
+import tempfile, json, hashlib
+box = tempfile.mkdtemp()
+check('no audit file: the panel says not audited', cov.status(box) == {'audited': False}, cov.status(box))
+core_c = cov.core
+orig = cov.owned_cards
+fake = {'Sol Ring': gp[c.normalize_name('Sol Ring')], 'Omniscience': gp[c.normalize_name('Omniscience')]}
+cov.owned_cards = lambda d: fake
+try:
+    report = {'code': cov.code_version(), 'cards': {
+        'Sol Ring': {'status': 'verified', 'base': 'read', 'lines': [], 'hash': hashlib.sha1((fake['Sol Ring']['oracle_text'] or '').encode()).hexdigest()[:10]},
+        'Omniscience': {'status': 'gaps', 'base': 'gaps', 'hash': 'old', 'lines': [{'mark': 'unread', 'text': 'You may cast spells from your hand without paying their mana costs.', 'why': ''}]}}}
+    json.dump(report, open(os.path.join(box, cov.DATA_FILE), 'w'))
+    st = cov.status(box)
+    check('panel counts the cards', st['summary']['verified'] == 1 and st['summary']['gaps'] == 1, st['summary'])
+    check('a card whose text changed is pending, a matching one is not', st['pending'] == 1 and st['pending_names'] == ['Omniscience'], st['pending_names'])
+    check('same code: not marked as changed', not st['code_changed'], st['code_changed'])
+    check('unread wording grouped with its card', st['wordings'] == 1 and st['families'][0]['cards'] == ['Omniscience'], st['families'])
+    report['code'] = 'other'
+    json.dump(report, open(os.path.join(box, cov.DATA_FILE), 'w'))
+    check('changed rules code is reported', cov.status(box)['code_changed'], '')
+finally:
+    cov.owned_cards = orig
 print('FAILURES:', fails or 'none')

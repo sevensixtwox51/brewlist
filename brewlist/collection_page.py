@@ -17,6 +17,9 @@ COLLECTION_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + """
 .ins-back { margin: 8px 0 16px; }
 .ins-loading { color: var(--text-dim); padding: 40px 0; text-align: center; }
 .ins-section { margin-bottom: 22px; }
+.cov-fam { border-top: 1px solid var(--card-border); padding: 6px 0; font-size: 0.85rem; }
+.cov-fam summary { cursor: pointer; }
+.cov-fam .ins-tribes { margin: 8px 0 4px; }
 .ins-section h2 { font-family: var(--serif); font-weight: 600; font-size: 1.35rem; color: var(--accent); margin: 0 0 4px; }
 .ins-section .ins-sub { color: var(--text-dim); font-size: 0.85rem; margin: 0 0 12px; max-width: 70ch; }
 .ins-colorbar { display: flex; height: 34px; border-radius: 9px; overflow: hidden; border: 1px solid var(--card-border); }
@@ -1343,6 +1346,54 @@ function loadHealth() {
   }).catch(() => {});
 }
 
+// ---- Simulation coverage: how much of the collection the goldfish simulations read (brewlist/coverage.py) ----
+let covTimer = null;
+function covHtml(r) {
+  const head = '<h2>Simulation coverage</h2>';
+  const sub = '<p class="ins-sub">The simulations play cards by reading their rules text line by line. This audit reads every card you own the same way and says which lines change how a card plays, so you can see what the simulations still ignore.</p>';
+  const job = r.job || {};
+  if (!r.audited) {
+    return '<div class="card ins-section" id="cov-card">' + head + sub
+      + '<p class="ins-sub">' + (job.running ? 'Reading your collection now. This takes a few minutes.' : 'Not run yet.') + '</p>'
+      + (job.running ? '' : '<button type="button" class="btn small" id="cov-run">Audit my collection</button>') + (job.error ? '<p class="ins-note">The audit failed: ' + esc(job.error) + '</p>' : '') + '</div>';
+  }
+  const s = r.summary, total = s.cards || 1;
+  const tile = (value, label, sub, tip) => '<div class="stat-tile"' + (tip || '') + '><div class="stat-value">' + value + '</div><div class="stat-label">' + label + '</div>' + (sub ? '<div class="stat-sub">' + sub + '</div>' : '') + '</div>';
+  const pct = (n) => (100 * n / total).toFixed(1) + '%';
+  const tiles = '<div class="stat-tiles">'
+    + tile(fmt(s.verified), 'Fully read', pct(s.verified) + ' of ' + fmt(s.cards) + ' cards, and a test names them', ' title="Every rules line changes the card or is a rule the goldfish never meets, and a test checks the card by name."')
+    + tile(fmt(s.read), 'Read, not checked', pct(s.read), ' title="Every line is read, but no test names the card yet."')
+    + tile(fmt(s.gaps), 'With gaps', pct(s.gaps), ' title="At least one line of rules text does not change how the simulations play the card."')
+    + tile(fmt(s.nothing), 'No rules text', 'vanilla or unknown', '') + '</div>';
+  const bar = '<div class="ins-colorbar" style="margin-bottom:14px;"><div style="width:' + pct(s.verified) + ';background:#4f9d69;"></div><div style="width:' + pct(s.read) + ';background:#c9a227;"></div><div style="width:' + pct(s.gaps) + ';background:#b5533c;"></div></div>';
+  let stale = '';
+  if (job.running) stale = '<div class="hl-job"><div class="ph-note">Auditing now. This takes a few minutes.</div></div>';
+  else if (r.pending || r.code_changed) {
+    const why = [];
+    if (r.pending) why.push(fmt(r.pending) + ' card' + (r.pending === 1 ? ' is' : 's are') + ' new or changed since the last audit' + (r.pending_names.length ? ' (' + r.pending_names.slice(0, 4).map(esc).join(', ') + (r.pending > 4 ? ', ...' : '') + ')' : ''));
+    if (r.code_changed) why.push('the simulation rules changed since the last audit, so every card needs reading again');
+    stale = '<div class="hl-job"><div class="ph-note">Out of date: ' + why.join(', and ') + '.</div><button type="button" class="btn small" id="cov-run">Audit now</button></div>';
+  }
+  const fams = (r.families || []).map((f) => '<details class="cov-fam"><summary><b>' + fmt(f.count) + '</b> ' + esc(f.text) + '</summary><div class="ins-tribes">'
+    + f.cards.map((n) => '<span class="ins-chip">' + esc(n.split(' // ')[0]) + '</span>').join('') + (f.count > f.cards.length ? '<span class="ins-chip" style="color:var(--text-dim);">+' + fmt(f.count - f.cards.length) + ' more</span>' : '') + '</div></details>').join('');
+  return '<div class="card ins-section" id="cov-card">' + head + sub + tiles + bar + stale
+    + '<h3 style="margin:16px 0 4px;font-size:1rem;">Wordings the simulations do not read yet</h3><p class="ins-sub">' + fmt(r.wordings) + ' different wordings across your cards, the most common first. Many are rules that do not matter in a goldfish game (what an opponent does, combat tricks).</p>'
+    + fams + (r.wordings > (r.families || []).length ? '<p class="ins-note">Showing the ' + (r.families || []).length + ' most common. Run <code>python3 -m brewlist.coverage --gaps</code> for the rest, or <code>--card "Name"</code> for one card.</p>' : '') + '</div>';
+}
+
+function loadCoverage() {
+  clearTimeout(covTimer);
+  fetch('/collection/coverage').then((r) => r.json()).then((r) => {
+    const el = document.getElementById('ins-coverage');
+    if (!el) return;
+    if (r.error) { el.innerHTML = ''; return; }
+    el.innerHTML = covHtml(r);
+    const b = document.getElementById('cov-run');
+    if (b) b.addEventListener('click', () => { b.disabled = true; fetch('/collection/coverage/run', { method: 'POST' }).then(() => setTimeout(loadCoverage, 600)); });
+    if (r.job && r.job.running) covTimer = setTimeout(loadCoverage, 3000);
+  }).catch(() => {});
+}
+
 // ---- Bracket staples: Game Changers, tutors, fast mana (what moves a deck up the brackets) ----
 function staplesHtml(st) {
   if (!st || !st.groups) return '';
@@ -1382,9 +1433,9 @@ fetch('/collection/data').then((r) => r.json()).then((d) => {
   const el = document.getElementById('insights');
   if (d.error) { el.innerHTML = '<div class="card"><p>' + esc(d.error) + '</p><a class="btn small" href="/">Go to Setup</a></div>'; return; }
   if (d.price_stores && d.price_stores.length) priceStores = d.price_stores.join(', ');
-  el.innerHTML = snapshotHtml(d.snapshot) + '<div id="ins-hist"></div><div id="ins-health"></div>' + staplesHtml(d.staples) + colorsHtml(d.colors) + rolesHtml(d.roles) + themesHtml(d.themes) + typesHtml(d.types)
+  el.innerHTML = snapshotHtml(d.snapshot) + '<div id="ins-hist"></div><div id="ins-health"></div><div id="ins-coverage"></div>' + staplesHtml(d.staples) + colorsHtml(d.colors) + rolesHtml(d.roles) + themesHtml(d.themes) + typesHtml(d.types)
     + '<p class="ins-note">All of this is worked out on your computer from your collection and the local card database (' + fmt(d.pool_size) + ' Commander-legal nonland cards; you own ' + d.baseline_pct + '% of them). Nothing is sent anywhere.</p>';
-  paintHeat(); loadHistPanel(); loadHealth();
+  paintHeat(); loadHistPanel(); loadHealth(); loadCoverage();
 }).catch(() => { insPolling = false; showError('Could not reach the server.'); document.getElementById('insights').innerHTML = ''; });
 """
 

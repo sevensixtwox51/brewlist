@@ -285,6 +285,21 @@ def write_report(report: dict, data_dir: str) -> str:
     return path
 
 
+def status(data_dir: str, wordings: int = 60, sample: int = 12) -> dict:
+    """What the Collection Insights panel shows: counts, how stale the last audit is, and the unread wordings grouped by family."""
+    report = _load(os.path.join(data_dir, DATA_FILE))
+    if not report.get("cards"):
+        return {"audited": False}
+    cards = owned_cards(data_dir)
+    audited = report["cards"]
+    pending = [n for n, info in cards.items()
+               if n not in audited or audited[n].get("hash") != hashlib.sha1((info.get("oracle_text") or "").encode()).hexdigest()[:10]]
+    fams = families(report)
+    return {"audited": True, "summary": summary(report), "pending": len(pending), "pending_names": sorted(pending)[:8],
+            "code_changed": report.get("code") != code_version(), "wordings": len(fams),
+            "families": [{"text": w, "count": len(names), "cards": sorted(names)[:sample]} for w, names in fams[:wordings]]}
+
+
 def show_card(report: dict, name: str) -> None:
     key = next((n for n in report["cards"] if core.normalize_name(n) == core.normalize_name(name)), None)
     if not key:
