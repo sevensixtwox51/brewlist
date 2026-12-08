@@ -1,0 +1,31 @@
+{
+  "deck_name": "Endless Punishment - Duskmourn: House of Horror Commander",
+  "deck_url": "https://archidekt.com/decks/9189744",
+  "options": {
+    "include_sideboard": false,
+    "include_maybeboard": false,
+    "break_out_basics": true
+  },
+  "reserved": {
+    "brash taunter": 1
+  },
+  "commander": {
+    "name": "Valgavoth, Harrower of Souls",
+    "scryfall_id": "8d7c1f6c-af45-4449-8cf8-e13830b3df8a",
+    "color_identity": [
+      "B",
+      "R"
+    ]
+  },
+  "deck_id": "archidekt-9189744",
+  "updated": "2026-12-08T01:04:19.979713+00:00",
+  "bracket": {
+    "value": [
+      "1-2",
+      "Exhibition / Core"
+    ],
+    "sig": "",
+    "rules": 2,
+    "until": 1799283859.9802072
+  }
+}

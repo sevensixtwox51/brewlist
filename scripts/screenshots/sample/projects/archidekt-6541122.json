@@ -1,0 +1,29 @@
+{
+  "deck_name": "Higher's cEDH Kinnan | Extra Turns #46",
+  "deck_url": "https://archidekt.com/decks/6541122",
+  "options": {
+    "include_sideboard": false,
+    "include_maybeboard": false,
+    "break_out_basics": true
+  },
+  "reserved": {},
+  "commander": {
+    "name": "Kinnan, Bonder Prodigy",
+    "scryfall_id": "e7001e09-1ea9-406a-978e-3ff922e264a2",
+    "color_identity": [
+      "G",
+      "U"
+    ]
+  },
+  "deck_id": "archidekt-6541122",
+  "updated": "2026-12-08T01:01:13.991583+00:00",
+  "bracket": {
+    "value": [
+      "4+",
+      "Optimized / cEDH"
+    ],
+    "sig": "",
+    "rules": 2,
+    "until": 1799283673.992009
+  }
+}

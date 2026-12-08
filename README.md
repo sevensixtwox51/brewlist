@@ -290,7 +290,7 @@ card database and Scryfall's Oracle Tags.
   lowest color for that job) to green (your highest), and a toggle switches the
   shading to the share you own instead of the count
 
-![Collection insights: snapshot, value over time, colors and the role-by-color grid](screenshots/collection-insights.png)
+![Collection insights: snapshot, value over time and the collection health score (the colors and the role-by-color grid are further down the page)](screenshots/collection-insights.png)
 
 - **Hover for a quick look, click for the cards:** hovering a number shows its
   count, the most-played cards and their art; clicking a role cell, a theme, a color, a card

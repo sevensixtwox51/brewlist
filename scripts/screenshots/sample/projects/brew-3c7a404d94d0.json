@@ -1,0 +1,1352 @@
+{
+  "type": "brew",
+  "deck_name": "Kutzil, Malamet Exemplar",
+  "format": "commander",
+  "target_format": "standard",
+  "commander": {
+    "name": "Kutzil, Malamet Exemplar",
+    "scryfall_id": "c9f88a40-a6ed-4c1f-a309-011aca1acddd",
+    "color_identity": [
+      "G",
+      "W"
+    ],
+    "type_line": "Legendary Creature \u2014 Cat Warrior",
+    "mana_cost": "{1}{G}{W}",
+    "cmc": 3,
+    "category": "Commander"
+  },
+  "cards": [
+    {
+      "name": "Eiganjo, Seat of the Empire",
+      "quantity": 1,
+      "scryfall_id": "c375a022-5b57-496d-a802-e4ea8376e9e4",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Lands",
+      "set_code": "NEO",
+      "collector_number": "268"
+    },
+    {
+      "name": "Incubation Druid",
+      "quantity": 1,
+      "scryfall_id": "bd3071c4-6269-4c6b-9324-3d2284ec616d",
+      "cmc": 2,
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature \u2014 Elf Druid",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Creatures",
+      "set_code": "C21",
+      "collector_number": "195"
+    },
+    {
+      "name": "Sheltered by Ghosts",
+      "quantity": 1,
+      "scryfall_id": "389f3f7b-be40-4a2d-b5cc-28471a577981",
+      "cmc": 2,
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment \u2014 Aura",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Enchantments",
+      "set_code": "DSK",
+      "collector_number": "30"
+    },
+    {
+      "name": "Temple of the False God",
+      "quantity": 1,
+      "scryfall_id": "f824b459-7720-4277-8a70-b1f5f4c8324c",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "40K",
+      "collector_number": "300"
+    },
+    {
+      "name": "Basking Broodscale",
+      "quantity": 1,
+      "scryfall_id": "5feba5d6-99a6-4e9b-8a7d-90d955868fc3",
+      "cmc": 2,
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature \u2014 Eldrazi Lizard",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Creatures",
+      "set_code": "MH3",
+      "collector_number": "145"
+    },
+    {
+      "name": "Stick Together",
+      "quantity": 1,
+      "scryfall_id": "a0870aef-cae2-4670-a866-28cad523ca39",
+      "cmc": 5,
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Sorcery",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Sorceries",
+      "set_code": "CLB",
+      "collector_number": "611"
+    },
+    {
+      "name": "Fangs of Kalonia",
+      "quantity": 1,
+      "scryfall_id": "0ae8a77b-4001-4da2-b684-d0fab370a162",
+      "cmc": 2,
+      "mana_cost": "{1}{G}",
+      "type_line": "Sorcery",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Sorceries",
+      "set_code": "MH3",
+      "collector_number": "153"
+    },
+    {
+      "name": "Maze of Ith",
+      "quantity": 1,
+      "scryfall_id": "78114f25-f40a-4e2e-bf89-29ea9b3500e2",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "2XM",
+      "collector_number": "322"
+    },
+    {
+      "name": "Pest Infestation",
+      "quantity": 1,
+      "scryfall_id": "4720b4f2-e6af-4223-9250-a0ed21ed5693",
+      "cmc": 1,
+      "mana_cost": "{X}{X}{G}",
+      "type_line": "Sorcery",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Sorceries",
+      "set_code": "C21",
+      "collector_number": "65"
+    },
+    {
+      "name": "Practiced Offense",
+      "quantity": 1,
+      "scryfall_id": "db5125b3-f085-4762-ae1c-f50f4cf08111",
+      "cmc": 3,
+      "mana_cost": "{2}{W}",
+      "type_line": "Sorcery",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Sorceries",
+      "set_code": "PSOS",
+      "collector_number": "25p"
+    },
+    {
+      "name": "Access Tunnel",
+      "quantity": 1,
+      "scryfall_id": "8101166d-03e1-4bc9-b50a-05743c02d653",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "LTC",
+      "collector_number": "294"
+    },
+    {
+      "name": "Mind Stone",
+      "quantity": 1,
+      "scryfall_id": "52284689-f2e0-442d-80d0-9e766759e2bc",
+      "cmc": 2,
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "color_identity": [],
+      "category": "Artifacts",
+      "set_code": "10E",
+      "collector_number": "335"
+    },
+    {
+      "name": "Rebuff the Wicked",
+      "quantity": 1,
+      "scryfall_id": "fa47fcce-d4c4-40a2-8853-6d7569d50926",
+      "cmc": 1,
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Instants",
+      "set_code": "PLC",
+      "collector_number": "12"
+    },
+    {
+      "name": "Origin of Metalbending",
+      "quantity": 1,
+      "scryfall_id": "25749f9a-260d-4bdc-bd28-429c12faa4a5",
+      "cmc": 2,
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant \u2014 Lesson",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Instants",
+      "set_code": "TLA",
+      "collector_number": "187"
+    },
+    {
+      "name": "Riveteers Overlook",
+      "quantity": 1,
+      "scryfall_id": "65ce9590-87c0-4057-bddb-fadc0de552f6",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "ECC",
+      "collector_number": "162"
+    },
+    {
+      "name": "Entish Restoration",
+      "quantity": 1,
+      "scryfall_id": "cd4dbf80-187b-40e3-9e0b-526f78d9a34e",
+      "cmc": 3,
+      "mana_cost": "{2}{G}",
+      "type_line": "Instant",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Instants",
+      "set_code": "LTR",
+      "collector_number": "163"
+    },
+    {
+      "name": "Manglehorn",
+      "quantity": 1,
+      "scryfall_id": "0aa3a844-97e6-4f5d-a36f-56fea4e06932",
+      "cmc": 3,
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature \u2014 Beast",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Creatures",
+      "set_code": "AKH",
+      "collector_number": "175"
+    },
+    {
+      "name": "Duty Beyond Death",
+      "quantity": 1,
+      "scryfall_id": "ddde574a-e442-42cc-a1ce-82243395de4c",
+      "cmc": 2,
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Instants",
+      "set_code": "SLD",
+      "collector_number": "2387"
+    },
+    {
+      "name": "Castle Ardenvale",
+      "quantity": 1,
+      "scryfall_id": "d2b011b0-3e44-4796-bb0a-615e259184db",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Lands",
+      "set_code": "BLC",
+      "collector_number": "298"
+    },
+    {
+      "name": "Basalt Monolith",
+      "quantity": 1,
+      "scryfall_id": "5a72cd4b-5b47-46b8-b230-4b246f97221f",
+      "cmc": 3,
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "color_identity": [],
+      "category": "Artifacts",
+      "set_code": "2ED",
+      "collector_number": "232"
+    },
+    {
+      "name": "Bow of Nylea",
+      "quantity": 1,
+      "scryfall_id": "504505be-f58a-45fc-872c-f4a49dc715e1",
+      "cmc": 3,
+      "mana_cost": "{1}{G}{G}",
+      "type_line": "Legendary Enchantment Artifact",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Artifacts",
+      "set_code": "PLST",
+      "collector_number": "THS-153"
+    },
+    {
+      "name": "Kabira Takedown // Kabira Plateau",
+      "quantity": 1,
+      "scryfall_id": "366e9845-019d-47cc-adb8-8fbbaad35b6d",
+      "cmc": 2,
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Instants",
+      "set_code": "ZNR",
+      "collector_number": "19"
+    },
+    {
+      "name": "Forbidden Orchard",
+      "quantity": 1,
+      "scryfall_id": "17db644c-1acf-477d-9c20-f72221f1108a",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "2X2",
+      "collector_number": "323"
+    },
+    {
+      "name": "Wood Elves",
+      "quantity": 1,
+      "scryfall_id": "263feecf-a657-4892-a2bb-cd7080d283c2",
+      "cmc": 3,
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature \u2014 Elf Scout",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Creatures",
+      "set_code": "7ED",
+      "collector_number": "284"
+    },
+    {
+      "name": "Angel of Finality",
+      "quantity": 1,
+      "scryfall_id": "c3dc3acf-ec09-4c24-ade6-6f4dd30bd0a8",
+      "cmc": 4,
+      "mana_cost": "{3}{W}",
+      "type_line": "Creature \u2014 Angel",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Creatures",
+      "set_code": "AFC",
+      "collector_number": "63"
+    },
+    {
+      "name": "Growing Rites of Itlimoc // Itlimoc, Cradle of the Sun",
+      "quantity": 1,
+      "scryfall_id": "004524bf-b249-4dac-9c10-44d57143feb9",
+      "cmc": 3,
+      "mana_cost": "{2}{G}",
+      "type_line": "Legendary Enchantment",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Enchantments",
+      "set_code": "LCI",
+      "collector_number": "188"
+    },
+    {
+      "name": "Shrine of the Forsaken Gods",
+      "quantity": 1,
+      "scryfall_id": "9da2af9a-28c4-4edd-95c4-cc09c2de4adc",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "BFZ",
+      "collector_number": "245"
+    },
+    {
+      "name": "Jaheira, Friend of the Forest",
+      "quantity": 1,
+      "scryfall_id": "feb7ad1b-4466-48f7-b46d-cc83d4e22b51",
+      "cmc": 3,
+      "mana_cost": "{2}{G}",
+      "type_line": "Legendary Creature \u2014 Human Elf Druid",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Creatures",
+      "set_code": "CLB",
+      "collector_number": "237"
+    },
+    {
+      "name": "Canoptek Tomb Sentinel",
+      "quantity": 1,
+      "scryfall_id": "aec9ba42-4c58-4e40-a8c5-63da81c44616",
+      "cmc": 4,
+      "mana_cost": "{4}",
+      "type_line": "Artifact Creature \u2014 Insect",
+      "color_identity": [],
+      "category": "Creatures",
+      "set_code": "40K",
+      "collector_number": "152"
+    },
+    {
+      "name": "Ghostly Prison",
+      "quantity": 1,
+      "scryfall_id": "33d9f600-095e-4f3c-bec0-177e8aeb2422",
+      "cmc": 3,
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Enchantments",
+      "set_code": "C16",
+      "collector_number": "66"
+    },
+    {
+      "name": "Muraganda Raceway",
+      "quantity": 1,
+      "scryfall_id": "5041ae16-29ff-4ad5-8a37-4736e9409294",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "DFT",
+      "collector_number": "257"
+    },
+    {
+      "name": "Ilysian Caryatid",
+      "quantity": 1,
+      "scryfall_id": "3db65137-c9d6-4352-b7a0-f3968b167233",
+      "cmc": 2,
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature \u2014 Plant",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Creatures",
+      "set_code": "CMM",
+      "collector_number": "297"
+    },
+    {
+      "name": "Condemn",
+      "quantity": 1,
+      "scryfall_id": "ea9edff0-58a8-405d-9f2e-39f8269bbcb2",
+      "cmc": 1,
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Instants",
+      "set_code": "10E",
+      "collector_number": "13"
+    },
+    {
+      "name": "Tyvar's Stand",
+      "quantity": 1,
+      "scryfall_id": "c7b362a5-382a-4016-b4f2-aa7b683354c4",
+      "cmc": 1,
+      "mana_cost": "{X}{G}",
+      "type_line": "Instant",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Instants",
+      "set_code": "ONE",
+      "collector_number": "190"
+    },
+    {
+      "name": "Secluded Steppe",
+      "quantity": 1,
+      "scryfall_id": "917c4f81-dc65-4e4b-b505-7b6a14efacb9",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Lands",
+      "set_code": "ARC",
+      "collector_number": "133"
+    },
+    {
+      "name": "Tempting Contract",
+      "quantity": 1,
+      "scryfall_id": "94ac96b6-5e67-43fb-ba65-fbcccb82bf1c",
+      "cmc": 4,
+      "mana_cost": "{4}",
+      "type_line": "Artifact",
+      "color_identity": [],
+      "category": "Artifacts",
+      "set_code": "C21",
+      "collector_number": "78"
+    },
+    {
+      "name": "Clash of the Eikons",
+      "quantity": 1,
+      "scryfall_id": "75c18134-f517-4a68-8640-0426b3cd4f6c",
+      "cmc": 1,
+      "mana_cost": "{G}",
+      "type_line": "Sorcery",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Sorceries",
+      "set_code": "FIN",
+      "collector_number": "180"
+    },
+    {
+      "name": "Altar of Dementia",
+      "quantity": 1,
+      "scryfall_id": "8bab577a-4d2b-4b52-a861-1a43fdaa3f97",
+      "cmc": 2,
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "color_identity": [],
+      "category": "Artifacts",
+      "set_code": "BRR",
+      "collector_number": "3"
+    },
+    {
+      "name": "The Grey Havens",
+      "quantity": 1,
+      "scryfall_id": "dd698f10-b0fc-42fc-84ec-f5a0d96bfa1d",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "LTR",
+      "collector_number": "255"
+    },
+    {
+      "name": "Prey Upon",
+      "quantity": 1,
+      "scryfall_id": "166f0a2d-d660-4ea2-8b2f-143dc1fc0a8e",
+      "cmc": 1,
+      "mana_cost": "{G}",
+      "type_line": "Sorcery",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Sorceries",
+      "set_code": "AER",
+      "collector_number": "120"
+    },
+    {
+      "name": "Eldritch Evolution",
+      "quantity": 1,
+      "scryfall_id": "efcb00e5-2caa-45c8-ad19-05d45c683d16",
+      "cmc": 3,
+      "mana_cost": "{1}{G}{G}",
+      "type_line": "Sorcery",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Sorceries",
+      "set_code": "EMN",
+      "collector_number": "155"
+    },
+    {
+      "name": "Tomb of the Spirit Dragon",
+      "quantity": 1,
+      "scryfall_id": "824bf3cc-fb35-4bc1-998c-6758b1eed2ca",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "CMM",
+      "collector_number": "1048"
+    },
+    {
+      "name": "Bear Umbra",
+      "quantity": 1,
+      "scryfall_id": "f025451f-24aa-41d6-9051-c456e52bbdda",
+      "cmc": 4,
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Enchantment \u2014 Aura",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Enchantments",
+      "set_code": "C18",
+      "collector_number": "131"
+    },
+    {
+      "name": "Echoing Deeps",
+      "quantity": 1,
+      "scryfall_id": "b8a61e4e-e51f-4175-be3a-1f71fefc966f",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land \u2014 Cave",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "EOS",
+      "collector_number": "13"
+    },
+    {
+      "name": "Sram, Senior Edificer",
+      "quantity": 1,
+      "scryfall_id": "1b323e2c-59dd-4d70-9a48-b10f807bb818",
+      "cmc": 2,
+      "mana_cost": "{1}{W}",
+      "type_line": "Legendary Creature \u2014 Dwarf Advisor",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Creatures",
+      "set_code": "AER",
+      "collector_number": "23"
+    },
+    {
+      "name": "Lair of the Hydra",
+      "quantity": 1,
+      "scryfall_id": "b670bb0f-680f-4036-bdb6-ac73e866a398",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Lands",
+      "set_code": "AFR",
+      "collector_number": "259"
+    },
+    {
+      "name": "Crashing Drawbridge",
+      "quantity": 1,
+      "scryfall_id": "bc3e81f3-b456-4fe6-941d-a7f2bf4aa844",
+      "cmc": 2,
+      "mana_cost": "{2}",
+      "type_line": "Artifact Creature \u2014 Wall",
+      "color_identity": [],
+      "category": "Creatures",
+      "set_code": "CMM",
+      "collector_number": "944"
+    },
+    {
+      "name": "Volatile Fault",
+      "quantity": 1,
+      "scryfall_id": "9385abf3-b067-4586-bf3d-175526cf8f0a",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land \u2014 Cave",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "LCI",
+      "collector_number": "286"
+    },
+    {
+      "name": "Cloud Key",
+      "quantity": 1,
+      "scryfall_id": "1b6c0ff0-9dfe-450d-aec4-37b89ecceda8",
+      "cmc": 3,
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "color_identity": [],
+      "category": "Artifacts",
+      "set_code": "BRR",
+      "collector_number": "12"
+    },
+    {
+      "name": "Mistveil Plains",
+      "quantity": 1,
+      "scryfall_id": "e18b6f32-f9c3-4264-bc7e-1ba126eb1a1d",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land \u2014 Plains",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Lands",
+      "set_code": "PLST",
+      "collector_number": "UMA-247"
+    },
+    {
+      "name": "Bontu's Monument",
+      "quantity": 1,
+      "scryfall_id": "e9b00377-9acc-47c4-ae2f-b396d7050a15",
+      "cmc": 3,
+      "mana_cost": "{3}",
+      "type_line": "Legendary Artifact",
+      "color_identity": [],
+      "category": "Artifacts",
+      "set_code": "AKH",
+      "collector_number": "225"
+    },
+    {
+      "name": "Boseiju, Who Shelters All",
+      "quantity": 1,
+      "scryfall_id": "0180d9a8-992c-4d55-8ac4-33a587786993",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "CHK",
+      "collector_number": "273"
+    },
+    {
+      "name": "Mirror Entity",
+      "quantity": 1,
+      "scryfall_id": "295c8a21-7a4e-42cb-9420-9e59a1b75954",
+      "cmc": 3,
+      "mana_cost": "{2}{W}",
+      "type_line": "Creature \u2014 Shapeshifter",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Creatures",
+      "set_code": "C13",
+      "collector_number": "17"
+    },
+    {
+      "name": "Mirrex",
+      "quantity": 1,
+      "scryfall_id": "54a702cd-ca49-4570-b47e-8b090452a3c3",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land \u2014 Sphere",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "ONE",
+      "collector_number": "254"
+    },
+    {
+      "name": "Valorous Stance",
+      "quantity": 1,
+      "scryfall_id": "8c72729e-d2fa-4bbb-8524-8c88acb30850",
+      "cmc": 2,
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Instants",
+      "set_code": "2XM",
+      "collector_number": "38"
+    },
+    {
+      "name": "Citadel Gate",
+      "quantity": 1,
+      "scryfall_id": "c0e6f002-9a10-49a1-8604-2b8ff57732dd",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land \u2014 Gate",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Lands",
+      "set_code": "CLB",
+      "collector_number": "349"
+    },
+    {
+      "name": "Selfless Safewright",
+      "quantity": 1,
+      "scryfall_id": "ac95b1c3-9eb2-4f80-bb32-72b36817d622",
+      "cmc": 5,
+      "mana_cost": "{3}{G}{G}",
+      "type_line": "Creature \u2014 Elf Warrior",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Creatures",
+      "set_code": "ECL",
+      "collector_number": "193"
+    },
+    {
+      "name": "Detection Tower",
+      "quantity": 1,
+      "scryfall_id": "02f99756-d334-4dba-a375-ba3d91ecae62",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "M19",
+      "collector_number": "249"
+    },
+    {
+      "name": "Bloodforged Battle-Axe",
+      "quantity": 1,
+      "scryfall_id": "e1939833-05e5-4cbd-b766-7837e72e5929",
+      "cmc": 1,
+      "mana_cost": "{1}",
+      "type_line": "Artifact \u2014 Equipment",
+      "color_identity": [],
+      "category": "Artifacts",
+      "set_code": "2X2",
+      "collector_number": "299"
+    },
+    {
+      "name": "Zanarkand, Ancient Metropolis // Lasting Fayth",
+      "quantity": 1,
+      "scryfall_id": "881e4c00-3b9a-47a1-bf66-1badda994c88",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land \u2014 Town",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Lands",
+      "set_code": "FIN",
+      "collector_number": "293"
+    },
+    {
+      "name": "Overprotect",
+      "quantity": 1,
+      "scryfall_id": "079e979f-b618-4625-989c-e0ea5b61ed8a",
+      "cmc": 2,
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Instants",
+      "set_code": "BLB",
+      "collector_number": "185"
+    },
+    {
+      "name": "Thran Power Suit",
+      "quantity": 1,
+      "scryfall_id": "17bfb8c5-9105-41e4-a58f-9c9eee32b18a",
+      "cmc": 2,
+      "mana_cost": "{2}",
+      "type_line": "Artifact \u2014 Equipment",
+      "color_identity": [],
+      "category": "Artifacts",
+      "set_code": "BRO",
+      "collector_number": "253"
+    },
+    {
+      "name": "Exemplar of Light",
+      "quantity": 1,
+      "scryfall_id": "4331836b-fa3c-4505-9361-a0b82aef63f5",
+      "cmc": 4,
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Creature \u2014 Angel",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Creatures",
+      "set_code": "FDC",
+      "collector_number": "28"
+    },
+    {
+      "name": "Sword of Wealth and Power",
+      "quantity": 1,
+      "scryfall_id": "ed9e5041-3c05-4a8a-9f00-081b01685d0c",
+      "cmc": 3,
+      "mana_cost": "{3}",
+      "type_line": "Artifact \u2014 Equipment",
+      "color_identity": [],
+      "category": "Artifacts",
+      "set_code": "BIG",
+      "collector_number": "26"
+    },
+    {
+      "name": "Mycoloth",
+      "quantity": 1,
+      "scryfall_id": "15360a16-b785-4ffe-bfa8-6c7f6a37455d",
+      "cmc": 5,
+      "mana_cost": "{3}{G}{G}",
+      "type_line": "Creature \u2014 Fungus",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Creatures",
+      "set_code": "ALA",
+      "collector_number": "140"
+    },
+    {
+      "name": "Unnatural Restoration",
+      "quantity": 1,
+      "scryfall_id": "4d4e6a91-59cc-4f7f-af25-16acabdafb1a",
+      "cmc": 2,
+      "mana_cost": "{1}{G}",
+      "type_line": "Sorcery",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Sorceries",
+      "set_code": "ONE",
+      "collector_number": "191"
+    },
+    {
+      "name": "Wandering Archaic // Explore the Vastlands",
+      "quantity": 1,
+      "scryfall_id": "a662a862-c592-4c5b-9728-279d04be22bf",
+      "cmc": 5,
+      "mana_cost": "{5}",
+      "type_line": "Creature \u2014 Avatar",
+      "color_identity": [],
+      "category": "Creatures",
+      "set_code": "PSTX",
+      "collector_number": "6s"
+    },
+    {
+      "name": "Ethersworn Canonist",
+      "quantity": 1,
+      "scryfall_id": "abc8e0f8-fdb9-4f24-a3e3-439f6cc3ebdc",
+      "cmc": 2,
+      "mana_cost": "{1}{W}",
+      "type_line": "Artifact Creature \u2014 Human Cleric",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Creatures",
+      "set_code": "2XM",
+      "collector_number": "14"
+    },
+    {
+      "name": "Aura of Silence",
+      "quantity": 1,
+      "scryfall_id": "ae635d18-5d22-494c-8bc7-5d52f3021cbb",
+      "cmc": 3,
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Enchantment",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Enchantments",
+      "set_code": "10E",
+      "collector_number": "6"
+    },
+    {
+      "name": "Chitterspitter",
+      "quantity": 1,
+      "scryfall_id": "f0b80608-1455-4899-9d19-1b1d2d068744",
+      "cmc": 3,
+      "mana_cost": "{2}{G}",
+      "type_line": "Artifact",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Artifacts",
+      "set_code": "BLC",
+      "collector_number": "211"
+    },
+    {
+      "name": "Communal Brewing",
+      "quantity": 1,
+      "scryfall_id": "acf6399f-f389-4b13-8563-a078a5d198f4",
+      "cmc": 3,
+      "mana_cost": "{2}{G}",
+      "type_line": "Enchantment",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Enchantments",
+      "set_code": "BLC",
+      "collector_number": "29"
+    },
+    {
+      "name": "Plains",
+      "quantity": 1,
+      "scryfall_id": "7cfd53b2-3991-4a57-81b5-46618aecce4a",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Basic Land \u2014 Plains",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Lands",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Forest",
+      "quantity": 1,
+      "scryfall_id": "d99d5685-538d-4e6a-809b-3ebeab634363",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Basic Land \u2014 Forest",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Lands",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Command Tower",
+      "quantity": 1,
+      "scryfall_id": "7cf39d35-1426-4edb-98ae-d1f1a470629f",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Canopy Vista",
+      "quantity": 1,
+      "scryfall_id": "602f0a45-1fe8-4557-bcde-40932b6e7065",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land \u2014 Forest Plains",
+      "color_identity": [
+        "G",
+        "W"
+      ],
+      "category": "Lands",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Gavony Township",
+      "quantity": 1,
+      "scryfall_id": "74d53774-f654-4c86-9261-b676d332e41e",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [
+        "G",
+        "W"
+      ],
+      "category": "Lands",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Abandoned Air Temple",
+      "quantity": 1,
+      "scryfall_id": "2e6c0b8d-c7a1-46aa-ae70-6b86c02315dc",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Lands",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Oran-Rief, the Vastwood",
+      "quantity": 1,
+      "scryfall_id": "fc3d73d8-47cd-481c-ae13-9d993fd54420",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Lands",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Karn's Bastion",
+      "quantity": 1,
+      "scryfall_id": "875ca80a-3eb8-434c-8114-536caab23211",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Llanowar Reborn",
+      "quantity": 1,
+      "scryfall_id": "2361e5ff-bbd0-4738-992f-1b6b8bbce3d7",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Lands",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Selesnya Sanctuary",
+      "quantity": 1,
+      "scryfall_id": "e8af7e5a-806b-4264-9010-f497b40a7fb4",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [
+        "G",
+        "W"
+      ],
+      "category": "Lands",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Opal Palace",
+      "quantity": 1,
+      "scryfall_id": "eb4e0145-c339-4c60-aacf-67d8e785df49",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Rogue's Passage",
+      "quantity": 1,
+      "scryfall_id": "a92994a8-94b5-4ac9-80b5-265c8ac4100d",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Restless Prairie",
+      "quantity": 1,
+      "scryfall_id": "f94ef116-6aff-4f53-a7f9-be5e21c7afa4",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [
+        "G",
+        "W"
+      ],
+      "category": "Lands",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Evolving Wilds",
+      "quantity": 1,
+      "scryfall_id": "184e5367-e901-4a0b-a2f5-06db42e6cf31",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land",
+      "color_identity": [],
+      "category": "Lands",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Radiant Grove",
+      "quantity": 1,
+      "scryfall_id": "e0f9dca6-e5ae-4714-8a59-2ef1d8f1e82d",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land \u2014 Forest Plains",
+      "color_identity": [
+        "G",
+        "W"
+      ],
+      "category": "Lands",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Idyllic Grange",
+      "quantity": 1,
+      "scryfall_id": "ca2c611c-3a6f-44b0-9daa-837a465845e0",
+      "cmc": 0,
+      "mana_cost": "",
+      "type_line": "Land \u2014 Plains",
+      "color_identity": [
+        "W"
+      ],
+      "category": "Lands",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Inspiring Call",
+      "quantity": 1,
+      "scryfall_id": "a0c450e4-3ae4-4d69-a40e-cf29c383e5c3",
+      "cmc": 3,
+      "mana_cost": "{2}{G}",
+      "type_line": "Instant",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Instants",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Armorcraft Judge",
+      "quantity": 1,
+      "scryfall_id": "5b76074c-65ca-40e9-b125-4668d3431820",
+      "cmc": 4,
+      "mana_cost": "{3}{G}",
+      "type_line": "Creature \u2014 Elf Artificer",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Creatures",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Terrasymbiosis",
+      "quantity": 1,
+      "scryfall_id": "26008c7d-5dbe-4da2-b475-4dd307e7bc68",
+      "cmc": 3,
+      "mana_cost": "{2}{G}",
+      "type_line": "Enchantment",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Enchantments",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Return of the Wildspeaker",
+      "quantity": 1,
+      "scryfall_id": "2b809f30-5ea5-4b09-92ee-13cb4404b095",
+      "cmc": 5,
+      "mana_cost": "{4}{G}",
+      "type_line": "Instant",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Instants",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Hunter's Insight",
+      "quantity": 1,
+      "scryfall_id": "a85d0ca4-551c-4e23-b35b-e49b89ce86bd",
+      "cmc": 3,
+      "mana_cost": "{2}{G}",
+      "type_line": "Instant",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Instants",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Disciple of Freyalise",
+      "quantity": 1,
+      "scryfall_id": "a8e9ea5a-5e10-4b77-baef-0352ff035483",
+      "cmc": 6,
+      "mana_cost": "{3}{G}{G}{G}",
+      "type_line": "Creature \u2014 Elf Druid",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Creatures",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Rishkar's Expertise",
+      "quantity": 1,
+      "scryfall_id": "5d58ba68-05c1-4cd8-a93d-321cd1739ccb",
+      "cmc": 6,
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Sorcery",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Sorceries",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Sylvan Library",
+      "quantity": 1,
+      "scryfall_id": "8da6b899-9f8e-41e1-a8e5-be66b18f1e6b",
+      "cmc": 2,
+      "mana_cost": "{1}{G}",
+      "type_line": "Enchantment",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Enchantments",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Harmonize",
+      "quantity": 1,
+      "scryfall_id": "62a396df-cbeb-49b7-b30d-82b7e3f31bc0",
+      "cmc": 4,
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Sorcery",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Sorceries",
+      "set_code": "",
+      "collector_number": ""
+    },
+    {
+      "name": "Shamanic Revelation",
+      "quantity": 1,
+      "scryfall_id": "5945a80f-b604-4b15-a016-e2dfddeb95ba",
+      "cmc": 5,
+      "mana_cost": "{3}{G}{G}",
+      "type_line": "Sorcery",
+      "color_identity": [
+        "G"
+      ],
+      "category": "Sorceries",
+      "set_code": "",
+      "collector_number": ""
+    }
+  ],
+  "mix_targets": {
+    "Lands": 37,
+    "Ramp": 10,
+    "Draw": 10,
+    "Interaction": 11
+  },
+  "intended_bracket": "3",
+  "preferred_theme_tag_ids": [],
+  "preferred_theme_label": "",
+  "edhrec_theme": "",
+  "excluded_set_codes": [],
+  "excluded_card_names": [],
+  "ai_summary": "",
+  "further_optimizations": [],
+  "maybeboard": [],
+  "pitch": "",
+  "house_rules": "",
+  "deck_id": "brew-3c7a404d94d0",
+  "updated": "2026-12-04T23:17:31.741770+00:00",
+  "deck_url": "https://moxfield.com/decks/brew-3c7a404d94d0",
+  "options": {},
+  "reserved": {},
+  "bracket": {
+    "value": [
+      "1-2",
+      "Exhibition / Core"
+    ],
+    "sig": "85859ca380310c21",
+    "rules": 2,
+    "until": 1798997903.296789
+  }
+}
