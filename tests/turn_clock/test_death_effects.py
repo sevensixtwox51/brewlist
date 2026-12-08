@@ -29,12 +29,12 @@ def avg(cards, boss, turns, key, games=120, scenario=None):
 
 mountains = ('Mountain', 38)
 # cards left in the library: fewer when more were drawn
-without = avg([mountains, ('Hordeling Outburst', 60), ('Mountain', 1)], 'Krenko, Mob Boss', 7, lambda r: r['library'])
-with_clamp = avg([mountains, ('Hordeling Outburst', 55), ('Skullclamp', 5), ('Mountain', 1)], 'Krenko, Mob Boss', 7, lambda r: r['library'])
+without = avg([mountains, ('Hordeling Outburst', 60), ('Mountain', 1)], 'Tyrox, Saurid Tyrant', 7, lambda r: r['library'])
+with_clamp = avg([mountains, ('Hordeling Outburst', 55), ('Skullclamp', 5), ('Mountain', 1)], 'Tyrox, Saurid Tyrant', 7, lambda r: r['library'])
 check('Skullclamp turns 1-toughness creatures into cards', with_clamp < without - 1, (with_clamp, without))
 # a creature with more toughness is left alone
-big = avg([mountains, ('Hill Giant', 55), ('Skullclamp', 5), ('Mountain', 1)], 'Krenko, Mob Boss', 7, lambda r: r['library'])
-base = avg([mountains, ('Hill Giant', 60), ('Mountain', 1)], 'Krenko, Mob Boss', 7, lambda r: r['library'])
+big = avg([mountains, ('Hill Giant', 55), ('Skullclamp', 5), ('Mountain', 1)], 'Tyrox, Saurid Tyrant', 7, lambda r: r['library'])
+base = avg([mountains, ('Hill Giant', 60), ('Mountain', 1)], 'Tyrox, Saurid Tyrant', 7, lambda r: r['library'])
 check('and leaves a 3-toughness creature alone', abs(big - base) < 0.5, (big, base))
 
 wipe = {'wipe': 5}

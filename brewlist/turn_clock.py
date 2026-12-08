@@ -561,6 +561,8 @@ def _tokens_in(ln: str) -> tuple[int, int, frozenset, bool, int, frozenset] | No
             frozenset(k for k in _COMBAT_KEYWORDS if tail.lstrip().startswith("with ") and k in tail))
 
 
+# "{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control" (Krenko, Mob Boss; Horn of Gondor; Squirrel Girl)
+_SCALED_TOKENS_RE = re.compile(r"create x (\d+)/(\d+) ([^.]*?)creature tokens?,? where x is the number of ([a-z]+) you control")
 _X_TOKEN_RE = re.compile(r"create x (\d+)/(\d+) ([^.\n]*?)creature tokens?")
 
 
@@ -737,7 +739,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "junk": 0, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
            "monarch": False, "extra_turn": False, "poison": 0, "hit_poison": 0, "investigate": 0, "connive": 0, "explore": 0, "scry": 0, "surveil": 0,
-           "discard": 0, "until": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
+           "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
     if re.search(r"\brecruits?\b", plain):  # draw, discard, and a Soldier only if a nonland card went: not from the reminder
         effect = plain
@@ -782,6 +784,10 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         out["extra_turn"] = bool(_EXTRA_TURN_RE.search(effect))
         poisoned = _POISON_RE.search(effect)
         out["poison"] = _num(poisoned.group(1)) if poisoned else 0
+        scaled_tokens = _SCALED_TOKENS_RE.search(effect)
+        if scaled_tokens:
+            out["token_scale"] = {"power": int(scaled_tokens.group(1)), "tough": int(scaled_tokens.group(2)), "count": next(iter(_types_in(scaled_tokens.group(4)) or ()), None),
+                                  "types": frozenset(w.capitalize() for w in re.findall(r"[a-z]+", scaled_tokens.group(3).lower()) if w not in _NOT_TOKEN_TYPES)}
         poisoned_one = _POISON_ONE_RE.search(effect)
         out["hit_poison"] = _num(poisoned_one.group(1)) if poisoned_one else 0
     # life gained or lost by you: never reason enough to use an ability, but it sets off triggers
@@ -881,7 +887,7 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
-                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison")
+                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"])
 
@@ -1728,7 +1734,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 limited = re.search(r"target creature that entered this turn|target (legendary|nonlegendary) creature", effect_part)
                 if limited:
                     effects["only_target"] = limited.group(1) or "entered"
-                known_x = _WALKER_PROLIFERATE_RE.search(effect_part) or _PUMP_PER_ARTIFACT_RE.search(effect_part)
+                known_x = _WALKER_PROLIFERATE_RE.search(effect_part) or _PUMP_PER_ARTIFACT_RE.search(effect_part) or effects.get("token_scale")
                 if _has_effect(effects) and (known_x or not re.search(r"\bx\b", effect_part)):
                     # Exhaust and Power-up abilities work once a game; others may say once, or once each turn
                     once = "turn" if "only once each turn" in raw_line or raw_line.startswith("boast") else "game" if "only once" in raw_line or raw_line.startswith(("exhaust", "power-up")) else None
@@ -4141,6 +4147,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return bool(p["enters_counters"] or p["enters_scaled"] or p["each_turn_counters"] or p["creature_enters"] or p["loyalty"] or p["transform"]
                     or any(e["counters"] for e in effects))
 
+    def scaled_tokens_count(rule: dict) -> int:
+        """"X is the number of Goblins you control": the creatures of that type on the board."""
+        return sum(1 for c in creatures if rule["count"] in c["subtypes"])
+
     def effect_value(a: dict) -> float:
         """Rough worth of one ability use, in damage: tokens as future attackers, drain as table damage, an emblem as a lot."""
         return (sum(t[0] * t[1] for t in a["tokens"]) * 1.5 + a["each"] * 2 + a["one"] + a["draw"] * 1.5
@@ -4152,7 +4162,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 + (a["group_draw"]["cards"] * (2 + 2 * len(draw_punishers)) if a["group_draw"] else 0)
                 + counter_worth(a["counters"]) + (a["raise"]["power"] if a.get("raise") else 0)
                 + (3 * len(unprepared()) if a.get("prepare_all") else 0)
-                + (4.5 if a.get("mv_tokens") else 0))  # about three tokens a spell
+                + (4.5 if a.get("mv_tokens") else 0)  # about three tokens a spell
+                + (scaled_tokens_count(a["token_scale"]) * a["token_scale"]["power"] * 4 if a.get("token_scale") else 0))
 
     def raisable() -> list[dict]:
         return [c for c in yard if c.get("creature") and c.get("profile")]
@@ -4351,6 +4362,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         lost += a.get("lose", 0)
         gain_life(a.get("gain", 0))
         make_tokens(a["tokens"], turn)
+        if a.get("token_scale"):
+            rule = a["token_scale"]
+            make_tokens([(scaled_tokens_count(rule), rule["power"], rule["types"], False, rule["tough"], frozenset())], turn)
         mill(a["mill"])
         for c in creatures if a.get("team_temp") else ():  # "creatures you control get +1/+0 until end of turn"
             c["temp"] = c.get("temp", 0) + a["team_temp"]

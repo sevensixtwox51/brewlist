@@ -28,4 +28,12 @@ def switched(label, cards, commander, name):
     check(label, on < off, ('kill turn', round(off, 2), '->', round(on, 2)))
 check('The Thing puts two counters on itself when a Hero connects', [(sorted(x['types']), x['counters']['self']) for x in profile_of('The Thing, Ben Grimm')['team_hits']] == [(['Hero'], 2)], profile_of('The Thing, Ben Grimm')['team_hits'])
 switched('Fynn poisons the table with deathtouch creatures', [('Forest', 38), ('Typhoid Rats', 30)], 'Fynn, the Fangbearer', '_TEAM_HITS_RE')
+def scaled(name):
+    return [(a['token_scale']['power'], a['token_scale']['tough'], a['token_scale']['count'], sorted(a['token_scale']['types']), a['tap']) for a in profile_of(name)['activated'] if a.get('token_scale')]
+check('Krenko makes as many Goblins as he controls', scaled('Krenko, Mob Boss') == [(1, 1, 'Goblin', ['Goblin'], True)], scaled('Krenko, Mob Boss'))
+check('Horn of Gondor counts Humans', scaled('Horn of Gondor')[0][2] == 'Human', scaled('Horn of Gondor'))
+def goblins(seeds=30):
+    return sum(len(peek([('Mountain', 48)], 'Krenko, Mob Boss', 8, s_)['creatures']) for s_ in range(seeds)) / seeds
+on = goblins(); saved = t._SCALED_TOKENS_RE; t._SCALED_TOKENS_RE = re.compile('never matches'); off = goblins(); t._SCALED_TOKENS_RE = saved
+check('Krenko\'s army grows each turn', on > off + 2, (on, off))
 print('FAILURES:', fails or 'none')

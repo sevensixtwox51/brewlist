@@ -5,11 +5,11 @@ from brewlist import duel
 
 def entries(cards, commander):
     return brew_to_card_entries({"format": "commander", "commander": card(commander), "cards": [card(n, q) for n, q in cards]})
-def run(mine, theirs, games=120, cmd='Krenko, Mob Boss', their_cmd=None):
+def run(mine, theirs, games=120, cmd='Tyrox, Saurid Tyrant', their_cmd=None):
     return duel.simulate_duel(entries(mine, cmd), entries(theirs, their_cmd or cmd), games=games)
 
 # ---- one board, set up by hand
-def seats(a_cards, b_cards, cmd='Krenko, Mob Boss'):
+def seats(a_cards, b_cards, cmd='Tyrox, Saurid Tyrant'):
     a = duel.Seat(*duel._prepared(entries(a_cards, cmd)), random.Random(1))
     b = duel.Seat(*duel._prepared(entries(b_cards, cmd)), random.Random(2))
     a.foe, b.foe = b, a
@@ -91,5 +91,5 @@ r = run(creatures, [('Mountain', 40), ('Shiny Impetus', 20), ('Hill Giant', 39)]
 check('goad runs', r['games'] == 120)
 a1 = run(creatures, creatures); a2 = run(creatures, creatures)
 check('the same inputs give the same numbers', a1 == a2)
-check('a tiny list is refused', duel.simulate_duel(entries([('Mountain', 5)], 'Krenko, Mob Boss'), entries(creatures, 'Krenko, Mob Boss')) is None)
+check('a tiny list is refused', duel.simulate_duel(entries([('Mountain', 5)], 'Tyrox, Saurid Tyrant'), entries(creatures, 'Tyrox, Saurid Tyrant')) is None)
 print('FAILURES:', fails or 'none')

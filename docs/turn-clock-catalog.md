@@ -259,6 +259,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | Food, Blood, Lander, Shard tokens: nothing to cash in, but they are artifacts | `junk` | Bill the Pony; Cat Collector | treasure_ring_cascade |
 | Eldrazi Spawn: a 0/1 creature that is also one colorless mana (from the next turn); spending the mana gives the creature up, and one that dies takes its mana | `spawn` | Pawn of Ulamog; Nest Invader | death_effects |
 | Life gained or lost by you | `gain`, `lose` | Archon of Cruelty; Dark Prophecy | damage_routes |
+| Create X tokens, where X is the number of a creature type you control ("{T}: Create X 1/1 Goblin tokens ..."): as many as the board has of that type, doubling each use | `token_scale` | Krenko, Mob Boss; Horn of Gondor | tokens |
 | Monarch, extra turn, poison | `monarch`, `extra_turn`, `poison` | Palace Jailer; Time Warp; Infectious Bite | keywords |
 | Poison counters for the one player a creature just hit ("that player gets two poison counters") | `hit_poison` | Fynn, the Fangbearer | keywords |
 | Investigate, connive, explore | `investigate`, `connive`, `explore` | Thraben Inspector; Raffine's Informant; Merfolk Branchwalker | keywords |
