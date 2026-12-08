@@ -143,7 +143,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
-| Whenever you cast a spell | `on_cast` | Guttersnipe; Edgar Markov | basics, damage_routes, counters |
+| Whenever you cast a spell; X as the spell's mana value (counters, a Shark token, an Army, +X/+0, a card at four), a floor on the spell's mana value, Opus (five mana makes a bigger result or no discard), "untap ~" for another ping | `on_cast` | Guttersnipe; Edgar Markov; Shark Typhoon; Saruman, the White Hand; Tackle Artist; Thermo-Alchemist | basics, damage_routes, counters |
 | Cast triggers on the second spell each turn, on a spell with mana value N or greater, or on a noncreature spell that took N mana (a `min_mv`); a team pump "creatures you control get +1/+0 until end of turn" (`team_temp`) | `on_cast` | Illvoi Operative; Lurking Lizards; Sahagin; Winter, Team Player | basics, damage_routes, counters |
 | A creature that does something when it connects (a Treasure, a clue, a counter on itself or another creature, life and a card) | `hit_effects` | Stromkirk Noble; Undercover Crocodelf; Snooping Page | basics, damage_routes, counters |
 | "Whenever you draw a card" / "your second card each turn" payoffs (a counter, a drain, tokens): fire at the start of combat for the cards drawn since it came in, the second-card kind once | `draw_trigger` | Clinquant Skymage; Psychosis Crawler; Knights of Dol Amroth | profile |

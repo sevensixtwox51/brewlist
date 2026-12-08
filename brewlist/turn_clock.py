@@ -217,6 +217,12 @@ _PUMP_SELF_RE = re.compile(r"~ gets? \+(\d+)/\+\d+ until end of turn")
 _WIN_FEATURES = ("win the game", "loses the game", "infinite damage", "infinite lifeloss", "infinite combat")
 _CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell|a (?:white|blue|black|red|green) spell|your second spell each turn"
                               r"|a spell with mana value \d+ or greater), (.*)")
+_NONCREATURE_MV_RE = re.compile(r"^whenever you cast a noncreature spell with mana value (\d+) or greater, ")  # Y'shtola
+_MV_X_RE = re.compile(r"where x is (?:that spell's mana value|the amount of mana spent to cast that spell)")
+_MV_COUNTERS_RE = re.compile(r"^put x \+1/\+1 counters on (~|target creature you control)")
+_MV_SHARK_RE = re.compile(r"^create an? x/x ([a-z ]*?)creature token(?: with ([a-z, ]+?))?,")
+_MV_AMASS_RE = re.compile(r"^amass ([a-z]+?)s? x,")
+_MV_PUMP_RE = re.compile(r"^~ gets \+x/\+0 until end of turn")
 _BIG_SPELL_RE = re.compile(r"^if at least (\w+) mana was spent to cast it, (.*)")
 _TEAM_TEMP_RE = re.compile(r"(?:other )?creatures you control get \+(\d+)/\+\d+(?: and gain [a-z, ]+?)? until end of turn")
 _LANDFALL_RE = re.compile(r"^whenever a land (?:you control )?enters(?: the battlefield)?(?: under your control)?, (.*)")
@@ -1615,6 +1621,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if punish and is_permanent and not punish.group("extra"):  # Bowmasters also does something on entering
             continue
+        gate = _NONCREATURE_MV_RE.match(ln)
+        if gate:  # "a noncreature spell with mana value 3 or greater": the same trigger with a floor
+            ln = "whenever you cast a noncreature spell, " + ln[gate.end():]
         cast = _CAST_TRIGGER_RE.match(ln)
         land = _LANDFALL_RE.match(ln)
         kind = None if cast else _KIND_CAST_RE.match(ln)
@@ -1640,8 +1649,33 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 effect = big.group(2)
             effects = _effects_in(effect)
             team = _TEAM_TEMP_RE.search(effect) if cast else None  # a cast trigger's team pump; an activated one is the mana sink's
-            if (_has_effect(effects) or team) and not effect.startswith(("if ", "you may pay")):
+            scaled_mv = None
+            if cast and _MV_X_RE.search(effect):  # "put X +1/+1 counters ... where X is that spell's mana value" and its kin
+                counters_on, shark, mass, pumped_x = (_MV_COUNTERS_RE.match(effect), _MV_SHARK_RE.match(effect), _MV_AMASS_RE.match(effect), _MV_PUMP_RE.match(effect))
+                draw_at = re.search(r"if x is (\w+) or more, draw a card", " ".join(said[1:3]))
+                scaled_mv = {"counters": ("self" if counters_on.group(1) == "~" else "target") if counters_on else None,
+                             "token": (frozenset(w.capitalize() for w in shark.group(1).split() if w not in _NOT_TOKEN_TYPES), frozenset(k.strip() for k in (shark.group(2) or "").split(",") if k.strip())) if shark else None,
+                             "amass": mass.group(1).capitalize() if mass else None, "pump": bool(pumped_x),
+                             "draw_at": _NUMBER_WORDS.get(draw_at.group(1), int(draw_at.group(1)) if draw_at.group(1).isdigit() else None) if draw_at else None}
+                if not any(scaled_mv.values()):
+                    scaled_mv = None
+            untaps = bool(cast and re.match(r"^untap ~\.?$", effect))  # Thermo-Alchemist: another ping for each spell
+            if (_has_effect(effects) or team or scaled_mv or untaps) and not effect.startswith(("if ", "you may pay")):
                 trigger = _boosted(effects, red)
+                if scaled_mv:
+                    trigger["mv_scaled"] = scaled_mv
+                if untaps:
+                    trigger["untap_ping"] = True
+                if cast and len(said) > 1:
+                    after = said[1].rstrip(".")
+                    instead = re.match(r"^if five or more mana was spent to cast that spell, (.*) instead$", after)
+                    if instead:  # Opus: the bigger result replaces the plain one
+                        trigger["big"] = _boosted(_effects_in(instead.group(1)), red)
+                        trigger["big_pump"] = bool(_PUMP_SELF_RE.search(instead.group(1)))
+                    if after.startswith("then discard ") and after.endswith("unless five or more mana was spent to cast that spell"):
+                        trigger["free_at"] = 5  # Muse Seeker: no discard once five mana went in
+                if gate:
+                    trigger["min_mv"] = int(gate.group(1))
                 if team:
                     trigger["team_temp"] = int(team.group(1))
                 if big and big.group(1) in _NUMBER_WORDS:
@@ -3745,7 +3779,25 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             instant = "Instant" in type_line or "Sorcery" in type_line
             repeats = 1 + extra_triggers("cast") if instant and not source.get("emblem") else 1
             for _ in range(repeats):
-                apply_effects(t, turn, source["creature"])
+                spent = card.get("mv", 0)
+                base = t["big"] if t.get("big") and spent >= 5 else {**t, "discard": 0} if t.get("free_at") and spent >= t["free_at"] else t  # Opus
+                apply_effects(base, turn, source["creature"])
+                if isinstance(base["pump"], int) and base["pump"] and source["creature"] is not None:  # "~ gets +1/+1 until end of turn"
+                    source["creature"]["temp"] = source["creature"].get("temp", 0) + base["pump"]
+                scaled = t.get("mv_scaled")  # "X is that spell's mana value": counters, a Shark, an Army, a pump, a card at four
+                if scaled:
+                    if scaled["counters"]:
+                        add_counters(source["creature"] if scaled["counters"] == "self" else best_carrier(turn), spent)
+                    if scaled["token"] and spent:
+                        new_creature(spent, set(scaled["token"][0]), False, token_ready(turn), tough=spent, kw=frozenset(scaled["token"][1]))
+                    if scaled["amass"] and spent:
+                        apply_counters({"self": 0, "each": None, "target": 0, "proliferate": 0, "amass": (spent, scaled["amass"])}, turn, None)
+                    if scaled["pump"] and source["creature"] is not None:
+                        source["creature"]["temp"] = source["creature"].get("temp", 0) + spent
+                    if scaled["draw_at"] and spent >= scaled["draw_at"]:
+                        table.draw(1)
+                if t.get("untap_ping") and source["profile"]["ping"]:  # Thermo-Alchemist untaps, and pings again
+                    deal_each(hit(source["profile"]["ping"], source["profile"]["ping_red"]))
                 if t.get("poison_one"):
                     add_poison(t["poison_one"], False)
                 if t.get("mana_damage"):
