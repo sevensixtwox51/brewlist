@@ -62,6 +62,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
+| A creature that draws when it deals combat damage to a player (and discards after, if it loots) | `hit_draw` | Illvoi Infiltrator; Gateway Sneak | triggers |
 | A Spacecraft: charged by tapping creatures (new arrivals for free, attackers only to finish it when it is worth about two turns of their damage), then a creature for good; what its "N+" lines grant isn't counted | `station` | Exploration Broodship; Debris Field Crusher | vehicles |
 | A Vehicle: not a creature (and not in any count of your creatures) until crewed; crewed by creatures that just arrived for free, then the weakest attackers, when it deals more than they would | `crew` | Smuggler's Copter; Cargo Ship | vehicles |
 | A spell burns a player or "any target" | `burn`, `burn_any`, `burn_red` | Lightning Strike | basics, duel |

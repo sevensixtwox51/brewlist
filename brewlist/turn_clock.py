@@ -372,6 +372,8 @@ RING_LIFE = 3  # what each opponent loses when a four-times-tempted ring-bearer 
 RECRUIT_TOKEN = [1, 1, ["Human", "Soldier"], False, 1, []]
 # Call of the Ring: a card for 2 life each time you choose a Ring-bearer, which takes a creature
 _RING_DRAW_RE = re.compile(r"^whenever you choose a creature as your ring-bearer, you may pay (\d+) life\. if you do, draw a card")
+# a creature that draws when it connects (Gateway Sneak; Illvoi Infiltrator), with a discard after it if it loots
+_HIT_DRAW_RE = re.compile(r"^whenever ~ deals combat damage to (?:a player|an opponent), (?:you may )?draw (a|two|three) cards?(, then discard (a|two) cards?)?\.?$")
 # Fblthp: the first combat damage to an opponent draws, and the card goes back into the library
 _CONNECT_DRAW_RE = re.compile(r"^when one or more of your opponents are dealt combat damage during your turn, draw (a|two|three) cards?")
 _EXTRA_TURN_RE = re.compile(r"(?:^|\. |you )take an extra turn after this one|^target player takes an extra turn after this one")
@@ -648,7 +650,7 @@ def _has_effect(e: dict) -> bool:
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
                 or e["treasure"] or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"]
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
-                or e["scry"] or e["surveil"])
+                or e["scry"] or e["surveil"] or e["gain"])
 
 
 def _scaling(descriptor: str):
@@ -897,7 +899,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_sacrifice": None, "emblem": None, "loyalty_gain": None, "pact": None, "draw_on_loss": False, "tribe_mill_cast": None, "opp_cast": None,
                      "army_tempts": False, "tempt_wheel": 0, "cascade": 0,
                      "copy_prepared": False, "prepare_when": None, "prepare": None, "turns_back": 0,
-                     "each_turn_treasure": 0, "each_turn_tempt": 0, "connect_treasure": 0, "ring_draw": 0, "connect_draw": 0, "on_tempt": [], "has_cascade": 0,
+                     "each_turn_treasure": 0, "each_turn_tempt": 0, "connect_treasure": 0, "ring_draw": 0, "connect_draw": 0, "hit_draw": None, "on_tempt": [], "has_cascade": 0,
                      "toughness": 0, "keywords": frozenset(), "team_kw": frozenset(),
                      "storm": False, "extort": 0, "toxic": 0, "mobilize": 0, "annihilator": 0,
                      "grants": [], "empower": 0, "devotion_gate": None, "fleeting": None, "shrunk": 0, "walls_attack": None, "flash": False,
@@ -1009,6 +1011,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         hit_draw = _CONNECT_DRAW_RE.match(ln)
         if hit_draw and is_permanent:
             profile["connect_draw"] = _num(hit_draw.group(1))
+            continue
+        own_hit = _HIT_DRAW_RE.match(ln)
+        if own_hit and is_creature:
+            profile["hit_draw"] = (_num(own_hit.group(1)), _num(own_hit.group(3)) if own_hit.group(2) else 0)
             continue
         connect = _CONNECT_TREASURE_RE.match(ln)
         if connect and is_permanent:
@@ -1807,7 +1813,7 @@ def _useful(profile: dict) -> bool:
             "discount", "life_pips", "mana", "dies_to", "revive", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
             "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters",
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
-            "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
+            "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "hit_draw", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
             "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
@@ -4945,6 +4951,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 deal_each(RING_LIFE)
             treasures(turn, sum(p["profile"]["connect_treasure"] for p in permanents
                                 if p["creature"] is None or any(p["creature"] is c for c in attackers)))
+            for perm in [p for p in permanents if p["profile"]["hit_draw"] and p["creature"] is not None
+                         and any(p["creature"] is c for c in attackers) and (link or swing(p["creature"]) > 0)]:
+                drawn, tossed = perm["profile"]["hit_draw"]
+                table.draw(drawn)
+                if tossed:
+                    discard(tossed)
             for perm in [p for p in permanents if p["profile"]["connect_draw"]]:
                 table.draw(perm["profile"]["connect_draw"])
                 if perm["creature"] is not None:
