@@ -865,7 +865,8 @@ _TOUGHNESS_HIT_RE = re.compile(r"assigns? combat damage equal to (?:its|their) t
 # who a lasting "can attack as though ... defender" names
 _PAST_DEFENDER_WHO = (("each creature you control with defender", "all"), ("creatures you control", "all"),
                       ("wall creatures", "wall"), ("modified creatures you control", "modified"))
-_ARRIVAL_RE = re.compile(r"^whenever (another|a) creature you control(?: with power (\d+) or greater)? enters(?: the battlefield)?(?: under your control)?, (?:you may )?(.*)")
+_ALONE_RE = re.compile(r"^whenever a creature you control attacks(?: a player)? alone, (.*)")  # Yuriko, Squall, Agents of S.H.I.E.L.D.
+_ARRIVAL_RE = re.compile(r"^whenever (another|a) creature you control(?: with power (\d+) or (greater|less))? enters(?: the battlefield)?(?: under your control)?, (?:you may )?(.*)")
 _END_IF_RE = re.compile(r"^(?:[a-z' ]+ \u2014 )?at the beginning of (?:your|each) (end step|upkeep|second main phase), if (.+?), (?:you may )?(.*)")
 
 
@@ -1410,6 +1411,15 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             if _has_effect(effects):
                 profile["end_if"].append({"cond": cond, "when": "upkeep" if end_if.group(1) == "upkeep" else "end", **_boosted(effects, red)})
                 continue
+        alone = _ALONE_RE.match(ln)
+        if alone and is_permanent:  # "that creature gets +1/+1" / "it gains double strike": only when it attacks by itself
+            said = alone.group(1).split(". ")[0].rstrip(".")
+            small = re.match(r"(?:that creature|it) gets \+(\d+)/\+\d+ until end of turn", said)
+            twice = re.match(r"(?:that creature|it) gains double strike until end of turn", said)
+            if small or twice:
+                profile["you_attack"].append({"team": 0, "one": 0, "one_x": False, "alone": True, "alone_pump": int(small.group(1)) if small else 0,
+                                              "double": bool(twice), "effects": _boosted(_effects_in(""), red)})
+                continue
         attacking = _YOU_ATTACK_RE.match(ln)
         if attacking and is_permanent:  # Lionheart Glimmer, Araña, Misty Mountains Raider, Marshal of the Lost
             said = attacking.group(1).split(". ")[0].rstrip(".")
@@ -1421,10 +1431,11 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 continue
         arrived = _ARRIVAL_RE.match(ln)
         if arrived and is_permanent and not _ETB_PING_RE.match(ln):  # Garruk, Temur Ascendancy: a big creature of yours comes in
-            said = arrived.group(3).split(". ")[0]
+            said = arrived.group(4).split(". ")[0]
             effects = _effects_in(said)
             if _has_effect(effects) and not said.startswith(("if ", "pay ")):
-                profile["creature_arrivals"].append({"other": arrived.group(1) == "another", "min_power": int(arrived.group(2)) if arrived.group(2) else None,
+                profile["creature_arrivals"].append({"other": arrived.group(1) == "another", "min_power": int(arrived.group(2)) if arrived.group(2) and arrived.group(3) == "greater" else None,
+                                                     "max_power": int(arrived.group(2)) if arrived.group(2) and arrived.group(3) == "less" else None,
                                                      **_boosted(effects, red)})
                 continue
         cascade = _CASCADE_RE.match(ln)
@@ -2811,9 +2822,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for t in perm["profile"]["creature_arrivals"]:
                 if (t["other"] and perm["creature"] is c) or (perm["profile"]["creature"] and perm["creature"] is None):
                     continue
-                if t["min_power"] is None or power_of(c) // (2 if c["ds"] else 1) >= t["min_power"]:
+                size = power_of(c) // (2 if c["ds"] else 1)
+                if (t["min_power"] is None or size >= t["min_power"]) and (t.get("max_power") is None or size <= t["max_power"]):
                     for _ in range(1 + extra_triggers("etb", kinds)):
                         apply_effects(t, turn_now, perm["creature"])
+                        if isinstance(t["pump"], int) and t["pump"] and perm["creature"] is not None:  # "~ gets +2/+0 until end of turn"
+                            perm["creature"]["temp"] = perm["creature"].get("temp", 0) + t["pump"]
         for perm in list(permanents):  # Cathars' Crusade
             for counters in perm["profile"]["creature_enters"]:
                 for _ in range(1 + extra_triggers("etb", kinds)):
@@ -5622,6 +5636,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                             apply_effects(trigger, turn, perm["creature"])
             for perm in list(permanents):  # "Whenever you attack, ...": once for the attack, whichever creature goes
                 for trigger in perm["profile"]["you_attack"] * (1 + extra_triggers("attack")):
+                    if trigger.get("alone"):
+                        lone = [c for c in attackers if any(c is x for x in creatures)]
+                        if len(attackers) == 1 and lone:
+                            c = lone[0]
+                            extra = trigger["alone_pump"] + (0 if c["ds"] or not trigger["double"] else power_of(c) + pumped.get(id(c), 0))
+                            pumped[id(c)] = pumped.get(id(c), 0) + extra * (2 if c["ds"] else 1)
+                        continue
                     pump += trigger["team"]
                     if trigger["one"] or trigger["one_x"]:
                         bigger = [c for c in attackers if any(c is x for x in creatures)]

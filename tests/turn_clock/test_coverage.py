@@ -31,6 +31,8 @@ check('Archway Angel: "for each Gate" is ignored, so the line is partial',
       any((x['mark'], x.get('why')) == ('partial', 'its count') for x in audit('Archway Angel')['lines']), audit('Archway Angel')['lines'])
 check('Growth Spiral: the extra land from hand is a sentence nobody reads',
       any(x['mark'] == 'partial' and x['why'] == 'a sentence' for x in audit('Growth Spiral')['lines']), marks('Growth Spiral'))
+check('Tempest Hawk: searching for a second copy is nothing to a one-copy deck',
+      any(x['mark'] == 'ignored' and 'second copy' in x.get('why', '') for x in audit('Tempest Hawk')['lines']), audit('Tempest Hawk')['lines'])
 check('a partial line makes the card a gap', audit('Archway Angel')['base'] == 'gaps', audit('Archway Angel')['base'])
 check('a spell with "Activate only as a sorcery" is not a gap for that', 'partial' not in marks('Cauldron of Essence'), audit('Cauldron of Essence')['lines'])
 

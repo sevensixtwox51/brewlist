@@ -228,6 +228,10 @@ def _grants_nothing(plain: str) -> bool:
 _PAID_IF_RE = re.compile(r"(?:, )?\b(?:if|when) (?:it|this \w+|~) (?:was kicked|was cast using teamwork)(?: with its [^,]+)?,? ?", re.I)
 
 
+# a line that only works with another card of the same name (Relentless Rats, Tempest Hawk, Hare Apparent): a singleton deck has none
+_COPIES_RE = re.compile(r"search your library for (?:any number of |a )?cards? named ~|discard another card named ~|and (?:two|four) other cards named ~|equal to the number of other creatures you control named ~")
+
+
 def _kind_of_line(plain: str) -> str | None:
     """"ignored" with the reason when the goldfish can't care about the line."""
     if _STRUCTURE_RE.match(plain.lower().lstrip("\u2022 ")):
@@ -237,6 +241,8 @@ def _kind_of_line(plain: str) -> str | None:
     low = plain.lower().lstrip("\u2022 ")  # a mode's bullet
     if _PAPER_RE.match(low):
         return "deck construction or private information: no game of goldfish changes"
+    if _COPIES_RE.search(low):
+        return "needs a second copy of this card, and a Commander deck holds one"
     if _OPPONENT_THING_RE.match(low):
         return "something done to the opponents' cards or hands, which the goldfish doesn't follow"
     if re.match(r"^exile (?:~|this spell)\.?$", low):
@@ -266,7 +272,7 @@ _CLAUSES = [
 
 
 # sentences the goldfish has nothing to do with: sorcery-speed timing, a shock land's other branch (it pays the life), a removal spell's exile
-_NOTHING_TO_ADD_RE = re.compile(r"^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead|^exile (?:~|this spell)\.?$|^untap that creature\.?$|^put the rest on the bottom of your library in (?:a random|any) order\.?$", re.I)  # a spell that exiles itself only matters to recursion, which skips it
+_NOTHING_TO_ADD_RE = re.compile(r"^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead|^exile (?:~|this spell)\.?$|^untap that creature\.?$|^put the rest on the bottom of your library in (?:a random|any) order\.?$|^it has \"sacrifice this token: add \{c\}\.\"$", re.I)  # a spell that exiles itself only matters to recursion, which skips it
 
 
 def _ignored_clause(reader: Reader, entry, info: dict, lines: list[str], i: int, whole) -> tuple[str, str] | None:
