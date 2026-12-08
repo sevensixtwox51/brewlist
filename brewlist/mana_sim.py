@@ -259,6 +259,39 @@ _LOOT_COUNT = {"a": 1, "one": 1, "two": 2, "three": 3}
 _LOOT_LINE_RE = re.compile(r"(?:^|\n)(?:when [^,\n]{1,60} enters(?: the battlefield)?, )?draw (a|one|two|three) cards?, then discard (?:a|one|two|three|that many) cards?\.")
 
 
+_DIG_HEAD = r"(?:^|\n)(when [^,\n]{1,60} enters(?: the battlefield)?, )?(?:you may )?look at the top (\w+) cards? of your library\. "
+_DIG_PICK_RE = re.compile(_DIG_HEAD + r"put (one|two) of them into your hand and (?:the rest|the other) (on the bottom of your library|into your graveyard)")
+_DIG_REVEAL_RE = re.compile(_DIG_HEAD + r"you may reveal (?:up to (one|two) |an? )?([a-z, ]+?) cards? from among them and put (?:it|them) into your hand\.?(?: put the rest on the bottom of your library)?")
+_DIG_TYPES = ("artifact", "creature", "land", "enchantment", "planeswalker", "instant", "sorcery")
+
+
+def _dig_of(entry: CardEntry, printed: str) -> dict | None:
+    """A look at the top cards that puts the best fitting ones into the hand: {"n": cards looked at, "take": cards kept,
+    "types": types one of which a kept card has (empty: any card), "never": types it must not have, "yard": the rest go
+    to the graveyard, not the bottom}. A permanent only digs when it enters; Riddles' piles, a "may" for the top card and
+    other shapes are left alone."""
+    permanent = not re.search(r"Instant|Sorcery", entry.type_line.split("//")[0])
+    picked = _DIG_PICK_RE.search(printed)
+    if picked:
+        found = {"take": _LOOT_COUNT[picked.group(3)], "types": [], "never": [], "yard": picked.group(4).endswith("graveyard")}
+        number = picked.group(2)
+    else:
+        picked = _DIG_REVEAL_RE.search(printed)
+        if not picked:
+            return None
+        words = [w for w in re.split(r"[, ]+", picked.group(4).strip()) if w not in ("", "or", "and")]
+        if any(w not in _DIG_TYPES + ("permanent", "noncreature", "nonland") for w in words):
+            return None  # a subtype, a keyword or a mana value: nothing here checks it
+        found = {"take": _LOOT_COUNT.get(picked.group(3) or "a", 1), "yard": False,
+                 "types": [w for w in words if w in _DIG_TYPES] + (list(_DIG_TYPES[:5]) if "permanent" in words else []),
+                 "never": [w[3:] for w in words if w.startswith("non")]}
+        number = picked.group(2)
+    if permanent and not picked.group(1):
+        return None
+    n = _NUMBER.get(number, int(number) if number.isdigit() else 0)
+    return {**found, "n": n} if n else None
+
+
 def _draw_info(entry: CardEntry, text: str, cost: str = "") -> dict | None:
     """The card-draw a card gives, as {"net": cards, "engine": repeats every turn}, or None. Net counts
     cards drawn minus cards discarded (Faithless Looting is 0). Only draw the player controls counts as an
@@ -301,6 +334,9 @@ def _draw_info(entry: CardEntry, text: str, cost: str = "") -> dict | None:
         looted = _LOOT_LINE_RE.search(printed)  # draw, then discard as many: no cards up, a worse hand thrown away
         if looted and not sacrificed and not fodder:
             return {"net": 0, "engine": False, "loot": _LOOT_COUNT[looted.group(1)]}
+        dug = _dig_of(entry, printed) if not sacrificed and not fodder else None  # the best of the top few cards into the hand
+        if dug:
+            return {"net": 0, "engine": False, "dig": dug}
         return None
     net, repeatable = result[0] - sacrificed, result[1]
     drawing = [line for line in text.lower().split("\n") if _net_cards_drawn({"oracle_text": line, "type_line": entry.type_line})]
@@ -714,6 +750,27 @@ class Table:
         else:
             self.library[:] = keep + rest + away
 
+    def dig(self, n: int, take: int, types: list, never: list, yard: bool = False) -> None:
+        """Look at the top n cards and put the `take` best that fit into the hand: a land while the deck still wants one,
+        then the dearest spell that can be cast soon. The rest go to the bottom (or the graveyard). `types`: types one of
+        which the card must have (empty: any card), `never`: types it must not have."""
+        top, below = self.library[:n], self.library[n:]
+
+        def words(card: dict) -> set:
+            return {w.lower() for w in re.findall(r"[A-Za-z]+", (card.get("type_line") or "").split("//")[0].split("\u2014")[0])}
+
+        fits = [c for c in top if (not types or words(c) & set(types)) and not words(c) & set(never)]
+        want_land = self.lands_seen() + sum(1 for c in self.hand if c["kind"] == "land") < 5
+        reach = sum(p["amount"] for p in self.battlefield if p["land"]) + 3
+        fits.sort(key=lambda c: (not (c["kind"] == "land" and want_land), c["kind"] == "land", -min(c["mv"], reach)))
+        kept = fits[:take]
+        self.hand.extend(kept)
+        rest = [c for c in top if not any(c is k for k in kept)]
+        if yard and self.yard_sink:
+            self.yard_sink(rest)
+            rest = []
+        self.library[:] = below + rest
+
     def _mark_played(self, card: dict) -> None:
         name = card.get("name")
         if name:
@@ -737,6 +794,9 @@ class Table:
             if found:
                 self.library.remove(found)
                 self.hand.append(found)
+        if draw.get("dig"):
+            for _ in range(times):
+                self.dig(**draw["dig"])
         if draw.get("loot") and self.discard_hook:
             self.draw(draw["loot"] * times)
             self.discard_hook(draw["loot"] * times)
