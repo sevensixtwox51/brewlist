@@ -850,6 +850,8 @@ _TOUGHNESS_HIT_RE = re.compile(r"assigns? combat damage equal to (?:its|their) t
 _PAST_DEFENDER_WHO = (("each creature you control with defender", "all"), ("creatures you control", "all"),
                       ("wall creatures", "wall"), ("modified creatures you control", "modified"))
 _ARRIVAL_RE = re.compile(r"^whenever (another|a) creature you control(?: with power (\d+) or greater)? enters(?: the battlefield)?(?: under your control)?, (?:you may )?(.*)")
+_YOU_ATTACK_RE = re.compile(r"^whenever you attack, (.*)")
+_ONE_PUMP_RE = re.compile(r"^target (?:attacking )?creature gets \+(\d+|x)/\+(?:\d+|x)(?: and gains [a-z, ]+?)? until end of turn(?:, where x is the number of attacking creatures)?\.?$")
 _WALL_ENTERS_RE = re.compile(r"^whenever (another|a) creature you control with defender enters(?: the battlefield)?, (.*)")
 # conditions the game can check on a creature that lets only itself attack; any other condition: it stays home
 _OWN_PASS = (
@@ -1031,7 +1033,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "toughness": 0, "keywords": frozenset(), "team_kw": frozenset(),
                      "storm": False, "extort": 0, "toxic": 0, "mobilize": 0, "annihilator": 0,
                      "grants": [], "empower": 0, "devotion_gate": None, "fleeting": None, "shrunk": 0, "walls_attack": None, "flash": False,
-                     "own_attack": None, "unwall": None, "toughness_hits": None, "anthem_gap": 0, "wall_enters": [], "creature_arrivals": [],
+                     "own_attack": None, "unwall": None, "toughness_hits": None, "anthem_gap": 0, "wall_enters": [], "creature_arrivals": [], "you_attack": [],
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
@@ -1353,6 +1355,15 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             if _has_effect(effects):
                 profile["wall_enters"].append({"other": walled.group(1) == "another", **_boosted(effects, red)})
             continue
+        attacking = _YOU_ATTACK_RE.match(ln)
+        if attacking and is_permanent:  # Lionheart Glimmer, Araña, Misty Mountains Raider, Marshal of the Lost
+            said = attacking.group(1).split(". ")[0].rstrip(".")
+            team, one = _TEAM_TEMP_RE.search(said), _ONE_PUMP_RE.match(said)
+            effects = _effects_in(said)
+            if team or one or (_has_effect(effects) and not said.startswith(("if ", "you may"))):
+                profile["you_attack"].append({"team": int(team.group(1)) if team else 0, "one": (0 if one.group(1) == "x" else int(one.group(1))) if one else 0,
+                                              "one_x": bool(one and one.group(1) == "x"), "effects": _boosted(effects, red)})
+                continue
         arrived = _ARRIVAL_RE.match(ln)
         if arrived and is_permanent and not _ETB_PING_RE.match(ln):  # Garruk, Temur Ascendancy: a big creature of yours comes in
             said = arrived.group(3).split(". ")[0]
@@ -2010,7 +2021,7 @@ def _useful(profile: dict) -> bool:
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "outlet", "draw_punish",
             "extra_draws", "extra_drops", "hand_size", "land_tax", "behind_fetch", "discounts", "enters_counters", "increment", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
             "discount", "life_pips", "mana", "dies_to", "revive", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
-            "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters", "creature_arrivals",
+            "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters", "creature_arrivals", "you_attack",
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
@@ -5444,6 +5455,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                             apply_effects({**trigger, "tokens": []}, turn, perm["creature"])
                         else:
                             apply_effects(trigger, turn, perm["creature"])
+            for perm in list(permanents):  # "Whenever you attack, ...": once for the attack, whichever creature goes
+                for trigger in perm["profile"]["you_attack"] * (1 + extra_triggers("attack")):
+                    pump += trigger["team"]
+                    if trigger["one"] or trigger["one_x"]:
+                        bigger = [c for c in attackers if any(c is x for x in creatures)]
+                        if bigger:
+                            best = max(bigger, key=lambda c: power_of(c) + pumped.get(id(c), 0))
+                            pumped[id(best)] = pumped.get(id(best), 0) + (len(attackers) if trigger["one_x"] else trigger["one"]) * (2 if best["ds"] else 1)
+                    apply_effects(trigger["effects"], turn, perm["creature"])
             for perm in list(permanents):
                 body = perm["creature"]
                 sacrifice = perm["profile"]["attack_sacrifice"]
