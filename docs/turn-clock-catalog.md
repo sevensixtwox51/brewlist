@@ -253,6 +253,26 @@ Added by `_prepare`, not part of the board profile.
 
 Bookkeeping fields that aren't abilities: `creature`, `power`, `toughness`, `subtypes`, `keywords`, `red`, `estimated`.
 
+## Auditing the whole collection
+
+`python3 -m brewlist.coverage` reads every card you own, line by line, and says which lines change the card the
+simulations play with (`turn_clock._prepare`, which includes the mana table). Take a line away, build the card again; if
+nothing changed, the line is not read. Cards come out as **verified** (every line read or ignorable, and a test or this
+page names the card), **read** (every line read, never named) or **gaps** (an unread line). It writes `data/coverage.json`
+and `data/coverage.md` (your collection stays out of the repository), keeps results per card, and only re-reads cards
+whose text changed or after the reading code changes, so a new card is picked up on the next run.
+
+```bash
+python3 -m brewlist.coverage --new           # cards added or changed since the last run
+python3 -m brewlist.coverage --card "Cloud Key"
+python3 -m brewlist.coverage --gaps          # unread wordings, most cards first: pick a family to teach
+```
+
+"Read" means a pattern matched and changed the card, not that the whole sentence was followed; the gaps below are those.
+Lines that can't matter in a goldfish (flying, ward, counter target spell, destroy target creature) are marked ignored.
+Tests in `tests/turn_clock/test_coverage.py` name a few cards that are gaps today (Cloud Key, Land Tax, Omniscience, Eye of
+Ugin); when one is taught, change that test.
+
 ## Known gaps
 
 These are under-read or wrong today. Fix by family.

@@ -1,0 +1,335 @@
+"""Which parts of each card in your collection the goldfish reads.
+
+The Turn Clock and the mana table are rule-based: every card is read by patterns, and nothing is learned. So "has the
+model been trained on this card" means: does each line of its rules text change what the simulation does with the card?
+This module asks that of every card, line by line, the way `turn_clock._unread_lines` does for a commander:
+
+  take the card the simulations are built from (`turn_clock._prepare`), take one line of its text away, build the card
+  again. If nothing changed, that line is not read.
+
+A line gets one of these marks:
+  read         removing it changes the card the simulations play with
+  ignored      can't matter in a goldfish: keywords like flying or ward, or opponent-only interaction (counter, destroy
+               target creature), because the opponents never hold or cast anything
+  unread       the simulation plays as if it weren't printed
+
+A card is then:
+  verified     every line read or ignored, and a test or the catalog names the card
+  read         every line read or ignored, but nothing names the card, so the reading was never checked against it
+  gaps         at least one unread line
+
+"Read" means a pattern matched and changed the card, not that the whole sentence was followed (the catalog's "Known gaps"
+list those). A back face is not checked. Results go to data/coverage.json and data/coverage.md, never into the
+repository: they list your collection.
+
+  python3 -m brewlist.coverage             audit the collection (only what changed since the last run)
+  python3 -m brewlist.coverage --new       just the cards added or changed since the last audit
+  python3 -m brewlist.coverage --card "Cloud Key" "Land Tax"   one card, line by line
+  python3 -m brewlist.coverage --gaps      the unread lines grouped into families, biggest first
+  python3 -m brewlist.coverage --all       rebuild everything
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import sys
+from collections import Counter, defaultdict
+from contextlib import contextmanager
+
+from . import brewlist_core as core
+from . import turn_clock as clock
+from .deck_builder import brew_to_card_entries
+
+DATA_FILE = "coverage.json"
+REPORT_FILE = "coverage.md"
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+# lines that change nothing because the opponents never hold, cast or block anything the goldfish follows
+_INTERACTION = [
+    re.compile(r"^counter target\b"),
+    re.compile(r"^(?:destroy|exile) (?:up to \w+ )?target (?:nonland |nontoken |tapped |attacking |nonartifact |noncreature )*"
+               r"(?:creature|permanent|artifact|enchantment|planeswalker|land|nonland permanent)\b"),
+    re.compile(r"^(?:return|put) target (?:nonland )?(?:creature|permanent) [^.]*(?:to its owner's hand|on top of|into its owner's library)"),
+    re.compile(r"^target creature gets -\d+/-\d+"),
+    re.compile(r"^tap target (?:creature|artifact|permanent)\b"),
+    re.compile(r"^(?:target|each) (?:player|opponent) sacrifices\b"),
+]
+
+
+def code_version() -> str:
+    """A hash of the code that does the reading, so a change to it re-audits every card."""
+    sha = hashlib.sha1()
+    for name in ("turn_clock.py", "mana_sim.py", "coverage.py", "deck_builder.py"):
+        with open(os.path.join(HERE, name), "rb") as f:
+            sha.update(f.read())
+    return sha.hexdigest()[:12]
+
+
+def _plain(value):
+    """A reading as JSON-able data, empty parts dropped, so only a real change shows."""
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in sorted(value.items(), key=lambda kv: str(kv[0])) if v not in (None, 0, False, "", [], {}, set())}
+    if isinstance(value, (set, frozenset)):
+        return sorted(_plain(v) for v in value)
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    return value
+
+
+class Reader:
+    """Builds a card the way the simulations do, from text we can change, without the per-call cost of the real lookups."""
+
+    def __init__(self, stats: dict):
+        self.index = core.gameplay_data_in_index()
+        self.budget_alt = clock.budget_alt_data_in_index()
+        self.tags = clock._card_tag_index(self.budget_alt["groups"])
+        self.stats = stats
+
+    @contextmanager
+    def patched(self, name: str, info: dict):
+        saved = (clock.gameplay_data_in_index, clock.budget_alt_data_in_index, clock._card_tag_index, clock.ensure_card_stats)
+        key = core.normalize_name(name)
+        clock.gameplay_data_in_index = lambda: {**self.index, key: info}
+        clock.budget_alt_data_in_index = lambda: self.budget_alt
+        clock._card_tag_index = lambda groups: self.tags
+        clock.ensure_card_stats = lambda names, *a, **k: self.stats
+        try:
+            yield
+        finally:
+            (clock.gameplay_data_in_index, clock.budget_alt_data_in_index, clock._card_tag_index, clock.ensure_card_stats) = saved
+
+    def card(self, entry, info: dict, text: str):
+        """The card the simulations play with when its text reads `text` (None when the deck can't be built)."""
+        with self.patched(entry.name, {**info, "oracle_text": text}):
+            try:
+                deck, commander, *_ = clock._prepare([entry], None)
+            except Exception:  # a reading that fails is itself worth knowing about
+                return "error"
+        return _plain((deck or [commander] or [None])[0])
+
+
+def _entry(name: str, info: dict):
+    card = {"name": name, "quantity": 1, "type_line": info.get("type_line") or "", "color_identity": info.get("color_identity") or [],
+            "mana_cost": info.get("mana_cost"), "cmc": info.get("cmc")}
+    entries = brew_to_card_entries({"format": "commander", "commander": None, "cards": [card]})
+    return entries[0] if entries else None
+
+
+def _normal(line: str, name: str) -> str:
+    """A line with the card's name as ~ and numbers as N, to group the same wording on different cards."""
+    plain = re.sub(r"\s*\([^)]*\)", "", line).strip()
+    for alias in (name.split(" // ")[0], name.split(",")[0]):
+        plain = re.sub(re.escape(alias), "~", plain, flags=re.I)
+    plain = re.sub(r"\bthis (?:creature|spell|artifact|enchantment|permanent)\b", "~", plain, flags=re.I)
+    return plain
+
+
+# a mode header or an Aura's "Enchant" line: what it does is on the lines under it or on the other lines
+_STRUCTURE_RE = re.compile(r"^(?:when ~ enters, )?choose (?:one|two|three|one or both|one or more|up to \w+)(?: or (?:both|more))? ?(?:\u2014|—)$|^enchant (?:creature|land|permanent|artifact)\b[^.]*$")
+# a plain mana ability, possibly with its life or damage price; a land that has one is read by the mana table
+_MANA_LINE_RE = re.compile(r"^\{t\}(?:, pay \d+ life)?: add (?:\{[wubrgc]\}(?:,? (?:or )?)?|one mana of any color[^.]*)+\.?(?: ~ deals \d damage to you\.)?$")
+
+
+def _kind_of_line(plain: str) -> str | None:
+    """"ignored" with the reason when the goldfish can't care about the line."""
+    low = plain.lower().lstrip("\u2022 ")  # a mode's bullet
+    if _STRUCTURE_RE.match(low):
+        return "a heading: the effects are on the other lines"
+    if clock._DEFENCE_RE.search(plain) or all(clock._NO_EFFECT_RE.match(part.strip()) for part in re.split(r"[,;] ", plain)):
+        return "a keyword the goldfish can't use"
+    if any(rx.match(low) for rx in _INTERACTION):
+        return "interaction with the opponents' cards"
+    return None
+
+
+def audit_card(reader: Reader, name: str, info: dict) -> dict | None:
+    """{"lines": [{"text", "mark", "why"}], "status": "read" | "gaps"} for one card; None for cards with nothing to read."""
+    text = info.get("oracle_text") or ""
+    type_line = info.get("type_line") or ""
+    if not text.strip() or type_line.startswith("Basic Land"):
+        return None
+    entry = _entry(name, info)
+    if entry is None:
+        return None
+    lines = [ln.strip() for ln in text.split("\n") if ln.strip()]
+    whole = reader.card(entry, info, text)
+    out = []
+    for i, line in enumerate(lines):
+        shown = re.sub(r"\s*\([^)]*\)", "", line).strip()
+        if not shown:  # reminder text only
+            continue
+        plain = _normal(line, name)
+        ignored = _kind_of_line(plain)
+        if ignored:
+            out.append({"text": plain, "mark": "ignored", "why": ignored})
+            continue
+        without = reader.card(entry, info, "\n".join(lines[:i] + lines[i + 1:]))
+        if _MANA_LINE_RE.match(plain.lower()) and isinstance(whole, dict) and whole.get("kind") in ("land", "rock", "dork"):
+            out.append({"text": plain, "mark": "read", "why": "mana"})  # a second line like it can hide this one from the test below
+        elif whole == "error" or without == "error":
+            out.append({"text": plain, "mark": "unread", "why": "reading the card failed"})
+        elif without != whole:
+            out.append({"text": plain, "mark": "read", "why": ""})
+        else:
+            out.append({"text": plain, "mark": "unread", "why": ""})
+    return {"base": "gaps" if any(x["mark"] == "unread" for x in out) else "read", "lines": out}
+
+
+def _tested_names() -> str:
+    """The text of the catalog and every test, lower case: a card named there has had its reading looked at."""
+    root = os.path.dirname(HERE)
+    parts = []
+    catalog = os.path.join(root, "docs", "turn-clock-catalog.md")
+    if os.path.exists(catalog):
+        parts.append(open(catalog, encoding="utf-8").read())
+    for folder, _, files in os.walk(os.path.join(root, "tests")):
+        for fname in files:
+            if fname.endswith(".py"):
+                parts.append(open(os.path.join(folder, fname), encoding="utf-8").read())
+    return "\n".join(parts).lower()
+
+
+def owned_cards(data_dir: str) -> dict[str, dict]:
+    """{name: card info} for every distinct card in the collection that the card index knows."""
+    index = core.gameplay_data_in_index()
+    out = {}
+    for key in core.load_collection(os.path.join(data_dir, "collection.csv")):
+        info = index.get(key)
+        if info and info.get("name"):
+            out[info["name"]] = info
+    return out
+
+
+def _load(path: str) -> dict:
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    return {}
+
+
+def run(data_dir: str, rebuild: bool = False, only: list[str] | None = None, progress=None) -> dict:
+    """Audits the collection (or `only` these names), reusing earlier results for cards whose text hasn't changed."""
+    path = os.path.join(data_dir, DATA_FILE)
+    before = _load(path)
+    version = code_version()
+    same_code = before.get("code") == version and not rebuild
+    old = before.get("cards", {}) if same_code else {}
+    cards = owned_cards(data_dir)
+    if only:
+        wanted = {core.normalize_name(n) for n in only}
+        cards = {n: i for n, i in cards.items() if core.normalize_name(n) in wanted}
+    creatures = [n for n, i in cards.items() if any(t in (i.get("type_line") or "") for t in ("Creature", "Planeswalker"))]
+    stats = clock.ensure_card_stats(creatures)
+    reader = Reader(stats)
+    tested = _tested_names()
+    audited, fresh = {}, []
+    for done, (name, info) in enumerate(sorted(cards.items()), 1):
+        digest = hashlib.sha1((info.get("oracle_text") or "").encode()).hexdigest()[:10]
+        kept = old.get(name)
+        if kept and kept.get("hash") == digest:
+            result = kept
+        else:
+            result = audit_card(reader, name, info) or {"base": "nothing", "lines": []}
+            result["hash"] = digest
+            fresh.append(name)
+        short = name.split(" // ")[0].lower()
+        result["tested"] = short in tested
+        result["status"] = "verified" if result["base"] == "read" and result["tested"] else result["base"]
+        audited[name] = result
+        if progress and done % 200 == 0:
+            progress(done, len(cards))
+    report = {"code": version, "cards": {**({} if only is None else before.get("cards", {})), **audited}, "new": fresh,
+              "first_run": not before}
+    if only is None:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(report, f, ensure_ascii=False)
+    return report
+
+
+def families(report: dict) -> list[tuple[str, list[str]]]:
+    """The unread lines grouped by wording, the most common first: [(wording, [card names])]."""
+    groups: dict[str, list[str]] = defaultdict(list)
+    for name, card in report["cards"].items():
+        for line in card["lines"]:
+            if line["mark"] == "unread":
+                key = re.sub(r"\d+", "N", line["text"])
+                key = re.sub(r"\{[^}]+\}", "{M}", key)
+                groups[key].append(name)
+    return sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+
+
+def summary(report: dict) -> dict:
+    counts = Counter(card["status"] for card in report["cards"].values())
+    return {"cards": len(report["cards"]), **{k: counts.get(k, 0) for k in ("verified", "read", "gaps", "nothing")}}
+
+
+def write_report(report: dict, data_dir: str) -> str:
+    """data/coverage.md: counts, the cards with gaps, and the families of unread lines."""
+    s = summary(report)
+    lines = ["# Goldfish coverage of your collection", "",
+             f"{s['cards']} cards: **{s['verified']}** verified (read and named by a test), **{s['read']}** read but never "
+             f"checked, **{s['gaps']}** with a line the simulation doesn't read, {s['nothing']} with no rules text.", "",
+             "## Families of unread lines (most cards first)", ""]
+    for wording, names in families(report)[:150]:
+        lines.append(f"- **{len(names)}**  `{wording}`  ({', '.join(sorted(names)[:4])}{', ...' if len(names) > 4 else ''})")
+    lines += ["", "## Cards with gaps", ""]
+    for name, card in sorted(report["cards"].items()):
+        if card["status"] == "gaps":
+            lines.append(f"- **{name}**")
+            lines += [f"  - `{x['text']}`" for x in card["lines"] if x["mark"] == "unread"]
+    path = os.path.join(data_dir, REPORT_FILE)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return path
+
+
+def show_card(report: dict, name: str) -> None:
+    key = next((n for n in report["cards"] if core.normalize_name(n) == core.normalize_name(name)), None)
+    if not key:
+        print(f"{name}: not in the collection")
+        return
+    card = report["cards"][key]
+    print(f"{key}  [{card['status']}{', named by a test' if card.get('tested') else ''}]")
+    for x in card["lines"]:
+        print(f"   {x['mark']:8} {x['text']}" + (f"   ({x['why']})" if x["why"] else ""))
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    data_dir = os.path.join(core.PROJECT_DIR, "data")
+    if "--data" in args:
+        i = args.index("--data")
+        data_dir = args[i + 1]
+        del args[i:i + 2]
+    names = []
+    if "--card" in args:
+        i = args.index("--card")
+        names = [a for a in args[i + 1:] if not a.startswith("--")]
+        args = args[:i] + [a for a in args[i + 1:] if a.startswith("--")]
+    report = run(data_dir, rebuild="--all" in args, only=names or None,
+                 progress=lambda done, total: print(f"  {done}/{total}", flush=True))
+    if names:
+        for name in names:
+            show_card(report, name)
+        return 0
+    s = summary(report)
+    print(f"{s['cards']} cards: {s['verified']} verified, {s['read']} read but never checked, {s['gaps']} with gaps, "
+          f"{s['nothing']} without text")
+    if "--new" in args:
+        print(f"\n{len(report['new'])} cards audited this run (new or changed):")
+        for name in report["new"]:
+            card = report["cards"][name]
+            print(f"  {card['status']:9} {name}")
+        return 0
+    if "--gaps" in args:
+        for wording, cards in families(report)[:60]:
+            print(f"{len(cards):4}  {wording[:110]}   ({', '.join(sorted(cards)[:3])})")
+        return 0
+    print("report:", write_report(report, data_dir))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
