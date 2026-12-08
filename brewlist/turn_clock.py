@@ -2031,6 +2031,7 @@ _KICKER_RE = re.compile(r"^kicker ((?:\{[^}]+\})+)\s*$", re.I | re.M)
 _WARP_RE = re.compile(r"^warp(?:\u2014| )((?:\{[^}]+\})+)(?:, pay (\d+) life)?\.?\s*$", re.I | re.M)
 _TEAMWORK_RE = re.compile(r"^teamwork (\d+)\s*$", re.I | re.M)
 _OVERLOAD_RE = re.compile(r"^overload ((?:\{[^}]+\})+)\s*$", re.I | re.M)
+_EVOKE_RE = re.compile(r"^evoke ((?:\{[^}]+\})+)\s*$", re.I | re.M)
 _FORETELL_RE = re.compile(r"^foretell ((?:\{[^}]+\})+)\s*$", re.I | re.M)
 _IF_PAID_RE = r"(?:if|when) (?:this spell|this creature|this permanent|this artifact|this enchantment|it|~) (?:was kicked|was cast using teamwork|was cast from exile)"
 _NUMBERISH_RE = re.compile(r"\d|^(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|twice|double)$|^[+-]")
@@ -4375,6 +4376,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for v in c.get("variants") or ():
                 if v["variant"] == "warp" or (v["variant"] == "team" and idle_power < v["tap_power"]) or pay_for(v, sources) is None:
                     continue
+                if v["variant"] == "evoke" and pay_for(c, sources) is not None:
+                    continue  # it can be cast in full: that is the better play
                 if v["variant"] == "foretell" and foretold.get(id(c), turn) >= turn:
                     continue  # it has to have been foretold on an earlier turn
                 if v["variant"] == "kick":
@@ -5618,7 +5621,7 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
         made = made[0]
         made.update(extra, variant=kind)
         effect_keys = ("profile", "draw", "tutor", "ritual", "reanimate", "look", "treasure", "lose", "gain")
-        if kind == "foretell":
+        if kind in ("foretell", "evoke"):
             if not any(made.get(k) for k in effect_keys):
                 return  # a card the goldfish gets nothing from: nothing to save mana on
         elif kind != "warp" and all(made.get(k) == card.get(k) for k in effect_keys):
@@ -5640,6 +5643,15 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
     fore = _FORETELL_RE.search(plain)
     if fore:
         build(fore.group(1), mana(fore.group(1)), _paid_text(_FORETELL_RE.sub("", plain)), "foretell")
+    evoke = _EVOKE_RE.search(plain)
+    if evoke and card["permanent"]:  # cast for its evoke price: what it does on entering, then it is sacrificed
+        build(evoke.group(1), mana(evoke.group(1)), _EVOKE_RE.sub("", plain), "evoke")
+        if out and out[-1].get("variant") == "evoke":
+            made = out[-1]
+            if made.get("profile"):
+                made["profile"] = {**made["profile"], "fleeting": "dies"}
+            if not (made.get("profile") or made.get("draw")):
+                out.pop()
     warp = _WARP_RE.search(plain)
     if warp and card["permanent"] and card.get("profile"):
         bare = _WARP_RE.sub("", plain)
