@@ -183,7 +183,7 @@ def _normal(line: str, name: str) -> str:
 
 
 # a mode header or an Aura's "Enchant" line: what it does is on the lines under it or on the other lines
-_STRUCTURE_RE = re.compile(r"^(?:when ~ enters, )?choose (?:one|two|three|one or both|one or more|up to \w+)(?: or (?:both|more))? ?(?:\u2014|—)$|^enchant (?:creature|land|permanent|artifact)\b[^.]*$|^as ~ enters, choose (?:an? )?[a-z, ]*(?:type|color|artifact, creature)")
+_STRUCTURE_RE = re.compile(r"^choose one\. if ~ was cast using teamwork, choose both instead\.?$|^(?:when ~ enters, )?choose (?:one|two|three|one or both|one or more|up to \w+)(?: or (?:both|more))? ?(?:\u2014|—)$|^enchant (?:creature|land|permanent|artifact)\b[^.]*$|^as ~ enters, choose (?:an? )?[a-z, ]*(?:type|color|artifact, creature)")
 # a plain mana ability, possibly with its life or damage price; a land that has one is read by the mana table
 _MANA_LINE_RE = re.compile(r"^\{t\}(?:, pay \d+ life)?: add (?:\{[wubrgc]\}(?:,? (?:or )?)?|one mana of any color[^.]*)+\.?(?: ~ deals \d damage to you\.)?$")
 
@@ -193,7 +193,9 @@ _PAPER_RE = re.compile(r"^a deck can have\b|^you may look at the top card of you
 # something done to an opponent's permanent or hand, or an Aura that does it: the opponents hold and cast nothing the goldfish follows
 _OPPONENT_THING_RE = re.compile(
     r"^(?:when ~ enters, )?(?:exile|tap|detain|destroy|return|bounce) (?:up to one )?(?:other )?target [^.]*?\b(?:an opponent|opponents|you don't|target opponent|target player) controls?\b"
-    r"|^when ~ enters, each opponent discards\b|^target opponent reveals their hand\b|^target opponent discards\b"
+    r"|^(?:when ~ enters, )?(?:~|it) deals \d+ damage to (?:up to one )?target (?:creature|planeswalker|battle) an opponent controls"
+    r"|^\u2022? ?target creature you control fights target creature an opponent controls"
+    r"|^when ~ enters, target (?:player|opponent) sacrifices\b|^when ~ enters, each opponent discards\b|^target opponent reveals their hand\b|^target opponent discards\b"
     r"|^when ~ enters, target creature an opponent controls gets -\d+/-\d+"
     r"|^(?:when this aura enters, tap enchanted|you control enchanted|enchanted (?:creature|permanent|land) (?:gets -|loses all|doesn't untap|can't|has defender))"
     r"|^as long as enchanted permanent is a creature, it (?:has (?:defender|lifelink)|gets -)")
@@ -212,8 +214,15 @@ def _grants_nothing(plain: str) -> bool:
     return bool(parts) and all(clock._NO_EFFECT_RE.match(x) for x in parts)
 
 
+_PAID_IF_RE = re.compile(r"(?:, )?\b(?:if|when) (?:it|this \w+|~) (?:was kicked|was cast using teamwork)(?: with its [^,]+)?,? ?", re.I)
+
+
 def _kind_of_line(plain: str) -> str | None:
     """"ignored" with the reason when the goldfish can't care about the line."""
+    if _STRUCTURE_RE.match(plain.lower().lstrip("\u2022 ")):
+        return "a heading: the effects are on the other lines"
+    plain = _PAID_IF_RE.sub(lambda m: ", " if m.group(0).startswith(",") else "", plain).strip()
+    plain = plain[:1].upper() + plain[1:] if plain[:1].islower() and not plain.startswith("~") else plain
     low = plain.lower().lstrip("\u2022 ")  # a mode's bullet
     if _PAPER_RE.match(low):
         return "deck construction or private information: no game of goldfish changes"
@@ -255,6 +264,8 @@ def _ignored_clause(reader: Reader, entry, info: dict, lines: list[str], i: int,
         if not m:
             continue
         cut = m.group("cut")
+        if _PAID_IF_RE.search(cut):
+            continue  # the kicked and teamwork versions of the card read these
         if label == "its timing" and re.search(r"only (?:as an? (?:sorcery|instant)|during your (?:turn|main phase))", cut, re.I):
             continue  # the goldfish acts at sorcery speed on its own turn anyway
         shorter = (line[:m.start("cut")] + line[m.end("cut"):]).strip()
@@ -306,6 +317,11 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
                 out.append({"text": plain, "mark": "read", "why": "the equip cost"})
             else:
                 out.append({"text": plain, "mark": "ignored", "why": "an Equipment whose bonus the goldfish doesn't use"})
+        elif re.match(r"^(?:kicker|teamwork|warp)\b", plain.lower()):
+            if isinstance(whole, dict) and whole.get("variants"):
+                out.append({"text": plain, "mark": "read", "why": "its other version", "i": i})
+            else:
+                out.append({"text": plain, "mark": "ignored", "why": "paying it changes nothing the goldfish sees"})
         elif _MANA_LINE_RE.match(plain.lower()) and isinstance(whole, dict) and whole.get("kind") in ("land", "rock", "dork"):
             out.append({"text": plain, "mark": "read", "why": "mana"})  # a second line like it can hide this one from the test below
         elif whole == "error" or without == "error":

@@ -98,6 +98,7 @@ import json
 import os
 import random
 from collections import Counter
+import copy
 import re
 import urllib.error
 import urllib.request
@@ -2001,6 +2002,73 @@ def pain_paid(pool: list, left: list, cast: list) -> int:
     return paid
 
 
+# -- kicker, warp and teamwork: a second version of the card for the turns it can pay for it ------------------------------
+
+_KICKER_RE = re.compile(r"^kicker ((?:\{[^}]+\})+)\s*$", re.I | re.M)
+_WARP_RE = re.compile(r"^warp(?:\u2014| )((?:\{[^}]+\})+)(?:, pay (\d+) life)?\.?\s*$", re.I | re.M)
+_TEAMWORK_RE = re.compile(r"^teamwork (\d+)\s*$", re.I | re.M)
+_IF_PAID_RE = r"(?:if|when) (?:this spell|this creature|this permanent|this artifact|this enchantment|it|~) (?:was kicked|was cast using teamwork)"
+_NUMBERISH_RE = re.compile(r"\d|^(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|twice|double)$|^[+-]")
+
+
+def _swap_numbers(base: str, kicked: str) -> str | None:
+    """`base` with the numbers (and counts like "two") that `kicked` changes: "deals 2 damage to any target" and "it deals 4 damage"
+    give "deals 4 damage to any target"; None when they differ in more than numbers."""
+    import difflib
+    a, b = base.split(), kicked.split()
+    out, changed = [], False
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, [w.lower() for w in a], [w.lower() for w in b], autojunk=False).get_opcodes():
+        if op == "equal":
+            out += a[i1:i2]
+        elif op == "replace" and any(_NUMBERISH_RE.match(w.rstrip(".,")) for w in b[j1:j2]):
+            out += b[j1:j2]
+            changed = True
+        elif op in ("replace", "delete"):
+            out += a[i1:i2]
+        # an insert is words only the kicked text has ("it", "that creature"): not wanted
+    return " ".join(out) if changed else None
+
+
+def _paid_text(text: str) -> str:
+    """The card's text as it reads when its optional cost (kicker, teamwork) has been paid: the conditions come off, and a
+    sentence that says "instead" takes the place of the one before it."""
+    text = re.sub(r"\s*\([^)]*\)", "", text)
+    lines = []
+    for ln in text.split("\n"):
+        if re.match(r"^(?:kicker|teamwork)\b", ln, re.I):
+            continue
+        ln = re.sub(r", " + _IF_PAID_RE + r"(?: with its [^,]+)?, ", ", ", ln, flags=re.I)
+        sentences = re.split(r"(?<=[.!?])\s+", ln.strip())
+        out: list[str] = []
+        for sent in sentences:
+            m = re.match(r"^(?:\u2022 )?" + _IF_PAID_RE + r",? (?P<rest>.*?)\.?$", sent, re.I)
+            if not m and not re.search(r" if (?:this spell|it) was cast using teamwork\.?$", sent, re.I):
+                out.append(sent)
+                continue
+            if not m:  # "...unless its controller pays {4} instead if this spell was cast using teamwork": the stronger price stands
+                out.append(sent)
+                continue
+            rest = m.group("rest")
+            instead = bool(re.search(r"\binstead\b", rest, re.I))
+            rest = re.sub(r"\s*\binstead(?: of \w+)?\b\s*", " ", rest, flags=re.I).strip()
+            merged = _swap_numbers(out[-1].rstrip("."), rest) if instead and out else None
+            if merged:
+                out[-1] = merged + "."
+            elif instead and out:
+                out[-1] = rest[:1].upper() + rest[1:] + "."
+            else:
+                out.append(rest[:1].upper() + rest[1:] + ".")
+        lines.append(" ".join(out))
+    result = "\n".join(lines)
+    result = re.sub(r"(?i)\bthat (?:creature|permanent|player)'s controller\b", "target opponent", result)  # Repulsor Blast's 2 damage
+    result = re.sub(r"(?im)^it also deals\b", "This spell deals", result)
+    result = re.sub(r"(?im)^it enters\b", "This creature enters", result)
+    result = re.sub(r"(?i)\b(two|three|four|five|six) ((?:[a-z+/\-0-9]+ ){0,3}?)(card|counter|token|creature)\b(?!s)", r"\1 \2\3s", result)
+    if re.search(r"(?i)\b(?:two|three|four|five|six) basic land cards", result):
+        result = re.sub(r"(?i)\b(reveal|put) it\b", r"\1 them", result)
+    return result
+
+
 # -- one game --------------------------------------------------------------------------------------------------------
 
 def _name_keys(name: str) -> set[str]:
@@ -2064,6 +2132,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     commander_in_hand = False      # no commander tax from there (The Scarab God)
     gained = lost = 0              # your life gained and lost this turn
     history: list = []             # TRACE only: what the game looked like at the start of each turn
+    warped_once: set[int] = set()  # id of each card that has been warped this game: from exile it is cast for its full price
     gain_depth = 0
     tempted = 0                    # times the Ring has tempted you
     red_noncombat = 0              # red noncombat damage this turn (what turns Temple of Power back)
@@ -3283,6 +3352,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for c in creatures:
                 if "prowess" in keywords_of(c):
                     c["temp"] = c.get("temp", 0) + 1
+        if card.get("tap_power"):  # teamwork: tap creatures that couldn't attack anyway, biggest first
+            need = card["tap_power"]
+            for x in sorted((x for x in creatures if x["ready"] > turn_now and x.get("tapped") != turn_now), key=lambda x: -power_of(x)):
+                if need <= 0:
+                    break
+                x["tapped"] = turn_now
+                need -= power_of(x)
+        lost += card.get("warp_life", 0)
         if paid_here:
             paid_life = 2 * sum(life_pips(card.get("pips", {})).values())
             life_paid += paid_life
@@ -4230,6 +4307,45 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             out.add("double strike")
         return out
 
+    def pick_variants(turn: int, sources: list) -> None:
+        """Swap a card in hand for its kicked or teamwork version on a turn that can pay for it: kicked when the other plays still fit
+        beside it, teamwork when creatures that couldn't attack can be tapped. (Warp is cast with what is left: see cast_warps.)"""
+        idle_power = sum(power_of(x) for x in creatures if x["ready"] > turn and x.get("tapped") != turn)
+        for i, c in enumerate(list(table.hand)):
+            for v in c.get("variants") or ():
+                if v["variant"] == "warp" or (v["variant"] == "team" and idle_power < v["tap_power"]) or pay_for(v, sources) is None:
+                    continue
+                if v["variant"] == "kick":
+                    room, others = len(sources) - cost_of(v)[1], 0
+                    for other in sorted((x["mv"] for x in table.hand if x is not c and x.get("profile") and x["mv"] <= len(sources))):
+                        if others + other <= len(sources):
+                            others += other
+                    if room < others:
+                        continue  # kicking would cost a cheaper play its mana
+                table.hand[i] = {**v, "base": c}
+                break
+
+    def cast_warps(turn: int, sources: list) -> list:
+        """Cast cards for their warp price with the mana the full-price plays left over: the card does what it does on entering, then
+        leaves at the end step and is back in hand to cast for its full price (a haste creature attacks before it goes)."""
+        nonlocal cast_count
+        options = [(c, v) for c in [*table.hand, *(x for x in yard if x.get("warp_yard"))] for v in c.get("variants") or ()
+                   if v["variant"] == "warp" and id(c) not in warped_once]
+        for c, v in sorted(options, key=lambda cv: -castable_value(cv[1])):
+            home = table.hand if any(c is x for x in table.hand) else yard
+            if not any(c is x for x in home) or pay_for(c, sources) is not None:
+                continue  # affordable for its full price: that is the better cast, and it is made in the main loop
+            paid = pay_for(v, sources)
+            if paid is None:
+                continue
+            sources = paid
+            warped = {**v, "base": c}
+            home.remove(c)
+            cast_count += 1
+            on_spell_cast(warped, turn)
+            deal_each(resolve(warped, turn))
+        return sources
+
     def cast_from_hand(card: dict, turn: int, sources: list, cost: tuple | None = None, as_itself: bool = True) -> list | None:
         """For the referee: cast a card it chose (removal, goad). Returns the mana left, or None when it can't be paid.
         `as_itself` False: only what the referee does with it happens, and the card goes to the graveyard."""
@@ -4517,6 +4633,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     deal_each(resolve(back, turn))
         if link:  # answer the other board first
             sources = link.answers(turn, sources)
+        pick_variants(turn, sources)
         # commander first, then the best damage per mana
         if commander and commander_cast is None and commander["profile"]:
             tax = 0 if commander_in_hand else commander_tax
@@ -4610,8 +4727,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             deal_each(resolve(c, turn))
             for _ in range(copies):  # one copy for each spell cast before it this turn
                 deal_each(resolve({**c, "is_copy": True}, turn))
+        sources = cast_warps(turn, sources)
         for c in table.hand:
             c.pop("_x", None)
+        table.hand[:] = [c.get("base") or c for c in table.hand]  # a kicked or warped version that wasn't cast goes back to being the card
         sources = cast_spare_rituals(turn, sources)
         sources = cast_prepared(turn, sources)
         # Muldrotha: one permanent spell of each type from the graveyard each turn
@@ -5193,7 +5312,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             goes_home = perm["profile"]["fleeting"] == "returns"
             kill_permanent(perm, turn, exiled=goes_home)
             if goes_home and not perm["commander"]:
-                table.hand.append(perm["card"])
+                home = perm["card"].get("base") or perm["card"]
+                if perm["card"].get("variant") == "warp":
+                    warped_once.add(id(home))  # cast from exile later, for its full price
+                table.hand.append(home)
         return_returning(turn)
         sources = end_of_turn_hand(sources)
         lost += pain_paid(turn_pool, sources, cast_this_turn)
@@ -5366,10 +5488,52 @@ def _searched_types(text: str) -> set[str] | None:
     return types or None
 
 
-def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
+def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
+    """The other ways to cast this card that the table can pick on a turn it can pay for them: the kicked card (Burst
+    Lightning for 4 damage), the warped one (cast cheaply, exiled at the end step, back in hand to cast again), the
+    teamwork one (cast by tapping creatures that couldn't attack anyway). Each is the whole card read again from its own text."""
+    text = info.get("oracle_text") or ""
+    plain = re.sub(r"[ \t]*\([^)]*\)", "", text)  # reminder text off, so a line ends at its cost
+    cost = e.mana_cost or info.get("mana_cost") or ""
+    cmc = int(e.cmc or info.get("cmc") or 0)
+    out: list[dict] = []
+
+    def build(new_cost: str, new_cmc: int, new_text: str, kind: str, **extra):
+        twin = copy.copy(e)
+        twin.mana_cost, twin.cmc, twin.quantity = new_cost, new_cmc, 1
+        made = _prepare([twin], None, overrides={normalize_name(e.name): {**info, "oracle_text": new_text, "mana_cost": new_cost, "cmc": new_cmc}}, variants=False)[0]
+        if not made:
+            return
+        made = made[0]
+        made.update(extra, variant=kind)
+        if kind != "warp" and all(made.get(k) == card.get(k) for k in ("profile", "draw", "tutor", "ritual", "reanimate", "look", "treasure", "lose", "gain")):
+            return  # the goldfish sees no difference: not worth the extra mana
+        out.append(made)
+
+    def mana(symbols: str) -> int:
+        return sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", symbols) if x.lower() != "x")
+
+    kick = _KICKER_RE.search(plain)
+    if kick:
+        build(cost + kick.group(1), cmc + mana(kick.group(1)), _paid_text(text), "kick")
+    team = _TEAMWORK_RE.search(plain)
+    if team:
+        build(cost, cmc, _paid_text(text), "team", tap_power=int(team.group(1)))
+    warp = _WARP_RE.search(plain)
+    if warp and card["permanent"] and card.get("profile"):
+        bare = _WARP_RE.sub("", plain)
+        build(warp.group(1), mana(warp.group(1)), bare, "warp", warp_life=int(warp.group(2) or 0))
+        if out and out[-1].get("variant") == "warp" and out[-1].get("profile"):
+            out[-1]["profile"] = {**out[-1]["profile"], "fleeting": "returns"}
+    return out
+
+
+def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overrides: dict | None = None, variants: bool = True):
     """The shuffled-deck inputs both simulations share: (deck cards, commander, deck colors, combos, cards whose
     power had to be estimated)."""
     gameplay = gameplay_data_in_index()
+    if overrides:  # a card read from other text: its kicked or warped version
+        gameplay = {**gameplay, **overrides}
     creature_names = [e.name for e in entries if any(w in (e.type_line or "") for w in ("Creature", "Planeswalker", "Vehicle", "Spacecraft"))]
     walkers = {e.name for e in entries if "Planeswalker" in (e.type_line or "")}
     two_faced = {e.name for e in entries if (gameplay.get(normalize_name(e.name)) or {}).get("layout") in ("transform", "prepare")}
@@ -5486,6 +5650,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
         if card["profile"]:
             card["toll"] = _toll_of(low_printed)
             card["needs_yard"] = 7 if "you can't cast this spell unless there are seven or more cards in your graveyard" in low_printed else 0
+        card["warp_yard"] = "cast this card from your graveyard using its warp ability" in low_printed  # Timeline Culler
         card["reanimate_cost"] = bool(reanimates and re.search(r"you lose life equal to that card's mana value", text))
         card["reanimate"] = (("mass" if re.search(r"\b(?:all|each) (?:other )?creature cards?", text) else "single") if reanimates else None)
         labels_here = real_tutor_labels({labels.get(t, t) for t in tags_by_name.get(normalize_name(e.name), ())}, _TUTOR_LABELS, e.name)
@@ -5499,6 +5664,8 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
             card["tutor"] = {"types": _searched_types(low_printed) or types, "max_mv": int(limit.group(1)) if limit else None,
                              "every": [named.group(1).capitalize(), "Creature"] if named else [],
                              "activate": search}  # mana for the ability that does the searching
+        if variants:
+            card["variants"] = _variants_of(e, info, card)
         deck.extend([dict(card) for _ in range(e.quantity)])
     return deck, commander, deck_colors, _combos_for(combos_included), estimated
 
