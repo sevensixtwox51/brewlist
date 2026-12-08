@@ -108,7 +108,7 @@ from .brewlist_core import PROJECT_DIR, CardEntry, categorize, gameplay_data_in_
 from .deck_builder import _card_tag_index, _color_pips, real_tutor_labels
 from .brewlist_core import budget_alt_data_in_index
 from . import emblems
-from .mana_sim import (LIFE_PIPS_PER_SPELL, SEED, Table, _classify, _opening_hand, castable_cost, is_artifact_card,  # noqa: F401 -- _opening_hand re-exported for tests
+from .mana_sim import (LIFE_PIPS_PER_SPELL, SEED, PainMana, Table, _classify, source_of, _opening_hand, castable_cost, is_artifact_card,  # noqa: F401 -- _opening_hand re-exported for tests
                        own_mana, _draw_info)
 
 CARD_STATS_PATH = os.path.join(PROJECT_DIR, "data", "card_stats.json")
@@ -1955,7 +1955,7 @@ def _pay(sources: list[set], pips: dict[str, int], mv: int, noncreature: bool = 
         return None
     needed = [col for col, n in pips.items() for _ in range(n)]
     # restricted mana goes first, then the sources that can do the least
-    order = sorted(range(len(sources)), key=lambda j: (not isinstance(sources[j], _NoncreatureMana), len(sources[j])))
+    order = sorted(range(len(sources)), key=lambda j: (not isinstance(sources[j], _NoncreatureMana), isinstance(sources[j], PainMana), len(sources[j])))
     used: set[int] = set()
 
     def assign(i: int) -> bool:
@@ -1974,6 +1974,28 @@ def _pay(sources: list[set], pips: dict[str, int], mv: int, noncreature: bool = 
     rest = [sources[j] for j in order if j not in used]
     generic = mv - len(needed)
     return (rest[generic:] if generic > 0 else rest) + off_limits
+
+
+def pain_paid(pool: list, left: list, cast: list) -> int:
+    """Life paid this turn for pain lands: each spent pain land that had to pay a colored pip the other spent sources couldn't."""
+    gone = [x for x in pool if not any(x is y for y in left)]
+    hurt = [x for x in gone if isinstance(x, PainMana)]
+    if not hurt:
+        return 0
+    free = [x for x in gone if not isinstance(x, PainMana)]
+    paid = 0
+    for card in cast:
+        for col, n in sorted((card.get("pips") or {}).items(), key=lambda kv: sum(1 for x in free if kv[0] in x)):
+            for _ in range(n):
+                match = next((x for x in free if col in x), None)
+                if match is not None:
+                    free.remove(match)
+                    continue
+                match = next((x for x in hurt if col in x), None)
+                if match is not None:
+                    hurt.remove(match)
+                    paid += match.price
+    return paid
 
 
 # -- one game --------------------------------------------------------------------------------------------------------
@@ -4285,6 +4307,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         extra_mana = commander_and_permanent_mana(turn) + (emblem_mana(turn) if held_emblems else [])
         sources = table.mana_sources(turn) + extra_mana
         mana_at_start = len(sources)
+        turn_pool = list(sources)  # every source this turn, to see afterwards which pain lands were spent
         for played in table.lands_played:
             land_arrived(played, turn)
         entered = sum(1 for p in table.battlefield if p["land"]) - lands_before
@@ -4297,7 +4320,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             tapped = table.enters_tapped(land, turn)
             table.battlefield.append(table.land_entry(land, turn, tapped))
             if not tapped:
-                sources = sources + [set(land["makes"])]
+                sources = sources + [source_of(land)]
+                turn_pool.append(sources[-1])
             land_arrived(land, turn)
             table.drops_used += 1
             drops_left -= 1
@@ -5082,7 +5106,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 tapped = table.enters_tapped(land, turn)
                 land_from_yard(land, turn, tapped)
                 if not tapped:
-                    sources = sources + [set(land["makes"])]
+                    sources = sources + [source_of(land)]
+                    turn_pool.append(sources[-1])
             for c in sorted((c for c in fresh if c.get("profile")), key=lambda c: -castable_value(c)):
                 paid = pay_for(c, sources)
                 if paid is None or (c["profile"]["aura"] and not creatures):
@@ -5160,6 +5185,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.hand.append(perm["card"])
         return_returning(turn)
         sources = end_of_turn_hand(sources)
+        lost += pain_paid(turn_pool, sources, cast_this_turn)
         table.settle(turn, mana_at_start - len(sources), len(extra_mana))
         if attackers:
             cmd_damage += through_cmd * (1 + min(extra, 4)) if link else sum(swing(c) * times(c) for c in attackers if c.get("cmd"))

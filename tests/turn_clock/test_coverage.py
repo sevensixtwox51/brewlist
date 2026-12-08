@@ -20,14 +20,14 @@ check('Icetill: the extra land drop, the graveyard lands and the mill are all re
 check('Sol Ring is read', audit('Sol Ring')['base'] == 'read', marks('Sol Ring'))
 check('a keyword line is ignored, not a gap', audit('Serra Angel')['base'] == 'read' and 'ignored' in marks('Serra Angel'), marks('Serra Angel'))
 check('Counterspell is ignored: the opponents cast nothing', marks('Counterspell') == ['ignored'], marks('Counterspell'))
-check('a pain land: the mana is read, the damage to you is not', marks('Battlefield Forge') == ['read', 'partial'], marks('Battlefield Forge'))
+check('a pain land: the mana and the damage to you are both read', marks('Battlefield Forge') == ['read', 'read'], marks('Battlefield Forge'))
 
 # the blind spot: a line that is read, but whose condition, count or later sentence changes nothing
 check('Cabal Coffers: "for each Swamp" is ignored, so the line is partial',
       [(x['mark'], x.get('why')) for x in audit('Cabal Coffers')['lines']] == [('partial', 'its count')], audit('Cabal Coffers')['lines'])
 check('Growth Spiral: the extra land from hand is a sentence nobody reads',
       any(x['mark'] == 'partial' and x['why'] == 'a sentence' for x in audit('Growth Spiral')['lines']), marks('Growth Spiral'))
-check('a partial line makes the card a gap', audit('Battlefield Forge')['base'] == 'gaps', audit('Battlefield Forge')['base'])
+check('a partial line makes the card a gap', audit('Cabal Coffers')['base'] == 'gaps', audit('Cabal Coffers')['base'])
 check('a spell with "Activate only as a sorcery" is not a gap for that', 'partial' not in marks('Cauldron of Essence'), audit('Cauldron of Essence')['lines'])
 
 # the play check: Dawnwing Marshal's pump shows in the probe games, and a line that changes nothing doesn't

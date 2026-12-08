@@ -50,6 +50,9 @@ from .deck_builder import brew_to_card_entries
 
 # the probe deck's plain creatures (power, toughness, copies): colorless, so any card can sit beside them
 _FILLERS = {"Juggernaut": ("5", "3", 4), "Phyrexian Hulk": ("5", "4", 4)}
+# a plain creature of each color (power, toughness), so a pain land has a colored pip to pay
+_COLORED = {"W": ("Savannah Lions", "2", "1"), "U": ("Merfolk of the Pearl Trident", "1", "1"), "B": ("Drudge Skeletons", "1", "1"),
+            "R": ("Raging Goblin", "1", "1"), "G": ("Grizzly Bears", "2", "2")}
 _CHEAP = {"Bonesplitter": 3}  # one-mana noncreature spells, so tempo and prowess have something to show
 _BASICS = {"W": "Plains", "U": "Island", "B": "Swamp", "R": "Mountain", "G": "Forest"}
 PROBE_GAMES = 30
@@ -126,11 +129,17 @@ class Reader:
         for filler, (_, _, qty) in _FILLERS.items():
             cards.append({"name": filler, "quantity": qty, "type_line": "Artifact Creature", "color_identity": [], "mana_cost": self.index[core.normalize_name(filler)].get("mana_cost"),
                           "cmc": self.index[core.normalize_name(filler)].get("cmc")})
+        extra_stats = {}
+        for col in colors:
+            name_c, pw, tg = _COLORED[col]
+            got = self.index[core.normalize_name(name_c)]
+            cards.append({"name": name_c, "quantity": 4, "type_line": got["type_line"], "color_identity": [col], "mana_cost": got["mana_cost"], "cmc": got["cmc"]})
+            extra_stats[core.normalize_name(name_c)] = {"p": pw, "t": tg}
         for cheap, qty in _CHEAP.items():
             got = self.index[core.normalize_name(cheap)]
             cards.append({"name": cheap, "quantity": qty, "type_line": got.get("type_line") or "Artifact", "color_identity": [], "mana_cost": got.get("mana_cost"), "cmc": got.get("cmc")})
         entries = brew_to_card_entries({"format": "commander", "commander": None, "cards": cards})
-        stats = {**self.stats, **{core.normalize_name(f): {"p": p, "t": t} for f, (p, t, _) in _FILLERS.items()}}
+        stats = {**self.stats, **extra_stats, **{core.normalize_name(f): {"p": p, "t": t} for f, (p, t, _) in _FILLERS.items()}}
         saved = (clock.ensure_card_stats, clock.TRACE, clock.MAX_TURN)
         with self.patched(name, {**info, "oracle_text": text}):
             clock.ensure_card_stats = lambda names, *a, **k: stats

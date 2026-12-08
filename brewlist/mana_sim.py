@@ -272,6 +272,24 @@ def _scry_of(text: str) -> int:
     return _NUMBER.get(found.group(1), int(found.group(1)) if found.group(1).isdigit() else 0) if found else 0
 
 
+class PainMana(set):
+    """The colors one pain land makes (Battlefield Forge, a horizon land): paying a colored pip with it costs `price` life. Its {C}
+    mode and any generic cost are free, so the land is only charged for a colored pip nothing else could pay."""
+    price = 1
+
+
+_PAIN_RE = re.compile(r"^\{t\}(?:, pay (\d+) life)?: add ([^.]*)\.(?: [^.]*deals (\d+) damage to you\.)?", re.I | re.M)
+
+
+def pain_of(text: str) -> int:
+    """Life a land costs for a colored mana: "This land deals 1 damage to you" or "{T}, Pay 1 life: Add {G} or {U}" (0 for none)."""
+    price = 0
+    for pay, what, hurt in _PAIN_RE.findall(text or ""):
+        if re.search(r"\{[WUBRG]", what) or "any color" in what or "one mana of any" in what:
+            price = max(price, int(pay or 0), int(hurt or 0))
+    return price
+
+
 def _classify(entry: CardEntry, info: dict) -> dict:
     """What one card does for the mana game: {kind: land|rock|dork|landramp|spell, mv, makes: set of
     colors, amount (mana per tap), tapped (enters tapped)}."""
@@ -287,7 +305,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
         front = entry.type_line.split("//")[0]
         types = {w.lower() for w in re.findall(r"[A-Za-z]+", front.split("\u2014")[1])} if "\u2014" in front else set()
         return {**base, "kind": "land", "makes": makes, "amount": amount, "tapped": tapped, "tapped_rule": rule, "types": types,
-                "basic": "Basic" in front, "scry": _scry_of(text)}
+                "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text)}
     if mv <= 3:
         found = repeatable_mana(text) if category in ("Artifacts", "Creatures", "Enchantments") else None
         if found:
@@ -429,6 +447,15 @@ def _opening_hand(deck: list[dict], rng: random.Random) -> tuple[list[dict], lis
         mulligans += 1
 
 
+def source_of(entry: dict) -> set:
+    """One mana source as the color set the payment code works with (a pain land keeps its price)."""
+    if entry.get("pain"):
+        made = PainMana(entry["makes"])
+        made.price = entry["pain"]
+        return made
+    return set(entry["makes"])
+
+
 class Table:
     """One game's mana state: hand, library and the permanents that make mana. `begin_turn` does the
     draw, the land drop and the ramp casting for a turn; the Turn Clock then spends what's left."""
@@ -503,7 +530,7 @@ class Table:
             tapped = self.enters_tapped(land, turn)
         return {"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if tapped else 0), "land": True,
                 "artifact": is_artifact_card(land), "types": land.get("types", set()), "basic": land.get("basic", False), "name": land.get("name"),
-                "scry": land.get("scry", 0)}
+                "scry": land.get("scry", 0), "pain": land.get("pain", 0)}
 
     def play_land(self, turn: int) -> dict | None:
         """Plays the best land in hand as a land drop (untapped ones first, then ones that add a missing color); None without one."""
@@ -695,7 +722,7 @@ class Table:
         """The colors of each unspent mana this turn (the ramp's cost taken from the least colorful first)."""
         self.prune()
         sources = sorted(
-            (set(p["makes"]) for p in self.battlefield if p["ready_turn"] <= turn for _ in range(p["amount"])),
+            (source_of(p) for p in self.battlefield if p["ready_turn"] <= turn for _ in range(p["amount"])),
             key=len,
         )
         return sources[self.produced - self.pool:]
