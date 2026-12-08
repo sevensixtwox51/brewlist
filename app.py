@@ -81,6 +81,7 @@ from brewlist.synergy import deck_synergy_packages
 from brewlist.turn_clock import simulate_resilience, simulate_turn_clock
 from brewlist import fastest
 from brewlist.fastest_page import render_fastest_page
+from brewlist.sitenav import site_nav
 from brewlist import duel
 from brewlist.deck_builder import (
     deck_pitch_draft,
@@ -637,8 +638,9 @@ def _update_banner_html() -> str:
     return ""
 
 
-def _page_chrome(subtitle: str, error: str | None) -> tuple[str, str]:
-    """(header_html, footer_html) shared by the Setup and Decks pages."""
+def _page_chrome(subtitle: str, error: str | None, active: str | None = None) -> tuple[str, str]:
+    """(header_html, footer_html) shared by the pages. `active` lights that tab in the row under the title (the launch screen
+    passes none and has no row)."""
     header = f"""
   <div class="sticky-top">
     <div class="page-header">
@@ -653,6 +655,7 @@ def _page_chrome(subtitle: str, error: str | None) -> tuple[str, str]:
         <button type="button" class="btn small danger" id="shutdown-btn" title="Stops the local server">&#9209; Shut Down</button>
       </div>
     </div>
+    {site_nav(active) if active else ""}
     {_update_banner_html()}
     <div id="error-box" class="error" style="display:{"block" if error else "none"};">{_esc(error) if error else ""}</div>
   </div>"""
@@ -1162,7 +1165,7 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
     store_summary_text = _esc(", ".join(STORE_DISPLAY_NAMES[l] for l in PICKABLE_STORE_LABELS if l in selected_stores) or "no stores selected")
 
     header_html, footer_html = _page_chrome(
-        "Build a deck from your collection, or compare a decklist with live pricing.", error
+        "Build a deck from your collection, or compare a decklist with live pricing.", error, "decks"
     )
 
     return f"""<!doctype html>
@@ -1177,12 +1180,6 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
 <body>
 <main class="wide">
   {header_html}
-  <div style="margin-bottom:16px;">
-    <a href="/" class="btn ghost small">&#9881; Collection &amp; Settings</a>
-    <a href="/collection" class="btn ghost small" title="Where your collection is deep and where it is thin">&#128202; Collection insights</a>
-    <a href="/research" class="btn ghost small" title="Pick any commander: how it's built, what you own of it, and what it's weak to">&#128269; Commander research</a>
-    <a href="/fastest" class="btn ghost small" title="Which deck from your cards finishes the whole table soonest, in the bracket you pick">&#9876; Fastest table kill</a>
-  </div>
   <form class="compare-panel" id="compare-form">
     <div class="compare-title">
       <h2>Compare a decklist</h2>
@@ -2333,10 +2330,10 @@ def render_builder_page(deck_id: str | None = None) -> str:
       <p class="subtitle">Build a new deck using only cards you already own.</p>
     </div>
     <div class="header-actions">
-      <a href="/decks" class="btn ghost small">&larr; Decks</a>
       <button type="button" class="btn small danger" id="shutdown-btn" title="Stops the local server">&#9209; Shut Down</button>
     </div>
   </div>
+  {site_nav("decks")}
   <div id="error-box" class="error" style="display:none;"></div>
 
   <div class="card builder-top">
@@ -6579,14 +6576,14 @@ def decks():
 @app.route("/collection", methods=["GET"])
 def collection_insights_page():
     """Where the collection is deep and where it's thin -- its own page, separate from the builder and compare."""
-    header_html, footer_html = _page_chrome("Where your collection is deep, and where it's thin.", None)
+    header_html, footer_html = _page_chrome("Where your collection is deep, and where it's thin.", None, "collection")
     return render_collection_page(PAGE_STYLE, header_html, footer_html, SHUTDOWN_BTN_SCRIPT + SERVER_WATCH_SCRIPT)
 
 
 @app.route("/research", methods=["GET"])
 def commander_research_page():
     """Research any commander: how people build it, how much of that you own, and what that build is weak to."""
-    header_html, footer_html = _page_chrome("Research any commander: how it's built, what you own of it, and what it's weak to.", None)
+    header_html, footer_html = _page_chrome("Research any commander: how it's built, what you own of it, and what it's weak to.", None, "research")
     return render_research_page(PAGE_STYLE, header_html, footer_html, SHUTDOWN_BTN_SCRIPT + SERVER_WATCH_SCRIPT)
 
 
@@ -6667,7 +6664,7 @@ atexit.register(_fast_stop)
 
 @app.route("/fastest", methods=["GET"])
 def fastest_page():
-    header_html, footer_html = _page_chrome("Which deck from your cards finishes the table soonest.", None)
+    header_html, footer_html = _page_chrome("Which deck from your cards finishes the table soonest.", None, "fastest")
     return render_fastest_page(PAGE_STYLE, header_html, footer_html, SHUTDOWN_BTN_SCRIPT + SERVER_WATCH_SCRIPT,
                                saved_combos=bool(spellbook_status() and bracket_flags_in_index()))
 

@@ -31,6 +31,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from . import spellbook
+from .sitenav import site_nav
 
 __all__ = [
     "CardEntry", "CardResult", "OwnedPrinting", "OwnedCard",
@@ -4080,6 +4081,7 @@ details.combos-panel > summary {{ font-family: var(--serif); font-size: 1.08rem;
     </div>
     {header_actions_html}
   </div>
+  {site_nav_html}
   <div class="controls">
     <input id="search" type="search" placeholder="Filter cards by name...">
     <span class="color-pips" id="color-pips" title="Click colors to show only cards of those colors; click again to clear">{color_pips_html}</span>
@@ -5631,6 +5633,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
     )
     if overrides_endpoint:
         save_overrides_js = _post_overrides_js(overrides_endpoint)
+        site_nav_html = site_nav("decks")    # a report served by the app is one of the decks; the downloaded file has no pages to go to
         save_overrides_title = "Save which owned cards are reserved for other decks -- remembered automatically for this deck"
         # A report made from a brew needs a way back to that brew, not just to the deck list.
         builder_link = (
@@ -5642,7 +5645,6 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
             '<div class="header-actions">'
             f'{kofi_html}'
             f'{builder_link}'
-            '<a class="home-link" href="/decks" title="Back to your decks">&larr; Decks</a>'
             '<button type="button" class="shutdown-btn" id="shutdown-btn" title="Stops the local server">&#9209; Shut Down</button>'
             '</div>'
         )
@@ -5653,6 +5655,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
             "drop it in your ManaBox export folder and future runs will account for it automatically"
         )
         header_actions_html = f'<div class="header-actions">{kofi_html}</div>'
+        site_nav_html = ""
 
     cheapest_pricing_html = (
         '<span class="price-basis-note" title="Every price reflects the cheapest paper printing found for that card">'
@@ -5698,5 +5701,6 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         save_overrides_js=save_overrides_js,
         save_overrides_title=save_overrides_title,
         header_actions_html=header_actions_html,
+        site_nav_html=site_nav_html,
         cheapest_pricing_html=cheapest_pricing_html,
     )

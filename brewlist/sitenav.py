@@ -1,0 +1,37 @@
+"""The row of tabs along the top of every page past the launch screen: Decks, Collection Insights, Commander Research and
+Fastest Table Kill, with the page you are on lit, and a gear at the right end that goes back to the launch screen (the
+collection and settings).
+
+The style travels with the markup, so a page needs nothing but the string this returns.
+"""
+from __future__ import annotations
+
+import html
+
+TABS = (
+    ("decks", "/decks", "Decks", "Your saved decks, comparing a decklist, and building a new one"),
+    ("collection", "/collection", "Collection Insights", "Where your collection is deep and where it is thin"),
+    ("research", "/research", "Commander Research", "Pick any commander: how it's built, what you own of it, and what it's weak to"),
+    ("fastest", "/fastest", "Fastest Table Kill", "Which deck from your cards finishes the whole table soonest, in the bracket you pick"),
+)
+
+NAV_CSS = """
+.site-nav { display:flex; align-items:flex-end; gap:2px; margin:10px 0 14px; border-bottom:1px solid var(--card-border); overflow-x:auto; scrollbar-width:none; }
+.site-nav::-webkit-scrollbar { display:none; }
+.site-nav a { color:var(--text-dim); text-decoration:none; font-size:0.92rem; white-space:nowrap; padding:9px 16px 8px; margin-bottom:-1px;
+  border-bottom:2px solid transparent; border-radius:8px 8px 0 0; }
+.site-nav a:hover { color:var(--text); background:color-mix(in srgb, var(--accent) 7%, transparent); }
+.site-nav a.on { color:var(--accent); font-weight:600; border-bottom-color:var(--accent); background:color-mix(in srgb, var(--accent) 10%, transparent); }
+.site-nav .site-gear { margin-left:auto; font-size:1.15rem; line-height:1; padding:8px 12px 7px; }
+"""
+
+
+def site_nav(active: str | None) -> str:
+    """The tab row with `active` ("decks", "collection", "research" or "fastest") lit; nothing for another value."""
+    here = ' class="on" aria-current="page"'
+    tabs = "".join(
+        f'<a href="{href}" title="{html.escape(hint)}"{here if key == active else ""}>{html.escape(label)}</a>'
+        for key, href, label, hint in TABS
+    )
+    gear = '<a class="site-gear" href="/" title="Collection &amp; settings" aria-label="Collection and settings">&#9881;</a>'
+    return f'<style>{NAV_CSS}</style><nav class="site-nav" aria-label="Brewlist sections">{tabs}{gear}</nav>'

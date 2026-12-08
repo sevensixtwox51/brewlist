@@ -63,7 +63,7 @@ RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + """
 """
 
 RESEARCH_BODY = """
-  <div class="ins-back"><a href="/decks" class="btn ghost small">&larr; Decks</a><button type="button" class="btn ghost small" id="rs-change" style="display:none;">&#8634; Pick a different commander</button></div>
+  <div class="ins-back"><button type="button" class="btn ghost small" id="rs-change" style="display:none;">&#8634; Pick a different commander</button></div>
   <div id="rs-pick" class="rs-pick">
     <h2>Find a commander</h2>
     <p class="rs-sub">Any Commander-legal commander, owned or not, most popular first. Pick one to see how people build it, how much of that you own, and what that build is weak to.</p>

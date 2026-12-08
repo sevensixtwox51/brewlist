@@ -50,8 +50,10 @@ estimated bracket (hover for how it was worked out, and your intended bracket
 if it differs). The first visit fills these in one at a time (from the
 [downloaded combo list](#combo-list) when you have it, otherwise by sending each
 deck's card names to Commander Spellbook); after that they're remembered, and
-worked out again when you change a deck or after a month. Links across the top open **Collection & Settings**,
-**Collection insights**, **Commander research** and **Fastest table kill**.
+worked out again when you change a deck or after a month. Past the launch screen, every page has the same row of tabs under the title:
+**Decks**, **Collection Insights**, **Commander Research** and **Fastest Table Kill**, with the
+page you are on lit, and a gear at the right end that goes back to the launch screen (the
+collection and settings).
 The app is dark by default and switches to light with your system.
 
 ![Decks page: Compare panel, Brew and Comparison tiles](screenshots/decks.png)
@@ -769,6 +771,7 @@ The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and
 | `brewlist/collection_health.py` | The collection health score on that page: reads the saved commander ratings and the roles-by-color counts, and blends them into one number. |
 | `brewlist/matchups.py` | The Matchups section of Analyze: what a deck is weak to and strong against (read-only, local data). |
 | `brewlist/research.py`, `brewlist/research_page.py` | The Commander research page: the calculations (read-only, built on EDHREC's saved data and the Matchups analysis) and its page. |
+| `brewlist/sitenav.py` | The row of tabs along the top of every page past the launch screen. |
 | `brewlist/fastest.py`, `brewlist/fastest_page.py` | Fastest table kill: the search (run as its own process, on several cores) and its page. |
 | `brewlist/price_history.py` | Keeps the daily price history of the printings you own (from MTGJSON) and works out the value-over-time series and card price changes. |
 | `brewlist/tilt.py` | The held-in-hand tilt, glare and foil band shared by the builder and compare-report lightboxes. |

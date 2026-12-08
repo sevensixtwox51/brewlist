@@ -343,7 +343,6 @@ table.br-list { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
 """
 
 COLLECTION_BODY = """
-  <div class="ins-back"><a href="/decks" class="btn ghost small">&larr; Decks</a></div>
   <div class="ins-view-tabs" id="ins-view-tabs" role="tablist"><button type="button" data-view="insights" class="on">Insights</button><button type="button" data-view="browse" title="See, filter and add up the cards you own">Browse cards</button></div>
   <div id="insights"><div class="ins-loading"><div id="ins-prog-label">Reading your collection&hellip;</div><div class="ph-progress" style="max-width:340px;margin:12px auto 0;"><i id="ins-prog-bar" style="width:4%"></i></div></div></div>
   <div id="browse" hidden>

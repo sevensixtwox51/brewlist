@@ -71,7 +71,6 @@ FASTEST_STYLE = LANDSCAPE_CSS + """
 """
 
 FASTEST_BODY = """
-  <div class="fk-back"><a href="/decks" class="btn ghost small">&larr; Decks</a></div>
   <div class="fk-panel">
     <h2>Fastest table kill</h2>
     <p class="fk-sub">Which deck you can build from your own cards finishes all three opponents soonest. It tries every commander you own, takes a second look at the best ones with your combos, swaps cards in the top ten, then looks harder for swaps in the fastest four. Bracket 3 takes one to two hours and bracket 4+ two to three, depending on your computer; you can leave the page and come back.</p>
