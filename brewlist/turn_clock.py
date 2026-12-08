@@ -944,7 +944,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "enters_counters": 0, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
                      "dies_to": None, "revive": None, "returns_dead": False, "copies": None, "attach_equipment": False,
-                     "lifelink": False, "global_lifelink": False, "gain": 0, "lose": 0, "creature_gain": 0, "each_turn_gain": 0,
+                     "lifelink": False, "global_lifelink": False, "gain": 0, "lose": 0, "creature_gain": 0, "each_turn_gain": 0, "each_turn_lose": 0,
                      "on_gain": [], "end_step_life": False, "opp_upkeep": 0, "opp_upkeep_red": False, "opp_lost": [],
                      "attack_sacrifice": None, "emblem": None, "loyalty_gain": None, "pact": None, "draw_on_loss": False, "tribe_mill_cast": None, "opp_cast": None,
                      "army_tempts": False, "tempt_wheel": 0, "cascade": 0,
@@ -1349,7 +1349,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if (not is_planeswalker and ":" in _QUOTED_OR_REMINDER_RE.sub("", ln) and not ln.startswith(("when", "whenever", "at the beginning"))
                 and not ln.startswith(("equip", "cycling", "channel")) and not _PAST_DEFENDER_RE.search(ln)):
             cost_part, effect_part = ln.split(":", 1)
-            payable = all(_MANA_COST_RE.fullmatch(c.strip()) for c in cost_part.split(",")) and "{x}" not in cost_part and "{e}" not in cost_part
+            life_cost = sum(int(m.group(1)) for c in cost_part.split(",") if (m := re.fullmatch(r"\s*pay (\d+) life\s*", c)))
+            payable = all(_MANA_COST_RE.fullmatch(c.strip()) or re.fullmatch(r"\s*pay \d+ life\s*", c) for c in cost_part.split(",")) and "{x}" not in cost_part and "{e}" not in cost_part
             if (payable and not effect_part.strip().startswith("add ") and "exiled with" not in effect_part
                     and not _UNMET_RE.search(effect_part)):
                 symbols = re.findall(r"\{([^}]+)\}", cost_part)
@@ -1375,7 +1376,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 if _has_effect(effects) and (known_x or not re.search(r"\bx\b", effect_part)):
                     # Exhaust and Power-up abilities work once a game; others may say once, or once each turn
                     once = "turn" if "only once each turn" in raw_line or raw_line.startswith("boast") else "game" if "only once" in raw_line or raw_line.startswith(("exhaust", "power-up")) else None
-                    profile["activated"].append({"mana": mana, "pips": pips, "tap": "{t}" in cost_part, "once": once, **_boosted(effects, red)})
+                    profile["activated"].append({"mana": mana, "pips": pips, "tap": "{t}" in cost_part, "once": once, "life": life_cost, **_boosted(effects, red)})
         triggered = ln.startswith(("when", "whenever", "at the beginning"))
         activated = ":" in ln.split(".")[0] and not triggered
         if _ADDITIONAL_COMBAT_RE.search(ln) and not is_equipment:  # Equipment is read with its wearer, below
@@ -1573,6 +1574,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["each_turn_scaling"] = _find_scaling(ln, red) or profile["each_turn_scaling"]
             profile["each_turn_mill"] += _effects_in(ln)["mill"]
             profile["each_turn_gain"] += _effects_in(ln)["gain"]
+            if not conditional:
+                profile["each_turn_lose"] += _effects_in(ln)["lose"]  # Deadpool, Trading Card: you lose 3 life
             if not re.match(r"at [^,]*, if ", ln):
                 profile["each_turn_treasure"] += _effects_in(ln)["treasure"]
                 profile["each_turn_tempt"] += _effects_in(ln)["tempt"]
@@ -1862,7 +1865,7 @@ def _cycling_of(text: str) -> dict | None:
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
     keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "equipment",
-            "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "anthem", "tribe_anthem", "pump", "cheat", "on_attack",
+            "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "anthem", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "outlet", "draw_punish",
             "extra_draws", "extra_drops", "hand_size", "land_tax", "behind_fetch", "discounts", "enters_counters", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
@@ -3329,12 +3332,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def riders(card: dict, turn: int) -> None:
         """What a card-draw spell does besides drawing."""
-        nonlocal monarch, clues
+        nonlocal monarch, clues, lost
         treasures(turn, card.get("treasure", 0))
         for _ in range(card.get("tempt", 0)):
             tempt(turn)
         monarch = monarch or bool(card.get("monarch"))
         clues += card.get("investigate", 0)
+        lost += card.get("lose", 0)
+        gain_life(card.get("gain", 0))
         if card.get("poison"):
             add_poison(card["poison"], True)
 
@@ -4397,6 +4402,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         make_tokens(each_turn_tokens, turn)
         for perm in list(permanents):
             gain_life(perm["profile"]["each_turn_gain"])
+            lost += perm["profile"]["each_turn_lose"]
         each_turn_counters("start", turn)
         for perm in list(permanents):
             scaled = perm["profile"]["each_turn_scaling"]
@@ -4506,6 +4512,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             yard.append(spell)
             for back in revived:
                 yard.remove(back)
+                lost += back.get("mv", 0) if spell.get("reanimate_cost") else 0  # Reanimate
                 if back.get("profile"):
                     deal_each(resolve(back, turn))
         if link:  # answer the other board first
@@ -4743,6 +4750,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     break
                 if a.get("raise") and not raisable():
                     break
+                if a.get("life") and life_paid + a["life"] > LIFE_PIPS_BUDGET:
+                    break  # the life the deck is willing to spend on its own mana and abilities is used up
                 free = unused_for_tapping(perm, sources, turn) if a["tap"] else sources
                 if free is None:
                     break  # it was tapped for the mana that has been spent
@@ -4751,6 +4760,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     break
                 sources = paid
                 activations += 1
+                lost += a.get("life", 0)
+                life_paid += a.get("life", 0)
                 if a["tap"]:
                     turned.add(id(perm))
                     if body is not None:
@@ -5450,6 +5461,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
             if not _useful(plain):
                 for extra in ("treasure", "tempt", "investigate", "monarch", "poison"):
                     card[extra] = sum(x.get(extra, 0) for x in card["profile"]["etb_special"])
+                card["lose"], card["gain"] = card["profile"]["lose"], card["profile"]["gain"]  # Read the Bones: draw two, lose 2
                 card["profile"] = None  # a card-draw or protection spell that also hands out counters is kept for the former
         card["look"] = None  # a cantrip that also scries or surveils (Consider, Opt); one with a profile does it as it resolves
         if card.get("draw") and not card["profile"]:
@@ -5474,6 +5486,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
         if card["profile"]:
             card["toll"] = _toll_of(low_printed)
             card["needs_yard"] = 7 if "you can't cast this spell unless there are seven or more cards in your graveyard" in low_printed else 0
+        card["reanimate_cost"] = bool(reanimates and re.search(r"you lose life equal to that card's mana value", text))
         card["reanimate"] = (("mass" if re.search(r"\b(?:all|each) (?:other )?creature cards?", text) else "single") if reanimates else None)
         labels_here = real_tutor_labels({labels.get(t, t) for t in tags_by_name.get(normalize_name(e.name), ())}, _TUTOR_LABELS, e.name)
         card["tutor"] = None

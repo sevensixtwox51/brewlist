@@ -24,4 +24,12 @@ t.TRACE, t.MAX_TURN = True, 8
 lives = [t._play(deck, cmd, colors, combos, random.Random(s), None)['board']['life'] for s in range(20)]
 t.TRACE, t.MAX_TURN = False, 12
 check('colorless spells with pain lands cost no life', min(lives) == 40, min(lives))
+
+# the rest of your own life: a spell that costs life, an ability paid with life, a loss every turn, Reanimate
+deck, cmd, colors, combos, _ = prep([('Read the Bones', 1), ('Swamp', 1)])
+check('Read the Bones: draws two and loses 2', next(x for x in deck if x['name'] == 'Read the Bones')['lose'] == 2, '')
+check('Erebos: "{1}{B}, Pay 2 life: Draw a card" is an ability that costs 2 life', [a['life'] for a in profile_of('Erebos, God of the Dead')['activated']] == [2], profile_of('Erebos, God of the Dead')['activated'])
+check('Deadpool, Trading Card: loses 3 every turn', profile_of('Deadpool, Trading Card')['each_turn_lose'] == 3, '')
+deck, cmd, colors, combos, _ = prep([('Reanimate', 1), ('Swamp', 1)])
+check('Reanimate pays life equal to the creature it returns', next(x for x in deck if x['name'] == 'Reanimate')['reanimate_cost'], '')
 print('FAILURES:', fails or 'none')
