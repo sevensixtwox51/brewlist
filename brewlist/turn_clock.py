@@ -1040,7 +1040,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "team_pump": []}
+                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "team_pump": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -1482,8 +1482,15 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             cost_part, effect_part = ln.split(":", 1)
             life_cost = sum(int(m.group(1)) for c in cost_part.split(",") if (m := re.fullmatch(r"\s*pay (\d+) life\s*", c)))
             self_sac = any(re.fullmatch(r"\s*sacrifice ~\s*", c) for c in cost_part.split(",")) and "Land" not in type_line.split("\u2014")[0] and not re.search(r"(?:^|\n)[^\n:]*\{t\}[^\n:]*: add ", low)  # "{2}, Sacrifice ~: Draw a card"; a mana rock is the mana table's
+            rummage = any(re.fullmatch(r"\s*discard a card\s*", c) for c in cost_part.split(","))  # "{T}, Discard a card: Draw a card"
             payable = all(_MANA_COST_RE.fullmatch(c.strip()) or re.fullmatch(r"\s*pay \d+ life\s*", c) or (self_sac and re.fullmatch(r"\s*sacrifice ~\s*", c))
-                          for c in cost_part.split(",")) and "{x}" not in cost_part and "{e}" not in cost_part
+                          or re.fullmatch(r"\s*discard a card\s*", c) for c in cost_part.split(",")) and "{x}" not in cost_part and "{e}" not in cost_part
+            back = re.fullmatch(r"return (?:~|this card) from your graveyard to (?:the|your) (battlefield|hand)( tapped)?\.?", effect_part.strip())
+            if back and not rummage and is_permanent and all(_MANA_COST_RE.fullmatch(c.strip()) for c in cost_part.split(",")):
+                symbols = re.findall(r"\{([^}]+)\}", cost_part)  # {1}{B}: Return this card from your graveyard to the battlefield tapped
+                profile["yard_return"] = {"mana": sum(int(x) if x.isdigit() else 1 for x in symbols), "to": back.group(1),
+                                          "pips": {col.upper(): symbols.count(col) for col in "wubrg" if col in symbols}}
+                continue
             if (payable and not effect_part.strip().startswith("add ") and "exiled with" not in effect_part
                     and not _UNMET_RE.search(effect_part)):
                 symbols = re.findall(r"\{([^}]+)\}", cost_part)
@@ -1511,7 +1518,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 if _has_effect(effects) and (known_x or not re.search(r"\bx\b", effect_part)):
                     # Exhaust and Power-up abilities work once a game; others may say once, or once each turn
                     once = "turn" if "only once each turn" in raw_line or raw_line.startswith("boast") else "game" if "only once" in raw_line or raw_line.startswith(("exhaust", "power-up")) else None
-                    profile["activated"].append({"mana": mana, "pips": pips, "tap": "{t}" in cost_part, "once": once, "life": life_cost, "self_sac": self_sac, **_boosted(effects, red)})
+                    profile["activated"].append({"mana": mana, "pips": pips, "tap": "{t}" in cost_part, "once": once, "life": life_cost, "self_sac": self_sac, "rummage": rummage, **_boosted(effects, red)})
         triggered = ln.startswith(("when", "whenever", "at the beginning"))
         activated = ":" in ln.split(".")[0] and not triggered
         if _ADDITIONAL_COMBAT_RE.search(ln) and not is_equipment:  # Equipment is read with its wearer, below
@@ -2032,7 +2039,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "team_pump")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "team_pump")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -3842,6 +3849,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             gone.append(card)
         return gone
 
+    def spare_to_discard() -> bool:
+        """Whether a rummage can throw something away that is not needed: a land with plenty on the table, or a crowded hand."""
+        lands_in_play = sum(1 for p in table.battlefield if p["land"])
+        return bool(table.hand) and ((lands_in_play >= 5 and any(c.get("kind") == "land" for c in table.hand)) or len(table.hand) >= 6)
+
     def regrow(kind: str, n: int) -> bool:
         """Returns the best fitting cards of the graveyard to the hand (a Regrowth, an Eternal Witness); with n == 0 only asks if there is one.
         The dearest spell that does something comes first, a land only when nothing else fits or it is what was asked for."""
@@ -5228,6 +5240,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             chosen = [c for c in creatures if may_target(c, only, turn)] if only else []
             if only and not chosen:
                 continue
+            if a.get("rummage") and not spare_to_discard():
+                continue
             if a.get("self_sac") and body is not None and (effect_value(a) < strike_of(body) or body["ready"] <= turn and may_attack(body)):
                 continue  # a creature that can attack is worth more than the ability it would give up
             if a["tap"]:
@@ -5240,6 +5254,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if activations >= 12:
                     break
                 if a.get("raise") and not raisable():
+                    break
+                if a.get("rummage") and not spare_to_discard():
                     break
                 if a.get("life") and life_paid + a["life"] > LIFE_PIPS_BUDGET:
                     break  # the life the deck is willing to spend on its own mana and abilities is used up
@@ -5257,6 +5273,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     turned.add(id(perm))
                     if body is not None:
                         body["tapped"] = turn
+                if a.get("rummage"):
+                    discard(1)  # the price comes first
                 if a["pump"]:
                     if body is None or body["ready"] > turn or body.get("tapped") == turn:
                         break
@@ -5272,6 +5290,17 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if a.get("self_sac") and perm in permanents:  # the price was the permanent itself
                     kill_permanent(perm, turn)
                     break
+        for c in [c for c in yard if (c.get("profile") or {}).get("yard_return")]:  # "{1}{B}: Return this card from your graveyard to the battlefield"
+            back = c["profile"]["yard_return"]
+            paid = _pay(sources, back["pips"], back["mana"])
+            if paid is None or c.get("is_token"):
+                continue
+            sources = paid
+            yard.remove(c)
+            if back["to"] == "hand":
+                table.hand.append(c)
+            else:
+                deal_each(resolve(c, turn))
         sources = cast_prepared(turn, sources)
         for c in [c for c in yard if c.get("again") and (c.get("profile") or c.get("draw"))]:
             again = c["again"]
