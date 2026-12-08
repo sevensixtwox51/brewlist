@@ -215,6 +215,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | Life gained or lost by you | `gain`, `lose` | Archon of Cruelty; Dark Prophecy | damage_routes |
 | Monarch, extra turn, poison | `monarch`, `extra_turn`, `poison` | Palace Jailer; Time Warp; Infectious Bite | keywords |
 | Investigate, connive, explore | `investigate`, `connive`, `explore` | Thraben Inspector; Raffine's Informant; Merfolk Branchwalker | keywords |
+| Scry and surveil on entering or as a spell resolves (a land stays only while the deck wants one, a spell too dear for the lands out goes to the bottom or the graveyard) | `scry`, `surveil` | Cloudreader Sphinx; A.I.M. Synthoids | scry |
 | Heartwood tokens | `heartwood` | Aerid Konstrari | more_commanders |
 | Cards that go straight back | `discard` | Dreadwing Scavenger; Relic of Sauron | free_things |
 | Cards exiled to be played, gone after this turn or next | `until` | The Great Goblin | free_things |
@@ -250,6 +251,7 @@ Added by `_prepare`, not part of the board profile.
 | Can't be cast until the graveyard has seven cards | `needs_yard` | Proft, Sinister Mastermind | free_things |
 | Tutors (nearest combo piece, else best damage card), plus an artifact's activation cost | `tutor` | Demonic Tutor; Wishclaw Talisman | draw_prices |
 | Flashback and escape | `again` | Think Twice | keywords |
+| A cantrip that scries or surveils first | `look` | Consider; Opt | scry |
 | Reanimation (used by the resilience runs) | `reanimate` | Reanimate | reanimation |
 | Protection spells (used by the resilience runs) | `protect` | Heroic Intervention | none yet |
 | One-shot mana | `ritual` | Dark Ritual; Jeska's Will | damage_routes |

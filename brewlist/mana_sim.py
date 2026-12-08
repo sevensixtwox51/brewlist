@@ -455,6 +455,7 @@ class Table:
         self.board_types = None  # set by the Turn Clock: the permanent types on the battlefield, for "unless you control a planeswalker"
         self.max_hand = 7      # set by the Turn Clock: Reliquary Tower makes it None (no maximum)
         self.drawn = 0         # cards drawn this turn
+        self.yard_sink = None     # set by the Turn Clock: where surveilled cards go (the graveyard)
         self.discount_for = None  # set by the Turn Clock: cards a spell costs less right now (affinity, delve, "costs {1} less if ...")
         self.life_symbols = 4  # Phyrexian symbols the deck pays life for over a game (2 life each)
         self.extra_now = 0     # "you may play an additional land this turn" spells cast so far this turn
@@ -633,6 +634,14 @@ class Table:
                 spent += x * card["draw"]["x"]
                 self.draw(x - card["draw"]["less"])
             else:
+                look = card.get("look")
+                if look:  # Consider, Opt: the scry or surveil comes before the draw
+                    self.scry(look["scry"]) if look["scry"] else None
+                    if look["surveil"]:
+                        fell: list = []
+                        self.scry(look["surveil"], to_yard=fell)
+                        if self.yard_sink:
+                            self.yard_sink(fell)
                 self.start(card["draw"])
             self.extra_now += card.get("extra_now", 0)
 

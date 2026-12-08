@@ -379,6 +379,7 @@ _MONARCH_RE = re.compile(r"(?<!whenever )(?<!when )you become the monarch")
 _POISON_RE = re.compile(r"each opponent gets (a|an|one|two|three|\d+) poison counters?")
 _INVESTIGATE_RE = re.compile(r"(?<!whenever you )\binvestigate\b(?P<twice> twice)?(?!d)")
 _CONNIVE_RE = re.compile(r"(?<!whenever it )\bconnives?\b")
+_SCRY_RE = re.compile(r"(?<!target player )(?<!opponent )\b(scry|surveil) (\d+)\b")
 _EXPLORE_RE = re.compile(r"(?<!whenever it )(?<!you control )\bexplores?\b")
 _FLASHBACK_RE = re.compile(r"^flashback(?: |—)((?:\{[^}]+\})+)", re.M)
 _ESCAPE_RE = re.compile(r"^escape[—-]((?:\{[^}]+\})+), exile (\w+) other cards from your graveyard", re.M)
@@ -522,7 +523,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
            "mill": 0, "polymorph": None, "assimilate": 0, "group_draw": None, "counters": _counters_in(effect),
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
-           "monarch": False, "extra_turn": False, "poison": 0, "investigate": 0, "connive": 0, "explore": 0,
+           "monarch": False, "extra_turn": False, "poison": 0, "investigate": 0, "connive": 0, "explore": 0, "scry": 0, "surveil": 0,
            "discard": 0, "until": None, "recruit": 0}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
     if re.search(r"\brecruits?\b", plain):  # draw, discard, and a Soldier only if a nonland card went: not from the reminder
@@ -530,6 +531,8 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         out["counters"] = _counters_in(effect)
         out["recruit"] = 0 if re.search(r"\bif |\bunless ", plain) else 1
     out["connive"] = 1 if _CONNIVE_RE.search(plain) and not re.search(r"\bif |\bunless ", plain) else 0
+    for word, amount in _SCRY_RE.findall(plain) if not re.search(r"\bif |\bunless |\bwhenever |\bthat many\b", plain) else ():
+        out[word] += int(amount)
     out["explore"] = 1 if _EXPLORE_RE.search(plain) and not re.search(r"\bif |\bunless ", plain) else 0
     looked = _INVESTIGATE_RE.search(plain)
     out["investigate"] = (2 if looked.group("twice") else 1) if looked and not re.search(r"\bif |\bunless ", plain) else 0
@@ -644,7 +647,8 @@ def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
                 or e["treasure"] or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"]
-                or e["investigate"] or e["connive"] or e["explore"] or e["recruit"])
+                or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
+                or e["scry"] or e["surveil"])
 
 
 def _scaling(descriptor: str):
@@ -1513,7 +1517,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["gain"] += here["gain"]
         profile["lose"] += here["lose"]
         extras = {k: here[k] for k in ("heartwood", "treasure", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
-                                       "connive", "explore")}
+                                       "connive", "explore", "scry", "surveil")}
         if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(extras.values())) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"],
                                                     "group_draw": here["group_draw"], "counters": here["counters"], **extras}, red))
@@ -3260,7 +3264,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 + (artifact_count() if a["pump"] == "artifacts" else a["pump"]) + _emblem_value(a["emblem"], bool(link)) + 1.5 * a.get("heartwood", 0)
                 + a.get("treasure", 0) + a.get("spawn", 0) + 2 * a.get("tempt", 0) + (3 if a.get("discover") else 0)
                 + (5 if a.get("monarch") else 0) + (12 if a.get("extra_turn") else 0) + 4 * a.get("poison", 0)
-                + a.get("investigate", 0) + a.get("connive", 0) + a.get("explore", 0)
+                + a.get("investigate", 0) + a.get("connive", 0) + a.get("explore", 0) + 0.3 * (a.get("scry", 0) + a.get("surveil", 0))
                 + (4 if a["polymorph"] else 0) + a["assimilate"] * 6 + a["mill"] * 0.1
                 + (a["group_draw"]["cards"] * (2 + 2 * len(draw_punishers)) if a["group_draw"] else 0)
                 + counter_worth(a["counters"]) + (a["raise"]["power"] if a.get("raise") else 0)
@@ -3442,6 +3446,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             table.draw(1)
             if any(c.get("kind") != "land" for c in discard(1)):
                 add_counters(source, 1)
+        if a.get("scry"):
+            table.scry(a["scry"])
+        if a.get("surveil"):
+            fell: list = []
+            table.scry(a["surveil"], to_yard=fell)
+            yard.extend(fell)
+            milled.extend(fell)
         for _ in range(a.get("explore", 0)):
             if table.library and table.library[0].get("kind") == "land":
                 table.draw(1)
@@ -3650,6 +3661,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return min(len([c for c in yard if c is not card]), generic)
 
     table.discount_for = cut_of
+    table.yard_sink = lambda cards: (yard.extend(cards), milled.extend(cards))
 
     def command_zone() -> dict | None:
         """The commander's profile while it is still in the command zone (eminence works from there)."""
@@ -5199,6 +5211,14 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
                 for extra in ("treasure", "tempt", "investigate", "monarch", "poison"):
                     card[extra] = sum(x.get(extra, 0) for x in card["profile"]["etb_special"])
                 card["profile"] = None  # a card-draw or protection spell that also hands out counters is kept for the former
+        card["look"] = None  # a cantrip that also scries or surveils (Consider, Opt); one with a profile does it as it resolves
+        if card.get("draw") and not card["profile"]:
+            seen = {"scry": 0, "surveil": 0}
+            for ln in (info.get("oracle_text") or "").split("\n"):
+                if not re.match(r"^(?:when|whenever|at the beginning)\b", ln.strip().lower()) or re.match(r"^when ~ enters", ln.strip().lower()):
+                    for word in seen:
+                        seen[word] += _effects_in(ln.strip().lower())[word]
+            card["look"] = seen if any(seen.values()) else None
         printed = info.get("oracle_text") or ""
         low_printed = printed.lower()
         back_again = _FLASHBACK_RE.search(low_printed) or _ESCAPE_RE.search(low_printed)
