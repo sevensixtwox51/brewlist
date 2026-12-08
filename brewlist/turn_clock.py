@@ -218,7 +218,7 @@ _WIN_FEATURES = ("win the game", "loses the game", "infinite damage", "infinite 
 _CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell|a (?:white|blue|black|red|green) spell|your second spell each turn"
                               r"|a spell with mana value \d+ or greater), (.*)")
 _BIG_SPELL_RE = re.compile(r"^if at least (\w+) mana was spent to cast it, (.*)")
-_TEAM_TEMP_RE = re.compile(r"creatures you control get \+(\d+)/\+\d+(?: and gain [a-z, ]+?)? until end of turn")
+_TEAM_TEMP_RE = re.compile(r"(?:other )?creatures you control get \+(\d+)/\+\d+(?: and gain [a-z, ]+?)? until end of turn")
 _LANDFALL_RE = re.compile(r"^whenever a land (?:you control )?enters(?: the battlefield)?(?: under your control)?, (.*)")
 _BURN_RE = re.compile(r"\bdeals (\d+) damage (?:to (?:any target|any other target|target (?:player|opponent))|divided as you choose among [^.]*?\btargets)")
 _FLOOR_RE = re.compile(r"if a red source you control would deal an amount of noncombat damage less than ~'s power to an opponent")
@@ -350,6 +350,7 @@ _CAST_DOUBLE_RE = re.compile(r"^if you casting or copying an instant or sorcery 
 # Nekusar, Underworld Dreams, Sheoldred: damage or life loss for each card an opponent draws
 _DRAW_PUNISH_RE = re.compile(r"(?:^|\band )whenever (?:an opponent|a player) draws a card(?P<extra> except the first one they draw in each of their draw steps)?, "
                              r".*?(?:deals? (\d+) damage to (?:that player|them|any target)|(?:they|that player) loses? (\d+) life)")
+_THEIR_DRAW_STEP_RE = re.compile(r"^at the beginning of each opponent's draw step, you draw (a|one|two) cards?\.?$")  # The Theorist, Jace Beleren
 _EXTRA_DRAW_RE = re.compile(r"^at the beginning of each (?:player's|opponent's) draw step, (?:if [^,]*, )?that player draws (an|one|two|three|\d+) additional cards?")
 # wheels and group draw: "each player discards their hand, then draws seven cards", "each player draws a card"
 _GROUP_DRAW_RE = re.compile(r"\beach (?:player|opponent) (?:(?P<lose>discards (?:their|his or her) hand|shuffles [^.]*?),? then )?"
@@ -387,7 +388,7 @@ LIFE_PIPS_BUDGET = 20  # life you are assumed willing to pay for mana over a gam
 # a commander's own rules, each a single known wording
 _MV_TOKENS_RE = re.compile(r"^create x (\d+)/(\d+) ([^.]*?)creature tokens, where x is the mana value of that spell(?P<haste>\. they gain haste)?")
 # cards that go straight back: "draw a card, then discard a card", "discard a card. If you do, draw a card"
-_LOOT_AWAY_RE = re.compile(r"draws? (?:a|one|two|three|four) cards?(?:, then|\.\s*then) discards? (?P<a>a|one|two|three) cards?"
+_LOOT_AWAY_RE = re.compile(r"draws? (?:a|one|two|three|four) cards?(?:, then|\.\s*then|\.\s*if you do,) discards? (?P<a>a|one|two|three) cards?"
                            r"|discards? (?P<b>a|one|two) cards?(?:\. then|, then|\. if you do,) (?:you )?draws? ")
 _IMPULSE_RE = re.compile(r"exile the top card of your library\. (?:until [^,]*, )?you may (?:play|cast) (?:it|that card)")
 _DIES_TO_LAND_RE = re.compile(r"^when ~ dies, return (?:it|~) to the battlefield tapped and transformed")
@@ -1079,7 +1080,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": []}
+                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -1594,6 +1595,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if punish and is_permanent:
             profile["draw_punish"].append({"amount": int(punish.group(2) or punish.group(3)), "extra_only": bool(punish.group("extra")),
                                            "red": red and bool(punish.group(2))})
+        theirs = _THEIR_DRAW_STEP_RE.match(ln)
+        if theirs and is_permanent:
+            profile["their_draw_step"] += _num(theirs.group(1))
+            continue
         extra_draw = _EXTRA_DRAW_RE.match(ln)
         if extra_draw and is_permanent:
             profile["extra_draws"] += _num(extra_draw.group(1))
@@ -1748,7 +1753,11 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             cheat = _CHEAT_RE.search(ln)
             if cheat:
                 profile["cheat"] = {w.strip() for w in re.split(r",| or | and ", cheat.group(1)) if w.strip()}
-            effects = _effects_in(ln, condition_checked=_attack_needs(ln) is not None)
+            body = ln.split(", ", 1)[1] if ln.startswith("whenever ~ enters or attacks, ") else ln  # its own "whenever" is no condition
+            effects = _effects_in(body, condition_checked=_attack_needs(ln) is not None)
+            team = _TEAM_TEMP_RE.search(ln)
+            if team:
+                effects["team_temp"] = int(team.group(1))  # Syr Vondam: the rest of the team gets +1/+0 until end of turn
             scaled = _find_scaling(ln, red)
             equipped = bool(_EQUIPPED_DRAW_RE.search(ln))
             if equipped:
@@ -1758,7 +1767,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 effects["treasure"] = 0
             price = re.search(r"you may pay ((?:\{[^}]+\})+)\. (?:if|when) you do", ln)
             cost = sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", price.group(1))) if price else 0
-            if (_has_effect(effects) or scaled or equipped) and (price or ("if you do" not in ln and "you may pay" not in ln)):
+            if (_has_effect(effects) or scaled or equipped or team) and (price or ("if you do" not in ln and "you may pay" not in ln)
+                                                                          or _LOOT_AWAY_RE.search(ln)):
                 profile["on_attack"].append({**_boosted(effects, red), "scaling": scaled, "cost": cost, "equipped_draw": equipped,
                                              "needs": _attack_needs(ln),
                                              "passing": bool(effects["tokens"] and "attacking" in ln and _PASSING_RE.search(ln)),
@@ -2104,7 +2114,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -4941,6 +4951,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             before_theirs = damage
             opponents_draw(1 + extra_draws, extra_draws)
             table.draw(extra_draws)  # "each player" includes us
+            table.draw(len(standing()) * sum(p["profile"]["their_draw_step"] for p in permanents))  # The Theorist: a card for each opponent's draw step
             deal_each(sum(hit(p["profile"]["opp_upkeep"], p["profile"]["opp_upkeep_red"]) for p in permanents)
                       + sum(emblem_rules("opp_upkeep")))  # and the emblems they hold
             for foe in standing():  # our own draw step counts for Ob Nixilis too
