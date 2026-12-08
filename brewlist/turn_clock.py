@@ -853,6 +853,8 @@ _TOUGHNESS_HIT_RE = re.compile(r"assigns? combat damage equal to (?:its|their) t
 _PAST_DEFENDER_WHO = (("each creature you control with defender", "all"), ("creatures you control", "all"),
                       ("wall creatures", "wall"), ("modified creatures you control", "modified"))
 _ARRIVAL_RE = re.compile(r"^whenever (another|a) creature you control(?: with power (\d+) or greater)? enters(?: the battlefield)?(?: under your control)?, (?:you may )?(.*)")
+_END_IF_RE = re.compile(r"^at the beginning of (?:your|each) end step, if (you gained (?:(\w+) or more )?life this turn|you've drawn (\w+) or more cards this turn|(?:an opponent|a player) lost (\w+) or more life this turn"
+                        r"|you didn't cast a spell this turn), (?:you may )?(.*)")
 _YOU_ATTACK_RE = re.compile(r"^whenever you attack, (.*)")
 _ONE_PUMP_RE = re.compile(r"^target (?:attacking )?creature gets \+(\d+|x)/\+(?:\d+|x)(?: and gains [a-z, ]+?)? until end of turn(?:, where x is the number of attacking creatures)?\.?$")
 _WALL_ENTERS_RE = re.compile(r"^whenever (another|a) creature you control with defender enters(?: the battlefield)?, (.*)")
@@ -1040,7 +1042,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "team_pump": []}
+                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -1358,6 +1360,16 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             if _has_effect(effects):
                 profile["wall_enters"].append({"other": walled.group(1) == "another", **_boosted(effects, red)})
             continue
+        end_if = _END_IF_RE.match(ln) if is_permanent else None
+        if end_if:  # Lyra, Ob Nixilis the Ascended, Y'shtola: a payoff at the end step when the turn went a certain way
+            said = end_if.group(5).split(". ")[0].rstrip(".")
+            effects = _effects_in(said)
+            counted = lambda word: _NUMBER_WORDS.get(word, int(word) if str(word).isdigit() else 1)
+            cond = ("gained", counted(end_if.group(2) or "one")) if end_if.group(1).startswith("you gained") else \
+                ("drew", counted(end_if.group(3))) if end_if.group(3) else ("lost", counted(end_if.group(4))) if end_if.group(4) else ("quiet", 0)
+            if _has_effect(effects):
+                profile["end_if"].append({"cond": cond, **_boosted(effects, red)})
+                continue
         attacking = _YOU_ATTACK_RE.match(ln)
         if attacking and is_permanent:  # Lionheart Glimmer, Araña, Misty Mountains Raider, Marshal of the Lost
             said = attacking.group(1).split(". ")[0].rstrip(".")
@@ -2039,7 +2051,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "team_pump")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -5757,6 +5769,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 card = max(options, key=castable_value)
                 yard.remove(card)
                 deal_each(resolve(card, turn))
+        for perm in list(permanents):  # "at the beginning of your end step, if you gained life this turn, ..."
+            for t in perm["profile"]["end_if"]:
+                kind, need = t["cond"]
+                met = (gained >= need if kind == "gained" else table.drawn >= need if kind == "drew"
+                       else damage - damage_turn_start >= need if kind == "lost" else spells_this_turn == 0)
+                if met:
+                    apply_effects(t, turn, perm["creature"])
         for perm in [p for p in permanents if p["profile"]["fleeting"]]:
             goes_home = perm["profile"]["fleeting"] == "returns"
             kill_permanent(perm, turn, exiled=goes_home)
