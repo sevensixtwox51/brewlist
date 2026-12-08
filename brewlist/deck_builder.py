@@ -662,6 +662,24 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}" + ("" if n == 1 else "s")
 
 
+def deck_archetype(signals: dict, combos: int = 0, alt_win: int = 0) -> tuple[str, str]:
+    """(label, why): Aggro, Midrange, Control, Combo or Ramp, from the counts the pitch already has (the five classes phase.rs's
+    deck profile uses, read from the same kind of composition ratios). The first that fits wins, in this order: a deck with a
+    way to win without combat and the tutors or fast mana to get there is Combo; one that is mostly mana development with a
+    heavy curve is Ramp; a cheap creature deck is Aggro; a deck of answers with few bodies is Control; the rest are Midrange."""
+    avg_mv, creatures = signals["avg_mv"], signals["creature_share"]
+    if (combos or alt_win) and (signals["tutors"] >= 3 or signals["fast_mana"] >= 3):
+        return "Combo", f"{combos or alt_win} way to win outside combat with {signals['tutors']} tutors and {signals['fast_mana']} fast mana"
+    if signals["ramp"] >= 12 and avg_mv >= 3.0:
+        return "Ramp", f"{signals['ramp']} ramp spells and an average mana value of {avg_mv:.1f}"
+    if creatures >= 0.42 and (avg_mv < 2.7 or signals["cheap_share"] >= 0.4):
+        return "Aggro", f"{round(creatures * 100)}% creatures on a curve averaging {avg_mv:.1f}"
+    answers = signals["counterspells"] + signals["wipes"]
+    if (creatures < 0.25 and answers >= 6) or (creatures < 0.2 and signals["interaction"] >= 14):  # 15 removal is the builder's own default mix
+        return "Control", f"{signals['interaction']} removal and counter spells, {signals['wipes']} wipes, {round(creatures * 100)}% creatures"
+    return "Midrange", f"{round(creatures * 100)}% creatures, average mana value {avg_mv:.1f}"
+
+
 def deck_pitch_draft(
     entries: list[CardEntry], commander_name: str | None, commander_type_line: str | None,
     deck_label: str | None, facts: dict, role_members: dict[str, frozenset[str]] | None = None,
@@ -829,6 +847,7 @@ def deck_pitch_draft(
         "counterspells": counters, "drain": drain, "sacrifice": sacrifice, "pace": pace, "style": style,
         "tutors": tutors, "fast_mana": fast_mana, "window": window, "interaction_level": level, "theft": theft,
     }
+    signals["archetype"], signals["archetype_why"] = deck_archetype(signals, combos, alt_win)
     return {"text": " ".join(parts), "signals": signals}
 
 
