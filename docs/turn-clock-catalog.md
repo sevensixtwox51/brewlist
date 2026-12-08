@@ -141,6 +141,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Whenever you cast a spell | `on_cast` | Guttersnipe; Edgar Markov | basics, damage_routes, counters |
 | Cast triggers on the second spell each turn, on a spell with mana value N or greater, or on a noncreature spell that took N mana (a `min_mv`); a team pump "creatures you control get +1/+0 until end of turn" (`team_temp`) | `on_cast` | Illvoi Operative; Lurking Lizards; Sahagin; Winter, Team Player | basics, damage_routes, counters |
 | A creature that does something when it connects (a Treasure, a clue, a counter on itself or another creature, life and a card) | `hit_effects` | Stromkirk Noble; Undercover Crocodelf; Snooping Page | basics, damage_routes, counters |
+| Something happens when a creature of yours enters (draw a card when one with power 4 or greater arrives) | `creature_arrivals` | Temur Ascendancy; Garruk's Uprising | basics, damage_routes, counters |
 | Landfall | `landfall` | Spitfire Lagac | basics |
 | Enter-the-battlefield and spell effects | `etb_special` | The Borg Queen | commander_rules |
 | Creatures dying | `death` | Blood Artist | commander_rules, doublers |
