@@ -146,7 +146,7 @@ _STAYS_TAPPED_RE = re.compile(r"^(?:this creature|~) doesn't untap during your u
 _NUMBER_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 _COUNT = r"(a|an|one|two|three|four|five|six|seven|eight|\d+)"
 _TOKEN_RE = re.compile(_COUNT + r" (?:tapped )?(?:and attacking )?(\d+)/(\d+) ([^.\n]*?)creature tokens?", re.I)
-_DRAIN_RE = re.compile(r"each opponent loses (\d+) life|deals (\d+) damage to each opponent|deals (\d+) damage to each of your opponents", re.I)
+_DRAIN_RE = re.compile(r"each (?:opponent|player) loses (\d+) life|deals (\d+) damage to each (?:opponent|player)\b|deals (\d+) damage to each of your opponents", re.I)
 _ANTHEM_RE = re.compile(r"creatures you control get \+(\d+)/\+(\d+)", re.I)
 _TRIBE_ANTHEM_RE = re.compile(r"(?:each )?other ([a-z]+?)s? you control gets? \+(\d+)/\+(\d+)", re.I)
 _CHEAT_RE = re.compile(r"put (?:an? )?([a-z, ]+?) (?:creature )?cards? from your hand onto the battlefield tapped and attacking", re.I)
@@ -828,7 +828,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     tok = _tokens_in(effect)
     if tok:
         out["tokens"].append(tok)
-    each = re.search(r"each opponent loses (\d+) life|deals (\d+) damage to each opponent", effect)
+    each = re.search(r"each (?:opponent|player) loses (\d+) life|deals (\d+) damage to each (?:opponent|player)\b", effect)  # "each player" includes them: Cast Away Doubt
     if each:
         out["each"] = int(next(g for g in each.groups() if g))
         out["each_damage"] = "damage" in each.group(0)
@@ -1203,7 +1203,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "token_draw": 0, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1524,6 +1524,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         arrival_gain = _CREATURE_GAIN_RE.match(ln)
         if arrival_gain and is_permanent:
             profile["creature_gain"] += int(arrival_gain.group(1))
+            continue
+        if is_permanent and re.match(r"^whenever you gain life, you may pay that much life\. if you do, draw that many cards\.?$", ln):  # Niv-Mizzet, Ghost Counsel
+            profile["gain_draw"] = True
             continue
         gained = _ON_GAIN_RE.match(ln)
         if gained and is_permanent:
@@ -2378,7 +2381,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "token_draw", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "token_draw", "gain_draw", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "stifle", "outlet", "draw_punish",
@@ -3091,6 +3094,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return
         gained += amount
         for perm in permanents:
+            if perm["profile"]["gain_draw"] and gain_depth < 1:  # life paid for cards: as many as were gained
+                table.draw(amount)
             if perm["profile"]["loyalty_gain"] == "life":
                 pw_loyalty[id(perm)] = starting_loyalty(perm) + boosted_count(1, loyalty=True)
         if gain_depth >= 2:  # without looping on itself

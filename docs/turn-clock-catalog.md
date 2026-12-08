@@ -90,6 +90,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | A ping whenever your creature enters (and, for "creature or artifact", a noncreature artifact: `art_ping`) | `etb_ping`, `etb_red`, `art_ping` | Impact Tremors; Weftstalker Ardent | none yet |
 | A creature that gets a +1/+1 counter whenever an artifact enters under your control ("another" leaves out its own arrival) | `art_grow` | Machinesmith Automaton; Tidus, Blitzball Star | none yet |
 | A card drawn whenever tokens you control enter (once for each batch a spell or ability makes; a trigger doubler or Torpor Orb changes it) | `token_draw` | Mister Fantastic, Reed Richards | none yet |
+| Life paid for cards ("whenever you gain life, you may pay that much life; draw that many cards"): a card for each life gained, the life not counted | `gain_draw` | Niv-Mizzet, Ghost Counsel | none yet |
 | Which turn-trigger damage is red (for a damage floor) | `each_turn_red` | Quakebringer | none yet |
 | A damage floor for red sources | `floor` | Ojer Axonil, Deepest Might // Temple of Power | basics, commander_returns, mana, prepare |
 | Damage when a creature attacks | `attack_hits` | Raid Bombardment | damage_routes |
