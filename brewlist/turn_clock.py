@@ -1040,7 +1040,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "team_pump": []}
+                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "team_pump": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -1487,6 +1487,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 symbols = re.findall(r"\{([^}]+)\}", cost_part)
                 mana = sum(int(s) if s.isdigit() else 1 for s in symbols if s not in ("t", "q"))
                 pips = {col.upper(): symbols.count(col) for col in "wubrg" if col in symbols}
+                if is_creature and effect_part.strip().rstrip(".") == "regenerate ~" and "{t}" not in cost_part:  # {1}{B}: Regenerate ~
+                    profile["regenerate"] = {"mana": mana, "pips": pips}
                 team = re.match(r"^(?:other )?creatures you control get \+(\d+)/\+\d+ until end of turn", effect_part.strip())
                 if team and is_permanent and "{t}" not in cost_part:  # a mana sink for the attack: each payment is +N for every attacker
                     profile["team_pump"].append({"mana": mana, "pips": pips, "amount": int(team.group(1))})
@@ -2028,7 +2030,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "combat_pump", "combat_counters", "team_pump")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "team_pump")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -5408,6 +5410,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 plan[id(c)] = (soaked, dies)
             return plan
 
+        def can_regenerate(c: dict) -> bool:
+            """Whether there is mana left to regenerate this creature if a block would kill it."""
+            mine = next((p for p in permanents if p["creature"] is c), None)
+            regen = mine["profile"]["regenerate"] if mine else None
+            return bool(regen) and _pay(sources, regen["pips"], regen["mana"]) is not None
+
         def hold_back(group: list) -> list:
             """Creatures that would only die to a block stay home, unless this is the lethal swing, or every attacker pings
             and the one that dies is a token or small."""
@@ -5421,7 +5429,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     break
                 pings = bool(attack_pings)
                 stay = [c for c in group if plan.get(id(c), (0, False))[1]
-                        and not (pings and (c["token"] or power_of(c) <= 2))]
+                        and not (pings and (c["token"] or power_of(c) <= 2)) and not can_regenerate(c)]
                 if not stay:
                     break
                 group = [c for c in group if not any(c is x for x in stay)]
@@ -5614,6 +5622,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if c.get("lifelink") or global_lifelink:
                 gain_life(dealt(c) * times(c))
         for c in [c for c in attackers if blocked.get(id(c), (0, False))[1]]:  # what a block killed
+            mine = next((p for p in permanents if p["creature"] is c), None)
+            regen = mine["profile"]["regenerate"] if mine else None
+            if regen and (paid := _pay(sources, regen["pips"], regen["mana"])) is not None:  # {1}{B}: Regenerate: it lives, tapped
+                sources = paid
+                continue
             remove_creature(c, turn)
             table.battlefield[:] = [x for x in table.battlefield if x is not c.get("land_of")]  # the land goes with it
         for c in [c for c in attackers if c["decayed"]]:  # sacrificed at end of combat
