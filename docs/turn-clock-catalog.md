@@ -194,7 +194,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Returning all lands | `return_lands` | Lumra, Bellow of the Woods | none yet |
 | Growing with the graveyard, casting what was milled | `self_scaling`, `cast_milled` | Coram, the Undertaker | commander_rules |
 | Milling and casting on a tribe's attack | `tribe_mill_cast` | The Ur-Sphinx | more_commanders, mana |
-| Turning into the back face | `transform`, `back` | The Emperor of Palamecia // The Lord Master of Hell | commander_rules, mana |
+| Turning into the back face, including a werewolf that turns over at the upkeep after a turn with no spells (the goldfish's opponents cast none, so the next one) | `transform`, `back` | The Emperor of Palamecia // The Lord Master of Hell; Huntmaster of the Fells // Ravager of the Fells | commander_rules, mana, werewolves |
 | Replacing creatures from the library | `mass_polymorph` | Mass Polymorph | commander_rules |
 | Coming back after death | `dies_to`, `turns_back` | The Scarab God; Ojer Axonil, Deepest Might // Temple of Power | commander_returns, prepare |
 | A creature coming back by itself: persist (-1/-1 counter), undying (+1/+1), Hellcat, Unstoppable Slasher (tapped, two stun counters), Nine-Lives Familiar (next end step, up to eight times). It returns after its own death trigger, once unless it comes back clean. Afterlife N is read as a death trigger that makes N Spirits | `revive` | Obstinate Gargoyle; Hellcat, Undying Vigilante; Unstoppable Slasher; Nine-Lives Familiar | revive |

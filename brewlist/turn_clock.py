@@ -1270,6 +1270,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if mana_flip:
             profile["transform"] = {"mana": sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", mana_flip.group(1)))}
             continue
+        if re.match(r"^at the beginning of each upkeep, if no spells were cast last turn, transform ~\.?$", ln) and is_creature:
+            profile["transform"] = {"quiet": True}  # the goldfish's opponents cast nothing, so it turns over at your next upkeep
+            continue
         if _COUNTER_FLIP_RE.search(ln):
             continue
         comes_back_self = _OWN_RETURN_RE.match(ln) if is_creature else None
@@ -4492,6 +4495,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if any(car is x for x in creatures):
                 creatures.remove(car)
         creatures[:] = [c for c in creatures if not c.get("land_of")]  # a creature land is a land again
+        for perm in list(permanents):  # a werewolf turns over at the upkeep after a turn with no spells (every turn but yours is quiet here)
+            flip = perm["profile"]["transform"]
+            if flip and flip.get("quiet") and perm["profile"]["back"] and perm["creature"] is not None and perm["creature"].get("born", turn) < turn:
+                transform(perm)
         for perm in permanents:
             if perm.get("vehicle") is not None:
                 perm["creature"] = None
