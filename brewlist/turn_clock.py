@@ -1481,7 +1481,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 and not ln.startswith(("equip", "cycling", "channel")) and not _PAST_DEFENDER_RE.search(ln)):
             cost_part, effect_part = ln.split(":", 1)
             life_cost = sum(int(m.group(1)) for c in cost_part.split(",") if (m := re.fullmatch(r"\s*pay (\d+) life\s*", c)))
-            payable = all(_MANA_COST_RE.fullmatch(c.strip()) or re.fullmatch(r"\s*pay \d+ life\s*", c) for c in cost_part.split(",")) and "{x}" not in cost_part and "{e}" not in cost_part
+            self_sac = any(re.fullmatch(r"\s*sacrifice ~\s*", c) for c in cost_part.split(",")) and "Land" not in type_line.split("\u2014")[0] and not re.search(r"(?:^|\n)[^\n:]*\{t\}[^\n:]*: add ", low)  # "{2}, Sacrifice ~: Draw a card"; a mana rock is the mana table's
+            payable = all(_MANA_COST_RE.fullmatch(c.strip()) or re.fullmatch(r"\s*pay \d+ life\s*", c) or (self_sac and re.fullmatch(r"\s*sacrifice ~\s*", c))
+                          for c in cost_part.split(",")) and "{x}" not in cost_part and "{e}" not in cost_part
             if (payable and not effect_part.strip().startswith("add ") and "exiled with" not in effect_part
                     and not _UNMET_RE.search(effect_part)):
                 symbols = re.findall(r"\{([^}]+)\}", cost_part)
@@ -1509,7 +1511,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 if _has_effect(effects) and (known_x or not re.search(r"\bx\b", effect_part)):
                     # Exhaust and Power-up abilities work once a game; others may say once, or once each turn
                     once = "turn" if "only once each turn" in raw_line or raw_line.startswith("boast") else "game" if "only once" in raw_line or raw_line.startswith(("exhaust", "power-up")) else None
-                    profile["activated"].append({"mana": mana, "pips": pips, "tap": "{t}" in cost_part, "once": once, "life": life_cost, **_boosted(effects, red)})
+                    profile["activated"].append({"mana": mana, "pips": pips, "tap": "{t}" in cost_part, "once": once, "life": life_cost, "self_sac": self_sac, **_boosted(effects, red)})
         triggered = ln.startswith(("when", "whenever", "at the beginning"))
         activated = ":" in ln.split(".")[0] and not triggered
         if _ADDITIONAL_COMBAT_RE.search(ln) and not is_equipment:  # Equipment is read with its wearer, below
@@ -5226,12 +5228,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             chosen = [c for c in creatures if may_target(c, only, turn)] if only else []
             if only and not chosen:
                 continue
+            if a.get("self_sac") and body is not None and (effect_value(a) < strike_of(body) or body["ready"] <= turn and may_attack(body)):
+                continue  # a creature that can attack is worth more than the ability it would give up
             if a["tap"]:
                 if id(perm) in turned or body is not None and (body["ready"] > turn or effect_value(a) < strike_of(body)):
                     continue
                 repeats = 1
             else:
-                repeats = 1 if a["once"] else 6
+                repeats = 1 if a["once"] or a.get("self_sac") else 6
             for _ in range(repeats):
                 if activations >= 12:
                     break
@@ -5265,6 +5269,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     apply_effects(a, turn, body)
                 if a["once"] == "game":
                     spent_abilities.add((id(perm), id(a)))
+                if a.get("self_sac") and perm in permanents:  # the price was the permanent itself
+                    kill_permanent(perm, turn)
+                    break
         sources = cast_prepared(turn, sources)
         for c in [c for c in yard if c.get("again") and (c.get("profile") or c.get("draw"))]:
             again = c["again"]
