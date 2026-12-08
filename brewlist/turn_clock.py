@@ -278,7 +278,7 @@ _MANA_FLIP_RE = re.compile(r"^((?:\{[^}]+\})+): .*\btransform ~")
 _GRAVE_GREATEST_RE = re.compile(r"~ gets \+x/\+(?:0|x), where x is the greatest power among creature cards in (?:all graveyards|your graveyard)")
 _NUMBER_WORD_N = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8}
 _BOOST_EACH_RE = re.compile(r"^~ gets ([+-]\d+)/([+-]\d+) for each (.+?)\.?$")
-_BOOST_WHEN_RE = re.compile(r"^as long as (.+?), ~ gets ([+-]\d+)/([+-]\d+)\.?$")
+_BOOST_WHEN_RE = re.compile(r"^as long as (.+?), ~ gets ([+-]\d+)/([+-]\d+)(?: and (?:has|is) [a-z ]+)?\.?$")
 _BOOST_TAIL_RE = re.compile(r"^~ gets ([+-]\d+)/([+-]\d+) as long as (.+?)\.?$")
 _BOOST_TERM_RE = re.compile(r"^(other )?((?:basic |snow |legendary |nonbasic )*)([a-z]+(?: or [a-z]+)?)( card)?( in your graveyard)?$")
 _BOOST_NOT_A_THING = {"opponent", "player", "spell", "counter", "color", "colors", "card", "cards", "turn", "life", "mana", "creatures"}
@@ -313,6 +313,11 @@ def _boost_condition(text: str) -> dict | None:
         return {"kind": "spells", "n": _NUMBER_WORD_N[spells.group(1)]}
     if text == "you control a creature with a counter on it":
         return {"kind": "counter"}
+    cards = re.match(r"there are (\w+) or more ([a-z/ ]+?) cards? in your graveyard$", text)  # Killmonger, Undercover Skrull, Ghitu Lavarunner
+    if cards and cards.group(1) in _NUMBER_WORD_N:
+        term = _boost_term(cards.group(2).replace("and/or", "or") + " card in your graveyard")
+        if term:
+            return {"kind": "count", "n": _NUMBER_WORD_N[cards.group(1)], "term": term}
     count = re.match(r"you control (a|an|\w+) (?:or more )?(.+)$", text)
     if count and count.group(1) in _NUMBER_WORD_N:
         n = _NUMBER_WORD_N[count.group(1)]
@@ -777,7 +782,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         out["each"] = int(next(g for g in each.groups() if g))
         out["each_damage"] = "damage" in each.group(0)
     one = re.search(r"deals (\d+) damage (?:to (?:any target|target (?:player|opponent)(?: or planeswalker)?)|divided as you choose among [^.]*?\btargets)"
-                    r"|target (?:player|opponent) (?:loses (\d+) life|sacrifices [^.]*? and loses (\d+) life)", effect)
+                    r"|(?:target (?:player|opponent)|defending player) (?:loses (\d+) life|sacrifices [^.]*? and loses (\d+) life)", effect)
     if one:
         out["one"] = int(next(g for g in one.groups() if g))
         out["one_damage"] = "damage" in one.group(0)
@@ -1160,6 +1165,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     equip_bonus = equip_haste = equip_tough = 0
     equip_cost = equip_legend = equip_base = None    # None: not printed ("equip {0}" is a real, free cost)
     equip_double = equip_combat = equip_less_power = False
+    equip_hits: list[dict] = []
+    equip_swings: list[dict] = []
     clamp_effects, clamp_shrinks = None, 0
     living_weapon = False
     attach_free = False
@@ -1838,6 +1845,17 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 equip_base = (int(base.group(1)), int(base.group(2)))
             if ln.startswith("whenever equipped creature attacks") and "there is an additional combat phase" in ln:
                 equip_combat = "all" if "untap each attacking creature" in ln else "equipped"
+            struck = re.match(r"^whenever equipped creature deals combat damage to a player, (.*)$", ln) if is_equipment else None
+            cut = struck.group(1).replace("this equipment", "~").split(". when ")[0] if struck else ""  # what comes before a later "when you next cast"
+            if struck and "choose" not in cut:  # Sword of Fire and Ice: 2 damage and a card; Sword of Wealth and Power: a Treasure
+                made = _effects_in(cut)
+                if _has_effect(made):
+                    equip_hits.append(_boosted(made, red))
+            swung = re.match(r"^whenever equipped creature attacks( alone)?, (.*)$", ln) if is_equipment else None
+            if swung and not re.search(r"choose|\bsacrifice\b|\btap\b|additional combat", swung.group(2)):  # Sword of the Animist: a basic land onto the battlefield
+                made = _effects_in(swung.group(2))
+                if _has_effect(made) or made["gain"]:
+                    equip_swings.append({**_boosted(made, red), "alone": bool(swung.group(1))})  # Reaper's Talisman: only when it swings by itself
             bonus = _EQUIP_BONUS_RE.search(ln)
             if bonus:
                 equip_bonus += int(bonus.group(1))
@@ -1996,13 +2014,13 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         raw = (stats.get(normalize_name(name)) or {}).get("l")
         profile["loyalty"] = {"start": int(raw) if raw is not None and str(raw).isdigit() else 4, "abilities": loyalty_abilities}
     gear_rules = {"walls": walls["gear_walls"], "toughness_hits": walls["gear_toughness"], "tough": equip_tough}
-    if is_equipment and (equip_bonus or equip_tough or equip_haste or equip_double or living_weapon or equip_base or equip_combat or profile["tap_hits"]
+    if is_equipment and (equip_bonus or equip_tough or equip_haste or equip_double or living_weapon or equip_base or equip_combat or profile["tap_hits"] or equip_hits or equip_swings
                          or walls["gear_walls"] or walls["gear_toughness"]):
         plain = equip_cost if equip_cost is not None else equip_legend if equip_legend is not None else 3
         profile["equipment"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double,
                                 "equip": plain, "legend": equip_legend, "less_power": equip_less_power, "base": equip_base,
                                 "combat": equip_combat or None, "living_weapon": living_weapon, "attach_free": attach_free, "kw": _granted_keywords(lines),
-                                "tap_hits": profile["tap_hits"], **gear_rules}
+                                "tap_hits": profile["tap_hits"], "hits": equip_hits, "swings": equip_swings, **gear_rules}
     if is_equipment and clamp_effects and _has_effect(clamp_effects) and clamp_shrinks:
         profile["clamp"] = {"equip": equip_cost if equip_cost is not None else 3, "shrinks": clamp_shrinks, "effects": _boosted(clamp_effects, red)}
     if is_aura and (equip_bonus or equip_haste or equip_double or walls["gear_toughness"] or profile["global_haste"]):
@@ -5867,6 +5885,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                             apply_effects({**trigger, "tokens": []}, turn, perm["creature"])
                         else:
                             apply_effects(trigger, turn, perm["creature"])
+            for item in equipment:  # "whenever equipped creature attacks": the bearer's gear
+                if item.get("swings") and item["on"] is not None and any(item["on"] is c for c in declared):
+                    for trigger in item["swings"] * (1 + extra_triggers("attack")):
+                        if trigger.get("alone") and sum(1 for c in declared if any(c is x for x in creatures)) != 1:
+                            continue
+                        apply_effects(trigger, turn, item["on"])
             for perm in list(permanents):  # "Whenever you attack, ...": once for the attack, whichever creature goes
                 for trigger in perm["profile"]["you_attack"] * (1 + extra_triggers("attack")):
                     if trigger.get("alone"):
@@ -6003,6 +6027,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.draw(drawn)
                 if tossed:
                     discard(tossed)
+            for item in equipment:  # "whenever equipped creature deals combat damage to a player": the Swords
+                bearer = item["on"]
+                if item.get("hits") and bearer is not None and any(bearer is c for c in attackers) and any(bearer is c for c in creatures) and (link or swing(bearer) > 0):
+                    for trigger in item["hits"] * times(bearer):
+                        apply_effects(trigger, turn, bearer)
             for perm in [p for p in permanents if p["profile"]["team_hit_draw"]]:
                 rule = perm["profile"]["team_hit_draw"]
                 hitters = [c for c in attackers if any(c is x for x in creatures) and (link or swing(c) > 0) and (not rule["counters"] or c["counters"] > 0)]

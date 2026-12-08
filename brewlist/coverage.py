@@ -213,6 +213,7 @@ _OPPONENT_THING_RE = re.compile(
     r"|^\{[^}]+\}(?:, \{t\})?: creatures your opponents control attack this turn if able\.?$"
     r"|^when ~ enters, exile (?:target player's graveyard|target card from a graveyard)\.?$"
     r"|^when ~ enters, for each opponent, tap up to one target creature that player controls\. put a stun counter on each of those creatures\.?$"
+    r"|^whenever equipped creature attacks, tap up to one target creature\.?$"
     r"|^whenever ~ attacks, (?:tap|exile) (?:up to one )?target [^.]*?(?:an opponent controls|from a graveyard)\.?$"
     r"|^whenever ~ attacks, put target creature card from defending player's graveyard onto the battlefield under your control\.?$"
     r"|^whenever ~ attacks, if defending player controls no [a-z ]+ creatures, (?:it|~) gains [a-z, ]+ until end of turn\.?$"
@@ -224,7 +225,7 @@ _GRANT_RE = re.compile(r"^(?:[^.:\u2014]*?\b(?:has|have|gains?)\b) ((?:[a-z' ]+?
 
 def _grants_nothing(plain: str) -> bool:
     """A line that only hands out keywords the goldfish has no use for (first strike on your turn, deathtouch and lifelink on a wearer)."""
-    low = re.sub(r"^(?:when ~ enters|whenever ~ attacks), (?=(?:another )?target (?:attacking |legendary )?creature(?: you control)? gains? )", "", plain.lower())  # Nezumi Prowler, Hardened Escort's keyword half
+    low = re.sub(r"^(?:when ~ enters|whenever ~ attacks|whenever equipped creature attacks), (?=(?:(?:another )?target (?:attacking |legendary )?creature(?: you control)?|it) gains? )", "", plain.lower())  # Nezumi Prowler, Hardened Escort's keyword half
     if re.match(r"^(?:when|whenever|at the beginning|if|as long as)\b", low) and "as long as" not in low[:10]:
         return False
     m = _GRANT_RE.match(low)
