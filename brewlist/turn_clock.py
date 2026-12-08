@@ -868,7 +868,7 @@ _PAST_DEFENDER_WHO = (("each creature you control with defender", "all"), ("crea
                       ("wall creatures", "wall"), ("modified creatures you control", "modified"))
 _ALONE_RE = re.compile(r"^whenever a creature you control attacks(?: a player)? alone, (.*)")  # Yuriko, Squall, Agents of S.H.I.E.L.D.
 _ARRIVAL_RE = re.compile(r"^whenever (another|a) creature you control(?: with power (\d+) or (greater|less))? enters(?: the battlefield)?(?: under your control)?, (?:you may )?(.*)")
-_END_IF_RE = re.compile(r"^(?:[a-z' ]+ \u2014 )?at the beginning of (?:your|each) (end step|upkeep|second main phase), if (.+?), (?:you may )?(.*)")
+_END_IF_RE = re.compile(r"^(?:[a-z' ]+ \u2014 )?at the beginning of (?:your |each )?(end step|upkeep|second main phase|combat)(?: on your turn)?, if (.+?), (?:you may )?(.*)")
 
 
 def _turn_cond(text: str) -> tuple | None:
@@ -888,6 +888,14 @@ def _turn_cond(text: str) -> tuple | None:
         return "lands", n(m.group(1))
     if m := re.fullmatch(r"(?:a creature died under your control this turn|(?:a|(\w+) or more) creatures? died this turn)", text):
         return "died", n(m.group(1) or "one")
+    if m := re.fullmatch(r"you control a creature with power (\w+) or greater", text):
+        return "big", n(m.group(1))
+    if m := re.fullmatch(r"creatures you control have total power (\w+) or greater", text):
+        return "total", n(m.group(1))
+    if m := re.fullmatch(r"you've cast (\w+) or more spells this turn", text):
+        return "spells", n(m.group(1))
+    if text == "you've cast both a creature spell and a noncreature spell this turn":
+        return "both_kinds", 0
     if text == "~ is tapped":
         return "self_tapped", 0  # Survival
     if text == "you attacked this turn":
@@ -1409,8 +1417,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if cond:  # Lyra, Dragonmaster Outcast, Edgar: a payoff at the end step or upkeep when the turn went a certain way
             said = end_if.group(3).split(". ")[0].rstrip(".")
             effects = _effects_in(said)
-            if _has_effect(effects):
-                profile["end_if"].append({"cond": cond, "when": "upkeep" if end_if.group(1) == "upkeep" else "end", **_boosted(effects, red)})
+            boost = re.match(r"(?:another )?(?:up to one )?target creature you control gets \+(\d+)/\+\d+(?: and gains? [a-z, ]+?)? until end of turn$", said)
+            if _has_effect(effects) or boost:
+                profile["end_if"].append({"cond": cond, "when": {"upkeep": "upkeep", "combat": "combat"}.get(end_if.group(1), "end"),
+                                          "boost": int(boost.group(1)) if boost else 0, **_boosted(effects, red)})
                 continue
         alone = _ALONE_RE.match(ln)
         if alone and is_permanent:  # "that creature gets +1/+1" / "it gains double strike": only when it attacks by itself
@@ -3933,6 +3943,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return bool(perm and perm["creature"] is not None and perm["creature"].get("tapped") == turn)
         if kind == "attacked":
             return any(c.get("tapped") == turn for c in creatures)
+        if kind == "big":
+            return any(power_of(c) >= need for c in creatures)
+        if kind == "total":
+            return sum(power_of(c) for c in creatures) >= need
+        if kind == "spells":
+            return spells_this_turn >= need
+        if kind == "both_kinds":
+            return any(c.get("creature") for c in cast_this_turn) and any(not c.get("creature") for c in cast_this_turn)
         if kind == "gained":
             return gained >= need
         if kind == "drew":
@@ -5523,6 +5541,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 for _ in range(times):
                     apply_effects(t, turn, perm["creature"])
             perm["drew_done"] = (turn, table.drawn)
+        for perm in list(permanents):  # "At the beginning of combat on your turn, if ...": a counter on itself, a card, a pump for one creature
+            for t in perm["profile"]["end_if"]:
+                if t["when"] == "combat" and perm in permanents and turn_cond_holds(t["cond"], turn, perm):
+                    apply_effects(t, turn, perm["creature"])
+                    others = [c for c in attackers if any(c is x for x in creatures) and c is not perm["creature"]]
+                    if t["boost"] and others:
+                        best = max(others, key=lambda c: power_of(c) + pumped.get(id(c), 0))
+                        pumped[id(best)] = pumped.get(id(best), 0) + t["boost"] * (2 if best["ds"] else 1)
         for perm in permanents:  # the beginning of combat: "another target creature you control gets +1/+0 until end of turn"
             if perm["creature"] is None and not perm["profile"]["combat_pump"] and not perm["profile"]["combat_counters"]:
                 continue
