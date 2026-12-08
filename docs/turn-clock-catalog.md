@@ -86,7 +86,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Damage that counts the board (devotion, creatures, power) | `scaling`, `scaling_red`, `scaling_one`, `scaling_gain` | Gray Merchant of Asphodel; Eternal Flame | doublers, mana |
 | A scaling drain each turn | `each_turn_scaling` | The Scarab God | commander_returns |
 | A ping whenever your creature attacks | `ping`, `ping_red` | Hellrider | none yet |
-| A ping whenever your creature enters | `etb_ping`, `etb_red` | Impact Tremors | none yet |
+| A ping whenever your creature enters (and, for "creature or artifact", a noncreature artifact: `art_ping`) | `etb_ping`, `etb_red`, `art_ping` | Impact Tremors; Weftstalker Ardent | none yet |
 | Which turn-trigger damage is red (for a damage floor) | `each_turn_red` | Quakebringer | none yet |
 | A damage floor for red sources | `floor` | Ojer Axonil, Deepest Might // Temple of Power | basics, commander_returns, mana, prepare |
 | Damage when a creature attacks | `attack_hits` | Raid Bombardment | damage_routes |
@@ -244,6 +244,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
+| "Draw a card for each artifact (creature, land) you control": the cards drawn follow the board when it goes off | `draw_per` | Memnarch, the Warden | draw_per |
 | Tokens, life lost by each opponent or by one, cards drawn | `tokens`, `each`, `each_damage`, `one`, `one_damage`, `draw` | Guttersnipe; Inferno Titan; Blood Artist; Siege-Gang Commander; Pelakka Wurm; Elspeth, Sun's Champion | basics, commander_rules, mana |
 | A pump on itself, or an emblem (see below) | `pump`, `emblem` | Shivan Dragon; Elspeth, Sun's Champion | commander_returns, emblems |
 | Self-mill and counters | `mill`, `counters` | Stitcher's Supplier; Edgar Markov | counters |
@@ -301,6 +302,7 @@ Added by `_prepare`, not part of the board profile.
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
 | Card draw spells, with what they cost: "draw X" takes the mana left over, a sacrifice needs something to give up, a buff needs a creature. Only a card's arrival or your own upkeep, draw step or end step counts | `draw` | Divination; Village Rites; Finale of Revelation | draw_prices, free_things |
+| A permanent whose arrival draws only while you control a creature with power N or greater ("ferocious") | `draw_if` | Garruk's Uprising | conditional_draw |
 | A loot ("draw a card, then discard a card", on entering or as a spell): cast with spare mana only when the hand has lands to throw away, and the spare land goes | `draw` | Faithless Looting; Cloistered Telepath | loots |
 | A rummage ("discard a card, then draw a card", "discard up to two cards, then draw that many", "you may discard a card. If you do, draw a card"): the discard comes first, so the drawn card can't be the one thrown away | `draw` | Fear of Missing Out; Viashino Racketeer | loots |
 | A land card put into the hand from the library ("search for a basic land card ... put it into your hand") | `draw` | Pilgrim's Eye; Changeling Wayfinder | loots |
@@ -312,6 +314,7 @@ Added by `_prepare`, not part of the board profile.
 | Flashback and escape | `again` | Think Twice | keywords |
 | A cantrip that scries or surveils first | `look` | Consider; Opt | scry |
 | Reanimation (used by the resilience runs); Reanimate also costs the creature's mana value in life, Victimize brings two back for a creature of yours (`two`), Animate Dead brings it back a point weaker | `reanimate`, `reanimate_cost`, `reanimate_weaker` | Reanimate; Victimize; Animate Dead | reanimation |
+| A tutor that puts the best creatures of the library into the graveyard (one card for Entomb, up to three creatures for Buried Alive), cast only with a reanimation spell in hand | `entomb` | Entomb; Buried Alive | entomb |
 | A creature the mana table casts as a mana source or land fetch (Solemn Simulacrum): its body and its other triggers, with the land fetch left to the table | `body_profile` | Solemn Simulacrum | mana_body |
 | A land that starts on the battlefield from the opening hand when you go second (a card exiled for it; the luck counter makes any color) | `opening_start` | Gemstone Caverns | opening_start |
 | Kicker, Teamwork and Warp: a second version of the card read from its text once the cost is paid (Burst Lightning's 4 damage, Baloth Gorger's counters). Kicked when the mana is there and no cheaper play loses its mana; teamwork taps creatures that couldn't attack anyway; warp is cast with the mana the full-price plays left, leaves at the end step and comes back to hand for its full price (Timeline Culler also from the graveyard, paying 2 life). Evoke is cast for its price on a turn the full price can't be paid: what it does on entering, then it is sacrificed. Encore exiles a creature card from the graveyard for its price: a hasty copy for each opponent, each doing its entering effect, sacrificed at the end step | `variants`, `warp_yard` | Burst Lightning; Baloth Gorger; Nova Hellkite; Timeline Culler; Mulldrifter; Elvish Dreadlord | variants, evoke, encore |

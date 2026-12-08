@@ -206,9 +206,10 @@ def _which_creatures(before: str) -> tuple[tuple | None, bool]:
     return ("subtype", frozenset(w.capitalize() for w in words)), other
 _ADDITIONAL_COMBAT_RE = re.compile(r"additional combat phase")
 _PING_RE = re.compile(r"^whenever a creature you control attacks, ~ deals (\d+) damage to (?:the player|defending player|that player)")
-_ETB_PING_RE = re.compile(r"^whenever (?:a|another) (?:other )?creature (?:you control )?enters(?: the battlefield)?(?: under your control)?, ~ (?:deals (\d+) damage to each opponent|causes each opponent to lose (\d+) life)")
+_ETB_PING_RE = re.compile(r"^whenever (?:a|another) (?:other )?(?:creature or artifact|creature|artifact) (?:you control )?enters(?: the battlefield)?(?: under your control)?, ~ (?:deals (\d+) damage to each opponent|causes each opponent to lose (\d+) life)")
 _TUTOR_LABELS = {"tutor-to-hand", "tutor-card", "tutor-creature", "tutor-artifact", "tutor-mv", "tutor-to-top"}
 _LOYALTY_RE = re.compile(r"^\[?([+\u2212\-]?\d+|[+\u2212\-]x)\]?: (.+)")
+_DRAW_PER_RE = re.compile(r"\bdraw a card for each (artifact|creature|land) you control")
 _DRAW_N_RE = re.compile(r"\bdraw (a|an|one|two|three|four|\d+) cards?")
 # a planeswalker that charges itself: Ajani Resolute (life), Tezzeret, Cruel Captain (artifacts)
 _LOYALTY_GAIN_RE = re.compile(r"^whenever (you gain life|an artifact you control enters), put a loyalty counter on ~\.")
@@ -743,7 +744,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     one), cards drawn or milled, a power pump on itself, an emblem it hands out, a creature cheated in from
     the library, or one assimilated. `condition_checked`: the game tests the ability's "if" itself."""
     given, effect = emblems.split(effect)  # an emblem's own words don't happen as it is made
-    out = {"tokens": [], "each": 0, "one": 0, "draw": 0, "pump": 0, "emblem": _emblem_of(*given) if given else None, "each_damage": False, "one_damage": False,
+    out = {"tokens": [], "each": 0, "one": 0, "draw": 0, "draw_per": None, "pump": 0, "emblem": _emblem_of(*given) if given else None, "each_damage": False, "one_damage": False,
            "mill": 0, "polymorph": None, "assimilate": 0, "group_draw": None, "counters": _counters_in(effect),
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "junk": 0, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
@@ -834,6 +835,9 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         out["draw"] = _num(draw.group(1))
         if re.search(r"then put a card from your hand on the (?:top|bottom)", effect):
             out["draw"] = max(0, out["draw"] - 1)
+    per = _DRAW_PER_RE.search(effect)
+    if per and out["draw"] == 1:  # Memnarch: a card for each artifact you control
+        out["draw"], out["draw_per"] = 0, ({"artifact": "artifacts", "creature": "creatures", "land": "lands"}[per.group(1)], 0)
     if not out["draw"] and _IMPULSE_RE.search(effect):  # exiled to play: a card, for as long as it says
         out["draw"] = 1
         if "next turn" in effect or "next end step" in effect:
@@ -901,7 +905,7 @@ def _has_effect(e: dict) -> bool:
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
                 or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
-                or e["scry"] or e["surveil"] or e["gain"])
+                or e["scry"] or e["surveil"] or e["gain"] or e.get("draw_per"))
 
 
 def _scaling(descriptor: str):
@@ -1186,7 +1190,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1861,7 +1865,11 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         etb = _ETB_PING_RE.match(ln)
         if etb:
-            profile["etb_ping"] += int(etb.group(1) or etb.group(2))
+            said_kind = ln.split(" enters")[0]
+            if "creature" in said_kind:  # Impact Tremors: a creature of yours; Weftstalker Ardent: or an artifact (the noncreature ones are counted apart)
+                profile["etb_ping"] += int(etb.group(1) or etb.group(2))
+            if "artifact" in said_kind:
+                profile["art_ping"] += int(etb.group(1) or etb.group(2))
             profile["etb_red"] = red and bool(etb.group(1))
         ping = _PING_RE.match(ln)
         if ping:
@@ -2337,7 +2345,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "stifle", "outlet", "draw_punish",
@@ -2664,6 +2672,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     each_turn_tokens: list[tuple] = []
     attack_pings: list[tuple[int, bool]] = []
     etb_pings: list[tuple[int, bool]] = []
+    art_pings: list[tuple[int, bool]] = []
     draw_punishers: list[dict] = []
     extra_draws = 0
     extra_combat_once = 0
@@ -2818,7 +2827,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for c in creatures:
                 c["ds"] = True
 
-    def artifact_entered(turn: int) -> None:
+    def artifact_entered(turn: int, creature: bool = False) -> None:
+        if art_pings and not creature:  # Weftstalker Ardent: a noncreature artifact comes in (a creature one was counted as a creature)
+            deal_each(sum(hit(*p) for p in art_pings) * (1 + extra_triggers("etb", {"artifact"})))
         for perm in permanents:
             if perm["profile"]["loyalty_gain"] == "artifact":
                 pw_loyalty[id(perm)] = starting_loyalty(perm) + boosted_count(1, loyalty=True)
@@ -3072,7 +3083,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for cards in emblem_rules("creature_draw"):
             table.draw(cards)
         if token and "Artifact" in subtypes:
-            artifact_entered(turn_now)
+            artifact_entered(turn_now, creature=True)
         for perm in list(permanents):  # "whenever another creature enters, you gain 1 life"
             gain_life(perm["profile"]["creature_gain"])
         kinds = {"creature", "artifact"} if "Artifact" in subtypes else {"creature"}
@@ -3138,6 +3149,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         each_turn_tokens[:] = [tok for p in profiles for tok in p["each_turn_tokens"]]
         attack_pings[:] = [(p["ping"], p["ping_red"]) for p in profiles if p["ping"]]
         etb_pings[:] = [(p["etb_ping"], p["etb_red"]) for p in profiles if p["etb_ping"]]
+        art_pings[:] = [(p["art_ping"], p["etb_red"]) for p in profiles if p["art_ping"]]
         extra_combat_costs[:] = [p["extra_combat"]["cost"] for p in profiles if p["extra_combat"] and p["extra_combat"]["repeat"]]
         cheat = next((p["cheat"] for p in profiles if p["cheat"]), None)
 
@@ -3611,6 +3623,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return max(0, len(creatures) + arg)
         if what == "greatest_power":
             return max((power_of(c) for c in creatures), default=0)
+        if what == "artifacts":
+            return artifact_count()
+        if what == "lands":
+            return sum(1 for x in table.battlefield if x["land"])
         if what == "type":
             return sum(1 for c in creatures if arg in c["subtypes"])
         if what == "yard":
@@ -3651,12 +3667,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 for c in creatures:
                     wake(c, turn)
             if "Artifact" in (card.get("type_line") or "") and not card.get("is_token"):
-                artifact_entered(turn)
+                artifact_entered(turn, creature=bool(profile["creature"]))
         # what a permanent does on entering is a triggered ability, which Yarok-style doublers repeat
         kinds = {w.lower() for w in (card.get("type_line") or "").split("—")[0].split()}
         times = 1 + extra_triggers("etb", kinds) if card["permanent"] else 1
         if card.get("draw"):  # an enters-the-battlefield or spell draw on a card the clock casts for its damage
             table.start(card["draw"], times)
+        if card.get("draw_if") and times and turn_cond_holds(card["draw_if"]["cond"], turn):  # "if you control a creature with power 4 or greater, draw a card"
+            table.start({"net": card["draw_if"]["net"], "engine": False}, times)
         if (profile["crew"] or profile["station"]) and card["permanent"]:
             # a Vehicle isn't a creature until it is crewed: it waits here, out of every count of your creatures, with the
             # same size and rules as a creature so the attack can use it (crew_vehicles)
@@ -4466,6 +4484,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 deal_one(hit(a["one"], a["one_red"]))
         if a["draw"]:
             table.draw(a["draw"], a.get("until"))
+        if a.get("draw_per"):
+            table.draw(scaling_value(a["draw_per"]), a.get("until"))
         discard(a.get("discard", 0))
         for _ in range(a.get("recruit", 0)):
             table.draw(1)
@@ -5532,6 +5552,25 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             try_combos()
             if table_turn:
                 break
+        # Entomb, Buried Alive: the best creatures of the library go to the graveyard, but only when something is in hand to bring them back
+        for spell in [c for c in table.hand if c.get("entomb")]:
+            if not any(c.get("reanimate") for c in table.hand):
+                break
+            pool = sorted((c for c in table.library if c.get("profile") and c["profile"]["creature"]), key=lambda c: -c["profile"]["power"])[:spell["entomb"]]
+            if not pool:
+                continue
+            paid = pay_for(spell, sources)
+            if paid is None:
+                continue
+            sources = paid
+            table.hand.remove(spell)
+            cast_count += 1
+            on_spell_cast(spell, turn)
+            yard.append(spell)
+            for put in pool:
+                table.library.remove(put)
+                yard.append(put)
+            rng.shuffle(table.library)
         # bring creatures back from the graveyard (destroyed or milled)
         for spell in [c for c in table.hand if c.get("reanimate")]:
             dead = [c for c in yard if c.get("creature")]
@@ -6795,6 +6834,10 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         card["self_exile"] = any(ln.strip().rstrip(".") in ("exile " + short, "exile this spell", "exile ~") for ln in low_printed.split("\n"))  # Teferi's Protection
         card["reanimate_cost"] = bool(reanimates and re.search(r"you lose life equal to that card's mana value", text))
         card["reanimate"] = (("mass" if re.search(r"\b(?:all|each) (?:other )?creature cards?", text) else "two" if sac_reanimate else "single") if reanimates else None)
+        gated = re.search(r"when [^,]{1,40} enters(?: the battlefield)?, if you control a creature with power (\w+) or greater, draw (a|an|one|two|three) cards?\b", low_printed)
+        entomb = re.search(r"search your library for (?:up to (\w+) creature cards?|a card), put (?:that card|them) into your graveyard", low_printed) if card["kind"] == "spell" else None
+        card["entomb"] = (_num(entomb.group(1)) if entomb.group(1) else 1) if entomb else 0  # Entomb, Buried Alive
+        card["draw_if"] = {"cond": ("big", _num(gated.group(1))), "net": _num(gated.group(2))} if gated and card["permanent"] else None  # Garruk's Uprising
         card["opening_start"] = bool(re.search(r"if this card is in your opening hand and you're not the starting player, you may begin the game with [^.]{1,40} on the battlefield with a luck counter", low_printed))
         card["reanimate_weaker"] = bool(reanimates and re.search(r"enchanted creature gets -1/-0", text))  # Animate Dead
         labels_here = real_tutor_labels({labels.get(t, t) for t in tags_by_name.get(normalize_name(e.name), ())}, _TUTOR_LABELS, e.name)

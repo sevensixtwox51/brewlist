@@ -186,7 +186,7 @@ def _answers_for(deck: list[dict], commander: dict | None) -> dict:
 # -- one side of the table ---------------------------------------------------------------------------------------------
 
 _ENGINE_KEYS = ("on_cast", "landfall", "anthem", "tribe_anthem", "type_anthem", "on_attack", "death", "each_turn_tokens", "each_turn_drain",
-                "draw_punish", "activated", "doubles", "stifle", "etb_ping", "ping", "on_gain", "creature_enters", "each_turn_counters", "discount",
+                "draw_punish", "activated", "doubles", "stifle", "etb_ping", "art_ping", "ping", "on_gain", "creature_enters", "each_turn_counters", "discount",
                 "global_haste", "extra_combat", "outlet")
 
 
