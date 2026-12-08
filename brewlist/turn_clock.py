@@ -866,7 +866,7 @@ _TOUGHNESS_HIT_RE = re.compile(r"assigns? combat damage equal to (?:its|their) t
 _PAST_DEFENDER_WHO = (("each creature you control with defender", "all"), ("creatures you control", "all"),
                       ("wall creatures", "wall"), ("modified creatures you control", "modified"))
 _ARRIVAL_RE = re.compile(r"^whenever (another|a) creature you control(?: with power (\d+) or greater)? enters(?: the battlefield)?(?: under your control)?, (?:you may )?(.*)")
-_END_IF_RE = re.compile(r"^at the beginning of (?:your|each) (end step|upkeep), if (.+?), (?:you may )?(.*)")
+_END_IF_RE = re.compile(r"^(?:[a-z' ]+ \u2014 )?at the beginning of (?:your|each) (end step|upkeep|second main phase), if (.+?), (?:you may )?(.*)")
 
 
 def _turn_cond(text: str) -> tuple | None:
@@ -884,8 +884,12 @@ def _turn_cond(text: str) -> tuple | None:
         return "tapped", n(m.group(1))
     if m := re.fullmatch(r"you control (\w+) or more lands", text):
         return "lands", n(m.group(1))
-    if text == "a creature died under your control this turn":
-        return "died", 1
+    if m := re.fullmatch(r"(?:a creature died under your control this turn|(?:a|(\w+) or more) creatures? died this turn)", text):
+        return "died", n(m.group(1) or "one")
+    if text == "~ is tapped":
+        return "self_tapped", 0  # Survival
+    if text == "you attacked this turn":
+        return "attacked", 1  # Raid
     return None
 _YOU_ATTACK_RE = re.compile(r"^whenever you attack, (.*)")
 _ONE_PUMP_RE = re.compile(r"^target (?:attacking )?creature gets \+(\d+|x)/\+(?:\d+|x)(?: and gains [a-z, ]+?)? until end of turn(?:, where x is the number of attacking creatures)?\.?$")
@@ -3899,8 +3903,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             gone.append(card)
         return gone
 
-    def turn_cond_holds(cond: tuple, turn: int) -> bool:
+    def turn_cond_holds(cond: tuple, turn: int, perm: dict | None = None) -> bool:
         kind, need = cond
+        if kind == "self_tapped":
+            return bool(perm and perm["creature"] is not None and perm["creature"].get("tapped") == turn)
+        if kind == "attacked":
+            return any(c.get("tapped") == turn for c in creatures)
         if kind == "gained":
             return gained >= need
         if kind == "drew":
@@ -4983,7 +4991,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         make_tokens(each_turn_tokens, turn)
         for perm in list(permanents):  # "at the beginning of your upkeep, if you control six or more lands, create a 5/5 Dragon"
             for t in perm["profile"]["end_if"]:
-                if t["when"] == "upkeep" and turn_cond_holds(t["cond"], turn):
+                if t["when"] == "upkeep" and turn_cond_holds(t["cond"], turn, perm):
                     apply_effects(t, turn, perm["creature"])
         for perm in list(permanents):
             gain_life(perm["profile"]["each_turn_gain"])
@@ -5863,7 +5871,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 deal_each(resolve(card, turn))
         for perm in list(permanents):  # "at the beginning of your end step, if you gained life this turn, ..."
             for t in perm["profile"]["end_if"]:
-                if t["when"] == "end" and turn_cond_holds(t["cond"], turn):
+                if t["when"] == "end" and turn_cond_holds(t["cond"], turn, perm):
                     apply_effects(t, turn, perm["creature"])
         for perm in [p for p in permanents if p["profile"]["fleeting"]]:
             goes_home = perm["profile"]["fleeting"] == "returns"
