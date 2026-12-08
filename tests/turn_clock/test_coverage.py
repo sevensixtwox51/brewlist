@@ -33,6 +33,13 @@ check('Growth Spiral: the extra land from hand is a sentence nobody reads',
       any(x['mark'] == 'partial' and x['why'] == 'a sentence' for x in audit('Growth Spiral')['lines']), marks('Growth Spiral'))
 check('Tempest Hawk: searching for a second copy is nothing to a one-copy deck',
       any(x['mark'] == 'ignored' and 'second copy' in x.get('why', '') for x in audit('Tempest Hawk')['lines']), audit('Tempest Hawk')['lines'])
+def ignored_why(name, start):
+    return [x.get('why', '') for x in audit(name)['lines'] if x['mark'] == 'ignored' and x['text'].startswith(start)]
+check('Tidus: tapping an opponent creature on attack is the opponents\' business', ignored_why('Tidus, Blitzball Star', 'Whenever ~ attacks'), audit('Tidus, Blitzball Star')['lines'])
+check('Namazu Trader: sacrificing for a surveil is a trade the goldfish never makes', ignored_why('Namazu Trader', 'Whenever ~ attacks'), audit('Namazu Trader')['lines'])
+check('Bazaar Krovod: a toughness-only boost changes nothing', ignored_why('Bazaar Krovod', 'Whenever ~ attacks'), audit('Bazaar Krovod')['lines'])
+check('Predator Ooze: its attack counter on "it" is read', any(x['mark'] == 'read' and x['text'].startswith('Whenever ~ attacks') for x in audit('Predator Ooze')['lines']), audit('Predator Ooze')['lines'])
+check('Boulderborn Dragon: surveil on attack is read', any(x['mark'] == 'read' and 'surveil' in x['text'] for x in audit('Boulderborn Dragon')['lines']), audit('Boulderborn Dragon')['lines'])
 check('a partial line makes the card a gap', audit('Archway Angel')['base'] == 'gaps', audit('Archway Angel')['base'])
 check('a spell with "Activate only as a sorcery" is not a gap for that', 'partial' not in marks('Cauldron of Essence'), audit('Cauldron of Essence')['lines'])
 

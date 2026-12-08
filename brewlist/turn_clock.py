@@ -141,7 +141,7 @@ SPOT_CHANCE = 0.4
 _UNTAP_SAC_RE = re.compile(r"^sacrifice (?:another|a) creature: untap ~(?: and put (?:a|one|\d+) \+1/\+1 counters? on it)?\.?$")
 _UNTAP_LANDS_RE = re.compile(r"^at the beginning of your upkeep, you may sacrifice (\w+) (\w+?)s?\. if you do, untap ~\.?$")
 _ATTACK_LANDS_RE = re.compile(r"^~ can't attack unless you sacrifice (\w+) (\w+?)s?\.?$")
-_ATTACK_COUNTER_RE = re.compile(r"^whenever ~ attacks, [^.]*?(?:then )?put (?:a|one) \+1/\+1 counter on ~\.?$")
+_ATTACK_COUNTER_RE = re.compile(r"^whenever ~ attacks, [^.]*?(?:then )?put (?:a|one) \+1/\+1 counter on (?:~|it)\.?$")
 _STAYS_TAPPED_RE = re.compile(r"^(?:this creature|~) doesn't untap during your untap step(?: if you control a reflection)?\.?(?: \(|$)")
 _NUMBER_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 _COUNT = r"(a|an|one|two|three|four|five|six|seven|eight|\d+)"
@@ -1844,7 +1844,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             cheat = _CHEAT_RE.search(ln)
             if cheat:
                 profile["cheat"] = {w.strip() for w in re.split(r",| or | and ", cheat.group(1)) if w.strip()}
-            body = ln.split(", ", 1)[1] if ln.startswith(("whenever ~ enters or attacks, ", "whenever ~ becomes tapped, ")) else ln  # its own "whenever" is no condition
+            body = ln.split(", ", 1)[1] if ln.startswith(("whenever ~ enters or attacks, ", "whenever ~ becomes tapped, ", "whenever ~ attacks, ")) else ln  # its own "whenever" is no condition
             effects = _effects_in(body, condition_checked=_attack_needs(ln) is not None)
             team = _TEAM_TEMP_RE.search(ln)
             if team:

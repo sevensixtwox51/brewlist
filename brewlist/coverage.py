@@ -209,6 +209,9 @@ _OPPONENT_THING_RE = re.compile(
     r"|^when ~ enters, target opponent (?:reveals their hand\.|discards two cards\.|exiles a card from their hand\.|may have you [^.]*\.)"
     r"|^when (?:you cast )?~(?: enters)?, target (?:player|opponent) (?:mills (?:\w+) cards|exiles the top half of their library, rounded up)\.?$"
     r"|^whenever ~ deals combat damage to a player, (?:that player (?:exiles the top card of their library|mills that many cards|discards a card at random)|you may destroy target artifact or enchantment that player controls)\.?$"
+    r"|^whenever ~ attacks, (?:tap|exile) (?:up to one )?target [^.]*?(?:an opponent controls|from a graveyard)\.?$"
+    r"|^whenever ~ attacks, put target creature card from defending player's graveyard onto the battlefield under your control\.?$"
+    r"|^whenever ~ attacks, if defending player controls no [a-z ]+ creatures, (?:it|~) gains [a-z, ]+ until end of turn\.?$"
     r"|^~ costs \{\d+\} less to cast if it targets an? (?:tapped|attacking|blocking|nonland|creature|legendary|artifact|enchantment)\b"
     r"|^(?:when this aura enters, tap enchanted|you control enchanted|enchanted (?:creature|permanent|land) (?:gets -|loses all|doesn't untap|can't|has defender))"
     r"|^as long as enchanted permanent is a creature, it (?:has (?:defender|lifelink)|gets -)")
@@ -234,6 +237,12 @@ _PAID_IF_RE = re.compile(r"(?:, )?\b(?:if|when) (?:it|this \w+|~) (?:was kicked|
 _COPIES_RE = re.compile(r"search your library for (?:any number of |a )?cards? named ~|discard another card named ~|and (?:two|four) other cards named ~|equal to the number of other creatures you control named ~")
 
 
+_SMALL_SACRIFICE_RE = re.compile(r"^whenever ~ attacks, you may sacrifice another (?:creature or artifact|creature)\. if you do, (?:surveil \d|~ gets \+\d/\+\d until end of turn)\.?$")
+
+
+_TOUGHNESS_ONLY_RE = re.compile(r"^whenever ~ attacks, another target attacking creature gets \+0/\+\d until end of turn\.(?: untap that creature\.)?$")
+
+
 def _kind_of_line(plain: str) -> str | None:
     """"ignored" with the reason when the goldfish can't care about the line."""
     if _STRUCTURE_RE.match(plain.lower().lstrip("\u2022 ")):
@@ -247,6 +256,10 @@ def _kind_of_line(plain: str) -> str | None:
         return "needs a second copy of this card, and a Commander deck holds one"
     if _OPPONENT_THING_RE.match(low):
         return "something done to the opponents' cards or hands, which the goldfish doesn't follow"
+    if _TOUGHNESS_ONLY_RE.match(low):
+        return "a toughness boost: nobody blocks or burns the goldfish's creatures, so it changes nothing"
+    if _SMALL_SACRIFICE_RE.match(low):
+        return "gives up a creature or artifact for a small gain (surveil, +2/+0): the goldfish never makes that trade"
     if re.match(r"^exile (?:~|this spell)\.?$", low):
         return "the spell exiles itself instead of going to the graveyard: only recursion cares, and recursion skips it"
     if _grants_nothing(plain):
