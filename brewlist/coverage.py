@@ -192,7 +192,7 @@ def _normal(line: str, name: str) -> str:
 
 
 # a mode header or an Aura's "Enchant" line: what it does is on the lines under it or on the other lines
-_STRUCTURE_RE = re.compile(r"^choose one\. if ~ was cast using teamwork, choose both instead\.?$|^(?:when ~ enters, )?choose (?:one|two|three|one or both|one or more|up to \w+)(?: or (?:both|more))? ?(?:\u2014|—)$|^enchant (?:creature|land|permanent|artifact)\b[^.]*$|^as ~ enters, choose (?:an? )?[a-z, ]*(?:type|color|artifact, creature)")
+_STRUCTURE_RE = re.compile(r"^choose one\. if ~ was cast using teamwork, choose both instead\.?$|^(?:when ~ enters, )?choose (?:one|two|three|one or both|one or more|up to \w+)(?: or (?:both|more))? ?(?:\u2014|—)$|^enchant (?:creature|land|permanent|artifact)\b[^.]*$|^as ~ enters, choose (?:an? )?[a-z, ]*(?:type|color|artifact, creature)|^storied$")
 # a plain mana ability, possibly with its life or damage price; a land that has one is read by the mana table
 _MANA_LINE_RE = re.compile(r"^\{t\}(?:, pay \d+ life)?: add (?:\{[wubrgc]\}(?:,? (?:or )?)?|one mana of any color[^.]*)+\.?(?: ~ deals \d damage to you\.)?$")
 
