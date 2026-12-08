@@ -328,6 +328,8 @@ def _ignored_clause(reader: Reader, entry, info: dict, lines: list[str], i: int,
         if not m:
             continue
         cut = m.group("cut")
+        if line.count("(", 0, m.start("cut")) > line.count(")", 0, m.start("cut")):
+            continue  # inside reminder text: the card's own words don't say it
         if _PAID_IF_RE.search(cut):
             continue  # the kicked and teamwork versions of the card read these
         if label == "its timing" and re.search(r"only (?:as an? (?:sorcery|instant)|during your (?:turn|main phase))", cut, re.I):

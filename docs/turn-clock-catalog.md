@@ -321,6 +321,7 @@ Added by `_prepare`, not part of the board profile.
 | Flashback and escape | `again` | Think Twice | keywords |
 | A cantrip that scries or surveils first | `look` | Consider; Opt | scry |
 | Reanimation (used by the resilience runs); Reanimate also costs the creature's mana value in life, Victimize brings two back for a creature of yours (`two`), Animate Dead brings it back a point weaker | `reanimate`, `reanimate_cost`, `reanimate_weaker` | Reanimate; Victimize; Animate Dead | reanimation |
+| The life a spell gains besides its main effect ("Return target creature card ... You gain 3 life"): gained as it is cast | `spell_gain` | Emerge from the Cocoon; Pull from the Grave | spell_gain |
 | A tutor that puts the best creatures of the library into the graveyard (one card for Entomb, up to three creatures for Buried Alive), cast only with a reanimation spell in hand | `entomb` | Entomb; Buried Alive | entomb |
 | A creature the mana table casts as a mana source or land fetch (Solemn Simulacrum): its body and its other triggers, with the land fetch left to the table | `body_profile` | Solemn Simulacrum | mana_body |
 | A land that starts on the battlefield from the opening hand when you go second (a card exiled for it; the luck counter makes any color) | `opening_start` | Gemstone Caverns | opening_start |

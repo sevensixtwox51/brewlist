@@ -4059,6 +4059,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 x["tapped"] = turn_now
                 need -= power_of(x)
         lost += card.get("warp_life", 0)
+        gain_life(card.get("spell_gain", 0))
         if paid_here:
             paid_life = 2 * sum(life_pips(card.get("pips", {})).values())
             life_paid += paid_life
@@ -6892,6 +6893,8 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         gated = re.search(r"when [^,]{1,40} enters(?: the battlefield)?, if you control a creature with power (\w+) or greater, draw (a|an|one|two|three) cards?\b", low_printed)
         entomb = re.search(r"search your library for (?:up to (\w+) creature cards?|a card), put (?:that card|them) into your graveyard", low_printed) if card["kind"] == "spell" else None
         card["entomb"] = (_num(entomb.group(1)) if entomb.group(1) else 1) if entomb else 0  # Entomb, Buried Alive
+        life_for_free = re.findall(r"(?:^|[.\n] ?)you gain (\d+) life\.", low_printed) if not card["permanent"] and "choose" not in low_printed and "tiered" not in low_printed else []
+        card["spell_gain"] = int(life_for_free[0]) if len(life_for_free) == 1 and not card.get("gain") and not (card["profile"] and card["profile"]["gain"]) else 0  # Pull from the Grave: it returns cards, and you gain 2
         card["draw_if"] = {"cond": ("big", _num(gated.group(1))), "net": _num(gated.group(2))} if gated and card["permanent"] else None  # Garruk's Uprising
         card["opening_start"] = bool(re.search(r"if this card is in your opening hand and you're not the starting player, you may begin the game with [^.]{1,40} on the battlefield with a luck counter", low_printed))
         card["reanimate_weaker"] = bool(reanimates and re.search(r"enchanted creature gets -1/-0", text))  # Animate Dead
