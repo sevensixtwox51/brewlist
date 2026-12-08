@@ -366,9 +366,18 @@ def pain_of(text: str) -> int:
     """Life a land costs for a colored mana: "This land deals 1 damage to you" or "{T}, Pay 1 life: Add {G} or {U}" (0 for none)."""
     price = 0
     for pay, what, hurt in _PAIN_RE.findall(text or ""):
-        if re.search(r"\{[WUBRG]", what) or "any color" in what or "one mana of any" in what:
+        if re.search(r"\{[WUBRGC]\}\{[C]\}", what) or re.search(r"\{[WUBRG]", what) or "any color" in what or "one mana of any" in what:
             price = max(price, int(pay or 0), int(hurt or 0))
     return price
+
+
+_LAND_DOUBLE_RE = re.compile(r"^\{t\}: add ((?:\{c\}){2,3})(?:\.| this land deals)", re.I | re.M)
+
+
+def land_amount(text: str) -> int:
+    """How much one tap of a land makes: Ancient Tomb's {C}{C}, a Workshop-style {C}{C}{C}. Plain lands make one."""
+    found = _LAND_DOUBLE_RE.search(text or "")
+    return found.group(1).count("{") if found else 1
 
 
 def _classify(entry: CardEntry, info: dict) -> dict:
@@ -382,7 +391,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
         tapped, rule = tapped_rule(text)
         makes = _land_produces({"type_line": entry.type_line, "oracle_text": text})
         # "Add {C}" lands and utility lands still make mana even with no colors
-        amount = 1
+        amount = land_amount(text)
         front = entry.type_line.split("//")[0]
         types = {w.lower() for w in re.findall(r"[A-Za-z]+", front.split("\u2014")[1])} if "\u2014" in front else set()
         return {**base, "kind": "land", "makes": makes, "amount": amount, "tapped": tapped, "tapped_rule": rule, "types": types,
@@ -631,7 +640,7 @@ class Table:
         """The battlefield entry for a land that comes in now."""
         if tapped is None:
             tapped = self.enters_tapped(land, turn)
-        return {"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if tapped else 0), "land": True,
+        return {"makes": land["makes"], "amount": land.get("amount", 1), "ready_turn": turn + (1 if tapped else 0), "land": True,
                 "artifact": is_artifact_card(land), "types": land.get("types", set()), "basic": land.get("basic", False), "snow": land.get("snow", False), "name": land.get("name"),
                 "scry": land.get("scry", 0), "pain": land.get("pain", 0), "manland": land.get("manland"), "came": turn}
 

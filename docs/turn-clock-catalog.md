@@ -282,6 +282,7 @@ Added by `_prepare`, not part of the board profile.
 | Mana that can only be spent on some spells or abilities (instants and sorceries, artifacts, legendary spells, an ability): paid first for what it allows, never for anything else; a source that makes {C} for anything and any color for a legendary spell (Delighted Halfling) | `only`, `upgrade` | Hydro-Channeler; Automated Artificer; Delighted Halfling | restricted_mana |
 | A pain land or horizon land costs life when a colored pip had to be paid with it | `pain` | Battlefield Forge; Underground River | pain_lands |
 | A creature land ("{1}: This land becomes a 2/2 ... creature until end of turn"): animated with mana the spells left over, keeping back its own mana since it taps to attack; never the turn it came in; Restless Prairie gives the others +1/+1; a block that kills it takes the land | `manland` | Mishra's Factory; Needle Spires; Restless Prairie | manlands |
+| A land that taps for two or three colorless (Ancient Tomb's {C}{C} and the 2 damage to you) | `amount`, `pain` | Ancient Tomb | pain_lands |
 | Protection spells (used by the resilience runs) | `protect` | Heroic Intervention | none yet |
 | One-shot mana | `ritual` | Dark Ritual; Jeska's Will | damage_routes |
 | Land ramp, only when casting the card (and paying its own cost, a Lander's {2} included) puts a land down; mana permanents and their other {T} abilities share one tap | `kind` | Cultivate; Sami's Curiosity; Relic of Sauron | ramp |
