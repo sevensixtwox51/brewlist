@@ -212,6 +212,7 @@ _LOYALTY_RE = re.compile(r"^\[?([+\u2212\-]?\d+|[+\u2212\-]x)\]?: (.+)")
 _DRAW_N_RE = re.compile(r"\bdraw (a|an|one|two|three|four|\d+) cards?")
 # a planeswalker that charges itself: Ajani Resolute (life), Tezzeret, Cruel Captain (artifacts)
 _LOYALTY_GAIN_RE = re.compile(r"^whenever (you gain life|an artifact you control enters), put a loyalty counter on ~\.")
+_PUMP_ONE_RE = re.compile(r"^(?:untap target creature\. it|target creature(?: you control)?|up to one target creature(?: you control)?) gets? \+(\d+)/[+-]\d+(?: and gains? [a-z, ]+?)? until end of turn(?: and gains? [a-z, ]+)?(?:\.? if .*)?\.?$")
 _PUMP_SELF_RE = re.compile(r"~ gets? \+(\d+)/\+\d+ until end of turn")
 _WIN_FEATURES = ("win the game", "loses the game", "infinite damage", "infinite lifeloss", "infinite combat")
 _CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell|a (?:white|blue|black|red|green) spell), (.*)")
@@ -937,7 +938,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     profile: dict = {"on_cast": [], "landfall": [], "burn": 0, "floor": False, "red": red,
                      "drain_red": False, "each_turn_red": False, "etb_red": False, "ping_red": False, "burn_red": False, "scaling_red": False,
                      "creature": is_creature, "tokens": [], "drain": 0, "each_turn_tokens": [], "each_turn_drain": 0,
-                     "anthem": 0, "tribe_anthem": None, "pump": 0, "global_haste": False, "all_haste": False, "haste": False, "enters_tapped": False, "stun": 0, "clamp": None, "untap_by": None, "attack_lands": 0, "attack_counter": 0, "double_strike": False,
+                     "anthem": 0, "tribe_anthem": None, "pump": 0, "pump_one": 0, "global_haste": False, "all_haste": False, "haste": False, "enters_tapped": False, "stun": 0, "clamp": None, "untap_by": None, "attack_lands": 0, "attack_counter": 0, "double_strike": False,
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
@@ -1641,6 +1642,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             profile["anthem_gap"] = int(anthem.group(2)) - int(anthem.group(1))
         elif anthem and "until end of turn" in ln and not is_permanent and (who is None or who[0].startswith("not_")):
             profile["pump"] += int(anthem.group(1))
+        elif not is_permanent and (one_pump := _PUMP_ONE_RE.match(ln)):  # a trick: +N/+N on one attacker
+            profile["pump_one"] += int(one_pump.group(1))
         tribe = _TRIBE_ANTHEM_RE.search(ln)
         if tribe and not triggered and lasting:
             profile["tribe_anthem"] = (tribe.group(1).capitalize(), int(tribe.group(2)))
@@ -1886,7 +1889,7 @@ def _creature_types() -> frozenset:
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
     keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "equipment",
-            "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "anthem", "tribe_anthem", "pump", "cheat", "on_attack",
+            "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "anthem", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "outlet", "draw_punish",
             "extra_draws", "extra_drops", "hand_size", "land_tax", "behind_fetch", "discounts", "enters_counters", "increment", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
@@ -4693,9 +4696,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         # a sweeper that will come back at the opponents goes first, before the mana is spent on things it would destroy
         castable.sort(key=lambda c: (not (c["profile"]["sweep"] and sweep_worth(c["profile"]["sweep"])), bool(c["profile"]["x_use"]),
                                      c["profile"]["storm"], wheels(c),
-                                     bool((c["profile"]["burn"] or c["profile"]["creature_burn"] or c["profile"]["sweep"])
+                                     bool((c["profile"]["burn"] or c["profile"]["creature_burn"] or c["profile"]["sweep"] or c["profile"]["pump_one"])
                                           and not c["permanent"]), -castable_value(c)))
         pump = sum(chapter_pump)
+        pump_ones: list[int] = []  # tricks cast this turn: each is +N for the best attacker
         free_once = len([x for x in emblem_rules("free_spells") if x == "once"])  # Chandra: the dearest card each turn
         dearest = max(castable, key=lambda c: c["mv"], default=None) if free_once else None
         for c in castable:
@@ -4724,6 +4728,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue  # nobody to make sacrifice
             if p["pump"] and len([x for x in creatures if x["ready"] <= turn]) < 2:
                 continue
+            if p["pump_one"] and not [x for x in creatures if x["ready"] <= turn]:
+                continue  # nothing to attack with
             if (p["aura"] or p["aura_bite"] or (p["reflect"] and not p["creature"])) and not creatures:
                 continue
             if p["doubles"] and not p["creature"] and not any(
@@ -4756,6 +4762,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             cast_count += 1
             if p["pump"]:
                 pump += p["pump"]
+            if p["pump_one"]:
+                pump_ones.append(p["pump_one"])
             on_spell_cast(c, turn)
             floor_mv = next((q["profile"]["cascade"] for q in permanents if q["profile"]["cascade"]), 0)
             if floor_mv and c["mv"] >= floor_mv and not c.get("devo"):
@@ -5017,6 +5025,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         break
                     sources = paid
                     pump += sink["amount"]
+        for bonus in pump_ones:  # a trick goes on the attacker that hits hardest
+            ready_now = [c for c in attackers if any(c is x for x in creatures)]
+            if ready_now:
+                best = max(ready_now, key=lambda c: power_of(c) + pumped.get(id(c), 0))
+                pumped[id(best)] = pumped.get(id(best), 0) + bonus * (2 if best["ds"] else 1)
         blocked: dict = {}   # id(attacker) -> (damage the blockers soak up, whether the attacker dies); filled once the attack is settled
 
         def dealt(c: dict) -> int:
