@@ -9,12 +9,12 @@ def marks(name):
     return [x['mark'] for x in audit(name)['lines']]
 
 # the gaps found by hand are found by the audit
-for name, unread in (('Cloud Key', 2), ('Land Tax', 1), ('Omniscience', 1), ('Eye of Ugin', 2)):
+for name, unread in (('Cloud Key', 2), ('Land Tax', 1), ('Omniscience', 1), ('Eye of Ugin', 1)):
     a = audit(name)
     check(f'{name}: gaps, {unread} unread', a['base'] == 'gaps' and marks(name).count('unread') == unread, marks(name))
 a = audit('Icetill Explorer')
-check('Icetill: the extra land drop is unread, the graveyard lands and the mill are read',
-      [x['mark'] for x in a['lines']] == ['unread', 'read', 'read'], [x['mark'] for x in a['lines']])
+check('Icetill: the extra land drop, the graveyard lands and the mill are all read',
+      [x['mark'] for x in a['lines']] == ['read', 'read', 'read'], [x['mark'] for x in a['lines']])
 
 # what is read, and what can't matter
 check('Sol Ring is read', audit('Sol Ring')['base'] == 'read', marks('Sol Ring'))

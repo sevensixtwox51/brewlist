@@ -107,7 +107,7 @@ check('combat damage ends a player', r['damage'] >= t.LIFE, r['damage'])
 r = held('Sarkhan, the Dragonspeaker', plain, turns=7, at=5)
 check('extra draws, then the hand goes', r['hand'] == 0, r['hand'])
 r = held('Teferi, Who Slows the Sunset', plain, turns=7, at=5)
-check('a card on each of their draw steps', r['hand'] >= play(plain, 7)['hand'] + 3, (r['hand'], play(plain, 7)['hand']))
+check('a card on each of their draw steps (the hand tops out at seven)', r['hand'] >= play(plain, 7)['hand'] + 2, (r['hand'], play(plain, 7)['hand']))
 big = [('Mountain', 30), ('Craw Wurm', 69)]
 r = held('Tamiyo, Field Researcher', big, turns=7, at=5)
 check('everything in hand for free', len(r['creatures']) > len(play(big, 7)['creatures']) + 2, (len(r['creatures']), len(play(big, 7)['creatures'])))

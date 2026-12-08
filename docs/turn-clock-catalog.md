@@ -178,6 +178,8 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 |---|---|---|---|
 | Milling yourself | `mill`, `each_turn_mill` | HYDRA Troopers; Stillness in Motion | card_readings |
 | Recasting from the graveyard, lands included | `recast`, `yard_lands` | Muldrotha, the Gravetide; Crucible of Worlds | commander_rules |
+| Extra land drops every turn | `extra_drops` | Exploration; Azusa, Lost but Seeking; Icetill Explorer | lands |
+| The maximum hand size (none, a number, more) | `hand_size` | Reliquary Tower; Thought Vessel; Doctor Octopus, Master Planner | lands |
 | Returning all lands | `return_lands` | Lumra, Bellow of the Woods | none yet |
 | Growing with the graveyard, casting what was milled | `self_scaling`, `cast_milled` | Coram, the Undertaker | commander_rules |
 | Milling and casting on a tribe's attack | `tribe_mill_cast` | The Ur-Sphinx | more_commanders, mana |

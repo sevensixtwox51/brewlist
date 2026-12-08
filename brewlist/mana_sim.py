@@ -36,6 +36,51 @@ _LANDS_IN_HAND_RE = re.compile(r"(?:put|puts) (?:the other|one of them|it|that c
 # mana ..., where X is ~'s power"
 _OWN_MANA_RE = re.compile(r"^(\{t\}|\{0\}): add ([^.\n]*)(\. spend this mana only to cast a noncreature spell)?", re.I | re.M)
 _PHYREXIAN_RE = re.compile(r"\{[WUBRG]/P\}")
+_NUMBER = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7}
+_FETCH_TAPPED_RE = re.compile(r"search your library for [^.]*\bland card[^.]*, put (?:it|that card) onto the battlefield tapped", re.I)
+
+
+def tapped_rule(text: str, type_line: str = "") -> tuple[bool, dict | None]:
+    """(tapped for sure, a rule that decides it by what is on the battlefield) for a land's text. A rule is
+    {"kind": ..., "n": ...}: other_lands_max / other_lands_min (fast and slow lands), basics_min (battle lands), types_any /
+    type_min (check lands and "three or more Islands"), board (a planeswalker), opponents_min (bond lands), turn_max
+    (Starting Town), reveal (reveal lands), fetch_min_lands (Fabled Passage). A condition not read here leaves the land
+    untapped, as before."""
+    low = re.sub(r"\([^)]*\)", "", text.lower().replace("this land", "~").replace("this creature", "~"))
+    if _FETCH_TAPPED_RE.search(low):  # Evolving Wilds: the land it fetches comes in tapped
+        more = re.search(r"if you control (\w+) or more lands, untap", low)
+        return (False, {"kind": "fetch_min_lands", "n": _NUMBER.get(more.group(1), 4)}) if more else (True, None)
+    sentence = next((x for x in re.split(r"(?<=[.])\s+|\n", low) if re.search(r"enters(?: the battlefield)? tapped", x)), None)
+    if sentence is None:
+        return False, None
+    reveal = re.search(r"you may reveal an? ([a-z ]+?) card from your hand", low)
+    if reveal and "if you don't" in low:
+        return False, {"kind": "reveal", "types": [w for w in re.findall(r"[a-z]+", reveal.group(1)) if w not in ("or", "and")]}
+    if "you may pay" in low and "if you don't" in low:
+        return False, None  # a shock land: pay the life
+    found = re.search(r"enters(?: the battlefield)? tapped unless (.*?)\.?$", sentence)
+    if not found:
+        return (False, None) if re.search(r"\bif |\bunless |you may", sentence) else (True, None)
+    cond = found.group(1).strip()
+    if m := re.match(r"you control (\w+) or fewer other lands", cond):
+        return False, {"kind": "other_lands_max", "n": _NUMBER.get(m.group(1), 2)}
+    if m := re.match(r"you control (\w+) or more other lands", cond):
+        return False, {"kind": "other_lands_min", "n": _NUMBER.get(m.group(1), 2)}
+    if m := re.match(r"you control (\w+) or more basic lands", cond):
+        return False, {"kind": "basics_min", "n": _NUMBER.get(m.group(1), 2)}
+    if m := re.match(r"you control (\w+) or more other ([a-z]+)s\b", cond):
+        return False, {"kind": "type_min", "n": _NUMBER.get(m.group(1), 3), "type": m.group(2)}
+    if m := re.match(r"you control an? ([a-z]+(?: or an? [a-z]+)*)$", cond):
+        words = [w for w in re.findall(r"[a-z]+", m.group(1)) if w not in ("or", "an", "a")]
+        return False, ({"kind": "board", "type": words[0]} if words[0] in ("planeswalker", "creature", "artifact", "enchantment")
+                       else {"kind": "types_any", "types": words})
+    if m := re.match(r"you have (\w+) or more opponents", cond):
+        return False, {"kind": "opponents_min", "n": _NUMBER.get(m.group(1), 2)}
+    if re.match(r"it's your first, second, or third turn", cond):
+        return False, {"kind": "turn_max", "n": 3}
+    if re.match(r"a player has \d+ or less life", cond):
+        return True, None  # nobody is that low this early
+    return False, None
 LIFE_PIPS_PER_SPELL = 2  # black pips K'rrik is assumed to pay with life on each spell
 
 GAMES_DEFAULT = 2000
@@ -221,6 +266,12 @@ def _draw_info(entry: CardEntry, text: str, cost: str = "") -> dict | None:
     return {"net": min(net, 3), "engine": engine, **extra}
 
 
+def _scry_of(text: str) -> int:
+    """Cards looked at when a land comes in ("When this land enters, scry 1")."""
+    found = re.search(r"when (?:this land|~) enters, scry (\w+)", text.lower())
+    return _NUMBER.get(found.group(1), int(found.group(1)) if found.group(1).isdigit() else 0) if found else 0
+
+
 def _classify(entry: CardEntry, info: dict) -> dict:
     """What one card does for the mana game: {kind: land|rock|dork|landramp|spell, mv, makes: set of
     colors, amount (mana per tap), tapped (enters tapped)}."""
@@ -229,11 +280,14 @@ def _classify(entry: CardEntry, info: dict) -> dict:
     mv = int(entry.cmc or info.get("cmc") or 0)
     base = {"kind": "spell", "mv": mv, "makes": set(), "amount": 0, "tapped": False, "draw": _draw_info(entry, text, info.get("mana_cost") or "")}
     if category in ("Lands", "Basic Lands"):
-        tapped = bool(_ENTERS_TAPPED_RE.search(text)) and not _CONDITIONAL_TAPPED_RE.search(text)
+        tapped, rule = tapped_rule(text)
         makes = _land_produces({"type_line": entry.type_line, "oracle_text": text})
         # "Add {C}" lands and utility lands still make mana even with no colors
         amount = 1
-        return {**base, "kind": "land", "makes": makes, "amount": amount, "tapped": tapped}
+        front = entry.type_line.split("//")[0]
+        types = {w.lower() for w in re.findall(r"[A-Za-z]+", front.split("\u2014")[1])} if "\u2014" in front else set()
+        return {**base, "kind": "land", "makes": makes, "amount": amount, "tapped": tapped, "tapped_rule": rule, "types": types,
+                "basic": "Basic" in front, "scry": _scry_of(text)}
     if mv <= 3:
         found = repeatable_mana(text) if category in ("Artifacts", "Creatures", "Enchantments") else None
         if found:
@@ -394,9 +448,117 @@ class Table:
         self.turn = 0
         self.impulse_engines: list[int] = []  # engines whose card is gone if not played: how many turns it keeps
         self.cast_log: list[dict] = []  # ramp and draw spells cast here, for the Turn Clock's cast triggers
-        self.land_played: dict | None = None  # the card played as this turn's land drop
+        self.land_played: dict | None = None  # the card played as this turn's (first) land drop
+        self.lands_played: list[dict] = []    # every land played at the start of this turn
+        self.land_drops = 1    # land drops a turn: the Turn Clock raises it for Exploration, Azusa, Icetill ...
+        self.opponents = 3     # for "enters tapped unless you have two or more opponents"
+        self.board_types = None  # set by the Turn Clock: the permanent types on the battlefield, for "unless you control a planeswalker"
+        self.max_hand = 7      # set by the Turn Clock: Reliquary Tower makes it None (no maximum)
+        self.extra_now = 0     # "you may play an additional land this turn" spells cast so far this turn
+        self.drops_used = 0
         self.produced = 0   # mana the table can make this turn
         self.pool = 0       # ...of which is still unspent after ramp
+
+    def enters_tapped(self, land: dict, turn: int) -> bool:
+        """Whether this land comes in tapped if it is played now: for good, or because its condition isn't met."""
+        if land.get("tapped"):
+            return True
+        rule = land.get("tapped_rule")
+        if not rule:
+            return False
+        lands = [p for p in self.battlefield if p["land"]]
+        kind = rule["kind"]
+        if kind == "other_lands_max":
+            return len(lands) > rule["n"]
+        if kind == "other_lands_min":
+            return len(lands) < rule["n"]
+        if kind == "basics_min":
+            return sum(1 for p in lands if p.get("basic")) < rule["n"]
+        if kind == "types_any":
+            return not any(set(rule["types"]) & p.get("types", set()) for p in lands)
+        if kind == "type_min":
+            return sum(1 for p in lands if rule["type"] in p.get("types", set())) < rule["n"]
+        if kind == "board":
+            return rule["type"] not in (self.board_types() if self.board_types else set())
+        if kind == "opponents_min":
+            return self.opponents < rule["n"]
+        if kind == "turn_max":
+            return turn > rule["n"]
+        if kind == "reveal":
+            return not any(c is not land and c["kind"] == "land" and set(rule["types"]) & c.get("types", set()) for c in self.hand)
+        if kind == "fetch_min_lands":
+            return len(lands) + 1 < rule["n"]
+        return False
+
+    def on_battlefield_names(self) -> set[str]:
+        return self.played
+
+    def land_entry(self, land: dict, turn: int, tapped: bool | None = None) -> dict:
+        """The battlefield entry for a land that comes in now."""
+        if tapped is None:
+            tapped = self.enters_tapped(land, turn)
+        return {"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if tapped else 0), "land": True,
+                "artifact": is_artifact_card(land), "types": land.get("types", set()), "basic": land.get("basic", False),
+                "scry": land.get("scry", 0)}
+
+    def play_land(self, turn: int) -> dict | None:
+        """Plays the best land in hand as a land drop (untapped ones first, then ones that add a missing color); None without one."""
+        lands_in_hand = [c for c in self.hand if c["kind"] == "land"]
+        if not lands_in_hand:
+            return None
+        have_colors = {col for p in self.battlefield for col in p["makes"]}
+        lands_in_hand.sort(key=lambda c: (self.enters_tapped(c, turn), -len((c["makes"] & self.deck_colors) - have_colors), -len(c["makes"])))
+        land = lands_in_hand[0]
+        self.hand.remove(land)
+        self._mark_played(land)
+        self.battlefield.append(self.land_entry(land, turn))
+        if land.get("scry"):
+            self.scry(land["scry"])
+        return land
+
+    def play_extra(self, turn: int) -> list[dict]:
+        """Land drops still open once the turn's spells are cast (an Exploration that came down this turn, an "additional land
+        this turn" spell): plays those lands. Returns them."""
+        n = max(0, self.land_drops - self.drops_used) + self.extra_now
+        self.extra_now = 0
+        out = []
+        for _ in range(n):
+            land = self.play_land(turn)
+            if land is None:
+                break
+            self.drops_used += 1
+            out.append(land)
+        return out
+
+    def cleanup(self, limit: int | None, value) -> list[dict]:
+        """The end-of-turn discard to `limit` cards (None: no maximum): the lowest `value` goes first, the dearest of those
+        before the cheap. Cards only exiled to be played aren't in the hand. Returns what was discarded."""
+        held = [c for c in self.hand if "until" not in c]
+        gone: list[dict] = []
+        while limit is not None and len(held) > limit:
+            card = min(held, key=lambda c: (value(c), -c.get("mv", 0)))
+            held = [c for c in held if c is not card]
+            gone.append(card)
+        if gone:
+            self.hand[:] = [c for c in self.hand if not any(c is g for g in gone)]
+        return gone
+
+    def scry(self, n: int, to_yard: list | None = None) -> None:
+        """Look at the top n cards and keep a land only while the deck still wants one (and send a spell to the bottom while
+        there are too few lands to cast it). `to_yard`: surveil, where what goes away goes to the graveyard."""
+        top, rest = self.library[:n], self.library[n:]
+        lands = self.lands_seen()
+        keep, away = [], []
+        for card in top:
+            is_land = card["kind"] == "land"
+            want_land = lands + sum(1 for k in keep if k["kind"] == "land") < 6
+            too_dear = card["mv"] > max(3, sum(p["amount"] for p in self.battlefield if p["land"]) + 2)
+            (keep if (is_land and want_land) or (not is_land and not (lands < 3 and too_dear)) else away).append(card)
+        if to_yard is not None:
+            to_yard.extend(away)
+            self.library[:] = keep + rest
+        else:
+            self.library[:] = keep + rest + away
 
     def _mark_played(self, card: dict) -> None:
         name = card.get("name")
@@ -456,6 +618,7 @@ class Table:
                 self.draw(x - card["draw"]["less"])
             else:
                 self.start(card["draw"])
+            self.extra_now += card.get("extra_now", 0)
 
     def begin_turn(self, turn: int) -> int:
         hand, battlefield, deck_colors = self.hand, self.battlefield, self.deck_colors
@@ -464,17 +627,16 @@ class Table:
         self.draw(1 + self.engines)
         for keeps in self.impulse_engines:
             self.draw(1, keeps)
-        lands_in_hand = [c for c in hand if c["kind"] == "land"]
         self.land_played = None
-        if lands_in_hand:
-            have_colors = {col for p in battlefield for col in p["makes"]}
-            # prefer untapped lands, and lands that add a color the deck is still missing
-            lands_in_hand.sort(key=lambda c: (c["tapped"], -len((c["makes"] & deck_colors) - have_colors), -len(c["makes"])))
-            land = self.land_played = lands_in_hand[0]
-            hand.remove(land)
-            self._mark_played(land)
-            battlefield.append({"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if land["tapped"] else 0), "land": True,
-                                "artifact": is_artifact_card(land)})
+        self.lands_played = []
+        self.extra_now = 0
+        for _ in range(self.land_drops):
+            land = self.play_land(turn)
+            if land is None:
+                break
+            self.lands_played.append(land)
+            self.land_played = self.land_played or land
+        self.drops_used = len(self.lands_played)
         produced = sum(p["amount"] for p in battlefield if p["ready_turn"] <= turn)
         pool = produced
         ramp = sorted((c for c in hand if c["kind"] in ("rock", "dork", "landramp")), key=lambda c: c["mv"])
@@ -488,7 +650,7 @@ class Table:
             if c["kind"] == "landramp":
                 missing = sorted(deck_colors - {col for p in battlefield for col in p["makes"]})
                 makes = {missing[0]} if missing else (set(sorted(deck_colors)[:1]) if deck_colors else set())
-                battlefield.append({"makes": makes, "amount": 1, "ready_turn": turn + 1, "land": True})
+                battlefield.append({"makes": makes, "amount": 1, "ready_turn": turn + 1, "land": True, "basic": True, "types": set()})
                 if c.get("extra_land_to_hand") and self.library:
                     hand.append({"kind": "land", "mv": 0, "makes": set(deck_colors), "amount": 1, "tapped": True})
             else:

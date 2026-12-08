@@ -901,7 +901,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0}
+                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -948,6 +948,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["own_attack"] = walls["own_attack"] if is_creature else None
     profile["recast"] = is_permanent and bool(_RECAST_RE.search(whole))
     profile["yard_lands"] = is_permanent and "you may play lands from your graveyard" in whole
+    if is_permanent:
+        profile["extra_drops"] = _extra_drops_of(whole)[0]
+        profile["hand_size"] = _hand_rule(whole)
     profile["mass_polymorph"] = bool(_MASS_POLYMORPH_RE.search(whole))
     profile["self_scaling"] = "greatest" if _GRAVE_GREATEST_RE.search(whole) else "count" if _GRAVE_COUNT_RE.search(whole) else None
     profile["cast_milled"] = is_permanent and bool(_CAST_MILLED_RE.search(whole))
@@ -1627,13 +1630,69 @@ def _search_ability(text: str) -> int | None:
     return sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", cost) if x not in ("t", "q"))
 
 
+# land drops and the hand limit
+_DROPS_RE = re.compile(r"you may play (an|one|two|three|any number of) (?:additional )?lands?(?: on each of your turns| this turn)?")
+_HAND_NONE_RE = re.compile(r"(?:^|\. |\n)you have no maximum hand size(?:\.|$| for the rest)")
+_HAND_IS_RE = re.compile(r"(?:^|\. |\n)your maximum hand size is (?!increased)(\w+)")
+_HAND_PLUS_RE = re.compile(r"your maximum hand size is increased by (\w+)")
+_HAND_OPP_RE = re.compile(r"each opponent's maximum hand size is reduced by (\w+)")
+
+
+def _extra_drops_of(text: str) -> tuple[int, int]:
+    """(extra land drops every turn, extra land drops this turn only) a card's text gives: "You may play an additional land
+    on each of your turns", "You may play two additional lands...", "You may play an additional land this turn"."""
+    always = now = 0
+    for line in re.sub(r"\([^)]*\)", "", text.lower()).split("\n") if "\n" in text else re.split(r"(?<=\.) ", re.sub(r"\([^)]*\)", "", text.lower())):
+        found = re.search(r"you may play (an|one|two|three) additional lands?( on each of your turns| this turn)", line.strip())
+        if found:
+            n = _NUMBER_WORDS.get(found.group(1), 1)
+            if "each of your turns" in found.group(2):
+                always += n
+            else:
+                now += n
+        elif re.search(r"you may play any number of lands on each of your turns", line):
+            always += 7
+    return always, now
+
+
+def _hand_rule(text: str) -> dict | None:
+    """What a permanent does to the maximum hand size: {"none": True} (Reliquary Tower), {"is": 8} (Doctor Octopus), {"plus": N},
+    {"opp_minus": N} (Jin-Gitaxias: each opponent's is reduced; only a Duel has opponents holding cards)."""
+    low = re.sub(r"\([^)]*\)", "", text.lower())
+    if "as long as" in low.split("hand size")[0].split("\n")[-1]:
+        return None
+    rule: dict = {}
+    if _HAND_NONE_RE.search(low):
+        rule["none"] = True
+    if m := _HAND_IS_RE.search(low):
+        rule["is"] = _NUMBER_WORDS.get(m.group(1), int(m.group(1)) if m.group(1).isdigit() else 7)
+    if m := _HAND_PLUS_RE.search(low):
+        rule["plus"] = _NUMBER_WORDS.get(m.group(1), int(m.group(1)) if m.group(1).isdigit() else 1)
+    if m := _HAND_OPP_RE.search(low):
+        rule["opp_minus"] = _NUMBER_WORDS.get(m.group(1), int(m.group(1)) if m.group(1).isdigit() else 1)
+    return rule or None
+
+
+_CYCLING_RE = re.compile(r"^(basic land|plains|island|swamp|mountain|forest|land)?cycling ((?:\{[^}]+\})+)", re.M)
+
+
+def _cycling_of(text: str) -> dict | None:
+    """{"cost": mana, "land": None | "basic" | "plains"...}: "Cycling {2}", "Basic landcycling {1}", "Mountaincycling {1}"."""
+    found = _CYCLING_RE.search(re.sub(r"\([^)]*\)", "", text.lower()))
+    if not found:
+        return None
+    symbols = re.findall(r"\{([^}]+)\}", found.group(2))
+    land = (found.group(1) or "").replace(" land", "").strip() or None
+    return {"cost": sum(int(x) if x.isdigit() else 1 for x in symbols), "land": land}
+
+
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
     keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "anthem", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "outlet", "draw_punish",
-            "extra_draws", "enters_counters", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
+            "extra_draws", "extra_drops", "hand_size", "enters_counters", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
             "discount", "life_pips", "mana", "dies_to", "revive", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
             "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters",
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
@@ -2141,6 +2200,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     table.fodder = draw_fodder
     table.has_creature = lambda: bool(creatures)
+    table.opponents = opponents
+    table.board_types = lambda: ({"creature"} if creatures else set()) | {
+        w.lower() for p in permanents for w in (p["card"].get("type_line") or "").split("\u2014")[0].split()}
     table.alive = lambda body: any(c is body for c in creatures)
     table.sacrificed = lambda body: remove_creature(body, turn_now)   # an Eldrazi Spawn given up for its mana
 
@@ -2741,8 +2803,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def land_from_yard(land: dict, turn: int, tapped: bool) -> None:
         yard.remove(land)
-        table.battlefield.append({"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if tapped else 0), "land": True, "artifact": is_artifact_card(land)})
-        mountain_entered(land, turn)
+        table.battlefield.append(table.land_entry(land, turn, tapped))
+        land_arrived(land, turn)
         land_entered(turn)
 
     def become_prepared(when: str) -> None:
@@ -2788,6 +2850,18 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if spell["profile"]:
                     deal_each(resolve(spell, turn))
         return sources
+
+    def land_arrived(land: dict, turn: int) -> None:
+        """What a land does on coming in besides making mana: life gained or paid, an artifact land, Mountains, and its own
+        abilities (Eye of Ugin's discount, Reliquary Tower's hand size), which begin from here."""
+        nonlocal lost
+        gain_life(land.get("gain_life", 0))
+        lost += land.get("lose_life", 0)
+        if is_artifact_card(land):
+            artifact_entered(turn)
+        mountain_entered(land, turn)
+        if land.get("land_profile"):
+            deal_each(resolve({**land, "profile": land["land_profile"], "permanent": True, "draw": None}, turn))
 
     def land_entered(turn: int) -> None:
         become_prepared("landfall")
@@ -3110,6 +3184,75 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             yard.append(card)
             gone.append(card)
         return gone
+
+    hand_cards = [(c, c["hand_rule"]) for c in deck if c.get("hand_rule")]
+    if commander and (commander.get("profile") or {}).get("hand_size"):
+        hand_cards.append((commander, commander["profile"]["hand_size"]))
+    protected = set().union(*(set(x["pieces"]) for x in combos)) if combos else set()
+
+    def hand_limit() -> int | None:
+        """The most cards kept at the end of the turn: 7, or what the permanents out say; None when there is no maximum."""
+        out = table.on_battlefield_names() | on_battlefield
+        limit, plus = 7, 0
+        for card, rule in hand_cards:
+            if not _name_keys(card.get("name", "")) & out:
+                continue
+            if rule.get("none"):
+                return None
+            limit = rule.get("is", limit)
+            plus += rule.get("plus", 0)
+        return limit + plus
+
+    def hand_value(c: dict) -> float:
+        """What a card in hand is worth keeping at the end of the turn, for what to cycle or discard first: the pieces of a combo
+        and tutors above all, then lands the board still needs, mana, draw, the cards the clock casts, and last the rest."""
+        if _name_keys(c.get("name", "")) & protected:
+            return 1000
+        if c.get("tutor"):
+            return 100
+        lands_out = sum(1 for p in table.battlefield if p["land"])
+        if c["kind"] == "land":
+            rank = next((i for i, x in enumerate(x for x in table.hand if x["kind"] == "land") if x is c), 0)
+            return 40 if lands_out + rank < 8 else -5
+        if c["kind"] in ("rock", "dork", "landramp"):
+            return 20 if lands_out < 9 else 3
+        if c.get("draw"):
+            return 14
+        if c.get("protect"):
+            return 6
+        if c.get("profile"):
+            return min(castable_value(c), 12) + 1
+        return 0.5
+
+    def end_of_turn_hand(sources: list) -> list:
+        """Cycle what is least needed with the mana left over (a dead card, or what the hand limit would throw away anyway),
+        then discard down to the maximum hand size. What goes to the graveyard can come back."""
+        limit = hand_limit()
+        while True:
+            held = [c for c in table.hand if "until" not in c]
+            options = [c for c in held if c.get("cycling") and c["cycling"]["cost"] <= len(sources)]
+            if not options:
+                break
+            card = min(options, key=hand_value)
+            lands_short = card["cycling"]["land"] and table.lands_seen() < 6
+            if not (lands_short or hand_value(card) < 2 or (limit is not None and len(held) > limit)):
+                break
+            paid = _pay(sources, {}, card["cycling"]["cost"])
+            if paid is None:
+                break
+            sources = paid
+            table.hand.remove(card)
+            yard.append(card)
+            kind = card["cycling"]["land"]
+            if kind:  # landcycling: a land from the library to the hand
+                found = next((c for c in table.library if c["kind"] == "land" and (kind in ("basic", "land") and c.get("basic") or kind in c.get("types", ()))), None)
+                if found is not None:
+                    table.library.remove(found)
+                    table.hand.append(found)
+            else:
+                table.draw(1)
+        yard.extend(table.cleanup(limit, hand_value))
+        return sources
 
     def free_cast(card: dict, turn: int) -> None:
         """Cast a card without paying for it (cascade, Ur-Sphinx)."""
@@ -3653,6 +3796,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for c in creatures:
             c["temp"] = 0  # prowess and exalted wear off
         lands_before = sum(1 for p in table.battlefield if p["land"])
+        table.land_drops = 1 + sum(p["profile"]["extra_drops"] for p in permanents)
         table.begin_turn(turn)
         for cards in emblem_rules("draw_step"):  # Sarkhan
             table.draw(cards)
@@ -3662,23 +3806,23 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         extra_mana = commander_and_permanent_mana(turn) + (emblem_mana(turn) if held_emblems else [])
         sources = table.mana_sources(turn) + extra_mana
         mana_at_start = len(sources)
-        played = table.land_played
-        if played:
-            gain_life(played.get("gain_life", 0))
-            lost += played.get("lose_life", 0)
-            if is_artifact_card(played):
-                artifact_entered(turn)
-            mountain_entered(played, turn)
+        for played in table.lands_played:
+            land_arrived(played, turn)
         entered = sum(1 for p in table.battlefield if p["land"]) - lands_before
-        if not entered and any(p["profile"]["recast"] or p["profile"]["yard_lands"] for p in permanents):
+        drops_left = table.land_drops - len(table.lands_played)
+        while drops_left > 0 and any(p["profile"]["recast"] or p["profile"]["yard_lands"] for p in permanents):
             land = next((c for c in yard if c.get("kind") == "land"), None)  # a land drop from the graveyard
-            if land is not None:
-                yard.remove(land)
-                table.battlefield.append({"makes": land["makes"], "amount": 1, "ready_turn": turn + (1 if land["tapped"] else 0), "land": True,
-                                          "artifact": is_artifact_card(land)})
-                if not land["tapped"]:
-                    sources = sources + [set(land["makes"])]
-                entered = 1
+            if land is None:
+                break
+            yard.remove(land)
+            tapped = table.enters_tapped(land, turn)
+            table.battlefield.append(table.land_entry(land, turn, tapped))
+            if not tapped:
+                sources = sources + [set(land["makes"])]
+            land_arrived(land, turn)
+            table.drops_used += 1
+            drops_left -= 1
+            entered += 1
         for _ in range(entered):  # landfall, for what is already out
             land_entered(turn)
         table_casts(turn)
@@ -4428,8 +4572,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             fresh = [c for c in milled if any(c is x for x in yard)]
             land = next((c for c in fresh if c.get("kind") == "land"), None)
             if land is not None and not entered:
-                land_from_yard(land, turn, land["tapped"])
-                if not land["tapped"]:
+                tapped = table.enters_tapped(land, turn)
+                land_from_yard(land, turn, tapped)
+                if not tapped:
                     sources = sources + [set(land["makes"])]
             for c in sorted((c for c in fresh if c.get("profile")), key=lambda c: -castable_value(c)):
                 paid = pay_for(c, sources)
@@ -4444,6 +4589,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if flexible:
             sources = sources[table.cast_draw_spells(len(sources)):]
             table_casts(turn)
+        table.land_drops = 1 + sum(p["profile"]["extra_drops"] for p in permanents)
+        for land in table.play_extra(turn):  # Exploration came down this turn, or an "additional land" spell was cast
+            land_arrived(land, turn)
+            land_entered(turn)
         each_turn_drain = sum(hit(*d) for d in each_turn_drains)
         damage += attack_damage + each_turn_drain
         table_damage += attack_damage + each_turn_drain * opponents  # attackers hit one opponent at a time
@@ -4503,6 +4652,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if goes_home and not perm["commander"]:
                 table.hand.append(perm["card"])
         return_returning(turn)
+        sources = end_of_turn_hand(sources)
         table.settle(turn, mana_at_start - len(sources), len(extra_mana))
         if attackers:
             cmd_damage += through_cmd * (1 + min(extra, 4)) if link else sum(swing(c) * times(c) for c in attackers if c.get("cmd"))
@@ -4723,6 +4873,11 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
             card["mv"] = max(price, card["mv"])
         card["type_line"] = type_line
         card["profile"] = profile if card["kind"] == "spell" else None
+        # a land's own abilities besides its mana (Eye of Ugin's discount, Reliquary Tower's hand size): set up when it is played
+        card["land_profile"] = None
+        if card["kind"] == "land" and profile:
+            kept = {**profile, "mana": None}
+            card["land_profile"] = kept if _useful(kept) else None
         if card["kind"] == "land":  # a gain land, or a shock or fetch land's life payment
             words = (info.get("oracle_text") or "").lower()
             enters = re.search(r"enters(?: the battlefield)?, you gain (\d+) life", words)
@@ -4742,6 +4897,9 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None):
         if card["profile"] and card["profile"]["chapters"]:
             card["draw"] = None  # drawn by the chapter that says so
         card["ritual"] = _ritual_of(type_line, info.get("oracle_text") or "") if card["kind"] == "spell" else None
+        card["hand_rule"] = _hand_rule(info.get("oracle_text") or "")
+        card["extra_now"] = _extra_drops_of(info.get("oracle_text") or "")[1] if not card["permanent"] else 0
+        card["cycling"] = _cycling_of(info.get("oracle_text") or "")
         card["protect"] = bool("Instant" in type_line and card["mv"] <= 3 and "you control" in text and _PROTECT_RE.search(text))
         reanimates = _REANIMATE_RE.search(text) if card["kind"] == "spell" and "Creature" not in type_line else None
         if card["profile"] and not card["permanent"] and (card.get("draw") or card["protect"]):
