@@ -238,11 +238,13 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | Everyone draws or wheels | `group_draw` | Wheel of Fortune | wheels |
 | Treasure, the Ring, discover | `treasure`, `tempt`, `discover` | Big Score; Nazgûl; Trumpeting Carnosaur | treasure_ring_cascade |
 | A creature (mana value 5 and up, so not table ramp) that fetches a land onto the battlefield tapped | `land_fetch` | Spider-Man, Brooklyn Visionary; Gladiolus Amicitia | treasure_ring_cascade |
-| A creature that tutors a card of a kind (creature of mana value 6+, a Goblin, an Equipment) into the hand when it enters | `tutor_hand` | Fierce Empath; Goblin Matron | treasure_ring_cascade |
+| A creature that tutors a card of a kind (creature of mana value 6+, a Goblin, an Equipment, an instant or sorcery of exactly mana value 1, any card) into the hand when it enters | `tutor_hand` | Fierce Empath; Goblin Matron | treasure_ring_cascade |
+| Basic lands searched into the hand (a land drop or two ahead), on entering or as a spell | `land_hand` | Sultai Monument; Seek the Horizon; Oberth-Class Starship | triggers |
+| A tutor that then discards a card at random (the card it fetched can be the one that goes) | `discard_random` | Curse-Marred Demon | triggers |
 | "Roll a d20. You create a number of Treasure tokens equal to the result" counts as ten Treasures (the average is 10.5) | `treasure` | Ancient Copper Dragon | triggers |
 | "They lose half their life, rounded up" on a combat hit: the life left on the table is halved (rounded up) | `halve` | Unstoppable Slasher | triggers |
 | "If you have fewer than seven cards in hand, draw cards equal to the difference": the hand is filled up to that number | `fill_hand` | Kozilek, the Great Distortion | triggers |
-| "Another target creature you control gets +2/+2 until end of turn" (landfall, a cast): the creature that will hit hardest; "double the number of +1/+1 counters on ~" | `target_pump`, `double_counters` | Gladiolus Amicitia; Mossborn Hydra | triggers |
+| "Another target creature you control gets +2/+2 until end of turn" (landfall, a cast, entering, attacking; "up to two target creatures each get..."): the creatures that will hit hardest; "double the number of +1/+1 counters on ~" | `target_pump`, `target_pump_n`, `double_counters` | Gladiolus Amicitia; Mossborn Hydra; Rampart Hunter; Karfell Kennel-Master | triggers |
 | A land or card back from your graveyard into your hand when the ability goes off ("return target land card from your graveyard to your hand"): the dearest fitting card | `regrow` | Carnivorous Cultivator // Enroot | triggers |
 | Food, Blood, Lander, Shard tokens: nothing to cash in, but they are artifacts | `junk` | Bill the Pony; Cat Collector | treasure_ring_cascade |
 | Eldrazi Spawn: a 0/1 creature that is also one colorless mana (from the next turn); spending the mana gives the creature up, and one that dies takes its mana | `spawn` | Pawn of Ulamog; Nest Invader | death_effects |

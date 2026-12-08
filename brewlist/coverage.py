@@ -220,7 +220,7 @@ _GRANT_RE = re.compile(r"^(?:[^.:\u2014]*?\b(?:has|have|gains?)\b) ((?:[a-z' ]+?
 
 def _grants_nothing(plain: str) -> bool:
     """A line that only hands out keywords the goldfish has no use for (first strike on your turn, deathtouch and lifelink on a wearer)."""
-    low = plain.lower()
+    low = re.sub(r"^(?:when ~ enters|whenever ~ attacks), (?=(?:another )?target (?:attacking |legendary )?creature(?: you control)? gains? )", "", plain.lower())  # Nezumi Prowler, Hardened Escort's keyword half
     if re.match(r"^(?:when|whenever|at the beginning|if|as long as)\b", low) and "as long as" not in low[:10]:
         return False
     m = _GRANT_RE.match(low)

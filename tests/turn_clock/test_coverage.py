@@ -40,6 +40,8 @@ check('Namazu Trader: sacrificing for a surveil is a trade the goldfish never ma
 check('Bazaar Krovod: a toughness-only boost changes nothing', ignored_why('Bazaar Krovod', 'Whenever ~ attacks'), audit('Bazaar Krovod')['lines'])
 check('Predator Ooze: its attack counter on "it" is read', any(x['mark'] == 'read' and x['text'].startswith('Whenever ~ attacks') for x in audit('Predator Ooze')['lines']), audit('Predator Ooze')['lines'])
 check('Boulderborn Dragon: surveil on attack is read', any(x['mark'] == 'read' and 'surveil' in x['text'] for x in audit('Boulderborn Dragon')['lines']), audit('Boulderborn Dragon')['lines'])
+check('Nezumi Prowler: an enters trigger that only hands out keywords is nothing to read', ignored_why('Nezumi Prowler', 'When ~ enters'), audit('Nezumi Prowler')['lines'])
+check('Mirkwood Spider: an attack trigger that only hands out keywords is nothing to read', ignored_why('Mirkwood Spider', 'Whenever ~ attacks'), audit('Mirkwood Spider')['lines'])
 check('a partial line makes the card a gap', audit('Archway Angel')['base'] == 'gaps', audit('Archway Angel')['base'])
 check('a spell with "Activate only as a sorcery" is not a gap for that', 'partial' not in marks('Cauldron of Essence'), audit('Cauldron of Essence')['lines'])
 

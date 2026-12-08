@@ -470,7 +470,10 @@ _MANY_DIE_RE = re.compile(r"^whenever one or more (other )?creatures( you contro
 # Skullclamp: what the creature wearing it does when it dies
 _WEARER_DIES_RE = re.compile(r"^whenever equipped creature dies, (.*)")
 _SHRINKS_RE = re.compile(r"equipped creature gets \+\d+/-(\d+)")
-_TUTOR_HAND_RE = re.compile(r"search your library for (?:a|an) (?!basic |land |snow )([a-z']+) card(?: with mana value (\d+) or (greater|less))?, (?:reveal (?:it|that card), )?(?:and )?put (?:it|that card) into your hand")
+_TUTOR_HAND_RE = re.compile(r"search your library for (?:a|an) (?!basic |land |snow )(?:([a-z' ]+?) )?card(?: with mana value (\d+)(?: or (greater|less))?)?, (?:reveal (?:it|that card), )?(?:and )?put (?:it|that card) into your hand")
+# basic lands to the hand (Sultai Monument, Seek the Horizon, Yavimaya Elder): a land drop or two a turn ahead
+_LAND_HAND_RE = re.compile(r"search your library for (?:up to (one|two|three) |an? )(?:basic )?(?:land|plains|island|swamp|mountain|forest)(?:(?:, | or |, or )(?:plains|island|swamp|mountain|forest))* cards?, "
+                           r"(?:reveal (?:it|them|that card), )?put (?:it|them|that card) into your hand")
 _LAND_FETCH_RE = re.compile(r"search your library for (?:a|an) (basic )?(?:land|plains|island|swamp|mountain|forest) card(?: or [^,]*)?, (?:reveal it, )?put (?:it|that card) onto the battlefield( tapped)?")
 _JUNK_RE = re.compile(r"\bcreates? (a|an|one|two|three|four|five) (?:tapped )?(?:food|blood|lander|shard|vibranium|gold) tokens?")
 _TREASURE_RE = re.compile(r"(?<!they )(?<!player )(?<!opponent )(?<!controller )\bcreates? (a|an|one|two|three|four|five|\d+) (?:tapped )?treasure tokens?")
@@ -484,7 +487,8 @@ RECRUIT_TOKEN = [1, 1, ["Human", "Soldier"], False, 1, []]
 # Call of the Ring: a card for 2 life each time you choose a Ring-bearer, which takes a creature
 _RING_DRAW_RE = re.compile(r"^whenever you choose a creature as your ring-bearer, you may pay (\d+) life\. if you do, draw a card")
 # a creature that draws when it connects (Gateway Sneak; Illvoi Infiltrator), with a discard after it if it loots
-_TARGET_PUMP_RE = re.compile(r"^(?:another )?target creature you control gets \+(\d+)/\+\d+(?: and gains? [a-z, ]+?)? until end of turn\.?$")  # Gladiolus Amicitia
+_TARGET_PUMP_RE = re.compile(r"^(?:when ~ enters, )?(?:(?:another )?target creature(?: you control)? gets|up to (two|three) target creatures(?: you control)? each gets?) "
+                             r"\+(\d+)/\+\d+(?: and gains? [a-z, ]+?)? until end of turn\.?$")  # Gladiolus Amicitia, Rampart Hunter, Karfell Kennel-Master
 _ON_SELF_COUNTERS_RE = re.compile(r"^whenever one or more \+1/\+1 counters are put on ~, (?:you may )?(.*)")  # Basking Broodscale
 _FILL_HAND_RE = re.compile(r"if you have fewer than (\w+) cards in hand, draw cards equal to the difference")  # Kozilek, the Great Distortion
 _SELF_CAST_RE = re.compile(r"^when you cast ~, (.*)")
@@ -694,7 +698,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "junk": 0, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
            "monarch": False, "extra_turn": False, "poison": 0, "investigate": 0, "connive": 0, "explore": 0, "scry": 0, "surveil": 0,
-           "discard": 0, "until": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "target_pump": 0, "double_counters": False}
+           "discard": 0, "until": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
     if re.search(r"\brecruits?\b", plain):  # draw, discard, and a Soldier only if a nonland card went: not from the reminder
         effect = plain
@@ -707,7 +711,11 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     looked = _INVESTIGATE_RE.search(plain)
     out["investigate"] = (2 if looked.group("twice") else 1) if looked and not re.search(r"\bif |\bunless ", plain) else 0
     aimed = _TARGET_PUMP_RE.match(effect)
-    out["target_pump"] = int(aimed.group(1)) if aimed else 0
+    out["target_pump"] = int(aimed.group(2)) if aimed else 0
+    out["target_pump_n"] = {None: 1, "two": 2, "three": 3}[aimed.group(1)] if aimed else 1
+    landed = _LAND_HAND_RE.search(effect)
+    out["land_hand"] = (_NUMBER_WORDS.get(landed.group(1), 1) if landed.group(1) else 1) if landed else 0
+    out["discard_random"] = 1 if "then discard a card at random" in effect else 0
     out["double_counters"] = bool(re.search(r"^double the number of \+1/\+1 counters on ~", effect))
     filled = _FILL_HAND_RE.search(effect)  # its own condition: the hand is short
     out["fill_hand"] = _NUMBER_WORDS.get(filled.group(1), 0) if filled else 0
@@ -831,7 +839,7 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
-                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"]
+                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"]
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"])
 
@@ -1905,13 +1913,13 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         # a spell's own effect line, or an enters-the-battlefield trigger
         here = _effects_in(ln)
         tutor = _TUTOR_HAND_RE.search(ln) if is_creature and re.match(r"when ~ enters", ln) else None  # Fierce Empath, Goblin Matron
-        here["tutor_hand"] = (tutor.group(1), int(tutor.group(2)) if tutor.group(2) else None, tutor.group(3)) if tutor else None
+        here["tutor_hand"] = (tutor.group(1) or "", int(tutor.group(2)) if tutor.group(2) else None, tutor.group(3) or "exact") if tutor else None
         profile["mill"] += here["mill"]
         profile["gain"] += here["gain"]
         profile["lose"] += here["lose"]
         extras = {k: here[k] for k in ("heartwood", "treasure", "junk", "land_fetch", "tutor_hand", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
-                                       "connive", "explore", "scry", "surveil")}
-        if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(extras.values())) and not profile["mass_polymorph"]:
+                                       "connive", "explore", "scry", "surveil", "land_hand", "discard_random", "target_pump", "target_pump_n")}
+        if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(v for k, v in extras.items() if k != "target_pump_n")) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"],
                                                     "group_draw": here["group_draw"], "counters": here["counters"], **extras}, red))
         tok = _tokens_in(ln)
@@ -4239,14 +4247,24 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             word, bound, side = a["tutor_hand"]
             def fits(c: dict) -> bool:
                 line = (c.get("type_line") or "").lower()
-                if c.get("kind") == "land" or c.get("is_token") or not (word == "" or word in line or word.title() in (c.get("type_line") or "")):
+                if c.get("kind") == "land" or c.get("is_token") or not (word == "" or any(w in line for w in word.split(" or "))):
                     return False
-                return bound is None or (c.get("mv", 0) >= bound if side == "greater" else c.get("mv", 0) <= bound)
+                return bound is None or (c.get("mv", 0) >= bound if side == "greater" else c.get("mv", 0) == bound if side == "exact" else c.get("mv", 0) <= bound)
             options = [c for c in table.library if fits(c)]
             if options:
                 best = max(options, key=lambda c: (castable_value(c) if c.get("profile") else 0, c.get("mv", 0)))
                 table.library.remove(best)
                 table.hand.append(best)
+            if a.get("discard_random") and table.hand:  # Curse-Marred Demon: the tutored card can be the one that goes
+                gone = rng.choice(table.hand)
+                table.hand.remove(gone)
+                yard.append(gone)
+        for _ in range(a.get("land_hand", 0)):  # a land from the library into the hand, for a later land drop
+            found = next((c for c in sorted(table.library, key=lambda c: -len(c.get("makes", ())))
+                          if c.get("kind") == "land" and not c.get("tapped_rule")), None) or next((c for c in table.library if c.get("kind") == "land"), None)
+            if found is not None:
+                table.library.remove(found)
+                table.hand.append(found)
         for _ in range(a.get("land_fetch", 0)):  # a land from the library onto the battlefield, tapped
             found = next((c for c in sorted(table.library, key=lambda c: -len(c.get("makes", ())))
                           if c.get("kind") == "land" and not c.get("tapped_rule")), None) or next((c for c in table.library if c.get("kind") == "land"), None)
@@ -4256,8 +4274,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 land_arrived(found, turn)
                 land_entered(turn)
         if a.get("target_pump"):  # "another target creature you control gets +2/+2 until end of turn": the one that will hit hardest
-            carrier = best_carrier(turn)
-            if carrier is not None and carrier is not source:
+            able = [c for c in creatures if c["ready"] <= turn] or creatures
+            for carrier in sorted((c for c in able if c is not source), key=lambda c: (may_attack(c), strike_of(c)), reverse=True)[:a.get("target_pump_n", 1)]:
                 carrier["temp"] = carrier.get("temp", 0) + a["target_pump"]
         if a.get("double_counters") and source is not None:  # Mossborn Hydra
             add_counters(source, source["counters"])
