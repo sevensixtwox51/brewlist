@@ -129,7 +129,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Gone at end of turn | `fleeting` | Ball Lightning | none yet |
 | Enters with -1/-1 counters | `shrunk` | Heirloom Auntie | none yet |
 | Cheating a creature in attacking | `cheat` | Kaalia of the Vast | none yet |
-| Equipment | `equipment` | Short Sword; Lightning Greaves | equipment, commander_returns |
+| Equipment, including one that attaches itself to a creature when it enters (Baseball Bat) | `equipment` | Short Sword; Lightning Greaves; Baseball Bat | equipment, commander_returns, equipment_enters |
 | Aura bonuses | `aura` | Shiny Impetus | duel |
 
 ### Casting, lands, triggers and engines

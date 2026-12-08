@@ -969,6 +969,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     equip_double = equip_combat = equip_less_power = False
     clamp_effects, clamp_shrinks = None, 0
     living_weapon = False
+    attach_free = False
     leveled = False
     is_vehicle = "Vehicle" in type_line and not is_creature
     if is_vehicle:  # a Vehicle is a creature only while crewed: it keeps its own size and keywords for the turns it is
@@ -1512,6 +1513,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 equip_double = True
         if ln.startswith("living weapon"):
             living_weapon = True
+        if is_equipment and re.match(r"^when (?:this equipment|~) enters, (?:you may )?attach it to (?:up to one )?target creature you control\.?$", ln):
+            attach_free = True
         tapped_in = _ENTERS_TAPPED_RE.match(ln) if is_creature else None
         if tapped_in:
             profile["enters_tapped"] = True
@@ -1656,7 +1659,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         plain = equip_cost if equip_cost is not None else equip_legend if equip_legend is not None else 3
         profile["equipment"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double,
                                 "equip": plain, "legend": equip_legend, "less_power": equip_less_power, "base": equip_base,
-                                "combat": equip_combat or None, "living_weapon": living_weapon, "kw": _granted_keywords(lines),
+                                "combat": equip_combat or None, "living_weapon": living_weapon, "attach_free": attach_free, "kw": _granted_keywords(lines),
                                 "tap_hits": profile["tap_hits"], **gear_rules}
     if is_equipment and clamp_effects and _has_effect(clamp_effects) and clamp_shrinks:
         profile["clamp"] = {"equip": equip_cost if equip_cost is not None else 3, "shrinks": clamp_shrinks, "effects": _boosted(clamp_effects, red)}
@@ -3105,6 +3108,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if eq["living_weapon"]:
                 germ = new_creature(0, set(), False, token_ready(turn))
                 attach(item, germ, turn)
+            elif eq.get("attach_free") and creatures:  # "When this Equipment enters, attach it to target creature you control"
+                attach(item, gear_carrier(turn), turn)
         aura = profile["aura"]
         if aura:
             carrier = best_carrier(turn)
