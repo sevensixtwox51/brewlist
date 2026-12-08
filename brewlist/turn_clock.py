@@ -157,7 +157,7 @@ _OPPONENT_TOKEN_RE = re.compile(r"(?:its|that|their) controller creates|(?:targe
 _COMBAT_KEYWORDS = ("flying", "reach", "first strike", "double strike", "trample", "vigilance", "menace", "lifelink", "deathtouch",
                     "indestructible", "hexproof", "shroud", "defender", "prowess", "infect", "toxic", "exalted")
 _TEAM_KEYWORDS_RE = re.compile(r"^(?:other )?creatures you control (?:get [+0-9/x]+ and )?have ([^.\"]+?)(?:\.|$)")
-_ABILITY_WORD_RE = re.compile(r"^[a-z' ]{3,24} — ")
+_ABILITY_WORD_RE = re.compile(r"^[a-z' -]{3,24} — ")
 _EQUIP_RE = re.compile(r"^equip(?: [a-z ]+?)? ((?:\{[^}]+\})+)")
 _EQUIP_BASE_RE = re.compile(r"equipped creature has base power and toughness (\d+)/(\d+)")
 _EQUIP_BONUS_RE = re.compile(r"(?:equipped|enchanted) creature gets \+(\d+)/\+(\d+)")
@@ -2063,6 +2063,7 @@ _KICKER_RE = re.compile(r"^kicker ((?:\{[^}]+\})+)\s*$", re.I | re.M)
 _WARP_RE = re.compile(r"^warp(?:\u2014| )((?:\{[^}]+\})+)(?:, pay (\d+) life)?\.?\s*$", re.I | re.M)
 _TEAMWORK_RE = re.compile(r"^teamwork (\d+)\s*$", re.I | re.M)
 _OVERLOAD_RE = re.compile(r"^overload ((?:\{[^}]+\})+)\s*$", re.I | re.M)
+_ENCORE_RE = re.compile(r"^encore ((?:\{[^}]+\})+)\s*$", re.I | re.M)
 _EVOKE_RE = re.compile(r"^evoke ((?:\{[^}]+\})+)\s*$", re.I | re.M)
 _FORETELL_RE = re.compile(r"^foretell ((?:\{[^}]+\})+)\s*$", re.I | re.M)
 _IF_PAID_RE = r"(?:if|when) (?:this spell|this creature|this permanent|this artifact|this enchantment|it|~) (?:was kicked|was cast using teamwork|was cast from exile)"
@@ -4410,7 +4411,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         idle_power = sum(power_of(x) for x in creatures if x["ready"] > turn and x.get("tapped") != turn)
         for i, c in enumerate(list(table.hand)):
             for v in c.get("variants") or ():
-                if v["variant"] == "warp" or (v["variant"] == "team" and idle_power < v["tap_power"]) or pay_for(v, sources) is None:
+                if v["variant"] in ("warp", "encore") or (v["variant"] == "team" and idle_power < v["tap_power"]) or pay_for(v, sources) is None:
                     continue
                 if v["variant"] == "evoke" and pay_for(c, sources) is not None:
                     continue  # it can be cast in full: that is the better play
@@ -4479,6 +4480,20 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             cast_count += 1
             on_spell_cast(warped, turn)
             deal_each(resolve(warped, turn))
+        return sources
+
+    def cast_encores(turn: int, sources: list) -> list:
+        """Encore: exile a creature card from the graveyard for its encore price: a copy for each opponent, hasty, sacrificed at the end
+        step. What each copy does on entering happens each time. Not a cast, so nothing that counts spells sees it."""
+        for c in [x for x in yard if x.get("creature") and x.get("variants")]:
+            v = next((v for v in c["variants"] if v["variant"] == "encore"), None)
+            paid = pay_for(v, sources) if v else None
+            if paid is None or c not in yard:
+                continue
+            sources = paid
+            yard.remove(c)
+            for _ in range(max(1, opponents)):
+                deal_each(resolve({**v, "base": c}, turn))
         return sources
 
     def cast_from_hand(card: dict, turn: int, sources: list, cost: tuple | None = None, as_itself: bool = True) -> list | None:
@@ -4873,6 +4888,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for _ in range(copies):  # one copy for each spell cast before it this turn
                 deal_each(resolve({**c, "is_copy": True}, turn))
         sources = cast_warps(turn, sources)
+        sources = cast_encores(turn, sources)
         sources = foretell_spare(turn, sources)
         for c in table.hand:
             c.pop("_x", None)
@@ -5661,7 +5677,7 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
         made = made[0]
         made.update(extra, variant=kind)
         effect_keys = ("profile", "draw", "tutor", "ritual", "reanimate", "look", "treasure", "lose", "gain")
-        if kind in ("foretell", "evoke"):
+        if kind in ("foretell", "evoke", "encore"):
             if not any(made.get(k) for k in effect_keys):
                 return  # a card the goldfish gets nothing from: nothing to save mana on
         elif kind != "warp" and all(made.get(k) == card.get(k) for k in effect_keys):
@@ -5692,6 +5708,11 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
                 made["profile"] = {**made["profile"], "fleeting": "dies"}
             if not (made.get("profile") or made.get("draw")):
                 out.pop()
+    encore = _ENCORE_RE.search(plain)
+    if encore and card["permanent"] and card.get("profile") and card.get("creature"):  # from the graveyard: a hasty copy for each opponent, sacrificed at the end step
+        build(encore.group(1), mana(encore.group(1)), _ENCORE_RE.sub("", plain), "encore", is_token=True)
+        if out and out[-1].get("variant") == "encore":
+            out[-1]["profile"] = {**out[-1]["profile"], "haste": True, "fleeting": "dies"}
     warp = _WARP_RE.search(plain)
     if warp and card["permanent"] and card.get("profile"):
         bare = _WARP_RE.sub("", plain)
