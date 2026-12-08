@@ -334,6 +334,9 @@ def _self_boosts(lines: list[str]) -> list[dict]:
     return rules
 
 
+_COMBAT_PUMP_RE = re.compile(r"^at the beginning of combat on your turn, (another )?(?:up to (one|two) )?target creatures? you control (?:each )?gets? "
+                             r"\+(\d+|x)/\+(\d+|x)(?: and gains? [a-z, ]+?)? until end of turn(?:, where x is ~'s power)?\.?$")
+_COMBAT_COUNTERS_RE = re.compile(r"^at the beginning of combat on your turn, put x \+1/\+1 counters on another target creature you control, where x is ~'s power\.(?: that creature gains haste until end of turn\.)?$")
 _GRAVE_COUNT_RE = re.compile(r"~ gets \+1/\+[01] for each creature card in (?:all graveyards|your graveyard)")
 _CAST_MILLED_RE = re.compile(r"play a land and cast a spell from among cards in graveyards that were put there from libraries this turn")
 # Panharmonicon, Yarok, Isshin, Teysa Karlov: "If a ... causes a triggered ability ... to trigger, ... an additional time"
@@ -1027,7 +1030,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "self_boost": [], "team_pump": []}
+                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "team_pump": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -1097,6 +1100,14 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     if is_creature and re.search(r"(?:^|\n)~'s power and toughness are each equal to the number of lands you control", low):
         profile["cda"] = "lands"  # its size is the lands in play: it is built from 0 and read off the table
     profile["self_boost"] = _self_boosts(lines) if is_creature else []
+    for ln in lines if is_permanent else ():  # "At the beginning of combat on your turn, another target creature you control gets +1/+0"
+        pumped_at = _COMBAT_PUMP_RE.match(ln)
+        if pumped_at:
+            x_power = "x" in pumped_at.group(3)
+            profile["combat_pump"].append({"other": bool(pumped_at.group(1)), "targets": 2 if pumped_at.group(2) == "two" else 1,
+                                           "power": None if x_power else int(pumped_at.group(3)), "x_power": x_power})
+        if _COMBAT_COUNTERS_RE.match(ln):
+            profile["combat_counters"] = True
     profile["x_use"] = _x_use_of(low, entry.mana_cost or info.get("mana_cost") or "")
     profile["mass_polymorph"] = bool(_MASS_POLYMORPH_RE.search(whole))
     profile["self_scaling"] = "greatest" if _GRAVE_GREATEST_RE.search(whole) else "count" if _GRAVE_COUNT_RE.search(whole) else None
@@ -1975,7 +1986,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "hit_draw", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "team_pump")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "cda", "self_boost", "combat_pump", "combat_counters", "team_pump")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -5272,6 +5283,19 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if ready_now:
                 best = max(ready_now, key=lambda c: power_of(c) + pumped.get(id(c), 0))
                 pumped[id(best)] = pumped.get(id(best), 0) + bonus * (2 if best["ds"] else 1)
+        for perm in permanents:  # the beginning of combat: "another target creature you control gets +1/+0 until end of turn"
+            if perm["creature"] is None and not perm["profile"]["combat_pump"] and not perm["profile"]["combat_counters"]:
+                continue
+            for rule in perm["profile"]["combat_pump"]:
+                chosen = sorted((c for c in attackers if any(c is x for x in creatures) and not (rule["other"] and c is perm["creature"])),
+                                key=lambda c: power_of(c) + pumped.get(id(c), 0), reverse=True)[:rule["targets"]]
+                for c in chosen:
+                    gain = rule["power"] if rule["power"] is not None else (power_of(perm["creature"]) if perm["creature"] else 0)
+                    pumped[id(c)] = pumped.get(id(c), 0) + gain * (2 if c["ds"] else 1)
+            if perm["profile"]["combat_counters"] and perm["creature"] is not None:
+                others = [c for c in creatures if c is not perm["creature"] and c["ready"] <= turn]
+                if others:
+                    add_counters(max(others, key=power_of), power_of(perm["creature"]))
         blocked: dict = {}   # id(attacker) -> (damage the blockers soak up, whether the attacker dies); filled once the attack is settled
 
         def dealt(c: dict) -> int:
