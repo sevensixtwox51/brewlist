@@ -28,6 +28,12 @@ entry = cov._entry('Sol Ring', info)
 check('the reading changes when the mana line goes', reader.card(entry, info, info['oracle_text']) != reader.card(entry, info, ''), '')
 check('a basic land has nothing to audit', cov.audit_card(reader, 'Island', gp[c.normalize_name('Island')]) is None, '')
 
+# lines no goldfish game can change are ignored with a reason, and an Equipment's cost is read when its bonus is
+check('Banishing Light: exiling an opponent card is ignored', set(marks('Banishing Light')) == {'ignored'}, marks('Banishing Light'))
+check('Basilisk Collar: deathtouch and lifelink on a wearer, and so its equip cost, are ignored', set(marks('Basilisk Collar')) == {'ignored'}, marks('Basilisk Collar'))
+check('Jousting Lance: +2/+0 and the equip cost are read', marks('Jousting Lance') == ['read', 'ignored', 'read'], marks('Jousting Lance'))
+check('Hare Apparent: the deck-building line is ignored', 'ignored' in marks('Hare Apparent'), marks('Hare Apparent'))
+
 # the Collection Insights panel: nothing audited yet, then counts, a stale card and grouped wordings
 import tempfile, json, hashlib
 box = tempfile.mkdtemp()

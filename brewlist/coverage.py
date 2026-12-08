@@ -132,9 +132,39 @@ _STRUCTURE_RE = re.compile(r"^(?:when ~ enters, )?choose (?:one|two|three|one or
 _MANA_LINE_RE = re.compile(r"^\{t\}(?:, pay \d+ life)?: add (?:\{[wubrgc]\}(?:,? (?:or )?)?|one mana of any color[^.]*)+\.?(?: ~ deals \d damage to you\.)?$")
 
 
+# lines about the deck's construction or about what only you may see, which no game of goldfish can change
+_PAPER_RE = re.compile(r"^a deck can have\b|^you may look at the top card of your library any time\b|^devoid$|^your [^.]* life total (?:is|can't)\b.*never\b")
+# something done to an opponent's permanent or hand, or an Aura that does it: the opponents hold and cast nothing the goldfish follows
+_OPPONENT_THING_RE = re.compile(
+    r"^(?:when ~ enters, )?(?:exile|tap|detain|destroy|return|bounce) (?:up to one )?(?:other )?target [^.]*?\b(?:an opponent|opponents|you don't|target opponent|target player) controls?\b"
+    r"|^when ~ enters, each opponent discards\b|^target opponent reveals their hand\b|^target opponent discards\b"
+    r"|^when ~ enters, target creature an opponent controls gets -\d+/-\d+"
+    r"|^(?:when this aura enters, tap enchanted|you control enchanted|enchanted (?:creature|permanent|land) (?:gets -|loses all|doesn't untap|can't|has defender))"
+    r"|^as long as enchanted permanent is a creature, it (?:has (?:defender|lifelink)|gets -)")
+_GRANT_RE = re.compile(r"^(?:[^.:\u2014]*?\b(?:has|have|gains?)\b) ((?:[a-z' ]+?)(?:(?:,| and|, and) [a-z' ]+?)*?)(?: until end of turn)?\.?$")
+
+
+def _grants_nothing(plain: str) -> bool:
+    """A line that only hands out keywords the goldfish has no use for (first strike on your turn, deathtouch and lifelink on a wearer)."""
+    low = plain.lower()
+    if re.match(r"^(?:when|whenever|at the beginning|if|as long as)\b", low) and "as long as" not in low[:10]:
+        return False
+    m = _GRANT_RE.match(low)
+    if not m:
+        return False
+    parts = [x.strip() for x in re.split(r",| and ", m.group(1)) if x.strip()]
+    return bool(parts) and all(clock._NO_EFFECT_RE.match(x) for x in parts)
+
+
 def _kind_of_line(plain: str) -> str | None:
     """"ignored" with the reason when the goldfish can't care about the line."""
     low = plain.lower().lstrip("\u2022 ")  # a mode's bullet
+    if _PAPER_RE.match(low):
+        return "deck construction or private information: no game of goldfish changes"
+    if _OPPONENT_THING_RE.match(low):
+        return "something done to the opponents' cards or hands, which the goldfish doesn't follow"
+    if _grants_nothing(plain):
+        return "hands out keywords the goldfish can't use"
     if _STRUCTURE_RE.match(low):
         return "a heading: the effects are on the other lines"
     if clock._DEFENCE_RE.search(plain) or all(clock._NO_EFFECT_RE.match(part.strip()) for part in re.split(r"[,;] ", plain)):
@@ -166,7 +196,13 @@ def audit_card(reader: Reader, name: str, info: dict) -> dict | None:
             out.append({"text": plain, "mark": "ignored", "why": ignored})
             continue
         without = reader.card(entry, info, "\n".join(lines[:i] + lines[i + 1:]))
-        if _MANA_LINE_RE.match(plain.lower()) and isinstance(whole, dict) and whole.get("kind") in ("land", "rock", "dork"):
+        gear = isinstance(whole, dict) and (whole.get("profile") or {})
+        if re.match(r"^equip\b", plain.lower()) and "Equipment" in type_line:
+            if gear and (gear.get("equipment") or gear.get("clamp")):
+                out.append({"text": plain, "mark": "read", "why": "the equip cost"})
+            else:
+                out.append({"text": plain, "mark": "ignored", "why": "an Equipment whose bonus the goldfish doesn't use"})
+        elif _MANA_LINE_RE.match(plain.lower()) and isinstance(whole, dict) and whole.get("kind") in ("land", "rock", "dork"):
             out.append({"text": plain, "mark": "read", "why": "mana"})  # a second line like it can hide this one from the test below
         elif whole == "error" or without == "error":
             out.append({"text": plain, "mark": "unread", "why": "reading the card failed"})
