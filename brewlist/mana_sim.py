@@ -423,6 +423,15 @@ def land_amount(text: str) -> int:
     return found.group(1).count("{") if found else 1
 
 
+_CASH_RE = re.compile(r"^(?:\{(\d+)\}, )?(?:\{t\}, )?sacrifice [^:\n]+: draw (a|two|three) cards?\.?$", re.I | re.M)
+
+
+def _cash_of(text: str) -> dict | None:
+    """A rock that gives itself up for cards (Mind Stone: {1}, {T}, Sacrifice: draw a card): {"cost": mana, "cards": drawn}."""
+    found = _CASH_RE.search(text or "")
+    return {"cost": int(found.group(1) or 0), "cards": _LOOT_COUNT[found.group(2).lower()]} if found else None
+
+
 def _classify(entry: CardEntry, info: dict) -> dict:
     """What one card does for the mana game: {kind: land|rock|dork|landramp|spell, mv, makes: set of
     colors, amount (mana per tap), tapped (enters tapped)}."""
@@ -450,7 +459,8 @@ def _classify(entry: CardEntry, info: dict) -> dict:
             kind = "dork" if "Creature" in entry.type_line else "rock"
             more = repeatable_mana(text, restricted=True) if category in ("Artifacts", "Creatures", "Enchantments") else None
             upgrade = ({"only": more[2], "makes": frozenset(more[1] - found[1])} if more and more[1] - found[1] else None)
-            return {**base, "kind": kind, "makes": found[1], "amount": found[0], "tapped": tapped, "upgrade": upgrade}
+            return {**base, "kind": kind, "makes": found[1], "amount": found[0], "tapped": tapped, "upgrade": upgrade,
+                    "cash": _cash_of(text) if kind == "rock" else None}
     if category == "Artifacts" and _NO_UNTAP_RE.search(text):  # Basalt Monolith: {C}{C}{C} once; paying {3} to untap it nets nothing
         big = re.search(r"^\{t\}: add ((?:\{c\}){2,4})\.?$", text, re.I | re.M)
         if big and re.search(r"^\{\d+\}: untap ", text, re.I | re.M):
@@ -811,6 +821,21 @@ class Table:
             else:
                 self.impulse_engines.append(draw["until"])
 
+    def _cash_in(self, spare: int) -> int:
+        """A rock that gives itself up for cards (Mind Stone, Hedron Archive) once the lands are plenty and the mana would go
+        unused: returns the mana that went into it (the price, and the rock's own tap)."""
+        spent = 0
+        if sum(1 for p in self.battlefield if p["land"]) < 6:
+            return 0
+        for p in list(self.battlefield):
+            cash = p.get("cash")
+            if not cash or p["ready_turn"] > self.turn or spare - spent < cash["cost"] + p["amount"]:
+                continue
+            self.battlefield.remove(p)
+            spent += cash["cost"] + p["amount"]
+            self.draw(cash["cards"])
+        return spent
+
     def cast_draw_spells(self, budget: int) -> int:
         """Casts the cheapest card-draw cards in hand that fit `budget` mana, newest cards drawn included;
         returns the mana spent. Engines (a permanent that draws every turn) are cast and then draw each turn.
@@ -843,7 +868,7 @@ class Table:
                 options.append(c)
                 price[id(c)] = cost
             if not options:
-                return spent
+                return spent + self._cash_in(budget - spent)
             card = min(options, key=lambda c: ("x" in c["draw"], c["mv"], -c["draw"]["net"]))
             give_up = self.fodder(card["draw"]["sacrifice"]) if card["draw"].get("sacrifice") else None
             self.hand.remove(card)
@@ -912,7 +937,7 @@ class Table:
             else:
                 ready = turn + (1 if (c["tapped"] or c["kind"] == "dork") else 0)
                 battlefield.append({"makes": c["makes"], "amount": c["amount"], "ready_turn": ready, "land": False,
-                                    "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade"), "once": c.get("once", False)})
+                                    "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade"), "once": c.get("once", False), "cash": c.get("cash")})
                 if ready <= turn and not c.get("only"):
                     pool += c["amount"]
                     produced += c["amount"]

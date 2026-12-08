@@ -295,6 +295,7 @@ Added by `_prepare`, not part of the board profile.
 | A creature land ("{1}: This land becomes a 2/2 ... creature until end of turn"): animated with mana the spells left over, keeping back its own mana since it taps to attack; never the turn it came in; Restless Prairie gives the others +1/+1; a block that kills it takes the land | `manland` | Mishra's Factory; Needle Spires; Restless Prairie | manlands |
 | A land that taps for two or three colorless (Ancient Tomb's {C}{C} and the 2 damage to you) | `amount`, `pain` | Ancient Tomb | pain_lands |
 | A land that makes a color for each land of a type you control (Cabal Coffers: Swamps less the {2}); a one-time rock (Basalt Monolith) | `scale`, `once` | Cabal Coffers; Basalt Monolith | pain_lands |
+| A mana rock that sacrifices itself for cards ("{1}, {T}, Sacrifice: Draw a card"): cashed in once six lands are out and the mana would go unused, losing its own tap that turn. Rocks above mana value 3 are not in the mana table | `cash` | Mind Stone; Commander's Sphere | cash_in |
 | Protection spells (used by the resilience runs) | `protect` | Heroic Intervention | none yet |
 | One-shot mana | `ritual` | Dark Ritual; Jeska's Will | damage_routes |
 | Land ramp, only when casting the card (and paying its own cost, a Lander's {2} included) puts a land down; mana permanents and their other {T} abilities share one tap | `kind` | Cultivate; Sami's Curiosity; Relic of Sauron | ramp |
