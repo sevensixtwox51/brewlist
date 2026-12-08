@@ -159,7 +159,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
 | Whenever you cast a spell; X as the spell's mana value (counters, a Shark token, an Army, +X/+0, a card at four), a floor on the spell's mana value, Opus (five mana makes a bigger result or no discard), "untap ~" for another ping | `on_cast` | Guttersnipe; Edgar Markov; Shark Typhoon; Saruman, the White Hand; Tackle Artist; Thermo-Alchemist | basics, damage_routes, counters |
-| Cast triggers on the second spell each turn, on a spell with mana value N or greater, or on a noncreature spell that took N mana (a `min_mv`); a team pump "creatures you control get +1/+0 until end of turn" (`team_temp`) | `on_cast` | Illvoi Operative; Lurking Lizards; Sahagin; Winter, Team Player | basics, damage_routes, counters |
+| Cast triggers on the second spell each turn, on a spell with mana value N or greater, or on a noncreature spell that took N mana (a `min_mv`); a team pump "creatures you control get +1/+0 until end of turn" | `on_cast` | Illvoi Operative; Lurking Lizards; Sahagin; Winter, Team Player | basics, damage_routes, counters |
 | A creature that does something when it connects (a Treasure, a clue, a counter on itself or another creature, life and a card) | `hit_effects` | Stromkirk Noble; Undercover Crocodelf; Snooping Page | basics, damage_routes, counters |
 | "Whenever you draw a card" / "your second card each turn" payoffs (a counter, a drain, tokens): fire at the start of combat for the cards drawn since it came in, the second-card kind once | `draw_trigger` | Clinquant Skymage; Psychosis Crawler; Knights of Dol Amroth | profile |
 | "At the beginning of each opponent's draw step, you draw a card": a card for each opponent that is still standing, every turn after our first | `their_draw_step` | The Theorist, Jace Beleren | profile |
@@ -182,6 +182,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Saga chapters, one a turn | `chapters` | Oath of the Grey Host | card_readings |
 | A Saga that gives itself up for a hoard | `hoard_saga` | The Misty Mountains Cold | card_readings |
 | Trigger doublers | `doubles` | Isshin, Two Heavens as One; Panharmonicon | doublers |
+| "Other creatures you control of the chosen type get +1/+1" (the creature type most of the deck's creatures share) and being that type itself | `chosen_anthem`, `is_chosen_type` | Adaptive Automaton | etb_library |
 | "Permanents entering don't cause abilities (of your opponents' permanents) to trigger" — no enters, landfall or creature-arrival triggers on that side; in a duel it also keeps an enters-removal creature from removing anything | `stifle` | Elesh Norn, Mother of Machines; Torpor Orb | stifle |
 | Discarding every turn | `each_turn_discard` | Ultimate Green Goblin | card_readings |
 | Treasure every turn, or on combat damage | `each_turn_treasure`, `connect_treasure` | Smaug the Magnificent; Professional Face-Breaker | card_readings, treasure_ring_cascade |
@@ -248,6 +249,9 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
 | "Draw a card for each artifact (creature, land) you control": the cards drawn follow the board when it goes off | `draw_per` | Memnarch, the Warden | draw_per |
+| The whole team gets +X/+0 until end of turn, X counting your artifacts | `team_temp` | Craterclaw Colossus | etb_library |
+| A creature put from the library into the graveyard on entering (kept for a reanimation spell in hand) | `entomb_one` | Corpse Connoisseur | etb_library |
+| A basic land put on top of the library (the next draw) | `land_top` | Old Thrush | etb_library |
 | Tokens, life lost by each opponent or by one, cards drawn | `tokens`, `each`, `each_damage`, `one`, `one_damage`, `draw` | Guttersnipe; Inferno Titan; Blood Artist; Siege-Gang Commander; Pelakka Wurm; Elspeth, Sun's Champion | basics, commander_rules, mana |
 | A pump on itself, or an emblem (see below) | `pump`, `emblem` | Shivan Dragon; Elspeth, Sun's Champion | commander_returns, emblems |
 | Self-mill and counters | `mill`, `counters` | Stitcher's Supplier; Edgar Markov | counters |

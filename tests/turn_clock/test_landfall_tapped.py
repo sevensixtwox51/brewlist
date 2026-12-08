@@ -8,7 +8,7 @@ check('Mechan Navigator loots when it becomes tapped (attacks)', any(t['draw'] =
 def counters(name, seeds=40):
     return sum(max([x[2] for x in peek([(name, 4), ('Forest', 24), ('Grizzly Bears', 4)], None, 9, s)['perms'] if x[0] == name] or [0]) for s in range(seeds)) / seeds
 check('the Hydra grows far past a plain counter creature', counters('Mossborn Hydra') > counters('Sagu Archer'), (counters('Mossborn Hydra'), counters('Sagu Archer')))
-off = instrumented(swap=('for c in creatures if a.get("team_temp") else ():', 'for c in ():'))
+off = instrumented(swap=('for c in creatures if boost_all else ():', 'for c in ():'))
 def damage(ns_, seeds=60):
     return sum(peek([('Glacier Godmaw', 6), ('Forest', 26), ('Grizzly Bears', 6)], None, 9, s, None, ns_)['damage'] for s in range(seeds)) / seeds
 check('landfall pumps hit harder under Glacier Godmaw than with the pump switched off', damage(ns) > damage(off), (damage(ns), damage(off)))

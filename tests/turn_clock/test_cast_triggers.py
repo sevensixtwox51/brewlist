@@ -9,7 +9,7 @@ check('Winter, Team Player pumps the team', [t.get('team_temp') for t in profile
 check('Balmor pumps the team on instants and sorceries', [t.get('team_temp') for t in profile_of('Balmor, Battlemage Captain')['on_cast']] == [1], '')
 base = [('Winter, Team Player', 4), ('Juggernaut', 6), ('Shock', 10), ('Mountain', 12), ('Swamp', 8)]
 stuff = sum(peek(base, None, 7, s)['damage'] for s in range(150)) / 150
-off = instrumented(swap=('c["temp"] = c.get("temp", 0) + a["team_temp"]', 'pass'))
+off = instrumented(swap=('c["temp"] = c.get("temp", 0) + boost_all', 'pass'))
 without = sum(peek(base, None, 7, s, None, off)['damage'] for s in range(150)) / 150
 check('the team pump adds damage', stuff > without + 0.3, (stuff, without))
 print('FAILURES:', fails or 'none')

@@ -752,7 +752,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "junk": 0, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
            "monarch": False, "extra_turn": False, "poison": 0, "hit_poison": 0, "investigate": 0, "connive": 0, "explore": 0, "scry": 0, "surveil": 0,
-           "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
+           "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
     if re.search(r"\brecruits?\b", plain):  # draw, discard, and a Soldier only if a nonland card went: not from the reminder
         effect = plain
@@ -769,6 +769,12 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     out["target_pump_n"] = {None: 1, "two": 2, "three": 3}[aimed.group(1)] if aimed else 1
     landed = None if _FETCH_LINE_RE.search(effect) else _LAND_HAND_RE.search(effect)  # the table already fetches a plain "land card" itself
     out["land_hand"] = (_NUMBER_WORDS.get(landed.group(1), 1) if landed.group(1) else 1) if landed else 0
+    if re.search(r"creatures you control (?:gain trample and )?get \+x/\+0 until end of turn, where x is the number of artifacts you control", effect):  # Craterclaw Colossus
+        out["team_temp"] = "artifacts"
+    if re.search(r"search your library for a basic land card, reveal (?:it|that card), then shuffle and put that card on top", effect):  # Old Thrush
+        out["land_top"] = 1
+    if re.search(r"you may search your library for a creature card, put that card into your graveyard, then shuffle", effect):  # Corpse Connoisseur
+        out["entomb_one"] = 1
     out["reveal_top"] = bool(_REVEAL_TOP_RE.search(effect))
     out["discard_random"] = 1 if "then discard a card at random" in effect else 0
     out["double_counters"] = bool(re.search(r"^double the number of \+1/\+1 counters on ~", effect))
@@ -906,7 +912,7 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
-                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
+                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"] or e.get("draw_per"))
 
@@ -1189,7 +1195,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     profile: dict = {"on_cast": [], "landfall": [], "burn": 0, "floor": False, "red": red,
                      "drain_red": False, "each_turn_red": False, "etb_red": False, "ping_red": False, "burn_red": False, "scaling_red": False,
                      "creature": is_creature, "tokens": [], "drain": 0, "each_turn_tokens": [], "each_turn_drain": 0,
-                     "anthem": 0, "tribe_anthem": None, "pump": 0, "pump_one": 0, "evolve": False, "global_haste": False, "all_haste": False, "haste": False, "enters_tapped": False, "stun": 0, "clamp": None, "untap_by": None, "attack_lands": 0, "attack_counter": 0, "double_strike": False,
+                     "anthem": 0, "chosen_anthem": 0, "is_chosen_type": False, "tribe_anthem": None, "pump": 0, "pump_one": 0, "evolve": False, "global_haste": False, "all_haste": False, "haste": False, "enters_tapped": False, "stun": 0, "clamp": None, "untap_by": None, "attack_lands": 0, "attack_counter": 0, "double_strike": False,
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
@@ -2066,7 +2072,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["gain"] += here["gain"]
         profile["lose"] += here["lose"]
         extras = {k: here[k] for k in ("heartwood", "treasure", "junk", "land_fetch", "tutor_hand", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
-                                       "connive", "explore", "scry", "surveil", "land_hand", "reveal_top", "discard_random", "target_pump", "target_pump_n")}
+                                       "connive", "explore", "scry", "surveil", "land_hand", "land_top", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n")}
         if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(v for k, v in extras.items() if k != "target_pump_n")) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"],
                                                     "group_draw": here["group_draw"], "counters": here["counters"], **extras}, red))
@@ -2108,6 +2114,13 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             profile["pump"] += int(anthem.group(1))
         elif not is_permanent and (one_pump := _PUMP_ONE_RE.match(ln)):  # a trick: +N/+N on one attacker
             profile["pump_one"] += int(one_pump.group(1))
+        if is_creature and re.match(r"~ is the chosen type in addition to its other types\.?$", ln):
+            profile["is_chosen_type"] = True
+            continue
+        chosen = re.match(r"other creatures you control of the chosen type get \+(\d+)/\+\d+\.?$", ln)
+        if chosen and is_permanent:  # Adaptive Automaton: the type the deck has most of, picked as it enters
+            profile["chosen_anthem"] = int(chosen.group(1))
+            continue
         tribe = _TRIBE_ANTHEM_RE.search(ln)
         if tribe and not triggered and lasting:
             profile["tribe_anthem"] = (tribe.group(1).capitalize(), int(tribe.group(2)))
@@ -2353,7 +2366,7 @@ def _creature_types() -> frozenset:
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
     keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "equipment",
-            "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "tribe_anthem", "pump", "cheat", "on_attack",
+            "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "stifle", "outlet", "draw_punish",
             "extra_draws", "extra_drops", "hand_size", "land_tax", "behind_fetch", "discounts", "enters_counters", "enters_scaled", "increment", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
@@ -3663,6 +3676,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         profile = card["profile"]
         if profile["x_use"] and card.get("_x"):
             profile = _with_x(profile, card["_x"])
+        chosen_kind = None
+        if profile["chosen_anthem"] or profile["is_chosen_type"]:  # "choose a creature type" as it enters: the one most of the deck's creatures share
+            chosen_kind = popular("creature").capitalize() or None
+            if chosen_kind and profile["chosen_anthem"]:
+                profile = {**profile, "tribe_anthem": (chosen_kind, profile["chosen_anthem"])}
         if card["permanent"]:   # a spell that has resolved is spent: it does not stay "out" for a combo to count again
             on_battlefield.update(_name_keys(card.get("name", "")))
         gain = 0
@@ -3696,6 +3714,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                                 turn if (profile["haste"] or global_haste) else turn + 1, token=bool(card.get("is_token")),
                                 tough=profile["toughness"], kw=profile["keywords"])
             made["card"] = card
+            if chosen_kind and profile["is_chosen_type"]:  # "~ is the chosen type in addition to its other types"
+                made["subtypes"].add(chosen_kind)
             if profile["self_boost"]:
                 made["self_boost"] = profile["self_boost"]
             if profile["cda"]:
@@ -4485,8 +4505,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             rule = a["token_scale"]
             make_tokens([(scaled_tokens_count(rule), rule["power"], rule["types"], False, rule["tough"], frozenset())], turn)
         mill(a["mill"])
-        for c in creatures if a.get("team_temp") else ():  # "creatures you control get +1/+0 until end of turn"
-            c["temp"] = c.get("temp", 0) + a["team_temp"]
+        boost_all = artifact_count() if a.get("team_temp") == "artifacts" else a.get("team_temp") or 0
+        for c in creatures if boost_all else ():  # "creatures you control get +1/+0 until end of turn"
+            c["temp"] = c.get("temp", 0) + boost_all
         for _ in range(a["assimilate"]):
             add_counters(new_creature(ASSIMILATED_POWER, {"Artifact", "Borg"}, False, token_ready(turn), token=False), 1)
         if a["polymorph"] and weak_creatures():
@@ -4536,6 +4557,17 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 land_entered(turn)
             else:
                 table.hand.append(top)
+        for _ in range(a.get("land_top", 0)):  # a basic land to the top of the library: the next draw
+            found = next((c for c in table.library if c.get("kind") == "land" and c.get("basic")), None)
+            if found is not None:
+                table.library.remove(found)
+                table.library.insert(0, found)
+        for _ in range(a.get("entomb_one", 0)):  # the best creature of the library goes to the graveyard, for a reanimation spell
+            pool = [c for c in table.library if c.get("profile") and c["profile"]["creature"]]
+            if pool and any(c.get("reanimate") for c in table.hand):
+                found = max(pool, key=lambda c: c["profile"]["power"])
+                table.library.remove(found)
+                yard.append(found)
         for _ in range(a.get("land_hand", 0)):  # a land from the library into the hand, for a later land drop
             found = next((c for c in sorted(table.library, key=lambda c: -len(c.get("makes", ())))
                           if c.get("kind") == "land" and not c.get("tapped_rule")), None) or next((c for c in table.library if c.get("kind") == "land"), None)
@@ -4742,7 +4774,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for c in deck:
             if kind == "type":
                 words.update(type_words(c) & {"artifact", "creature", "enchantment", "instant", "sorcery"})
-            elif c.get("creature"):
+            elif c.get("creature") and "\u2014" in (c.get("type_line") or ""):
                 words.update(w.lower() for w in re.findall(r"[A-Za-z]+", (c.get("type_line") or "").split("\u2014")[-1]))
         return words.most_common(1)[0][0] if words else ""
 
