@@ -188,6 +188,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Saga chapters, one a turn | `chapters` | Oath of the Grey Host | card_readings |
 | A Saga that gives itself up for a hoard | `hoard_saga` | The Misty Mountains Cold | card_readings |
 | Trigger doublers | `doubles` | Isshin, Two Heavens as One; Panharmonicon | doublers |
+| Another creature's triggers go off an additional time when it is of the chosen type (the type most of the deck's creatures share): the trigger repeats as often as that share of the deck's creatures, an estimate | `chosen_doubles` | Roaming Throne | none yet |
 | "Other creatures you control of the chosen type get +1/+1" (the creature type most of the deck's creatures share) and being that type itself | `chosen_anthem`, `is_chosen_type` | Adaptive Automaton | etb_library |
 | "Permanents entering don't cause abilities (of your opponents' permanents) to trigger" — no enters, landfall or creature-arrival triggers on that side; in a duel it also keeps an enters-removal creature from removing anything | `stifle` | Elesh Norn, Mother of Machines; Torpor Orb | stifle |
 | Discarding every turn | `each_turn_discard` | Ultimate Green Goblin | card_readings |
@@ -259,6 +260,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | A creature put from the library into the graveyard on entering (kept for a reanimation spell in hand) | `entomb_one` | Corpse Connoisseur | etb_library |
 | A basic land put on top of the library (the next draw) | `land_top` | Old Thrush | etb_library |
 | "Put target creature card from your graveyard on top of your library" when a land enters untapped: the best creature there becomes the next draw (nothing if it entered tapped or the graveyard has no creature) | `yard_top` | Witch's Cottage | none yet |
+| "Exile a creature you control, then return it" (a blink), as a cast trigger, an enters trigger or at the end step: the permanent with the most to repeat (tokens, drain, damage, cards, a count it reads) does what it does on entering again | `blink` | Displacer Kitten; Restoration Angel; Conjurer's Closet | none yet |
 | Tokens, life lost by each opponent or by one, cards drawn | `tokens`, `each`, `each_damage`, `one`, `one_damage`, `draw` | Guttersnipe; Inferno Titan; Blood Artist; Siege-Gang Commander; Pelakka Wurm; Elspeth, Sun's Champion | basics, commander_rules, mana |
 | A pump on itself, or an emblem (see below) | `pump`, `emblem` | Shivan Dragon; Elspeth, Sun's Champion | commander_returns, emblems |
 | Self-mill and counters | `mill`, `counters` | Stitcher's Supplier; Edgar Markov | counters |

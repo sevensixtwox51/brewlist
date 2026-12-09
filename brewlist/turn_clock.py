@@ -754,7 +754,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "junk": 0, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
            "monarch": False, "extra_turn": False, "poison": 0, "hit_poison": 0, "investigate": 0, "connive": 0, "explore": 0, "scry": 0, "surveil": 0,
-           "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "yard_top": 0, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
+           "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "yard_top": 0, "blink": 0, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
     if re.search(r"\brecruits?\b", plain):  # draw, discard, and a Soldier only if a nonland card went: not from the reminder
         effect = plain
@@ -775,6 +775,8 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         out["team_temp"] = "artifacts"
     if re.search(r"search your library for a basic land card, reveal (?:it|that card), then shuffle and put that card on top", effect):  # Old Thrush
         out["land_top"] = 1
+    if re.search(r"\bexile (?:up to one )?(?:another |other )?(?:target )?(?:non-\w+ |nonland )?(?:other )?(?:target )?(?:permanent|creature) you control, then return (?:that card|it|that creature)", effect):  # Displacer Kitten, Restoration Angel
+        out["blink"] = 1
     if re.search(r"put target creature card from your graveyard on top of your library", effect):  # Witch's Cottage
         out["yard_top"] = 1
     if re.search(r"you may search your library for a creature card, put that card into your graveyard, then shuffle", effect):  # Corpse Connoisseur
@@ -916,7 +918,7 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
-                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
+                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"] or e.get("draw_per"))
 
@@ -1246,7 +1248,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
                      "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
-                     "doubles": None, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
+                     "doubles": None, "chosen_doubles": False, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
                      "dies_to": None, "revive": None, "returns_dead": False, "copies": None, "attach_equipment": False,
@@ -1540,6 +1542,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             if counters:
                 profile["creature_enters"].append(counters)
                 continue
+        if is_permanent and re.match(r"^if a triggered ability of another creature you control of the chosen type triggers, it triggers an additional time\.?$", ln):
+            profile["chosen_doubles"] = True  # Roaming Throne: the creatures of its type, a share of the deck's
+            continue
         double = _DOUBLE_RE.match(ln)
         if (double or _CAST_DOUBLE_RE.match(ln)) and is_permanent:
             types = frozenset(double.group(1).split(" or ")) if double and double.group(1) != "permanent" else None
@@ -1642,7 +1647,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         cond = _turn_cond(end_if.group(2)) if end_if else None
         if not end_if and is_permanent and (always := _ALWAYS_RE.match(ln)):  # "at the beginning of your upkeep, surveil 1": every turn, no condition
             effects = _effects_in(always.group(2).split(". ")[0].rstrip("."))
-            if any(effects[k] for k in ("scry", "surveil", "explore", "investigate", "connive")) and not _SAFE_BREAK_RE.search(ln):
+            if any(effects[k] for k in ("scry", "surveil", "explore", "investigate", "connive")) and not _SAFE_BREAK_RE.search(ln) or effects["blink"]:
                 profile["end_if"].append({"cond": ("always", 0), "when": {"upkeep": "upkeep", "combat": "combat"}.get(always.group(1), "end"), "boost": 0, **_boosted(effects, red)})
                 continue
         if cond:  # Lyra, Dragonmaster Outcast, Edgar: a payoff at the end step or upkeep when the turn went a certain way
@@ -2130,7 +2135,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["gain"] += here["gain"]
         profile["lose"] += here["lose"]
         extras = {k: here[k] for k in ("heartwood", "treasure", "junk", "land_fetch", "tutor_hand", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
-                                       "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n")}
+                                       "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "blink", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n")}
         if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(v for k, v in extras.items() if k != "target_pump_n")) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"],
                                                     "group_draw": here["group_draw"], "counters": here["counters"], **extras}, red))
@@ -2426,7 +2431,7 @@ def _useful(profile: dict) -> bool:
     keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "token_draw", "gain_draw", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
-            "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "stifle", "outlet", "draw_punish",
+            "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
             "extra_draws", "extra_drops", "hand_size", "land_tax", "behind_fetch", "discounts", "enters_counters", "enters_scaled", "increment", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
             "discount", "life_pips", "mana", "dies_to", "revive", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
             "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters", "creature_arrivals", "you_attack",
@@ -2807,8 +2812,19 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         causes no trigger at all (Elesh Norn, Torpor Orb)."""
         if event == "etb" and stifled(kinds):
             return -1
-        return sum(1 for p in permanents if (d := p["profile"]["doubles"]) and d["event"] == event
+        more = sum(1 for p in permanents if (d := p["profile"]["doubles"]) and d["event"] == event
                    and (d["types"] is None or d["types"] & kinds))
+        if event != "cast" and "land" not in kinds and "artifact" not in kinds and any(p["profile"]["chosen_doubles"] for p in permanents):
+            more += sum(1 for p in permanents if p["profile"]["chosen_doubles"] and rng.random() < chosen_share())  # the trigger's creature is of the chosen type this often
+        return more
+
+    def chosen_share() -> float:
+        """The share of the deck's creatures that are of the type most of them share (what Roaming Throne names)."""
+        kind = popular("creature")
+        creatures_in = [c for c in deck if c.get("creature")]
+        if not kind or not creatures_in:
+            return 0.0
+        return sum(1 for c in creatures_in if kind in {w.lower() for w in re.findall(r"[A-Za-z]+", (c.get("type_line") or "").split("\u2014")[-1])}) / len(creatures_in)
 
     def stifled(kinds: set) -> bool:
         """Whether a permanent of these kinds entering sets off nothing: Torpor Orb is anyone's, Elesh Norn's is the other side's."""
@@ -4568,8 +4584,33 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         table.library.extend(passed)
         free_cast(card, turn)
 
+    def etb_effects(perm: dict) -> list[dict]:
+        """What a permanent does on entering, as effects to apply again (a blink): tokens, drain, life, cards, and its special ones."""
+        p = perm["profile"]
+        first = {**_effects_in(""), "tokens": list(p["tokens"]), "each": p["drain"], "each_red": p["drain_red"], "gain": p["gain"], "mill": p["mill"],
+                 "one": p["burn"], "one_damage": True, "one_red": p["burn_red"]}
+        if p["scaling"]:  # Gray Merchant: what it counts is read when it comes back
+            first["scaling"] = {"kind": p["scaling"], "red": p["scaling_red"], "one": p["scaling_one"]}
+        return [first, *p["etb_special"]]
+
+    def blink(turn: int) -> None:
+        """Exile a permanent of yours and return it: what it does on entering happens again. The one with the most to repeat."""
+        options = [(sum(effect_value(e) for e in etb_effects(p)) + 1.5 * (p["card"].get("draw") or {}).get("net", 0)
+                    + (scaling_value(p["profile"]["scaling"]) if p["profile"]["scaling"] else 0), p) for p in permanents
+                   if not p.get("emblem") and (p["profile"]["creature"] or p["profile"]["tokens"] or p["profile"]["etb_special"])]
+        options = [(v, p) for v, p in options if v > 0 and (p["creature"] is not None or not p["profile"]["creature"])]
+        if not options:
+            return
+        perm = max(options, key=lambda vp: vp[0])[1]
+        for e in etb_effects(perm):
+            apply_effects(e, turn, perm["creature"])
+        if perm["card"].get("draw"):
+            table.start(perm["card"]["draw"], 1)
+
     def apply_effects(a: dict, turn: int, source: dict | None = None) -> None:
         nonlocal lost
+        if a.get("blink"):
+            blink(turn)
         lost += a.get("lose", 0)
         gain_life(a.get("gain", 0))
         make_tokens(a["tokens"], turn)
@@ -5721,8 +5762,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             on_spell_cast(spell, turn)
             yard.append(spell)
             for put in pool:
-                table.library.remove(put)
-                yard.append(put)
+                if any(put is x for x in table.library):  # a card the cast set off may have drawn it
+                    table.library.remove(put)
+                    yard.append(put)
             rng.shuffle(table.library)
         # bring creatures back from the graveyard (destroyed or milled)
         for spell in [c for c in table.hand if c.get("reanimate")]:
