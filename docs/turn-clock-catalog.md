@@ -96,6 +96,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | "Exile all the cards from your hand, then draw that many cards" (Hex Magic): drawn for you alone, so it stays when shared wheels are removed; the exiled cards are left in hand, which overstates them by a turn at most | `etb_special` | Hex Magic | none yet |
 | "If artifact tokens would be created, that many 5/5 flying Dragons instead": Treasures, Food and Clues from any source are Dragon tokens | `artifact_dragons` | Draconic Visitor | none yet |
 | "If you would create a Clue, Food, or Treasure token, instead create one of each": every Treasure, Food or Clue made brings the other two kinds as well | `artifact_trio` | Academy Manufactor | none yet |
+| "Whenever you activate a loyalty ability, create a 2/2 token": a token for every planeswalker ability used (Ajani Unrelenting's Cadet); a walker with it is worth casting for the tokens alone | `loyalty_tokens` | Ajani Unrelenting | none yet |
 | Life paid for cards ("whenever you gain life, you may pay that much life; draw that many cards"): a card for each life gained, the life not counted | `gain_draw` | Niv-Mizzet, Ghost Counsel | none yet |
 | Which turn-trigger damage is red (for a damage floor) | `each_turn_red` | Quakebringer | none yet |
 | A damage floor for red sources | `floor` | Ojer Axonil, Deepest Might // Temple of Power | basics, commander_returns, mana, prepare |

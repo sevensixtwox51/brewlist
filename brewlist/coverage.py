@@ -219,6 +219,7 @@ _OPPONENT_THING_RE = re.compile(
     r"|^return all attacking creatures to their owner's hand\.?$"
     r"|^corrupted \u2014 as long as an opponent has three or more poison counters, creatures you control with toxic have lifelink\.?$"
     r"|^\[[^\]]+\]: for each opponent, return up to one target [^.]*? that player controls to its owner's hand\.?$"
+    r"|^\[[^\]]+\]: (?:~|\w+) deals \d+ damage to each creature except for tokens you control\.?$"
     r"|^whenever you cycle or discard another card, put a -1/-1 counter on each creature your opponents control\.?$"
     r"|^(?:when ~ enters, )?(?:exile|tap|detain|destroy|return|bounce) (?:up to (?:one|two|three) )?(?:other )?target [^.]*?\b(?:an opponent|opponents|you don't|target opponent|target player) controls?\b"
     r"|^(?:when ~ enters, )?(?:~|it) deals \d+ damage to (?:up to one )?target (?:creature|planeswalker|battle) an opponent controls"
@@ -394,6 +395,9 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
             continue
         without = reader.card(entry, info, "\n".join(lines[:i] + lines[i + 1:]))
         gear = isinstance(whole, dict) and (whole.get("profile") or {})
+        if re.match(r"^when ~ enters, attach it to target (?:legendary )?creature you control\.?$", plain.lower()) and "Equipment" in type_line and not (gear and (gear.get("equipment") or gear.get("clamp"))):
+            out.append({"text": plain, "mark": "ignored", "why": "attaches an Equipment whose bonus the goldfish doesn't use"})
+            continue
         if re.match(r"^equip\b", plain.lower()) and "Equipment" in type_line:
             if gear and (gear.get("equipment") or gear.get("clamp")):
                 out.append({"text": plain, "mark": "read", "why": "the equip cost"})

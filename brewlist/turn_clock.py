@@ -567,6 +567,9 @@ def _tokens_in(ln: str) -> tuple[int, int, frozenset, bool, int, frozenset] | No
     if tok and int(tok.group(2)) <= 0 and re.search(r"gets \+1/\+1 for each artifact you control", ln[tok.end():]):  # Urza, Chief Artificer's Construct
         types = frozenset(w.capitalize() for w in re.findall(r"[a-z]+", tok.group(4).lower()) if w not in _NOT_TOKEN_TYPES)
         return (_num(tok.group(1)), 0, types, False, 0, frozenset({"cda:artifacts"}))
+    if tok and int(tok.group(2)) == 0 and int(tok.group(0).split("/")[1].split()[0]) >= 1 and "eldrazi spawn" not in ln[:tok.end()]:  # (a Spawn is its own mana)  # a 0/1 Kobold, Plant or Wall: it can't hurt, but it is a creature (fodder, a body for counters)
+        types = frozenset(w.capitalize() for w in re.findall(r"[a-z]+", tok.group(4).lower()) if w not in _NOT_TOKEN_TYPES)
+        return (_num(tok.group(1)), 0, types, False, int(tok.group(0).split("/")[1].split()[0]), frozenset())
     if not tok or int(tok.group(2)) <= 0:  # a 0/0 token (amass, counters) isn't a real attacker here
         return None
     types = frozenset(w.capitalize() for w in re.findall(r"[a-z]+", tok.group(4).lower()) if w not in _NOT_TOKEN_TYPES)
@@ -1271,7 +1274,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "chosen_doubles": False, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1598,6 +1601,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if is_permanent and re.match(r"^if one or more artifact tokens would be created under your control, that many 5/5 red dragon creature tokens with flying are created instead\.?$", ln):
             profile["artifact_dragons"] = True  # Draconic Visitor
+            continue
+        loyal = re.match(r"^whenever you activate a loyalty ability, (create [^.]*creature token[^.]*)\.?$", ln) if is_permanent else None
+        if loyal and _tokens_in(loyal.group(1)):
+            profile["loyalty_tokens"] = _tokens_in(loyal.group(1))  # Ajani Unrelenting's Cadet
             continue
         if is_permanent and re.match(r"^if you would create a clue, food, or treasure token, instead create one of each\.?$", ln):
             profile["artifact_trio"] = True  # Academy Manufactor
@@ -2468,7 +2475,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
@@ -4482,7 +4489,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def effect_value(a: dict) -> float:
         """Rough worth of one ability use, in damage: tokens as future attackers, drain as table damage, an emblem as a lot."""
-        return (sum(t[0] * t[1] for t in a["tokens"]) * 1.5 + a["each"] * 2 + a["one"] + a["draw"] * 1.5
+        return (sum(t[0] * (t[1] or 0.4) for t in a["tokens"]) * 1.5 + a["each"] * 2 + a["one"] + a["draw"] * 1.5
                 + (artifact_count() if a["pump"] == "artifacts" else a["pump"]) + _emblem_value(a["emblem"], bool(link)) + 1.5 * a.get("heartwood", 0)
                 + a.get("treasure", 0) + a.get("spawn", 0) + 2 * a.get("tempt", 0) + (3 if a.get("discover") else 0)
                 + (5 if a.get("monarch") else 0) + (12 if a.get("extra_turn") else 0) + 4 * a.get("poison", 0)
@@ -4961,6 +4968,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         value += 3 * len(p["on_gain"]) + (5 if p["end_step_life"] else 0) + 6 * p["opp_upkeep"] + (4 if p["opp_lost"] else 0)
         if p["loyalty"]:
             value += max(effect_value(a) for a in p["loyalty"]["abilities"]) * 3
+            if p["loyalty_tokens"]:  # a body for every turn the walker is used
+                value += 3 * p["loyalty_tokens"][0] * p["loyalty_tokens"][1] * 1.5
         value += sum(effect_value(a) for a in p["activated"]) * 2
         value += min(p["empower"], 8) + sum(effect_value(a) for a in p["grants"])
         if p["doubles"]:
@@ -6180,6 +6189,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 best = max(options, key=lambda a: (effect_value(a), a["cost"]))
                 pw_loyalty[id(perm)] = current + best["cost"]
                 apply_effects(best, turn)
+                for watcher in [w for w in permanents if w["profile"]["loyalty_tokens"]]:
+                    make_tokens([watcher["profile"]["loyalty_tokens"]], turn)
                 if pw_loyalty[id(perm)] <= 0 and perm in permanents:
                     kill_permanent(perm, turn)
         for entry in [e for e in table.battlefield if e.get("saga") and e["land"] and e["saga"]["construct"] and turn - e["came"] == 1 and not e.get("built")]:
