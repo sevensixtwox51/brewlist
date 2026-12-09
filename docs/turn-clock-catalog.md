@@ -249,7 +249,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Drawing for life opponents lost | `draw_on_loss` | Kefka, Ruler of Ruin | none yet |
 | An emblem given on turning over | `emblem` | Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel | more_commanders, emblems |
 | A planeswalker that charges itself | `loyalty_gain` | Ajani Resolute; Tezzeret, Cruel Captain | emblems |
-| Prepared spells | `prepare`, `prepare_when`, `copy_prepared` | Studious First-Year // Rampant Growth; Codie, Ravenous Codex | prepare |
+| Prepared spells (prepared on entering, at upkeep, on landfall, after gaining life, or at the end step after two creatures died; a creature can have several) | `prepare`, `prepare_when`, `copy_prepared` | Studious First-Year // Rampant Growth; Codie, Ravenous Codex | prepare |
 | Empower and what it grants | `empower`, `grants` | Academic Ascent; Sanctum Lurker | none yet |
 
 ## Effects inside a trigger or ability
@@ -264,6 +264,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | A basic land put on top of the library (the next draw) | `land_top` | Old Thrush | etb_library |
 | "Put target creature card from your graveyard on top of your library" when a land enters untapped: the best creature there becomes the next draw (nothing if it entered tapped or the graveyard has no creature) | `yard_top` | Witch's Cottage | none yet |
 | "Sacrifice any number of other permanents, then draw that many cards": the Food, Clues and one-power tokens, a card each | `sac_draw` | God-Eternal Bontu | none yet |
+| "Become a copy of any creature on the battlefield until end of turn, except it has haste" (Cursed Mirror): a hasty copy of the strongest creature attacks, and what that creature does on entering happens again | `mirror` | Cursed Mirror | none yet |
 | "Look at the top N cards, you may take a [type] card" or "mill N, put one [type] card into your hand": the best fitting card goes to the hand, the rest to the bottom (the graveyard when milled); "if you don't, put a +1/+1 counter on ~" grows it when nothing fits | `dig` | Rosecot Knight; Ainok Wayfarer | none yet |
 | "Exile a creature you control, then return it" (a blink), as a cast trigger, an enters trigger or at the end step: the permanent with the most to repeat (tokens, drain, damage, cards, a count it reads) does what it does on entering again | `blink` | Displacer Kitten; Restoration Angel; Conjurer's Closet | none yet |
 | Tokens, life lost by each opponent or by one, cards drawn | `tokens`, `each`, `each_damage`, `one`, `one_damage`, `draw` | Guttersnipe; Inferno Titan; Blood Artist; Siege-Gang Commander; Pelakka Wurm; Elspeth, Sun's Champion | basics, commander_rules, mana |

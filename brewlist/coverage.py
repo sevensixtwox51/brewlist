@@ -206,7 +206,7 @@ def _normal(line: str, name: str) -> str:
 
 
 # a mode header or an Aura's "Enchant" line: what it does is on the lines under it or on the other lines
-_STRUCTURE_RE = re.compile(r"^choose one\. if ~ was cast using teamwork, choose both instead\.?$|^(?:when ~ enters, )?choose (?:one|two|three|one or both|one or more|up to \w+)(?: or (?:both|more))? ?(?:\u2014|—)$|^enchant (?:creature|land|permanent|artifact)\b[^.]*$|^as ~ enters, choose (?:an? )?[a-z, ]*(?:type|color|artifact, creature)|^storied$")
+_STRUCTURE_RE = re.compile(r"^(?:whenever you cast a spell, )?choose up to one (?:\u2014|—)$|^choose one\. if ~ was cast using teamwork, choose both instead\.?$|^(?:when ~ enters, )?choose (?:one|two|three|one or both|one or more|up to \w+)(?: or (?:both|more))? ?(?:\u2014|—)$|^enchant (?:creature|land|permanent|artifact)\b[^.]*$|^as ~ enters, choose (?:an? )?[a-z, ]*(?:type|color|artifact, creature)|^storied$")
 # a plain mana ability, possibly with its life or damage price; a land that has one is read by the mana table
 _MANA_LINE_RE = re.compile(r"^\{t\}(?:, pay \d+ life)?: add (?:\{[wubrgc]\}(?:,? (?:or )?)?|one mana of any color[^.]*)+\.?(?: ~ deals \d damage to you\.)?$")
 
@@ -215,7 +215,10 @@ _MANA_LINE_RE = re.compile(r"^\{t\}(?:, pay \d+ life)?: add (?:\{[wubrgc]\}(?:,?
 _PAPER_RE = re.compile(r"^a deck can have\b|^look at target player's hand\.?$|^you may look at the top card of your library any time\b|^devoid$|^spells your opponents cast that target ~ cost an additional \d+ life to cast\.?$|^your [^.]* life total (?:is|can't)\b.*never\b")
 # something done to an opponent's permanent or hand, or an Aura that does it: the opponents hold and cast nothing the goldfish follows
 _OPPONENT_THING_RE = re.compile(
-    r"^\[[^\]]+\]: for each opponent, return up to one target [^.]*? that player controls to its owner's hand\.?$"
+    r"^(?:i|ii|iii|iv) \u2014 tap up to (?:one|two|three) target creatures\. put a stun counter on each of them\.?$"
+    r"|^return all attacking creatures to their owner's hand\.?$"
+    r"|^corrupted \u2014 as long as an opponent has three or more poison counters, creatures you control with toxic have lifelink\.?$"
+    r"|^\[[^\]]+\]: for each opponent, return up to one target [^.]*? that player controls to its owner's hand\.?$"
     r"|^whenever you cycle or discard another card, put a -1/-1 counter on each creature your opponents control\.?$"
     r"|^(?:when ~ enters, )?(?:exile|tap|detain|destroy|return|bounce) (?:up to (?:one|two|three) )?(?:other )?target [^.]*?\b(?:an opponent|opponents|you don't|target opponent|target player) controls?\b"
     r"|^(?:when ~ enters, )?(?:~|it) deals \d+ damage to (?:up to one )?target (?:creature|planeswalker|battle) an opponent controls"
@@ -297,6 +300,8 @@ def _kind_of_line(plain: str) -> str | None:
         return "the delayed cost of a free counterspell, which the goldfish never casts"
     if re.match(r"^if x is 10 or more, instead shuffle your graveyard into your library, draw x cards, untap up to five lands", low):
         return "only with X of 10 or more (twelve mana): the plain draw is read, the rest is left out"
+    if re.match(r"^\[[^\]]+\]: each player sacrifices (?:two|three|\d) creatures of their choice\.?$|^\[[^\]]+\]: each opponent chooses a permanent they control of each permanent type and sacrifices the rest\.?$", low):
+        return "a board wipe that hits the goldfish's own creatures too (or only the opponents' permanents): the goldfish never uses it"
     if re.match(r"^exile (?:~|this spell)\.?$", low):
         return "the spell exiles itself instead of going to the graveyard: only recursion cares, and recursion skips it"
     if re.match(r"^if you control a commander, you may cast ~ without paying its mana cost\.?$", low):

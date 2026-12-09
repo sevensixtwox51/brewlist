@@ -34,4 +34,7 @@ def back(need):
         out += ns['PEEK']['temple'] == 0 and any('Ojer' in p[0] for p in ns['PEEK']['perms'])
     return out
 check('Temple of Power turns back into Ojer when the damage is there', back(3) > 20 and back(99) == 0, (back(3), back(99)))
+emeritus, *_ = prep([('Emeritus of Woe // Demonic Tutor', 1), ('Swamp', 1)])
+emer = next(x for x in emeritus if x['name'].startswith('Emeritus'))
+check('Emeritus of Woe is prepared on entering and again after two creatures died', set(emer['profile']['prepare_when']) == {'enters', 'deaths'}, emer['profile']['prepare_when'])
 print('FAILURES:', fails or 'none')

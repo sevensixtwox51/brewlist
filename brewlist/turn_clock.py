@@ -475,7 +475,8 @@ _COPY_PREPARED_RE = re.compile(r"^whenever you cast a prepared spell, copy it")
 _PREPARE_WHEN = (("enters", re.compile(r"enters prepared")),
                  ("upkeep", re.compile(r"at the beginning of your upkeep, if ~ isn't prepared, it becomes prepared")),
                  ("landfall", re.compile(r"whenever a land you control enters, ~ becomes prepared")),
-                 ("life", re.compile(r"if you gained \d+ or more life this turn, ~ becomes prepared")))
+                 ("life", re.compile(r"if you gained \d+ or more life this turn, ~ becomes prepared")),
+                 ("deaths", re.compile(r"at the beginning of your end step, if two or more creatures died this turn, ~ becomes prepared")))
 _THEY_DRAW_RE = re.compile(r"(?:^|\. |, |then )(?:you |target player )?draws? (a|one|two|three|four|five) (?:additional )?cards?")
 _TEMPLE_BACK_RE = re.compile(r"\{2\}\{r\}, \{t\}: transform (?:~|this land)\. activate only if red sources you controlled dealt (\d+) or more noncombat damage")
 # mechanics any card may have
@@ -760,7 +761,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "junk": 0, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
            "monarch": False, "extra_turn": False, "poison": 0, "hit_poison": 0, "investigate": 0, "connive": 0, "explore": 0, "scry": 0, "surveil": 0,
-           "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "yard_top": 0, "blink": 0, "dig": None, "sac_draw": 0, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
+           "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "yard_top": 0, "blink": 0, "dig": None, "sac_draw": 0, "mirror": 0, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
     if re.search(r"\brecruits?\b", plain):  # draw, discard, and a Soldier only if a nonland card went: not from the reminder
         effect = plain
@@ -783,6 +784,8 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         out["land_top"] = 1
     if re.search(r"\bexile (?:up to one )?(?:another |other )?(?:target )?(?:non-\w+ |nonland )?(?:other )?(?:target )?(?:permanent|creature) you control, then return (?:that card|it|that creature)", effect):  # Displacer Kitten, Restoration Angel
         out["blink"] = 1
+    if re.search(r"^(?:as ~ enters, )?you may have it become a copy of any creature on the battlefield until end of turn, except it has haste\.?$", effect.strip()):
+        out["mirror"] = 1  # Cursed Mirror
     if re.search(r"sacrifice any number of other permanents, then draw that many cards", effect):  # God-Eternal Bontu
         out["sac_draw"] = 1
     dug = _DIG_RE.search(effect)  # Pulsar Squadron Ace, Rosecot Knight (look at N); Terra, Ainok Wayfarer (mill N)
@@ -938,7 +941,7 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
-                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("dig") or e.get("sac_draw") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
+                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("dig") or e.get("sac_draw") or e.get("mirror") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"] or e.get("draw_per"))
 
@@ -1276,7 +1279,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_gain": [], "end_step_life": False, "opp_upkeep": 0, "opp_upkeep_red": False, "opp_lost": [],
                      "attack_sacrifice": None, "emblem": None, "loyalty_gain": None, "pact": None, "draw_on_loss": False, "tribe_mill_cast": None, "opp_cast": None,
                      "army_tempts": False, "tempt_wheel": 0, "cascade": 0,
-                     "copy_prepared": False, "prepare_when": None, "prepare": None, "turns_back": 0,
+                     "copy_prepared": False, "prepare_when": (), "prepare": None, "turns_back": 0,
                      "each_turn_treasure": 0, "each_turn_tempt": 0, "connect_treasure": 0, "ring_draw": 0, "connect_draw": 0, "yard_leave": [], "team_hit_draw": None, "team_hits": [], "hit_draw": None, "hit_effects": [], "on_tempt": [], "has_cascade": 0,
                      "toughness": 0, "keywords": frozenset(), "team_kw": frozenset(),
                      "storm": False, "extort": 0, "toxic": 0, "mobilize": 0, "annihilator": 0,
@@ -1383,7 +1386,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     flip = _COUNTER_FLIP_RE.search(whole)
     if flip:
         profile["transform"] = {"spell_mv": _num(flip.group(1)), "need": _num(flip.group(2))}
-    profile["prepare_when"] = next((when for when, rx in _PREPARE_WHEN if rx.search(whole)), None) if is_creature else None
+    profile["prepare_when"] = tuple(when for when, rx in _PREPARE_WHEN if rx.search(whole)) if is_creature else ()
     for ln in lines:
         if any(rx.search(ln) for _, rx in _PREPARE_WHEN):
             continue
@@ -2167,7 +2170,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["gain"] += here["gain"]
         profile["lose"] += here["lose"]
         extras = {k: here[k] for k in ("heartwood", "treasure", "junk", "land_fetch", "tutor_hand", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
-                                       "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "blink", "dig", "sac_draw", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n", "token_scale", "dig", "sac_draw")}
+                                       "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "blink", "dig", "sac_draw", "mirror", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n", "token_scale", "dig", "sac_draw")}
         if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(v for k, v in extras.items() if k != "target_pump_n")) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"],
                                                     "group_draw": here["group_draw"], "counters": here["counters"], **extras}, red))
@@ -3840,7 +3843,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         gain = 0
         if card["permanent"]:
             permanents.append({"card": card, "profile": profile, "creature": creature, "commander": card is commander,
-                               "drew_at": (turn, table.drawn), "prepared": bool(profile["prepare"]) and profile["prepare_when"] == "enters"})
+                               "drew_at": (turn, table.drawn), "prepared": bool(profile["prepare"]) and "enters" in profile["prepare_when"]})
             refresh()  # before anything enters, so a haste or anthem permanent already counts for its own tokens
             if profile["global_haste"]:  # what came in earlier this turn can attack now
                 for c in creatures:
@@ -4039,7 +4042,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def become_prepared(when: str) -> None:
         for perm in permanents:
-            if perm["profile"]["prepare"] and perm["profile"]["prepare_when"] == when:
+            if perm["profile"]["prepare"] and when in perm["profile"]["prepare_when"]:
                 perm["prepared"] = True
 
     def unprepared() -> list[dict]:
@@ -4746,6 +4749,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 gone = rng.choice(table.hand)
                 table.hand.remove(gone)
                 yard.append(gone)
+        if a.get("mirror"):  # Cursed Mirror: a hasty copy of the best creature for a turn: it attacks, and what it does on entering happens again
+            best = max((p for p in permanents if p["creature"] is not None), key=lambda p: power_of(p["creature"]), default=None)
+            if best is not None and best["creature"] is not source:
+                deal_each(power_of(best["creature"]))
+                for e in etb_effects(best):
+                    if not e.get("mirror"):
+                        apply_effects(e, turn, best["creature"])
         if a.get("sac_draw"):  # Bontu: the Food, Clues and one-power tokens go for a card each (a Treasure is worth more as mana)
             gone = junk_artifacts
             junk_artifacts = 0
@@ -6748,6 +6758,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             table.draw(min(table_damage - theirs_at_start, 20))
         if gained >= 2:
             become_prepared("life")
+        if deaths_turn >= 2:
+            become_prepared("deaths")
         temple = next((s for s in table.battlefield if s.get("temple")), None)
         if temple and red_noncombat >= temple["needs"]:
             paid = _pay(sources, {"R": 2}, 4)  # {2}{R}, and the land itself taps
