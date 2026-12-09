@@ -410,6 +410,9 @@ def manland_of(text: str, name: str = "") -> dict | None:
     """A creature land (Mishra's Factory, Needle Spires, Restless Anchorage): {"mana", "pips", "power", "tough", "kw"} for "{1}: This
     land becomes a 2/2 ... creature until end of turn", or None. Ones whose size depends on something else are not read."""
     plain = (text or "").replace(name, "~") if name else (text or "")
+    echo = re.search(r"^\{(\d+)\}: (?:~|this land|" + re.escape(name or "~") + r") becomes a copy of target creature you control until end of turn\.", plain, re.I | re.M)
+    if echo:  # Hall of Echoes: as big as the best creature there is, with what it has
+        return {"mana": int(echo.group(1)), "pips": {}, "power": 0, "tough": 0, "kw": frozenset(), "team": 0, "copy": True}
     found = _MANLAND_RE.search(plain)
     if not found:
         return None

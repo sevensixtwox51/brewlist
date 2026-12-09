@@ -1275,7 +1275,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "yard_haste": False, "skip_draw": False, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "braids": 0, "yard_haste": False, "skip_draw": False, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "chosen_doubles": False, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1602,6 +1602,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if is_permanent and re.match(r"^if one or more artifact tokens would be created under your control, that many 5/5 red dragon creature tokens with flying are created instead\.?$", ln):
             profile["artifact_dragons"] = True  # Draconic Visitor
+            continue
+        braids = re.match(r"^at the beginning of your end step, you may sacrifice an artifact, creature, enchantment, land, or planeswalker\. if you do, each opponent may sacrifice a permanent of their choice that shares a card type with it\. for each opponent who doesn't, that player loses (\d+) life and you draw a card\.?$", ln) if is_permanent else None
+        if braids:
+            profile["braids"] = int(braids.group(1))  # Braids, Arisen Nightmare: the goldfish's opponents have nothing to sacrifice in its place
             continue
         if is_creature and re.match(r"^as long as (?:this card|~) is in your graveyard and you control a mountain, creatures you control have haste\.?$", ln):
             profile["yard_haste"] = True  # Anger
@@ -2491,7 +2495,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "yard_haste", "skip_draw", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "braids", "yard_haste", "skip_draw", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
@@ -5587,6 +5591,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             quicken(body)
         for entry in [p for p in table.battlefield if p.get("manland") and p.get("came", turn) < turn and not p.get("animated") == turn]:
             m = entry["manland"]
+            if m.get("copy"):  # Hall of Echoes: a copy of the strongest creature you control, as it stands now
+                model = max((c for c in creatures if not c.get("land_of")), key=power_of, default=None)
+                if model is None:
+                    continue
+                m = {**m, "power": power_of(model), "tough": toughness_of(model), "kw": frozenset(keywords_of(model) & {"flying", "double strike", "first strike", "haste", "menace", "trample", "lifelink", "deathtouch", "reach", "indestructible"})}
             rest = list(sources)
             own = next((i for i, x in enumerate(rest) if set(x) == set(entry["makes"])), None)
             if own is None:
@@ -6873,6 +6882,18 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             necro_life += pay
             lost += pay
             table.draw(pay)
+        for perm in [p for p in permanents if p["profile"]["braids"]]:  # Braids: a Food, a token or a spare land for a card and life lost by each opponent
+            spare_land = next((e for e in table.battlefield if e["land"] and not e.get("manland") and not e.get("saga")), None) if sum(1 for e in table.battlefield if e["land"]) > 8 else None
+            if junk_artifacts > 0:
+                junk_artifacts -= 1
+            elif weak_creatures() and weak_creatures()[0]["token"] and power_of(weak_creatures()[0]) <= 1:
+                remove_creature(weak_creatures()[0], turn)
+            elif spare_land is not None:
+                table.battlefield.remove(spare_land)
+            else:
+                continue
+            deal_each(perm["profile"]["braids"])
+            table.draw(1)
         for perm in [p for p in permanents if p["profile"]["end_double"]]:  # Archfiend of Despair: what they lost this turn, lost again
             deal_each(damage - damage_before[0])
         for perm in [p for p in permanents if p["profile"]["end_step_life"]]:  # Betor
