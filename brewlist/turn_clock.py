@@ -576,8 +576,10 @@ def _tokens_in(ln: str) -> tuple[int, int, frozenset, bool, int, frozenset] | No
     types = frozenset(w.capitalize() for w in re.findall(r"[a-z]+", tok.group(4).lower()) if w not in _NOT_TOKEN_TYPES)
     tail = ln[tok.end():tok.end() + 60].split(".")[0]
     toughness = int(tok.group(0).split("/")[1].split()[0])
+    after = ln[tok.end():tok.end() + 120]
+    hasty = re.search(r"\. (?:it|they) gains? (?:[a-z]+ and )?haste until end of turn", after)  # "It gains lifelink and haste until end of turn."
     return (_num(tok.group(1)), int(tok.group(2)), types, "decayed" in tail[:40], toughness,
-            frozenset(k for k in _COMBAT_KEYWORDS if tail.lstrip().startswith("with ") and k in tail))
+            frozenset(k for k in _COMBAT_KEYWORDS if tail.lstrip().startswith("with ") and k in tail) | (frozenset({"haste"}) if hasty else frozenset()))
 
 
 # "{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control" (Krenko, Mob Boss; Horn of Gondor; Squirrel Girl)
@@ -1254,6 +1256,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         kept.append(ln)
     lines = _pick_modes(kept)
+    if any(ln.startswith("\u2022 jeskai \u2014 ") for ln in lines):  # Windcrag Siege: "choose Mardu or Jeskai" as it enters: the Goblin a turn is the one the goldfish takes
+        lines = [re.sub(r"^\u2022 jeskai \u2014 ", "", ln) for ln in lines if not ln.startswith("\u2022 mardu \u2014 ")]
     # a Case's solved ability, and one that is only had while you control something, aren't there on arrival
     lines = [ln for ln in lines if ln and not ln.startswith("solved \u2014 ") and not _HAS_WHILE_RE.match(ln)]
     saga = "Saga" in type_line and "Land" not in type_line
@@ -1275,7 +1279,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "sac_grow": False, "braids": 0, "yard_haste": False, "skip_draw": False, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "color_anthem": 0, "sac_grow": False, "braids": 0, "yard_haste": False, "skip_draw": False, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "chosen_doubles": False, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1608,6 +1612,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if is_creature and re.match(r"^at the beginning of your upkeep, you may sacrifice another creature\. if you do, put a \+1/\+1 counter on ~ and exile the top card of your library\. you may play that card this turn\.?$", ln):
             profile["sac_grow"] = True  # Redcap Gutter-Dweller: a token for a counter and a card
+            continue
+        chosen_color = re.match(r"^creatures you control of the chosen color get \+(\d+)/\+0\.?$", ln) if is_permanent else None
+        if chosen_color:
+            profile["color_anthem"] = int(chosen_color.group(1))  # Heraldic Banner: the deck's commonest creature color
             continue
         braids = re.match(r"^at the beginning of your end step, you may sacrifice an artifact, creature, enchantment, land, or planeswalker\. if you do, each opponent may sacrifice a permanent of their choice that shares a card type with it\. for each opponent who doesn't, that player loses (\d+) life and you draw a card\.?$", ln) if is_permanent else None
         if braids:
@@ -2508,7 +2516,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "sac_grow", "braids", "yard_haste", "skip_draw", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "color_anthem", "sac_grow", "braids", "yard_haste", "skip_draw", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
@@ -3362,6 +3370,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 boosts.append((p["type_anthem"][1], p["type_anthem"][0], skip))
             if p["tribe_anthem"]:
                 boosts.append((p["tribe_anthem"][1], ("subtype", frozenset({p["tribe_anthem"][0]})), perm))
+            if p["color_anthem"]:
+                boosts.append((p["color_anthem"], ("color", popular_color()), None))
         hasty[:] = [p["haste_who"] for p in profiles if p["haste_who"]]
         global_haste = any(p["global_haste"] for p in profiles)
         each_turn_drains[:] = [(p["each_turn_drain"], p["each_turn_red"]) for p in profiles if p["each_turn_drain"]]
@@ -4093,7 +4103,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             count *= doubled
             for _ in range(min(count, 12)):
                 before = len(creatures)
-                new_creature(power, set(types), "double strike" in kw, token_ready(turn), decayed=decayed, tough=tough,
+                new_creature(power, set(types), "double strike" in kw, turn if "haste" in kw else token_ready(turn), decayed=decayed, tough=tough,
                              kw=frozenset(k for k in kw if not k.startswith("cda:")))
                 if "cda:artifacts" in kw:  # "gets +1/+1 for each artifact you control"
                     for body in creatures[before:]:
@@ -5100,6 +5110,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return sum(1 for c in creatures if "Artifact" in c["subtypes"] or "artifact" in type_words(c.get("card") or {}))
         word = (what[:-3] + "f") if what.endswith("ves") else what.rstrip("s")
         return sum(1 for c in creatures if word in {s.lower() for s in c["subtypes"]}) + sum(1 for p in table.battlefield if p["land"] and word in p.get("types", ()))
+
+    def popular_color() -> str:
+        """The color most of the deck's creatures are (what a "choose a color" anthem would name)."""
+        count = Counter(col for c in deck if c.get("creature") for col in (c.get("devo") or {}))
+        return count.most_common(1)[0][0] if count else "?"
 
     def popular(kind: str) -> str:
         """What a "choose a type" cost reducer would name: the card type, or creature type, the deck has most of."""
