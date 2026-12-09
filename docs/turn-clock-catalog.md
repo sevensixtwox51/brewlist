@@ -11,7 +11,9 @@ code gains a field that isn't listed here.
 
 1. `_profile(entry, info, stats)` turns one card's text into a profile: a dict of what it adds to the clock. The card's
    own name becomes `~`, reminder text is dropped, and sentences that only apply in a case the clock doesn't follow are
-   removed first.
+   removed first. A "choose one" card (also "choose two", "one or both", "one or more") keeps only its best modes by
+   `_pick_modes`: damage to opponents scores highest, then bodies, cards, mana, counters. The audit marks the modes it
+   dropped as alternatives, not gaps.
 2. `_effects_in(text)` reads what a single trigger or ability does. Its results sit inside the profile (`on_cast`,
    `on_attack`, `death`, `etb_special`, `activated` and so on).
 3. `_prepare(entries, combos)` adds what belongs to the card rather than the board: tutors, reanimation, rituals,

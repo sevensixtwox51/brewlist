@@ -1147,6 +1147,48 @@ def _extra_combat(ln: str, activated: bool, triggered: bool, is_permanent: bool)
     return {"cost": cost, "repeat": False, "when": when, "count": count, "solo": solo}
 
 
+_MODE_HEADER_RE = re.compile(r"choose (one or both|one or more|any number|up to (?:one|two|three)|one|two|three)\b[^.\u2022]*\u2014\s*$")
+
+
+def _mode_score(text: str) -> float:
+    """How much a mode of a "choose one" card is worth to the clock: damage to opponents first, then bodies, cards, mana and counters."""
+    body = re.sub(r"^[a-z' ]{2,24} \u2014 (?:(?:\{[^}]+\})+ \u2014 )?", "", text.lstrip("\u2022 "))
+    e = _effects_in(body)
+    score = 3 * e["each"] + 2 * e["one"] + 2.5 * e["draw"] + 0.7 * e["pump"] + 1.5 * bool(e["counters"]) + 1.5 * e["treasure"] + 2 * (e["land_fetch"] + e["land_hand"])
+    for token in e["tokens"]:
+        score += token[0] * (token[1] + 1)
+    if re.search(r"search your library for (?:a|up to \w+) basic land|\badd \{", body):
+        score += 3
+    if re.search(r"return target [^.]* from your graveyard", body):
+        score += 2
+    if re.search(r"\b(?:destroy|exile|fights?|counter target)\b", body):
+        score += 1
+    return score + 0.1
+
+
+def _pick_modes(lines: list[str]) -> list[str]:
+    """A "choose one" card does one of its modes: keep the best-scoring one (two for "choose two"; every useful one for "one or both" and
+    "one or more"), not all of them added together."""
+    out, i = [], 0
+    while i < len(lines):
+        out.append(lines[i])
+        head = _MODE_HEADER_RE.search(lines[i])
+        i += 1
+        if not head:
+            continue
+        block = []
+        while i < len(lines) and lines[i].startswith("\u2022"):
+            block.append(lines[i])
+            i += 1
+        ranked = sorted(block, key=_mode_score, reverse=True)
+        how = head.group(1)
+        keep = (ranked if how in ("one or both", "one or more", "any number") else ranked[:{"two": 2, "three": 3}.get(how, 1)])
+        if how in ("one or both", "one or more", "any number"):
+            keep = [m for m in ranked if _mode_score(m) >= 1] or ranked[:1]
+        out.extend(m for m in block if m in keep)
+    return out
+
+
 def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> dict | None:
     """What the card adds to the clock, or None when it adds nothing the engine understands (`keep`: return it anyway)."""
     text = info.get("oracle_text") or ""
@@ -1181,7 +1223,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         elif waiting and categorize(type_line) not in ("Instants", "Sorceries"):
             continue
         kept.append(ln)
-    lines = kept
+    lines = _pick_modes(kept)
     # a Case's solved ability, and one that is only had while you control something, aren't there on arrival
     lines = [ln for ln in lines if ln and not ln.startswith("solved \u2014 ") and not _HAS_WHILE_RE.match(ln)]
     saga = "Saga" in type_line and "Land" not in type_line

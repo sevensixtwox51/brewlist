@@ -415,6 +415,21 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
     if priced and all(x["mark"] == "ignored" for x in out if x not in priced):  # a counterspell's price: nothing the goldfish pays
         for x in priced:
             x.update(mark="ignored", why="the price of a spell that only answers the opponents' cards")
+    i = 0
+    while i < len(out):  # a "choose one" card plays its best mode: the others are alternatives, not gaps
+        if not out[i]["text"].startswith("\u2022"):
+            i += 1
+            continue
+        j = i
+        while j < len(out) and out[j]["text"].startswith("\u2022"):
+            j += 1
+        header = out[i - 1]["text"].lower() if i else ""
+        if re.search(r"choose (?:one|two|three|up to \w+)\b", header) and not re.search(r"one or both|one or more|any number", header) \
+                and any(x["mark"] == "read" for x in out[i:j]):
+            for x in out[i:j]:
+                if x["mark"] in ("unread", "partial"):
+                    x.update(mark="ignored", why="another mode of a choose-one card: the goldfish plays the best one")
+        i = j
     base = "gaps" if any(x["mark"] in ("unread", "partial") for x in out) else "read"
     if base == "read" and play:
         solo = reader.plays(name, info, text)
