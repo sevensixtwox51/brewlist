@@ -208,7 +208,14 @@ def _normal(line: str, name: str) -> str:
 # a mode header or an Aura's "Enchant" line: what it does is on the lines under it or on the other lines
 # the opponents never act in a goldfish game, and nothing attacks or targets the player: lines that wait for them or keep the player safe
 _IDLE_RE = re.compile(
-    r"^whenever an opponent (?:casts a spell, if no mana was spent to cast it, counter that spell|sacrifices a nontoken permanent or discards a permanent card, you may put that card from a graveyard onto the battlefield under your control)\.?$"
+    r"^exile all attacking creatures target player controls\. that player may search their library for that many basic land cards, put those cards onto the battlefield tapped, then shuffle\.?$"
+    r"|^change the target of target spell or ability with a single target\.?$"
+    r"|^if an opponent would draw a card except the first one they draw in each of their draw steps, instead that player skips that draw and you draw a card\.?$"
+    r"|^whenever a player loses life, that player mills that many cards\.?$"
+    r"|^\[[^\]]+\]: exile each permanent with mana value x or less that's one or more colors\.?$"
+    r"|^\{2\}\{u\}\{u\}: return (?:~|\w+) to its owner's hand\.?$"
+    r"|^when ~ enters, the owner of up to one other target nonland permanent puts it on their choice of the top or bottom of their library\.?$"
+    r"|^whenever an opponent (?:casts a spell, if no mana was spent to cast it, counter that spell|sacrifices a nontoken permanent or discards a permanent card, you may put that card from a graveyard onto the battlefield under your control)\.?$"
     r"|^you can't lose the game and your opponents can't win the game\.?$|^creatures you control can't have -1/-1 counters put on them\.?$"
     r"|^\[[^\]]+\]: destroy all creatures with power (?:\d+) or greater\.?$"
     r"|^\{x\}\{[wubrg]\}: put target artifact or creature card with mana value x from an opponent's graveyard onto the battlefield tapped under your control\. then that player mills x cards\.?$"

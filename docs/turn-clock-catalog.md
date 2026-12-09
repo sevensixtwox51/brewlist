@@ -144,7 +144,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | The price of untapping it: a small creature or token to give up (Grimgrin), or Islands (Leviathan's upkeep ones) | `untap_by` | Grimgrin, Corpse-Born; Leviathan | enters_tapped |
 | Islands given up to attack | `attack_lands` | Leviathan | enters_tapped |
 | "Whenever ~ attacks, ... put a +1/+1 counter on ~" | `attack_counter` | Grimgrin, Corpse-Born | enters_tapped |
-| Haste for only the creatures named | `haste_who` | Goblin Chieftain | card_readings |
+| Haste for only the creatures named (a tribe: Saheeli's Thopters; the flying ones that arrive: Dragon Tempest) | `haste_who` | Goblin Chieftain; Saheeli, Jewel of Avishkar; Dragon Tempest | card_readings, dragon_tempest |
 | Haste for all your creatures, a card that does nothing else included; what came in earlier that turn can attack too | `global_haste` | Fervor; Hammer of Purphoros; Rising of the Day | team_haste, card_readings |
 | "All creatures have haste": in the Duel the other side's creatures get it too | `all_haste` | Mass Hysteria; Concordant Crossroads | team_haste |
 | Lifelink for all your creatures | `global_lifelink` | True Conviction | none yet |
@@ -246,7 +246,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Milling and casting on a tribe's attack | `tribe_mill_cast` | The Ur-Sphinx | more_commanders, mana |
 | Turning into the back face, including a werewolf that turns over at the upkeep after a turn with no spells (the goldfish's opponents cast none, so the next one) | `transform`, `back` | The Emperor of Palamecia // The Lord Master of Hell; Huntmaster of the Fells // Ravager of the Fells | commander_rules, mana, werewolves |
 | Replacing creatures from the library | `mass_polymorph` | Mass Polymorph | commander_rules |
-| Coming back after death | `dies_to`, `turns_back` | The Scarab God; Ojer Axonil, Deepest Might // Temple of Power | commander_returns, prepare |
+| Coming back after death (to the hand, the battlefield as a land, or the library third from the top when it dies or is exiled: God-Eternal Bontu) | `dies_to`, `turns_back` | The Scarab God; Ojer Axonil, Deepest Might // Temple of Power; God-Eternal Bontu | commander_returns, prepare |
 | A creature coming back by itself: persist (-1/-1 counter), undying (+1/+1), Hellcat, Unstoppable Slasher (tapped, two stun counters), Nine-Lives Familiar (next end step, up to eight times). It returns after its own death trigger, once unless it comes back clean. Afterlife N is read as a death trigger that makes N Spirits | `revive` | Obstinate Gargoyle; Hellcat, Undying Vigilante; Unstoppable Slasher; Nine-Lives Familiar | revive |
 | Returning dead creatures at end step | `returns_dead` | Avacyn, Angel of Horror | commander_returns |
 | Copying arriving Dragons | `copies` | Miirym, Sentinel Wyrm | commander_returns |

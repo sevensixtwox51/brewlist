@@ -176,7 +176,7 @@ _PASSING_RE = re.compile(r"\b(?:sacrifice|exile) (?:it|them|that token|those tok
 _ENTERS_TAPPED_RE = re.compile(r"^(?:this creature|~) enters (?:the battlefield )?tapped(?: with (\w+) stun counters? on it| and doesn't untap during your untap step)?\.?(?: \(|$)")
 _LEVEL_RE = re.compile(r"^(?:\{[^}]+\})+: level \d")
 _PUNISHER_RE = re.compile(r"^when ~ enters, any opponent may have it deal (\d+) damage to them\. if a player does, sacrifice ~")
-_COUNT_BITE_RE = re.compile(r"^whenever ~ or another (\w+) you control enters, (?:it|~) deals x damage to (?:any target|target (?:player|opponent)), "
+_COUNT_BITE_RE = re.compile(r"^whenever (?:~ or another|a) (\w+) you control enters, (?:it|~) deals x damage to (?:any target|target (?:player|opponent)), "
                             r"where x is the number of \1s you control")
 _CHAPTER_RE = re.compile(r"^((?:[IVX]+)(?:, [IVX]+)*) \u2014 (.*)")
 _ROMAN = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6}
@@ -1583,6 +1583,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if stifle and is_permanent:
             profile["stifle"] = {"types": None if stifle.group(1) == "permanents" else frozenset({"creature"}), "mine": "opponents" not in ln}
             continue
+        if is_permanent and re.match(r"^when ~ dies or is put into exile from the battlefield, you may put (?:him|her|it|~) into (?:his|her|its|their) owner's library third from the top\.?$", ln):
+            profile["dies_to"] = "library3"  # God-Eternal Bontu and the other God-Eternals
+            continue
         if is_permanent and (_DIES_TO_LAND_RE.match(ln) or _DIES_TO_HAND_RE.match(ln)):
             profile["dies_to"] = "land" if _DIES_TO_LAND_RE.match(ln) else "hand"
             continue
@@ -2115,6 +2118,13 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             profile["team_kw"] = profile["team_kw"] | {k for k in _COMBAT_KEYWORDS if k in shared.group(1)}
         if is_permanent and not triggered and ln.startswith("all creatures have haste") and "until end of turn" not in ln:
             profile["global_haste"] = profile["all_haste"] = True  # theirs too, which only the Duel has to care about
+        tribe_haste = re.match(r"^(?!creature)([a-z]+?)s you control have haste\.?$", ln) if is_permanent else None  # Saheeli, Jewel of Avishkar's Thopters
+        if tribe_haste:
+            profile["haste_who"] = ("subtype", frozenset({tribe_haste.group(1).capitalize()}))
+            continue
+        if is_permanent and re.match(r"^whenever a creature you control with flying enters, it gains haste until end of turn\.?$", ln):
+            profile["haste_who"] = ("flying",)  # Dragon Tempest
+            continue
         given = _TEAM_HAS_RE.search(ln)
         if given and not triggered and "until end of turn" not in ln and "as long as" not in ln:
             who, _other = _which_creatures(ln[:given.start()])
@@ -3489,7 +3499,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if dead is not None and item["on"] is dead:
                 item["on"] = None
         on_battlefield.difference_update(_name_keys(perm["card"].get("name", "")))
-        goes = None if exiled else perm["profile"]["dies_to"]
+        goes = perm["profile"]["dies_to"] if (not exiled or perm["profile"]["dies_to"] == "library3") else None
         revive = perm["profile"]["revive"]
         times = came_back.pop(id(perm["card"]), 0)  # how often this one has already come back; a card that stays dead starts over
         if (revive and not back and not exiled and dead is not None and not perm["card"].get("is_token") and not perm["commander"]
@@ -3516,6 +3526,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 commander_in_hand = False
         elif goes == "hand":
             table.hand.append(perm["card"])
+        elif goes == "library3":  # third from the top: drawn again in three turns
+            table.library.insert(min(2, len(table.library)), perm["card"])
         elif not exiled and not perm["card"].get("is_token"):
             yard.append(perm["card"])
         refresh()
@@ -3746,6 +3758,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return ("Legendary" in (card.get("type_line") or "")) == (kind == "legendary")
         if kind == "never":
             return False
+        if kind == "flying":
+            return "flying" in keywords_of(c)
         # colors: a token's aren't recorded, so it counts as the deck's one color, or as colorless when it is an artifact
         colors = set(card.get("devo") or {}) if card else set() if "Artifact" in c["subtypes"] else (
             set(deck_colors) if len(deck_colors) == 1 else {"?"})
