@@ -9,7 +9,7 @@ check('which is hasty and sacrificed at the end step', v and v['profile']['haste
 check('and costs its encore price', v and v['mv'] == 7, v and v['mv'])
 check('a card without encore has none', 'encore' not in variants_of('Juggernaut'), '')
 # a deck that loots its big creatures away pays the encore price from the graveyard
-ns3 = instrumented(swap=("            yard.remove(c)\n            for _ in range(max(1, opponents)):", "            ENCORES.append(1)\n            yard.remove(c)\n            for _ in range(max(1, opponents)):"))
+ns3 = instrumented(swap=("            yard.remove(c)\n            for _ in range(max(1, opponents) if v[\"variant\"] == \"encore\" else 1):", "            ENCORES.append(1)\n            yard.remove(c)\n            for _ in range(max(1, opponents) if v[\"variant\"] == \"encore\" else 1):"))
 ns3['ENCORES'] = []
 deck, cmd, colors, combos, _ = prep([('Elvish Dreadlord', 8), ('Faithless Looting', 8), ('Swamp', 20), ('Hill Giant', 4)])
 ns3['MAX_TURN'] = 12

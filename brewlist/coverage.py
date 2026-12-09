@@ -215,7 +215,9 @@ _MANA_LINE_RE = re.compile(r"^\{t\}(?:, pay \d+ life)?: add (?:\{[wubrgc]\}(?:,?
 _PAPER_RE = re.compile(r"^a deck can have\b|^look at target player's hand\.?$|^you may look at the top card of your library any time\b|^devoid$|^spells your opponents cast that target ~ cost an additional \d+ life to cast\.?$|^your [^.]* life total (?:is|can't)\b.*never\b")
 # something done to an opponent's permanent or hand, or an Aura that does it: the opponents hold and cast nothing the goldfish follows
 _OPPONENT_THING_RE = re.compile(
-    r"^(?:when ~ enters, )?(?:exile|tap|detain|destroy|return|bounce) (?:up to (?:one|two|three) )?(?:other )?target [^.]*?\b(?:an opponent|opponents|you don't|target opponent|target player) controls?\b"
+    r"^\[[^\]]+\]: for each opponent, return up to one target [^.]*? that player controls to its owner's hand\.?$"
+    r"|^whenever you cycle or discard another card, put a -1/-1 counter on each creature your opponents control\.?$"
+    r"|^(?:when ~ enters, )?(?:exile|tap|detain|destroy|return|bounce) (?:up to (?:one|two|three) )?(?:other )?target [^.]*?\b(?:an opponent|opponents|you don't|target opponent|target player) controls?\b"
     r"|^(?:when ~ enters, )?(?:~|it) deals \d+ damage to (?:up to one )?target (?:creature|planeswalker|battle) an opponent controls"
     r"|^\u2022? ?target creature you control fights target creature an opponent controls"
     r"|^when ~ enters, target (?:player|opponent) sacrifices\b|^when ~ enters, each opponent discards\b|^target opponent reveals their hand\b|^target opponent discards\b"
@@ -383,7 +385,7 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
                 out.append({"text": plain, "mark": "read", "why": "the equip cost"})
             else:
                 out.append({"text": plain, "mark": "ignored", "why": "an Equipment whose bonus the goldfish doesn't use"})
-        elif re.match(r"^(?:kicker|teamwork|warp|overload|foretell)\b", plain.lower()):
+        elif re.match(r"^(?:kicker|teamwork|warp|overload|foretell|unearth|encore|evoke)\b", plain.lower()):
             if isinstance(whole, dict) and whole.get("variants"):
                 out.append({"text": plain, "mark": "read", "why": "its other version", "i": i})
             else:

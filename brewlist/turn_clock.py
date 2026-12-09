@@ -730,6 +730,8 @@ def _counted_only(after: str) -> tuple | None:
 def _counters_in(effect: str) -> dict | None:
     """The +1/+1 counters an effect hands out: to itself, to each creature of a kind, to one target, by amass, or proliferate."""
     effect = re.sub(r"\([^)]*\)", "", effect)  # reminder text repeats the words
+    if re.search(r"put x \+1/\+1 counters on each creature you control, where x is the number of cards in your hand", effect):  # The Theorist, Jace Beleren
+        return {"self": 0, "each": (-1, "creature", False, None), "target": 0, "proliferate": 0, "amass": None}
     own, each, target = _COUNTER_SELF_RE.search(effect), _COUNTER_EACH_RE.search(effect), _COUNTER_TARGET_RE.search(effect)
     proliferate, amass = _PROLIFERATE_RE.search(effect), _AMASS_RE.search(effect)
     found = [m for m in (own, each, target, proliferate, amass) if m]
@@ -758,7 +760,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "junk": 0, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
            "monarch": False, "extra_turn": False, "poison": 0, "hit_poison": 0, "investigate": 0, "connive": 0, "explore": 0, "scry": 0, "surveil": 0,
-           "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "yard_top": 0, "blink": 0, "dig": None, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
+           "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "yard_top": 0, "blink": 0, "dig": None, "sac_draw": 0, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
     if re.search(r"\brecruits?\b", plain):  # draw, discard, and a Soldier only if a nonland card went: not from the reminder
         effect = plain
@@ -781,6 +783,8 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         out["land_top"] = 1
     if re.search(r"\bexile (?:up to one )?(?:another |other )?(?:target )?(?:non-\w+ |nonland )?(?:other )?(?:target )?(?:permanent|creature) you control, then return (?:that card|it|that creature)", effect):  # Displacer Kitten, Restoration Angel
         out["blink"] = 1
+    if re.search(r"sacrifice any number of other permanents, then draw that many cards", effect):  # God-Eternal Bontu
+        out["sac_draw"] = 1
     dug = _DIG_RE.search(effect)  # Pulsar Squadron Ace, Rosecot Knight (look at N); Terra, Ainok Wayfarer (mill N)
     if dug:
         milling = dug.group(3) is not None
@@ -932,7 +936,7 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
-                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("dig") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
+                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("dig") or e.get("sac_draw") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"] or e.get("draw_per"))
 
@@ -1261,7 +1265,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "chosen_doubles": False, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1585,6 +1589,14 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         arrival_gain = _CREATURE_GAIN_RE.match(ln)
         if arrival_gain and is_permanent:
             profile["creature_gain"] += int(arrival_gain.group(1))
+            continue
+        harness = re.match(r"^\{(\d+)\}(\{[wubrg]\})?, \{t\}, exile a creature you control: harness ~\.?$", ln) if is_permanent else None
+        if harness:  # The Soul Stone: seven mana and a creature, then a creature comes back at every upkeep
+            profile["harness"] = {"mana": int(harness.group(1)) + (1 if harness.group(2) else 0), "pip": harness.group(2).strip("{}").upper() if harness.group(2) else None}
+            continue
+        if is_permanent and re.match(r"^\u221e \u2014 at the beginning of your upkeep, return target creature card from your graveyard to the battlefield\.?$", ln):
+            if profile["harness"]:
+                profile["harness"]["back"] = True  # what harnessing gives
             continue
         if is_permanent and re.match(r"^whenever you gain life, you may pay that much life\. if you do, draw that many cards\.?$", ln):  # Niv-Mizzet, Ghost Counsel
             profile["gain_draw"] = True
@@ -2149,7 +2161,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["gain"] += here["gain"]
         profile["lose"] += here["lose"]
         extras = {k: here[k] for k in ("heartwood", "treasure", "junk", "land_fetch", "tutor_hand", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
-                                       "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "blink", "dig", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n", "token_scale", "dig")}
+                                       "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "blink", "dig", "sac_draw", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n", "token_scale", "dig", "sac_draw")}
         if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(v for k, v in extras.items() if k != "target_pump_n")) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"],
                                                     "group_draw": here["group_draw"], "counters": here["counters"], **extras}, red))
@@ -2442,7 +2454,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "token_draw", "gain_draw", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "token_draw", "gain_draw", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
@@ -2611,6 +2623,7 @@ _KICKER_RE = re.compile(r"^kicker ((?:\{[^}]+\})+)\s*$", re.I | re.M)
 _WARP_RE = re.compile(r"^warp(?:\u2014| )((?:\{[^}]+\})+)(?:, pay (\d+) life)?\.?\s*$", re.I | re.M)
 _TEAMWORK_RE = re.compile(r"^teamwork (\d+)\s*$", re.I | re.M)
 _OVERLOAD_RE = re.compile(r"^overload ((?:\{[^}]+\})+)\s*$", re.I | re.M)
+_UNEARTH_RE = re.compile(r"^unearth ((?:\{[^}]+\})+)\s*$", re.I | re.M)
 _ENCORE_RE = re.compile(r"^encore ((?:\{[^}]+\})+)\s*$", re.I | re.M)
 _EVOKE_RE = re.compile(r"^evoke ((?:\{[^}]+\})+)\s*$", re.I | re.M)
 _FORETELL_RE = re.compile(r"^foretell ((?:\{[^}]+\})+)\s*$", re.I | re.M)
@@ -3072,6 +3085,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         add_counters(source, c["self"])
         if c["each"]:
             n, kind, other, only = c["each"]
+            n = len(table.hand) if n == -1 else n  # "where X is the number of cards in your hand"
             for x in list(creatures):
                 if (kind == "creature" or kind in x["subtypes"]) and not (other and x is source) and counts_for(x, only):
                     add_counters(x, n)
@@ -4397,7 +4411,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """Rough worth of handing out counters, in the same units as effect_value."""
         if not c:
             return 0.0
-        each = c["each"][0] * max(1, len(creatures)) if c["each"] else 0
+        each = (c["each"][0] if c["each"][0] >= 0 else 3) * max(1, len(creatures)) if c["each"] else 0
         growing = sum(1 for x in creatures if x["counters"]) + sum(1 for p in permanents if p["profile"]["loyalty"])
         return 2.0 * (c["self"] + c["target"] + each + (c["amass"][0] if c["amass"] else 0)) + 1.5 * proliferations(c) * growing
 
@@ -4652,7 +4666,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             table.start(perm["card"]["draw"], 1)
 
     def apply_effects(a: dict, turn: int, source: dict | None = None) -> None:
-        nonlocal lost
+        nonlocal lost, junk_artifacts
         if a.get("blink"):
             blink(turn)
         lost += a.get("lose", 0)
@@ -4710,6 +4724,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 gone = rng.choice(table.hand)
                 table.hand.remove(gone)
                 yard.append(gone)
+        if a.get("sac_draw"):  # Bontu: the Food, Clues and one-power tokens go for a card each (a Treasure is worth more as mana)
+            gone = junk_artifacts
+            junk_artifacts = 0
+            for body in [c for c in creatures if c["token"] and power_of(c) <= 1 and c is not source]:
+                remove_creature(body, turn)
+                gone += 1
+            table.draw(gone)
         if a.get("dig") and a["dig"][0]:  # look at (or mill) the top N: the best card of the kind named goes to the hand, the rest to the bottom (or the graveyard)
             count, word, milling, else_counter = a["dig"]
             top = table.library[:count]
@@ -4779,7 +4800,6 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if a.get("regrow") and table.regrow_hook:
             table.regrow_hook(a["regrow"], 1)
         if a.get("junk"):
-            nonlocal junk_artifacts
             for _ in range(min(a["junk"] * 2 ** sum(1 for p in permanents if p["profile"]["token_boost"]), 20)):
                 junk_artifacts += 1
                 artifact_entered(turn)
@@ -5407,7 +5427,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         idle_power = sum(power_of(x) for x in creatures if x["ready"] > turn and x.get("tapped") != turn)
         for i, c in enumerate(list(table.hand)):
             for v in c.get("variants") or ():
-                if v["variant"] in ("warp", "encore") or (v["variant"] == "team" and idle_power < v["tap_power"]) or pay_for(v, sources) is None:
+                if v["variant"] in ("warp", "encore", "unearth") or (v["variant"] == "team" and idle_power < v["tap_power"]) or pay_for(v, sources) is None:
                     continue
                 if v["variant"] == "evoke" and pay_for(c, sources) is not None:
                     continue  # it can be cast in full: that is the better play
@@ -5496,17 +5516,43 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             deal_each(resolve(warped, turn))
         return sources
 
+    def harness_up(turn: int, sources: list) -> list:
+        """The Soul Stone: with seven mana left over and a small creature to give up, it is harnessed for good (its own tap is part of the price)."""
+        for perm in permanents:
+            h = perm["profile"]["harness"]
+            if not h or not h.get("back") or perm.get("harnessed") or not any(c.get("profile") for c in yard if c.get("creature")):
+                continue
+            fodder = weak_creatures()
+            if not fodder:
+                continue
+            paid = _pay(sources, {h["pip"]: 1} if h["pip"] else {}, h["mana"])
+            if paid is None:
+                continue
+            sources = paid
+            remove_creature(fodder[0], turn, exiled=True)
+            perm["harnessed"] = True
+        return sources
+
+    def harnessed_upkeep(turn: int) -> None:
+        for perm in [p for p in permanents if p.get("harnessed")]:
+            dead = [c for c in yard if c.get("creature") and c.get("profile")]
+            if not dead:
+                continue
+            back = max(dead, key=lambda c: c["profile"]["power"])
+            yard.remove(back)
+            deal_each(resolve(back, turn))
+
     def cast_encores(turn: int, sources: list) -> list:
         """Encore: exile a creature card from the graveyard for its encore price: a copy for each opponent, hasty, sacrificed at the end
         step. What each copy does on entering happens each time. Not a cast, so nothing that counts spells sees it."""
         for c in [x for x in yard if x.get("creature") and x.get("variants")]:
-            v = next((v for v in c["variants"] if v["variant"] == "encore"), None)
+            v = next((v for v in c["variants"] if v["variant"] in ("encore", "unearth")), None)
             paid = pay_for(v, sources) if v else None
             if paid is None or c not in yard:
                 continue
             sources = paid
             yard.remove(c)
-            for _ in range(max(1, opponents)):
+            for _ in range(max(1, opponents) if v["variant"] == "encore" else 1):  # unearth: the card itself, once
                 deal_each(resolve({**v, "base": c}, turn))
         return sources
 
@@ -5594,6 +5640,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         table.hand.append(found)
         table.land_drops = 1 + sum(p["profile"]["extra_drops"] for p in permanents)
         table.begin_turn(turn)
+        harnessed_upkeep(turn)
         for cards in emblem_rules("draw_step"):  # Sarkhan
             table.draw(cards)
         for entry in [e for e in table.battlefield if e.get("saga") and e["land"] and turn - e["came"] == 2]:  # Urza's Saga, chapter III: a cheap artifact, then the Saga goes
@@ -5962,6 +6009,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for _ in range(copies):  # one copy for each spell cast before it this turn
                 deal_each(resolve({**c, "is_copy": True}, turn))
         sources = cast_warps(turn, sources)
+        sources = harness_up(turn, sources)
         sources = cast_encores(turn, sources)
         sources = foretell_spare(turn, sources)
         for c in table.hand:
@@ -6899,7 +6947,7 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
         made = made[0]
         made.update(extra, variant=kind)
         effect_keys = ("profile", "draw", "tutor", "ritual", "reanimate", "look", "treasure", "lose", "gain")
-        if kind in ("foretell", "evoke", "encore"):
+        if kind in ("foretell", "evoke", "encore", "unearth"):
             if not any(made.get(k) for k in effect_keys):
                 return  # a card the goldfish gets nothing from: nothing to save mana on
         elif kind != "warp" and all(made.get(k) == card.get(k) for k in effect_keys):
@@ -6934,6 +6982,11 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
     if encore and card["permanent"] and card.get("profile") and card.get("creature"):  # from the graveyard: a hasty copy for each opponent, sacrificed at the end step
         build(encore.group(1), mana(encore.group(1)), _ENCORE_RE.sub("", plain), "encore", is_token=True)
         if out and out[-1].get("variant") == "encore":
+            out[-1]["profile"] = {**out[-1]["profile"], "haste": True, "fleeting": "dies"}
+    unearth = _UNEARTH_RE.search(plain)
+    if unearth and card["permanent"] and card.get("profile") and card.get("creature"):  # from the graveyard: back with haste, exiled at the end step
+        build(unearth.group(1), mana(unearth.group(1)), _UNEARTH_RE.sub("", plain), "unearth")
+        if out and out[-1].get("variant") == "unearth":
             out[-1]["profile"] = {**out[-1]["profile"], "haste": True, "fleeting": "dies"}
     warp = _WARP_RE.search(plain)
     if warp and card["permanent"] and card.get("profile"):
