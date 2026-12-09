@@ -348,6 +348,13 @@ def _only_opponent_board(low: str) -> bool:
     return True
 
 
+_IDLE_EXTRA_RE = re.compile(
+    r"^\[[^\]]+\]: until your next turn, whenever a creature attacks you or a planeswalker you control, it gets -\d+/-0 until end of turn\.?$"
+    r"|^\[[^\]]+\]: exile all but the bottom card of each opponent's library\."
+    r"|^whenever a creature attacks you or a planeswalker you control, it gets -\d+/-\d+ until end of turn\.?$"
+)
+
+
 def _only_safety(low: str) -> bool:
     """A line whose every sentence only evades blockers or shields the player's permanents: a goldfish table has no
     blockers, removal or counterspells, so none of it can change a game."""
@@ -377,6 +384,8 @@ def _kind_of_line(plain: str) -> str | None:
         return "needs a second copy of this card, and a Commander deck holds one"
     if _IDLE_RE.match(low):
         return "waits for the opponents to act, or keeps the player safe from what never happens in a goldfish game"
+    if _IDLE_EXTRA_RE.match(low):
+        return "waits for the opponents to attack, or works on their library: nothing a goldfish game uses"
     if _OPP_TRIGGER_RE.match(low):
         return "waits for an opponent to cast, discard, sacrifice or lose a creature: the opponents never act in a goldfish game"
     if re.match(r"^add (?:\{[wubrgc]\})+ for each (?:tapped )?(?:land|artifact|creature|permanent)s? (?:your )?opponents? controls?\.?$", low):

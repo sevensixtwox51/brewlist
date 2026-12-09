@@ -218,7 +218,7 @@ _LOYALTY_GAIN_RE = re.compile(r"^whenever (you gain life|an artifact you control
 _PUMP_ONE_RE = re.compile(r"^(?:untap target creature\. it|target creature(?: you control)?|up to one target creature(?: you control)?) gets? \+(\d+)/[+-]\d+(?: and gains? [a-z, ]+?)? until end of turn(?: and gains? [a-z, ]+)?(?:\.? if .*)?\.?$")
 _PUMP_SELF_RE = re.compile(r"~ gets? \+(\d+)/\+\d+ until end of turn")
 _WIN_FEATURES = ("win the game", "loses the game", "infinite damage", "infinite lifeloss", "infinite combat")
-_CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell|a (?:white|blue|black|red|green) spell|your second spell each turn"
+_CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell|a (?:white|blue|black|red|green) spell|your second spell each turn|your first noncreature spell each turn"
                               r"|a spell with mana value \d+ or greater|a creature spell(?=, [^.]*where x is (?:that spell's mana value|the amount of mana spent))), (.*)")
 _NONCREATURE_MV_RE = re.compile(r"^whenever you cast a noncreature spell with mana value (\d+) or greater, ")  # Y'shtola
 _MV_X_RE = re.compile(r"where x is (?:that spell's mana value|the amount of mana spent to cast that spell)")
@@ -904,6 +904,11 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     pump = _PUMP_SELF_RE.search(effect)
     if pump:
         out["pump"] = int(pump.group(1))
+    jace = _EMPOWER_RE.search(effect)
+    if jace and "x" not in effect:  # Plan for All Outcomes: "empower Jace 1" on the first noncreature spell each turn
+        out["empower_jace"] = int(jace.group(1))
+    elif re.search(r"\bempower ~ x, where x is the number of islands you control", effect):  # Jace, Reality Sculptor
+        out["empower_jace"] = "islands"
     return out
 
 
@@ -948,7 +953,7 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
 
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
-                or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all") or e.get("prepare_one")
+                or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all") or e.get("prepare_one") or e.get("empower_jace")
                 or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("dig") or e.get("sac_draw") or e.get("mirror") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"] or e.get("draw_per"))
@@ -1283,7 +1288,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "color_anthem": 0, "sac_grow": False, "braids": 0, "yard_haste": False, "skip_draw": False, "top_play": False, "ozolith": False, "ozolith_move": False, "sac_ten": 0, "sac_ten_cost": 0, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "color_anthem": 0, "sac_grow": False, "braids": 0, "yard_haste": False, "skip_draw": False, "top_play": False, "no_lands": False, "ozolith": False, "ozolith_move": False, "sac_ten": 0, "sac_ten_cost": 0, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "chosen_doubles": False, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1643,6 +1648,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if is_permanent and re.match(r"^at the beginning of combat on your turn, if ~ has counters on it, you may move all counters from ~ onto target creature\.?$", ln):
             profile["ozolith_move"] = True
             continue
+        if is_permanent and re.match(r"^you can't play lands\.?$", ln):
+            profile["no_lands"] = True  # Aggressive Mining
+            continue
         if is_permanent and re.match(r"^skip your draw step\.?$", ln):
             profile["skip_draw"] = True  # Necropotence
             continue
@@ -1894,8 +1902,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             life_cost = sum(int(m.group(1)) for c in cost_part.split(",") if (m := re.fullmatch(r"\s*pay (\d+) life\s*", c)))
             self_sac = any(re.fullmatch(r"\s*sacrifice ~\s*", c) for c in cost_part.split(","))  # "{2}, Sacrifice ~: Draw a card" (a land or rock gives up its mana too)
             rummage = any(re.fullmatch(r"\s*discard a card\s*", c) for c in cost_part.split(","))  # "{T}, Discard a card: Draw a card"
+            land_sac = any(re.fullmatch(r"\s*sacrifice a land\s*", c) for c in cost_part.split(","))  # Aggressive Mining, Hammer of Purphoros
             payable = all(_MANA_COST_RE.fullmatch(c.strip()) or re.fullmatch(r"\s*pay \d+ life\s*", c) or (self_sac and re.fullmatch(r"\s*sacrifice ~\s*", c))
-                          or re.fullmatch(r"\s*discard a card\s*", c) for c in cost_part.split(",")) and "{x}" not in cost_part and "{e}" not in cost_part
+                          or re.fullmatch(r"\s*discard a card\s*", c) or re.fullmatch(r"\s*sacrifice a land\s*", c) for c in cost_part.split(",")) and "{x}" not in cost_part and "{e}" not in cost_part
             back = re.fullmatch(r"return (?:~|this card) from your graveyard to (?:the|your) (battlefield|hand)( tapped)?\.?", effect_part.strip())
             if back and not rummage and is_permanent and all(_MANA_COST_RE.fullmatch(c.strip()) for c in cost_part.split(",")):
                 symbols = re.findall(r"\{([^}]+)\}", cost_part)  # {1}{B}: Return this card from your graveyard to the battlefield tapped
@@ -1935,7 +1944,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 if _has_effect(effects) and (known_x or not re.search(r"\bx\b", effect_part)):
                     # Exhaust and Power-up abilities work once a game; others may say once, or once each turn
                     once = "turn" if "only once each turn" in raw_line or raw_line.startswith("boast") else "game" if "only once" in raw_line or raw_line.startswith(("exhaust", "power-up")) else None
-                    profile["activated"].append({"mana": mana, "pips": pips, "tap": "{t}" in cost_part, "once": once, "life": life_cost, "self_sac": self_sac, "rummage": rummage,
+                    profile["activated"].append({"mana": mana, "pips": pips, "tap": "{t}" in cost_part, "once": once, "life": life_cost, "self_sac": self_sac, "rummage": rummage, "land_sac": land_sac,
                                                  "min_lands": _num(lands_gate.group(1)) if lands_gate else 0, "min_toughness": int(tough_gate.group(1)) if tough_gate else 0, **_boosted(effects, red)})
         triggered = ln.startswith(("when", "whenever", "at the beginning"))
         activated = ":" in ln.split(".")[0] and not triggered
@@ -2542,7 +2551,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "color_anthem", "sac_grow", "braids", "yard_haste", "skip_draw", "top_play", "ozolith", "ozolith_move", "sac_ten", "sac_ten_cost", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "color_anthem", "sac_grow", "braids", "yard_haste", "skip_draw", "top_play", "no_lands", "ozolith", "ozolith_move", "sac_ten", "sac_ten_cost", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
@@ -4389,6 +4398,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             if t["spell"] == "your second spell each turn" and spells_this_turn != 2:
                 continue
+            if t["spell"] == "your first noncreature spell each turn" and (card.get("creature") or sum(1 for c in cast_this_turn if not c.get("creature")) != 1):
+                continue
             if t["spell"].startswith("a spell with mana value") and card.get("mv", 0) < int(re.search(r"\d+", t["spell"]).group()):
                 continue
             if card.get("mv", 0) < t.get("min_mv", 0):
@@ -4543,6 +4554,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
            for c0 in [commander or {}, *nonland] for t0 in (c0.get("profile") or {}).get("on_cast", []) if t0["spell"].startswith("kind:")},
         **{f"a {word} spell": sum(1 for c in nonland if c.get("devo", {}).get(letter)) / len(nonland) for word, letter in _COLOR_WORDS.items()},
         "your second spell each turn": 0.6,
+        "your first noncreature spell each turn": sum(1 for c in nonland if not c.get("creature")) / len(nonland) * 0.8,
         **{f"a spell with mana value {n} or greater": sum(1 for c in nonland if c.get("mv", 0) >= n) / len(nonland) for n in range(2, 10)},
     }
 
@@ -4797,6 +4809,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             riders(card, turn)
         elif not card.get("permanent", True):
             yard.append(card)
+
+    def land_to_give_up():
+        """A land of the table that can be given up (Aggressive Mining, Hammer of Purphoros) while the rest still cast the dearest card in hand."""
+        plain = [e for e in table.battlefield if e["land"] and not e.get("manland") and not e.get("saga")]
+        need = max([5] + [c.get("mv", 0) for c in table.hand if c["kind"] != "land"])
+        return plain[-1] if len(plain) > need else None
 
     def play_from_top(turn: int) -> None:
         """Bolas's Citadel: the top card of the library is played if it is a land (while a land drop is left) or cast for its mana
@@ -5060,6 +5078,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if a.get("prepare_all"):
             for perm in unprepared():
                 perm["prepared"] = True
+        if a.get("empower_jace"):
+            empower_jace(sum(1 for e in table.battlefield if e["land"] and "U" in e["makes"]) if a["empower_jace"] == "islands" else a["empower_jace"])
         if a.get("prepare_one"):  # the one whose spell is worth most
             best = max(unprepared(), key=lambda q: q["profile"]["prepare"]["mv"], default=None)
             if best is not None:
@@ -5862,7 +5882,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                             break
                         table.library.remove(found)
                         table.hand.append(found)
-        table.land_drops = 1 + sum(p["profile"]["extra_drops"] for p in permanents)
+        table.land_drops = 0 if any(p["profile"]["no_lands"] for p in permanents) else 1 + sum(p["profile"]["extra_drops"] for p in permanents)
         table.skip_draw = any(p["profile"]["skip_draw"] for p in permanents)
         table.begin_turn(turn)
         harnessed_upkeep(turn)
@@ -6209,6 +6229,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue  # giving opponents cards is only a plan once it hurts them
             if not link and p["pact"] and not _useful({**p, "pact": None}):
                 continue  # nobody to make sacrifice
+            if p["no_lands"] and sum(1 for e in table.battlefield if e["land"]) < 7:
+                continue  # not before the lands are down: it stops the land drops
             if p["pump"] and len([x for x in creatures if x["ready"] <= turn]) < 2:
                 continue
             if p["pump_one"] and not [x for x in creatures if x["ready"] <= turn]:
@@ -6409,6 +6431,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             if a.get("rummage") and not spare_to_discard():
                 continue
+            if a.get("land_sac") and land_to_give_up() is None:
+                continue
             if a.get("min_lands") and sum(1 for x in table.battlefield if x["land"]) < a["min_lands"]:
                 continue
             if a.get("min_toughness") and not any(toughness_of(x) >= a["min_toughness"] for x in creatures):
@@ -6428,6 +6452,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     break
                 if a.get("rummage") and not spare_to_discard():
                     break
+                if a.get("land_sac") and land_to_give_up() is None:
+                    break
                 if a.get("life") and life_paid + a["life"] > LIFE_PIPS_BUDGET:
                     break  # the life the deck is willing to spend on its own mana and abilities is used up
                 free = unused_for_tapping(perm, sources, turn) if a["tap"] else sources
@@ -6446,6 +6472,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         body["tapped"] = turn
                 if a.get("rummage"):
                     discard(1)  # the price comes first
+                if a.get("land_sac"):
+                    table.battlefield.remove(land_to_give_up())  # the price: a land
                 if a["pump"]:
                     if body is None or body["ready"] > turn or body.get("tapped") == turn:
                         break
@@ -6944,7 +6972,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if flexible:
             sources = sources[table.cast_draw_spells(free_mana(sources)):]
             table_casts(turn)
-        table.land_drops = 1 + sum(p["profile"]["extra_drops"] for p in permanents)
+        table.land_drops = 0 if any(p["profile"]["no_lands"] for p in permanents) else 1 + sum(p["profile"]["extra_drops"] for p in permanents)
         for land in table.play_extra(turn):  # Exploration came down this turn, or an "additional land" spell was cast
             land_arrived(land, turn)
             land_entered(turn)
