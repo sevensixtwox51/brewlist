@@ -486,6 +486,9 @@ _MANY_DIE_RE = re.compile(r"^whenever one or more (other )?creatures( you contro
 # Skullclamp: what the creature wearing it does when it dies
 _WEARER_DIES_RE = re.compile(r"^whenever equipped creature dies, (.*)")
 _SHRINKS_RE = re.compile(r"equipped creature gets \+\d+/-(\d+)")
+_NUM_W = {"a": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7}
+_DIG_RE = re.compile(r"(?:look at the top (\w+) cards? of your library\. you may reveal (?:a|an) ([a-z' ]+?) card from among them and put (?:it|that card) into your hand"
+                     r"|mill (\w+) cards?\. (?:you may )?put (?:a|an|up to one) ([a-z' ]+?) cards? (?:from among (?:them|the milled cards|those cards)|milled this way) into your hand)")
 _TUTOR_HAND_RE = re.compile(r"search your library for (?:a|an) (?!basic |land |snow )(?:([a-z' ]+?) )?card(?: with mana value (\d+)(?: or (greater|less))?)?, (?:reveal (?:it|that card), )?(?:and )?put (?:it|that card) into your hand")
 # basic lands to the hand (Sultai Monument, Seek the Horizon, Yavimaya Elder): a land drop or two a turn ahead
 _REVEAL_TOP_RE = re.compile(r"reveal the top card of your library\. if it's a land card, put it onto the battlefield\. otherwise, put that card into your hand\.?")  # Coiling Oracle
@@ -755,7 +758,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "junk": 0, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
            "monarch": False, "extra_turn": False, "poison": 0, "hit_poison": 0, "investigate": 0, "connive": 0, "explore": 0, "scry": 0, "surveil": 0,
-           "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "yard_top": 0, "blink": 0, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
+           "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "yard_top": 0, "blink": 0, "dig": None, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
     if re.search(r"\brecruits?\b", plain):  # draw, discard, and a Soldier only if a nonland card went: not from the reminder
         effect = plain
@@ -778,6 +781,11 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         out["land_top"] = 1
     if re.search(r"\bexile (?:up to one )?(?:another |other )?(?:target )?(?:non-\w+ |nonland )?(?:other )?(?:target )?(?:permanent|creature) you control, then return (?:that card|it|that creature)", effect):  # Displacer Kitten, Restoration Angel
         out["blink"] = 1
+    dug = _DIG_RE.search(effect)  # Pulsar Squadron Ace, Rosecot Knight (look at N); Terra, Ainok Wayfarer (mill N)
+    if dug:
+        milling = dug.group(3) is not None
+        out["dig"] = (_NUM_W.get(dug.group(3) or dug.group(1), 0), (dug.group(4) or dug.group(2)).strip(), milling,
+                      bool(re.search(r"if you (?:didn't|don't)[^.]*, put a \+1/\+1 counter on ~", effect)))  # Rosecot Knight, Ainok Wayfarer: or it grows
     if re.search(r"put target creature card from your graveyard on top of your library", effect):  # Witch's Cottage
         out["yard_top"] = 1
     if re.search(r"you may search your library for a creature card, put that card into your graveyard, then shuffle", effect):  # Corpse Connoisseur
@@ -924,7 +932,7 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
-                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
+                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("dig") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"] or e.get("draw_per"))
 
@@ -2141,7 +2149,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["gain"] += here["gain"]
         profile["lose"] += here["lose"]
         extras = {k: here[k] for k in ("heartwood", "treasure", "junk", "land_fetch", "tutor_hand", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
-                                       "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "blink", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n", "token_scale")}
+                                       "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "blink", "dig", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n", "token_scale", "dig")}
         if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(v for k, v in extras.items() if k != "target_pump_n")) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"],
                                                     "group_draw": here["group_draw"], "counters": here["counters"], **extras}, red))
@@ -4702,6 +4710,23 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 gone = rng.choice(table.hand)
                 table.hand.remove(gone)
                 yard.append(gone)
+        if a.get("dig") and a["dig"][0]:  # look at (or mill) the top N: the best card of the kind named goes to the hand, the rest to the bottom (or the graveyard)
+            count, word, milling, else_counter = a["dig"]
+            top = table.library[:count]
+            kinds = [w for w in re.split(r" or |, ", word) if w]
+            wanted = [c for c in top if any(k in (c.get("type_line") or "").lower() or (k == "land" and c.get("kind") == "land") for k in kinds)]
+            pick = max(wanted, key=lambda c: (castable_value(c) if c.get("profile") else 0, c.get("mv", 0)), default=None)
+            del table.library[:count]
+            if pick is not None:
+                top.remove(pick)
+                table.hand.append(pick)
+            elif else_counter:
+                add_counters(source, 1)
+            if milling:
+                milled.extend(top)
+                yard.extend(top)
+            else:
+                table.library.extend(top)
         if a.get("reveal_top") and table.library:  # Coiling Oracle: a land is played for free, anything else is a card
             top = table.library.pop(0)
             if top.get("kind") == "land":
