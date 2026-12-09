@@ -318,6 +318,9 @@ def _boost_condition(text: str) -> dict | None:
         return {"kind": "spells", "n": _NUMBER_WORD_N[spells.group(1)]}
     if text == "you control a creature with a counter on it":
         return {"kind": "counter"}
+    pile = re.match(r"there are (\w+) or more cards in your graveyard$", text)  # Threshold: seven cards of any kind
+    if pile and pile.group(1) in _NUMBER_WORD_N:
+        return {"kind": "yard", "n": _NUMBER_WORD_N[pile.group(1)]}
     cards = re.match(r"there are (\w+) or more ([a-z/ ]+?) cards? in your graveyard$", text)  # Killmonger, Undercover Skrull, Ghitu Lavarunner
     if cards and cards.group(1) in _NUMBER_WORD_N:
         term = _boost_term(cards.group(2).replace("and/or", "or") + " card in your graveyard")
@@ -360,6 +363,7 @@ def _self_boosts(lines: list[str]) -> list[dict]:
     the creature's own size, re-read from the table each time it is asked for."""
     rules = []
     for line in lines:
+        line = re.sub(r"^(?:threshold|delirium|metalcraft|hellbent|ferocious|formidable) \u2014 ", "", line)  # an ability word names the condition
         each = _BOOST_EACH_RE.match(line)
         if each:
             terms = [_boost_term(part) for part in re.split(r" and each ", each.group(3))]
@@ -1288,7 +1292,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "color_anthem": 0, "sac_grow": False, "braids": 0, "yard_haste": False, "skip_draw": False, "top_play": False, "token_drain": 0, "story": False, "no_lands": False, "ozolith": False, "ozolith_move": False, "sac_ten": 0, "sac_ten_cost": 0, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "color_anthem": 0, "sac_grow": False, "braids": 0, "yard_haste": False, "skip_draw": False, "top_play": False, "token_drain": 0, "story": False, "no_lands": False, "gain_plus": 0, "gain_twice": 0, "life_anthem": None, "lands_untapped": False, "double_draws": False, "charge_count": None, "charge_mana": "", "ozolith": False, "ozolith_move": False, "sac_ten": 0, "sac_ten_cost": 0, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "chosen_doubles": False, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1657,6 +1661,29 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if is_permanent and re.match(r"^you can't play lands\.?$", ln):
             profile["no_lands"] = True  # Aggressive Mining
+            continue
+        gain_line = re.match(r"^if you would gain life, you gain (?:that much life plus (\d+)|(twice) that much life) instead\.?$", ln) if is_permanent else None
+        if gain_line:
+            profile["gain_plus"] += int(gain_line.group(1) or 0)  # Angel of Vitality, Leyline of Hope
+            profile["gain_twice"] += 1 if gain_line.group(2) else 0  # Alhammarret's Archive
+            continue
+        if is_permanent and re.match(r"^lands you control enter untapped\.?$", ln):
+            profile["lands_untapped"] = True  # The Wandering Minstrel, Warp Speed
+            continue
+        if is_permanent and re.match(r"^if you would draw a card except the first one you draw in each of your draw steps, draw two cards instead\.?$", ln):
+            profile["double_draws"] = True  # Alhammarret's Archive, Bard
+            continue
+        life_over = re.match(r"^as long as you have at least (\d+) life more than your starting life total, creatures you control get \+(\d+)/\+\d+\.?$", ln) if is_permanent else None
+        if life_over:
+            profile["life_anthem"] = (LIFE + int(life_over.group(1)), int(life_over.group(2)))  # Leyline of Hope
+            continue
+        charge = re.match(r"^whenever a creature( you control)? dies, put a charge counter on ~\.?$", ln) if is_permanent else None
+        if charge:
+            profile["charge_count"] = {"own": bool(charge.group(1))}  # Black Market, Gardenize
+            continue
+        charge_mana = re.match(r"^at the beginning of your first main phase, add \{([wubrgc])\} for each charge counter on ~\.?$", ln) if is_permanent else None
+        if charge_mana:
+            profile["charge_mana"] = charge_mana.group(1).upper()
             continue
         if is_permanent and re.match(r"^skip your draw step\.?$", ln):
             profile["skip_draw"] = True  # Necropotence
@@ -2560,7 +2587,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "color_anthem", "sac_grow", "braids", "yard_haste", "skip_draw", "top_play", "token_drain", "story", "no_lands", "ozolith", "ozolith_move", "sac_ten", "sac_ten_cost", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "color_anthem", "sac_grow", "braids", "yard_haste", "skip_draw", "top_play", "token_drain", "story", "no_lands", "gain_plus", "gain_twice", "life_anthem", "lands_untapped", "double_draws", "charge_count", "charge_mana", "ozolith", "ozolith_move", "sac_ten", "sac_ten_cost", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
@@ -3319,6 +3346,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         nonlocal gained, gain_depth
         if amount <= 0:
             return
+        amount = (amount + sum(p["profile"]["gain_plus"] for p in permanents)) * 2 ** sum(p["profile"]["gain_twice"] for p in permanents)
         gained += amount
         for perm in permanents:
             if perm["profile"]["gain_draw"] and gain_depth < 1:  # life paid for cards: as many as were gained
@@ -3469,6 +3497,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         `theirs`: it was the other side's creature (a duel)."""
         nonlocal deaths_turn, ozolith_bank
         deaths_turn += 1
+        for perm in permanents:  # Black Market, Gardenize: a charge counter for each death, mana for each at the first main phase
+            if perm["profile"]["charge_count"] and not (theirs and perm["profile"]["charge_count"]["own"]):
+                perm["charge"] = perm.get("charge", 0) + 1
         if dead.get("counters") and any(p["profile"]["ozolith"] for p in permanents):  # The Ozolith keeps them
             ozolith_bank += dead["counters"]
         fired: set = set()  # "only once each turn" triggers that went off for this death (a doubled one goes off twice)
@@ -3772,6 +3803,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 times = int(boost_count(c, cond["term"]) >= cond["n"])
             elif cond["kind"] == "life":
                 times = int(life_banked + gained - lost >= cond["n"])
+            elif cond["kind"] == "yard":
+                times = int(len(yard) >= cond["n"])
             elif cond["kind"] == "spells":
                 times = int(spells_this_turn >= cond["n"])
             else:
@@ -3795,6 +3828,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             base += artifact_count()
         if c.get("self_boost"):
             bonus += self_boost_of(c)[0]
+        bonus += sum(p["profile"]["life_anthem"][1] for p in permanents if p["profile"]["life_anthem"] and life_banked + gained - lost >= p["profile"]["life_anthem"][0])
         return max(0, base + bonus) * (2 if c["ds"] else 1)
 
     def is_one_of(c: dict, who: tuple | None) -> bool:
@@ -4123,6 +4157,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             mass_polymorph(turn)
         if card.get("paradigm") and not card.get("is_copy"):
             paradigms.append(card)
+        elif card.get("rebound") and not card["permanent"] and not card.get("is_copy"):
+            rebounds.append((turn, card))  # exiled, and cast again at the next upkeep
         elif not card["permanent"] and not card.get("is_copy"):
             yard.append(card)
         # Miirym: another nontoken Dragon arriving brings a token copy of itself
@@ -4475,6 +4511,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if card.get("poison"):
             add_poison(card["poison"], True)
 
+    rebounds: list[tuple] = []  # (turn cast, spell): Rebound spells waiting in exile for the next upkeep
     paradigms: list[dict] = []  # Decorum Dissertation: exiled after it first resolves, then a copy is cast at each first main phase
 
     def table_casts(turn: int) -> None:
@@ -4493,6 +4530,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     permanents[-1]["entry"] = mine
             if card.get("paradigm") and not card.get("is_copy"):
                 paradigms.append(card)
+            elif card.get("rebound") and card.get("kind") == "landramp":
+                pass  # exiled; the table brings the land back at the next upkeep
+            elif card.get("rebound") and not card.get("permanent", True):
+                rebounds.append((turn, card))
             elif not card.get("permanent", True):
                 yard.append(card)
         table.cast_log.clear()
@@ -5543,6 +5584,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for perm in permanents:
             own = perm["profile"]["mana"]
             body = perm["creature"]
+            if perm["profile"]["charge_mana"] and perm.get("charge"):
+                extra += [{perm["profile"]["charge_mana"]} for _ in range(min(perm["charge"], 20))]
             if not own or (own["tap"] and body is not None and body["ready"] > turn):
                 continue
             n = own["amount"]
@@ -5903,6 +5946,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         table.hand.append(found)
         table.land_drops = 0 if any(p["profile"]["no_lands"] for p in permanents) else 1 + sum(p["profile"]["extra_drops"] for p in permanents)
         table.skip_draw = any(p["profile"]["skip_draw"] for p in permanents)
+        if turn == 1:
+            for leyline in [c for c in table.hand if c.get("opening_free")]:  # a Leyline in the opening hand starts on the battlefield
+                table.hand.remove(leyline)
+                deal_each(resolve(leyline, turn))
+        table.untapped_lands = any(p["profile"]["lands_untapped"] for p in permanents)
+        table.double_draws = any(p["profile"]["double_draws"] for p in permanents)
         table.begin_turn(turn)
         harnessed_upkeep(turn)
         for perm in [p for p in permanents if p["profile"]["sac_grow"] and p["creature"] is not None]:  # Redcap Gutter-Dweller
@@ -5922,6 +5971,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     table.battlefield.append({"makes": found["makes"], "amount": found["amount"], "ready_turn": turn + (1 if found.get("tapped") else 0), "land": False,
                                               "artifact": True, "only": found.get("only"), "upgrade": found.get("upgrade")})
                     artifact_entered(turn)
+        for due in [c for t, c in rebounds if t < turn]:  # Rebound: cast it again for free at the upkeep, then it goes to the graveyard
+            rebounds[:] = [(t, c) for t, c in rebounds if c is not due]
+            free_cast({**due, "is_copy": True, "rebound": False}, turn)
+            yard.append(due)
         for card in list(paradigms):  # "at the beginning of each of your first main phases, you may cast a copy of this spell without paying its mana cost"
             free_cast({**card, "is_copy": True, "paradigm": False}, turn)
         for card in table.cast_log:
@@ -6534,13 +6587,25 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         sources = cast_prepared(turn, sources)
         for c in [c for c in yard if c.get("again") and (c.get("profile") or c.get("draw"))]:
             again = c["again"]
+            spare = None
+            if again.get("retrace"):  # discard a land: only one the table can do without (a land drop is worth more early)
+                spare = next((x for x in table.hand if x["kind"] == "land"), None)
+                if spare is None or sum(1 for e in table.battlefield if e["land"]) < 5:
+                    continue
+                again = {**again, "pips": cost_of(c)[0], "mv": cost_of(c)[1]}
             if len(yard) - 1 < again["exiles"] or (c.get("profile") and wheels(c) and not draw_punishers and len(table.hand) > 3):
                 continue
             paid = _pay(sources, again["pips"], again["mv"], types=_types_of(c))
             if paid is None or c not in yard:
                 continue
             sources = paid
-            yard.remove(c)  # exiled
+            if spare is not None:
+                table.hand.remove(spare)
+                yard.append(spare)
+                yard.remove(c)
+                yard.append(c)  # it stays in the graveyard for the next retrace
+            else:
+                yard.remove(c)  # exiled
             for other in [x for x in yard if not x.get("again")][:again["exiles"]]:
                 yard.remove(other)
             cast_count += 1
@@ -7489,6 +7554,10 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
             card["again"] = {"pips": {x.upper(): symbols.count(x) for x in "wubrg" if x in symbols},
                              "mv": sum(int(x) if x.isdigit() else 1 for x in symbols),
                              "exiles": _num(back_again.group(2)) if back_again.re is _ESCAPE_RE else 0}
+        card["rebound"] = bool(re.search(r"^rebound\b", low_printed, re.M)) and card["kind"] in ("spell", "draw", "landramp")
+        if re.search(r"^retrace\b", low_printed, re.M) and card["kind"] == "spell" and not back_again:  # cast again from the graveyard by discarding a land card
+            card["again"] = {"pips": None, "mv": None, "exiles": 0, "retrace": True}
+        card["opening_free"] = bool(re.search(r"^if this card is in your opening hand, you may begin the game with it on the battlefield\.", low_printed, re.M)) and bool(card.get("profile"))  # Leyline of Hope
         card["toll"], card["needs_yard"] = None, 0
         if card["profile"]:
             card["toll"] = _toll_of(low_printed)

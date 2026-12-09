@@ -1,0 +1,103 @@
+import os, sys
+exec(open(os.path.dirname(os.path.abspath(sys.argv[0])) + '/harness.py').read())
+from brewlist import mana_sim as ms
+
+def getc(name, extra=None):
+    deck, *_ = prep([(name, 1), ('Plains', 1)] + (extra or []))
+    return next(x for x in deck if x['name'] == name)
+
+# every wording is read into a key the games use
+angel = getc('Angel of Vitality')['profile']
+check('Angel of Vitality: +1 life on every gain', angel['gain_plus'] == 1, angel['gain_plus'])
+archive = getc("Alhammarret's Archive")['profile']
+check("Alhammarret's Archive: life doubled and draws doubled", archive['gain_twice'] == 1 and archive['double_draws'], (archive['gain_twice'], archive['double_draws']))
+check('Bard: draws doubled', getc('Bard, King of Dale')['profile']['double_draws'], '')
+for name in ('The Wandering Minstrel', 'Warp Speed'):
+    check(f'{name}: lands enter untapped', getc(name)['profile']['lands_untapped'], '')
+hope = getc('Leyline of Hope')
+check('Leyline of Hope: +1 life, the anthem at 47 life, starts on the battlefield',
+      hope['profile']['gain_plus'] == 1 and hope['profile']['life_anthem'] == (47, 2) and hope['opening_free'], (hope['profile']['gain_plus'], hope['profile']['life_anthem'], hope['opening_free']))
+for name, mana in (('Black Market', 'B'), ('Gardenize', 'G')):
+    p = getc(name)['profile']
+    check(f'{name}: charge counters and {mana} for each', p['charge_count'] is not None and p['charge_mana'] == mana, (p['charge_count'], p['charge_mana']))
+check('Black Market counts every creature, Gardenize only yours', getc('Black Market')['profile']['charge_count']['own'] is False and getc('Gardenize')['profile']['charge_count']['own'], '')
+check('Terramorph and Ephemerate have rebound', getc('Terramorph')['kind'] == 'landramp' and getc('Terramorph')['rebound'] and getc('Ephemerate')['rebound'], '')
+check('Throes of Chaos and Formless Genesis can be retraced', getc('Throes of Chaos')['again']['retrace'] and getc('Formless Genesis')['again']['retrace'], '')
+
+old_bird = getc('Most Decrepit Old Bird')['profile']['self_boost']
+check('Threshold: +1/+1 once the graveyard holds seven cards', old_bird and old_bird[0]['cond'] == {'kind': 'yard', 'n': 7}, old_bird)
+
+# the table: doubled draws leave the first card of the draw step alone, and lands come in untapped
+deck, cmd, colors, *_ = prep([('Plains', 30), ('Savannah Lions', 20)])
+table = ms.Table(deck, colors, random.Random(1))
+table.double_draws = True
+before = len(table.hand)
+table.draw(1, first=True)
+table.draw(1)
+check('a draw replacement doubles every draw but the first of the step', len(table.hand) - before == 3, len(table.hand) - before)
+tapped = {'kind': 'land', 'makes': {'W'}, 'tapped': True, 'mv': 0, 'amount': 1}
+check('a tapped land is tapped without the Minstrel', table.land_entry(tapped, 3)['ready_turn'] == 4, '')
+table.untapped_lands = True
+check('lands enter untapped with the Minstrel', table.land_entry(tapped, 3)['ready_turn'] == 3, '')
+
+# a game: the life gained is bigger with the Angel
+ns2 = instrumented(', life=life_banked + gained - lost')
+def gained_with(extra, seeds=60):
+    return sum(peek([('Plains', 22), ('Lone Missionary', 4), *extra], 'Adeline, Resplendent Cathar', 8, s, n=ns2)['life'] for s in range(seeds)) / seeds
+plain, boosted = gained_with([('Savannah Lions', 4)]), gained_with([('Angel of Vitality', 4)])
+check('the Angel adds a life to each gain', boosted > plain, (boosted, plain))
+
+def play(cards, commander, turns, seed, key, flip=None):
+    deck, cmd, colors, combos, _ = prep(cards, commander)
+    for x in deck:
+        if flip and x['name'] == flip[0]:
+            x[flip[1]] = flip[2]
+    nsx = instrumented(key)
+    nsx['MAX_TURN'] = turns
+    nsx['_play'](deck, cmd, colors, combos, random.Random(seed), None)
+    return dict(nsx['PEEK'])
+
+# Rebound: Terramorph puts a second land onto the battlefield at the next upkeep
+def lands_with(rebound, seeds=40):
+    return sum(len(play([('Forest', 20), ('Terramorph', 4), ('Llanowar Elves', 4)], 'Yisan, the Wanderer Bard', 6, s, '', ('Terramorph', 'rebound', rebound))['lands']) for s in range(seeds)) / seeds
+more, less = lands_with(True), lands_with(False)
+check('Terramorph rebounds into a second land', more > less + 0.3, (more, less))
+
+# Retrace: a land from the hand pays for casting it again
+def casts_with(retrace, seeds=40):
+    total_casts = 0
+    for s in range(seeds):
+        deck, cmd, colors, combos, _ = prep([('Mountain', 30), ('Throes of Chaos', 4), ('Goblin Piker', 6)], 'Tyrox, Saurid Tyrant')
+        for x in deck:
+            if x['name'] == 'Throes of Chaos' and not retrace:
+                x['again'] = None
+        nsx = instrumented(', casts=cast_count')
+        nsx['MAX_TURN'] = 9
+        nsx['_play'](deck, cmd, colors, combos, random.Random(s), None)
+        total_casts += nsx['PEEK']['casts']
+    return total_casts / seeds
+check('Throes of Chaos is cast again from the graveyard', casts_with(True) > casts_with(False) + 0.3, (casts_with(True), casts_with(False)))
+
+# Leylines start on the battlefield: nothing else could have cast a four-mana enchantment on turn one
+started = sum(any(name == 'Leyline of Hope' for name, *_ in play([('Plains', 30), ('Leyline of Hope', 8)], 'Adeline, Resplendent Cathar', 1, s, '')['perms']) for s in range(30))
+check('a Leyline in the opening hand starts on the battlefield', started > 5, started)
+
+# Black Market banks a counter for each creature that dies (here one is removed every turn from turn four) and adds that much {B} at the first main phase
+kill = ("        harnessed_upkeep(turn)\n", "        harnessed_upkeep(turn)\n        if turn >= 4 and creatures: remove_creature(creatures[0], turn)\n")
+def charge_after(name='Black Market', seeds=30):
+    best = 0
+    for s in range(seeds):
+        deck, cmd, colors, combos, _ = prep([('Swamp', 24), (name, 3), ('Walking Corpse', 12)], 'Kothophed, Soul Hoarder')
+        nsx = instrumented(', charge=[p.get("charge", 0) for p in permanents]', swap=kill)
+        nsx['MAX_TURN'] = 10
+        nsx['_play'](deck, cmd, colors, combos, random.Random(s), None)
+        best += sum(nsx['PEEK']['charge'])
+    return best / seeds
+check('Black Market collects a charge counter for each death', charge_after() > 0.5, charge_after())
+nsx = instrumented(', charge=[p.get("charge", 0) for p in permanents], mana=commander_and_permanent_mana(99)', swap=kill)
+deck, cmd, colors, combos, _ = prep([('Swamp', 24), ('Black Market', 6), ('Walking Corpse', 12)], 'Kothophed, Soul Hoarder')
+nsx['MAX_TURN'] = 10
+nsx['_play'](deck, cmd, colors, combos, random.Random(2), None)
+pk = nsx['PEEK']
+check('each charge counter is one {B} at the first main phase', sum(pk['charge']) > 0 and sorted(map(tuple, pk['mana'])) == [('B',)] * sum(pk['charge']), (pk['charge'], pk['mana']))
+print('FAILURES:', fails or 'none')

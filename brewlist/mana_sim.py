@@ -540,7 +540,8 @@ def _classify(entry: CardEntry, info: dict) -> dict:
     extra = (_land_ramp(text, not re.search(r"Instant|Sorcery", front), (short, short.split(",")[0]))
              if mv <= 4 and "Land" not in entry.type_line else None)
     if extra is not None:
-        return {**base, "kind": "landramp", "mv": mv + extra, "amount": 1, "extra_land_to_hand": bool(_LANDS_IN_HAND_RE.search(text))}
+        return {**base, "kind": "landramp", "mv": mv + extra, "amount": 1, "extra_land_to_hand": bool(_LANDS_IN_HAND_RE.search(text)),
+                "rebound": bool(re.search(r"^rebound\b", text, re.I | re.M))}
     return base
 
 
@@ -726,6 +727,9 @@ class Table:
         self.life_symbols = 4  # Phyrexian symbols the deck pays life for over a game (2 life each)
         self.extra_now = 0     # "you may play an additional land this turn" spells cast so far this turn
         self.drops_used = 0
+        self.untapped_lands = False  # "Lands you control enter untapped" (The Wandering Minstrel, Warp Speed)
+        self.double_draws = False    # "If you would draw a card except the first one you draw in each of your draw steps, draw two cards instead"
+        self.rebounding: list[dict] = []  # land ramp with rebound, cast at the next upkeep for free
         self.treasures_spent = 0   # Treasures sacrificed for mana so far (Mirkwood Bats counts each one)
         self.produced = 0   # mana the table can make this turn
         self.pool = 0       # ...of which is still unspent after ramp
@@ -770,7 +774,9 @@ class Table:
 
     def land_entry(self, land: dict, turn: int, tapped: bool | None = None) -> dict:
         """The battlefield entry for a land that comes in now."""
-        if tapped is None:
+        if self.untapped_lands:
+            tapped = False
+        elif tapped is None:
             tapped = self.enters_tapped(land, turn)
         return {"makes": land["makes"], "amount": land.get("amount", 1), "ready_turn": turn + (1 if tapped else 0), "land": True,
                 "artifact": is_artifact_card(land), "types": land.get("types", set()), "basic": land.get("basic", False), "snow": land.get("snow", False), "name": land.get("name"),
@@ -864,8 +870,11 @@ class Table:
         if name:
             self.played.update({normalize_name(name), normalize_name(name.split(" // ")[0])})
 
-    def draw(self, n: int, until: int | None = None) -> None:
-        """`until`: cards exiled to be played, gone at the end of this turn (0) or the next (1)."""
+    def draw(self, n: int, until: int | None = None, first: bool = False) -> None:
+        """`until`: cards exiled to be played, gone at the end of this turn (0) or the next (1). `first`: the one card of the draw
+        step that a draw replacement (Alhammarret's Archive, Bard) leaves alone."""
+        if self.double_draws and not first:
+            n *= 2
         self.drawn += n
         for _ in range(n):
             if self.library:
@@ -978,12 +987,24 @@ class Table:
                 self.start(card["draw"])
             self.extra_now += card.get("extra_now", 0)
 
+    def _basic_makes(self) -> set[str]:
+        """The basic land a ramp spell fetches: a color the table is missing."""
+        missing = sorted(self.deck_colors - {col for p in self.battlefield for col in p["makes"]})
+        return {missing[0]} if missing else (set(sorted(self.deck_colors)[:1]) if self.deck_colors else set())
+
     def begin_turn(self, turn: int) -> int:
         hand, battlefield, deck_colors = self.hand, self.battlefield, self.deck_colors
         self.turn = turn
         self.drawn = 0
         self.hand[:] = [c for c in self.hand if c.get("until", turn) >= turn]  # exiled cards nobody got to
-        self.draw(0 if self.skip_draw else 1 + self.engines)  # Necropotence: no draw step, so nothing that triggers in it either
+        if self.skip_draw:  # Necropotence: no draw step, so nothing that triggers in it either
+            pass
+        else:
+            self.draw(1, first=True)
+            self.draw(self.engines)
+        for c in self.rebounding:  # Terramorph's rebound: the land comes in again at the upkeep
+            battlefield.append({"makes": self._basic_makes(), "amount": 1, "ready_turn": turn + (0 if self.untapped_lands else 1), "land": True, "basic": True, "types": set()})
+        self.rebounding.clear()
         for keeps in self.impulse_engines:
             self.draw(1, keeps)
         self.land_played = None
@@ -1021,9 +1042,9 @@ class Table:
             self.cast_log.append(c)
             self._mark_played(c)
             if c["kind"] == "landramp":
-                missing = sorted(deck_colors - {col for p in battlefield for col in p["makes"]})
-                makes = {missing[0]} if missing else (set(sorted(deck_colors)[:1]) if deck_colors else set())
-                battlefield.append({"makes": makes, "amount": 1, "ready_turn": turn + 1, "land": True, "basic": True, "types": set()})
+                battlefield.append({"makes": self._basic_makes(), "amount": 1, "ready_turn": turn + (0 if self.untapped_lands else 1), "land": True, "basic": True, "types": set()})
+                if c.get("rebound"):
+                    self.rebounding.append(c)
                 if c.get("extra_land_to_hand") and self.library:
                     hand.append({"kind": "land", "mv": 0, "makes": set(deck_colors), "amount": 1, "tapped": True})
             else:
