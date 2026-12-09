@@ -1265,7 +1265,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "artifact_dragons": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "chosen_doubles": False, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1589,6 +1589,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         arrival_gain = _CREATURE_GAIN_RE.match(ln)
         if arrival_gain and is_permanent:
             profile["creature_gain"] += int(arrival_gain.group(1))
+            continue
+        if is_permanent and re.match(r"^if one or more artifact tokens would be created under your control, that many 5/5 red dragon creature tokens with flying are created instead\.?$", ln):
+            profile["artifact_dragons"] = True  # Draconic Visitor
             continue
         harness = re.match(r"^\{(\d+)\}(\{[wubrg]\})?, \{t\}, exile a creature you control: harness ~\.?$", ln) if is_permanent else None
         if harness:  # The Soul Stone: seven mana and a creature, then a creature comes back at every upkeep
@@ -2456,7 +2459,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "token_draw", "gain_draw", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "artifact_dragons", "token_draw", "gain_draw", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
@@ -3119,7 +3122,16 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             body = new_creature(0, {"Eldrazi", "Spawn"}, False, token_ready(turn), tough=1)
             table.battlefield.append({"makes": set(), "amount": 1, "ready_turn": turn + 1, "land": False, "once": True, "spawn": True, "body": body})
 
+    def dragons_instead(count: int, turn: int) -> bool:
+        """Draconic Visitor: the artifact tokens (Treasure, Food, Clue) that would be made are 5/5 flying Dragons instead."""
+        if not any(p["profile"]["artifact_dragons"] for p in permanents) or count <= 0:
+            return False
+        make_tokens([(count, 5, frozenset({"Dragon"}), False, 5, frozenset({"flying"}))], turn)
+        return True
+
     def treasures(turn: int, count: int) -> None:
+        if dragons_instead(count, turn):
+            return
         for _ in range(min(count * 2 ** sum(1 for p in permanents if p["profile"]["token_boost"]), 20)):
             treasure(turn)
 
@@ -4801,7 +4813,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             deal_each(-(-max(0, LIFE - damage) // 2))
         if a.get("regrow") and table.regrow_hook:
             table.regrow_hook(a["regrow"], 1)
-        if a.get("junk"):
+        if a.get("junk") and dragons_instead(a["junk"], turn):
+            pass
+        elif a.get("junk"):
             for _ in range(min(a["junk"] * 2 ** sum(1 for p in permanents if p["profile"]["token_boost"]), 20)):
                 junk_artifacts += 1
                 artifact_entered(turn)
@@ -4812,7 +4826,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             cascade(a["discover"] + 1, turn)  # a nonland card with mana value N or less
         nonlocal monarch, clues, extra_turns
         monarch = monarch or a.get("monarch", False)
-        clues += a.get("investigate", 0)
+        if a.get("investigate") and dragons_instead(a["investigate"], turn):
+            pass
+        else:
+            clues += a.get("investigate", 0)
         if a.get("investigate"):
             artifact_entered(turn)
         if a.get("extra_turn"):
