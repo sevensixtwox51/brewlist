@@ -22,6 +22,18 @@ check('a keyword line is ignored, not a gap', audit('Serra Angel')['base'] == 'r
 check('Counterspell is ignored: the opponents cast nothing', marks('Counterspell') == ['ignored'], marks('Counterspell'))
 check('a pain land: the mana and the damage to you are both read', marks('Battlefield Forge') == ['read', 'read'], marks('Battlefield Forge'))
 
+# bulk classes: lines a goldfish table can never use
+for line, why in (("Creature spells you control can't be countered.", 'protection'),
+                  ("Tetsuko Umezawa-style: Creatures you control with power or toughness 1 or less can't be blocked.".split(': ')[1], 'evasion'),
+                  ("Whenever an opponent casts a spell, you may put a +1/+1 counter on ~.", 'opponent trigger'),
+                  ("Tap target creature an opponent controls. Put a stun counter on it.", 'opponent board')):
+    check(f'{why} line is ignored: {line[:40]}', cov._kind_of_line(line) is not None, line)
+for line, why in (("Whenever an opponent loses life, you gain that much life.", 'your own burn triggers it'),
+                  ("~ deals 1 damage to each opponent.", 'damage to the player is read'),
+                  ("Target player creates a 6/5 blue Leviathan creature token with hexproof.", 'a token is made'),
+                  ("Whenever a player discards one or more cards, ~ deals 1 damage to each opponent.", 'your discards trigger it')):
+    check(f'not ignored ({why}): {line[:40]}', cov._kind_of_line(line) is None, line)
+
 # a card's own cost cut is read by the cost rules; one that needs the other side is ignored on purpose
 check('Ghalta: the cost cut is read', 'read' in marks('Ghalta the Unstoppable') and 'unread' not in marks('Ghalta the Unstoppable')[:1], marks('Ghalta the Unstoppable'))
 check('Static Snare: counting attackers is ignored, the goldfish never meets it', 'unread' not in marks('Static Snare'), marks('Static Snare'))

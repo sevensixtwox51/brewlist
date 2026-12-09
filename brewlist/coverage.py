@@ -294,6 +294,75 @@ _SMALL_SACRIFICE_RE = re.compile(r"^whenever ~ attacks, you may sacrifice anothe
 _TOUGHNESS_ONLY_RE = re.compile(r"^whenever ~ attacks, another target attacking creature gets \+0/\+\d until end of turn\.(?: untap that creature\.)?$")
 
 
+_TRIGGER_HEAD_RE = re.compile(r"^(?:[a-z' ]{1,28} \u2014 )?(?:(?:when|whenever|at) [^,]+(?:, [^,]+)*?, |(?:\{[^}]+\}|[a-z]+ ?[a-z]*)(?:, (?:\{[^}]+\}|[^:,]+))*: )")
+_PROTECT_BIT = (r"(?:have|has|gains?) (?:hexproof(?: from [a-z ]+)?|shroud|ward(?: \{\w+\})?|indestructible|protection from [a-z -]+|an? indestructible counter)"
+                r"(?: and (?:hexproof|indestructible|shroud))?")
+_SAFE_SENTENCE_RE = re.compile(
+    r"^(?:you may pay \{\d\}\. when you do, |choose [^.]*\. |until end of turn, )?"
+    r"(?:"
+    # evasion: a goldfish table has no blockers
+    r"(?:~|it|they|that creature|equipped creature|enchanted creature|target [^.]*?|creatures you control[^.]*?|[a-z]+s you control[^.]*?) (?:has hexproof and )?can't be blocked(?: by [^.]*| except by [^.]*| this turn[^.]*)?"
+    # protection: nothing targets, destroys or counters what the player controls
+    r"|(?:~|it|they|them|that creature|this creature|equipped creature|enchanted creature|another target [^.]*?|target [^.]*?|(?:other )?[a-z, ]+ you control|permanents you control|permanents your opponents control) (?:" + _PROTECT_BIT + r")(?: until end of turn| for as long as [^.]*| as long as [^.]*)?"
+    r"|(?:~ )?has (?:hexproof|indestructible|protection from [a-z -]+)(?: from [a-z ]+)? as long as [^.]*"
+    r"|(?:[a-z ]+ )?spells(?: you control)? can't be countered|spells and abilities can't be countered|the next spell you cast this turn can't be countered"
+    r"|(?:hexproof|ward|shroud|indestructible)(?: from [a-z ]+| \{\w+\})?(?:, (?:hexproof|ward|shroud|indestructible)(?: from [a-z ]+)?)*"
+    r"|lifelink, hexproof from [a-z ]+"
+    r")\.?$")
+
+
+_OPP_TRIGGER_RE = re.compile(
+    r"^(?:[a-z' ]{1,28} \u2014 )?"
+    r"(?:whenever (?:an opponent|a (?:nontoken |non-token )?(?:creature|permanent|nonland permanent|artifact) (?:an opponent|your opponents?) controls?|each opponent) "
+    r"(?:casts|discards|dies|enters|activates|sacrifices|draws|plays|attacks|searches|gains|cycles|becomes|puts)"
+    r"|creatures your opponents control (?:enter|attack|can't)|whenever a creature an opponent controls is dealt"
+    r"|each opponent can't|when ~ enters, until your next turn, creatures your opponents control)"
+)
+
+
+_OPP_BOARD_RE = re.compile(
+    r"^(?:you may )?(?:destroy|exile|tap|untap|return|gain control of|put a stun counter on|sacrifice|~ deals? \d+ damage to target [a-z -]*creature|this saga deals \d+ damage to target [a-z -]*creature|"
+    r"for each opponent, gain control of|target creature an opponent controls deals damage equal to its power to)\b[^.:]*"
+    r"\b(?:an opponent|your opponents?|that player|each opponent|target opponent|opponents)\b(?! controls? .*\byou control\b)[^.:]*\.?$")
+_OPP_FOLLOWUP_RE = re.compile(
+    r"^(?:untap|tap) (?:it|that (?:creature|permanent|artifact))\.?$|^(?:it|that (?:creature|permanent)|they) gains? [a-z ]+(?: and [a-z]+)? until end of turn\.?$"
+    r"|^put a stun counter on (?:it|each of those creatures)\.?$|^activate only as a sorcery\.?$")
+
+
+def _only_opponent_board(low: str) -> bool:
+    """A line that only removes, taps or takes the opponents' creatures and permanents: a goldfish table has none."""
+    bare = re.sub(r"\s*\([^)]*\)", "", low).strip().lstrip("\u2022 ")
+    sentences = [x for x in re.split(r"(?<=[.!?])\s+", bare) if x]
+    if not sentences:
+        return False
+    for k, sentence in enumerate(sentences):
+        if _TRIGGER_HEAD_RE.match(sentence):
+            sentence = _TRIGGER_HEAD_RE.sub("", sentence, count=1)
+        sentence = re.sub(r"^(?:i|ii|iii|iv|v)(?:, (?:i|ii|iii|iv|v))* \u2014 (?:[a-z' ]+ \u2014 )?", "", sentence)
+        sentence = sentence.strip()
+        if k and _OPP_FOLLOWUP_RE.match(sentence):
+            continue
+        if not _OPP_BOARD_RE.match(sentence):
+            return False
+    return True
+
+
+def _only_safety(low: str) -> bool:
+    """A line whose every sentence only evades blockers or shields the player's permanents: a goldfish table has no
+    blockers, removal or counterspells, so none of it can change a game."""
+    bare = re.sub(r"\s*\([^)]*\)", "", low).strip().lstrip("\u2022 ")
+    sentences = [x for x in re.split(r"(?<=[.!?])\s+", bare) if x]
+    if not sentences:
+        return False
+    seen = False
+    for sentence in sentences:
+        sentence = _TRIGGER_HEAD_RE.sub("", sentence, count=1) if _TRIGGER_HEAD_RE.match(sentence) and not re.match(r"^(?:hexproof|ward|shroud|indestructible)", sentence) else sentence
+        if not _SAFE_SENTENCE_RE.match(sentence.strip()):
+            return False
+        seen = True
+    return seen
+
+
 def _kind_of_line(plain: str) -> str | None:
     """"ignored" with the reason when the goldfish can't care about the line."""
     if _STRUCTURE_RE.match(plain.lower().lstrip("\u2022 ")):
@@ -307,6 +376,12 @@ def _kind_of_line(plain: str) -> str | None:
         return "needs a second copy of this card, and a Commander deck holds one"
     if _IDLE_RE.match(low):
         return "waits for the opponents to act, or keeps the player safe from what never happens in a goldfish game"
+    if _OPP_TRIGGER_RE.match(low):
+        return "waits for an opponent to cast, discard, sacrifice or lose a creature: the opponents never act in a goldfish game"
+    if _only_opponent_board(low):
+        return "something done to the opponents' creatures or permanents, and a goldfish table has none"
+    if _only_safety(low):
+        return "evades blockers or shields a permanent from removal and counterspells: a goldfish table has neither"
     if _OPPONENT_THING_RE.match(low):
         return "something done to the opponents' cards or hands, which the goldfish doesn't follow"
     if _TOUGHNESS_ONLY_RE.match(low):
