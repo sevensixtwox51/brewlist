@@ -30,6 +30,7 @@ repository: they list your collection.
   python3 -m brewlist.coverage             audit the collection (only what changed since the last run)
   python3 -m brewlist.coverage --new       just the cards added or changed since the last audit
   python3 -m brewlist.coverage --card "Cloud Key" "Land Tax"   one card, line by line
+  python3 -m brewlist.coverage --skipped   the lines skipped on purpose, grouped by reason
   python3 -m brewlist.coverage --gaps      the unread lines grouped into families, biggest first
   python3 -m brewlist.coverage --all       rebuild everything
 """
@@ -660,6 +661,20 @@ def families(report: dict) -> list[tuple[str, list[str]]]:
     return sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0]))
 
 
+def skipped(report: dict) -> list[dict]:
+    """The lines marked "ignored", grouped by the reason given: [{reason, lines, cards: [names]}], the most cards first.
+    These are the lines the goldfish deliberately doesn't model, so the Insights panel can show what is skipped and why."""
+    groups: dict[str, dict] = {}
+    for name, card in report["cards"].items():
+        for line in card["lines"]:
+            if line["mark"] == "ignored":
+                g = groups.setdefault(re.sub(r"\d+", "N", line["why"]), {"reason": line["why"], "lines": 0, "cards": set()})
+                g["lines"] += 1
+                g["cards"].add(name)
+    return sorted(({"reason": g["reason"], "lines": g["lines"], "cards": sorted(g["cards"])} for g in groups.values()),
+                  key=lambda g: (-len(g["cards"]), g["reason"]))
+
+
 def summary(report: dict) -> dict:
     counts = Counter(card["status"] for card in report["cards"].values())
     return {"cards": len(report["cards"]), **{k: counts.get(k, 0) for k in ("verified", "read", "unseen", "gaps", "nothing")}}
@@ -672,7 +687,10 @@ def write_report(report: dict, data_dir: str) -> str:
              f"{s['cards']} cards: **{s['verified']}** verified (read and named by a test), **{s['read']}** read but never "
              f"checked, **{s['unseen']}** read, but a line never changed any of the probe games (a condition the probe deck can't meet, or a field the game doesn't use), "
              f"**{s['gaps']}** with a line the simulation doesn't read or reads only in part, {s['nothing']} with no rules text.", "",
-             "## Families of unread lines (most cards first)", ""]
+             "## Lines skipped on purpose", ""]
+    for g in skipped(report):
+        lines.append(f"- **{len(g['cards'])}** cards ({g['lines']} lines): {g['reason']}  ({', '.join(g['cards'][:4])}{', ...' if len(g['cards']) > 4 else ''})")
+    lines += ["", "## Families of unread lines (most cards first)", ""]
     for wording, names in families(report)[:150]:
         lines.append(f"- **{len(names)}**  `{wording}`  ({', '.join(sorted(names)[:4])}{', ...' if len(names) > 4 else ''})")
     lines += ["", "## Cards with gaps", ""]
@@ -696,7 +714,9 @@ def status(data_dir: str, wordings: int = 60, sample: int = 12) -> dict:
     pending = [n for n, info in cards.items()
                if n not in audited or audited[n].get("hash") != hashlib.sha1((info.get("oracle_text") or "").encode()).hexdigest()[:10]]
     fams = families(report)
-    return {"audited": True, "summary": summary(report), "pending": len(pending), "pending_names": sorted(pending)[:8],
+    skips = skipped(report)
+    return {"audited": True, "skipped": [{"reason": g["reason"], "lines": g["lines"], "count": len(g["cards"]), "cards": g["cards"][:sample]} for g in skips],
+            "skipped_cards": len({n for g in skips for n in g["cards"]}), "skipped_lines": sum(g["lines"] for g in skips), "summary": summary(report), "pending": len(pending), "pending_names": sorted(pending)[:8],
             "code_changed": report.get("code") != code_version(), "wordings": len(fams),
             "families": [{"text": w, "count": len(names), "cards": sorted(names)[:sample]} for w, names in fams[:wordings]]}
 
@@ -739,6 +759,10 @@ def main(argv: list[str] | None = None) -> int:
         for name in report["new"]:
             card = report["cards"][name]
             print(f"  {card['status']:9} {name}")
+        return 0
+    if "--skipped" in args:
+        for g in skipped(report):
+            print(f"{len(g['cards']):4} cards {g['lines']:4} lines  {g['reason'][:100]}   ({', '.join(g['cards'][:3])})")
         return 0
     if "--gaps" in args:
         for wording, cards in families(report)[:60]:
