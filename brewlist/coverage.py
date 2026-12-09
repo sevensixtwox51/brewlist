@@ -352,6 +352,7 @@ _IDLE_EXTRA_RE = re.compile(
     r"^\[[^\]]+\]: until your next turn, whenever a creature attacks you or a planeswalker you control, it gets -\d+/-0 until end of turn\.?$"
     r"|^\[[^\]]+\]: exile all but the bottom card of each opponent's library\."
     r"|^whenever a creature attacks you or a planeswalker you control, it gets -\d+/-\d+ until end of turn\.?$"
+    r"|^(?:when|whenever) ~ (?:enters|deals combat damage to a player), (?:you )?create (?:x|a) (?:tapped )?treasure tokens?(?:, where x is the number of artifacts your opponents control| for each artifact that player controls)\.?$"
 )
 
 
@@ -385,7 +386,7 @@ def _kind_of_line(plain: str) -> str | None:
     if _IDLE_RE.match(low):
         return "waits for the opponents to act, or keeps the player safe from what never happens in a goldfish game"
     if _IDLE_EXTRA_RE.match(low):
-        return "waits for the opponents to attack, or works on their library: nothing a goldfish game uses"
+        return "waits on what the opponents attack with, hold or have in their library: a goldfish game has none of it"
     if _OPP_TRIGGER_RE.match(low):
         return "waits for an opponent to cast, discard, sacrifice or lose a creature: the opponents never act in a goldfish game"
     if re.match(r"^add (?:\{[wubrgc]\})+ for each (?:tapped )?(?:land|artifact|creature|permanent)s? (?:your )?opponents? controls?\.?$", low):

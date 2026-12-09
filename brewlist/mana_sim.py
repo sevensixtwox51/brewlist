@@ -726,6 +726,7 @@ class Table:
         self.life_symbols = 4  # Phyrexian symbols the deck pays life for over a game (2 life each)
         self.extra_now = 0     # "you may play an additional land this turn" spells cast so far this turn
         self.drops_used = 0
+        self.treasures_spent = 0   # Treasures sacrificed for mana so far (Mirkwood Bats counts each one)
         self.produced = 0   # mana the table can make this turn
         self.pool = 0       # ...of which is still unspent after ramp
 
@@ -1075,6 +1076,8 @@ class Table:
             used = min(needed, source["amount"])
             source["amount"] -= used
             needed -= used
+            if source.get("treasure"):
+                self.treasures_spent += used
         spent_up = [p for p in self.battlefield if not p["amount"] and p.get("body")]
         self.battlefield = [p for p in self.battlefield if p["amount"]]
         for source in spent_up:
