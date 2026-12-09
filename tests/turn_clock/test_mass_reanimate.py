@@ -1,8 +1,8 @@
 import os, sys
 exec(open(os.path.dirname(os.path.abspath(sys.argv[0])) + '/harness.py').read())
-deck, *_ = prep([('Living Death', 1), ('Breach the Multiverse', 1), ('Afterlife from the Loam', 1), ('Swamp', 1)])
+deck, *_ = prep([('Living Death', 1), ('Breach the Multiverse', 1), ('Afterlife from the Loam', 1), ('Rise of the Dark Realms', 1), ('Swamp', 1)])
 kinds = {x['name']: (x.get('reanimate'), x.get('reanimate_mill')) for x in deck}
-check('Living Death swaps, Breach mills ten and takes one, Afterlife takes one', kinds['Living Death'][0] == 'swap' and kinds['Breach the Multiverse'] == ('single', 10) and kinds['Afterlife from the Loam'][0] == 'single', kinds)
+check('Living Death swaps, Breach mills ten and takes one, Afterlife takes one', kinds['Living Death'][0] == 'swap' and kinds['Breach the Multiverse'] == ('single', 10) and kinds['Afterlife from the Loam'][0] == 'single' and kinds['Rise of the Dark Realms'][0] == 'mass', kinds)
 ns = instrumented(swap=('                wipe_board(turn)\n                for back in revived:', '                SWAPS.append(len(revived))\n                wipe_board(turn)\n                for back in revived:'))
 ns['SWAPS'] = []
 for s in range(60):

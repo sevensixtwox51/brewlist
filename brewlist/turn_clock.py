@@ -7043,7 +7043,7 @@ def _combos_for(combos_included: list[dict] | None) -> list[dict]:
 
 
 _PROTECT_RE = re.compile(r"(?:gain|gains|get|gets|has|have)[^.]*(?:indestructible|hexproof|protection from|shroud)|phases? out|\bregenerate\b")
-_REANIMATE_RE = re.compile(r"(?:return|put) (?:target |up to \w+ target |all |each )?(?:other )?creature cards? [^.]*from (?:your|a|any) graveyard[^.]*(?:to|onto) the battlefield"
+_REANIMATE_RE = re.compile(r"(?:return|put) (?:target |up to \w+ target |all |each )?(?:other )?creature cards? [^.]*from (?:your|a|any|all) graveyards?[^.]*(?:to|onto) the battlefield"
                            r"|choose two target creature cards in your graveyard\. sacrifice a creature\. if you do, return the chosen cards to the battlefield"  # Victimize
                            r"|return enchanted creature card to the battlefield under your control"  # Animate Dead
                            r"|for each player, choose (?:up to one target |a )creature(?: or planeswalker)? card in that player's graveyard\. put those cards onto the battlefield under your control"  # Afterlife from the Loam, Breach the Multiverse
