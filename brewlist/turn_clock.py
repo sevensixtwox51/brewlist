@@ -429,6 +429,7 @@ _DISCOUNT_RE = re.compile(r"^(?:as long as ~ is (?:in the command zone|on the ba
                           r"cost \{(\d+)\} less(?: to cast)?\.?$")
 _LIFE_PIPS_RE = re.compile(r"^for each \{([wubrg])\} in a cost, you may pay 2 life")
 _KIND_CAST_RE = re.compile(r"^whenever you cast (?:a|an|another) ((?!kicked\b|nonland\b)[a-z]+(?:, (?:or )?[a-z]+)*(?: or [a-z]+)?) spell, (if ~ is in the command zone or on the battlefield, )?(.*)")
+NECRO_LIFE = 30  # life Necropotence is paid over a game before it settles for a card a turn
 LIFE_PIPS_BUDGET = 20  # life you are assumed willing to pay for mana over a game, besides casting K'rrik
 # a commander's own rules, each a single known wording
 _MV_TOKENS_RE = re.compile(r"^create x (\d+)/(\d+) ([^.]*?)creature tokens, where x is the mana value of that spell(?P<haste>\. they gain haste)?")
@@ -1274,7 +1275,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "skip_draw": False, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "chosen_doubles": False, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1601,6 +1602,15 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if is_permanent and re.match(r"^if one or more artifact tokens would be created under your control, that many 5/5 red dragon creature tokens with flying are created instead\.?$", ln):
             profile["artifact_dragons"] = True  # Draconic Visitor
+            continue
+        if is_permanent and re.match(r"^skip your draw step\.?$", ln):
+            profile["skip_draw"] = True  # Necropotence
+            continue
+        if is_permanent and re.match(r"^whenever you discard a card, exile that card from your graveyard\.?$", ln):
+            profile["exile_discards"] = True
+            continue
+        if is_permanent and re.match(r"^pay 1 life: exile the top card of your library face down\. put that card into your hand at the beginning of your next end step\.?$", ln):
+            profile["life_draw"] = True  # four cards for four life a turn while thirty life lasts, then one: paid at the end step
             continue
         loyal = re.match(r"^whenever you activate a loyalty ability, (create [^.]*creature token[^.]*)\.?$", ln) if is_permanent else None
         if loyal and _tokens_in(loyal.group(1)):
@@ -2459,7 +2469,10 @@ def _cycling_of(text: str) -> dict | None:
         return None
     symbols = re.findall(r"\{([^}]+)\}", found.group(2))
     land = (found.group(1) or "").replace(" land", "").strip() or None
-    return {"cost": sum(int(x) if x.isdigit() else 1 for x in symbols), "land": land}
+    x = "x" in symbols  # Cycling {X}{1}{U}: the X is up to the one who cycles it
+    token = bool(re.search(r"when you cycle (?:this card|~), create an x/x [a-z ]*creature token with flying", re.sub(r"\([^)]*\)", "", text.lower()))) if x else False
+    return {"cost": sum(int(x) if x.isdigit() else 1 for x in symbols if x != "x"), "land": land, "x": x and token,
+            "pips": {col.upper(): symbols.count(col) for col in "wubrg" if col in symbols}}
 
 
 @functools.lru_cache(maxsize=1)
@@ -2475,7 +2488,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "skip_draw", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
@@ -2765,6 +2778,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     commander_tax = 0
     pw_loyalty: dict[int, int] = {}
     life_paid = 0  # spent instead of black mana (K'rrik)
+    necro_life = 0  # paid to Necropotence
     spent_abilities: set[tuple[int, int]] = set()  # once-a-game abilities already used
     counter_depth = 0
     turn_now = 0
@@ -4531,7 +4545,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             lands = [c for c in held if c.get("kind") == "land"]
             card = lands[0] if len(lands) > 2 else max(held, key=lambda c: (c.get("kind") != "land", c.get("mv", 0)))
             table.hand.remove(card)
-            yard.append(card)
+            if not any(p["profile"]["exile_discards"] for p in permanents):  # Necropotence exiles what is discarded
+                yard.append(card)
             gone.append(card)
         return gone
 
@@ -4646,9 +4661,20 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """Cycle what is least needed with the mana left over (a dead card, or what the hand limit would throw away anyway),
         then discard down to the maximum hand size. What goes to the graveyard can come back."""
         limit = hand_limit()
+        for card in [c for c in table.hand if (c.get("cycling") or {}).get("x") and "until" not in c]:  # Shark Typhoon: all the mana left over is the X of a flying Shark
+            size = len(sources) - card["cycling"]["cost"]
+            if size < 2 or hand_value(card) >= 14:
+                continue
+            paid = _pay(sources, card["cycling"]["pips"], len(sources))
+            if paid is None:
+                continue
+            sources = paid
+            table.hand.remove(card)
+            yard.append(card)
+            make_tokens([(1, size, frozenset({"Shark"}), False, size, frozenset({"flying"}))], turn_now)
         while True:
             held = [c for c in table.hand if "until" not in c]
-            options = [c for c in held if c.get("cycling") and c["cycling"]["cost"] <= len(sources)]
+            options = [c for c in held if c.get("cycling") and not c["cycling"].get("x") and c["cycling"]["cost"] <= len(sources)]
             if not options:
                 break
             card = min(options, key=hand_value)
@@ -5713,6 +5739,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         table.library.remove(found)
                         table.hand.append(found)
         table.land_drops = 1 + sum(p["profile"]["extra_drops"] for p in permanents)
+        table.skip_draw = any(p["profile"]["skip_draw"] for p in permanents)
         table.begin_turn(turn)
         harnessed_upkeep(turn)
         for cards in emblem_rules("draw_step"):  # Sarkhan
@@ -6813,6 +6840,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             emblems_at_end(turn, attackers, sources)
         if monarch:
             table.draw(1)
+        if any(p["profile"]["life_draw"] for p in permanents):  # Necropotence: four cards for four life while the life lasts (thirty over a game), then one a turn like a draw step
+            pay = 4 if necro_life < NECRO_LIFE else 1
+            necro_life += pay
+            lost += pay
+            table.draw(pay)
         for perm in [p for p in permanents if p["profile"]["end_double"]]:  # Archfiend of Despair: what they lost this turn, lost again
             deal_each(damage - damage_before[0])
         for perm in [p for p in permanents if p["profile"]["end_step_life"]]:  # Betor

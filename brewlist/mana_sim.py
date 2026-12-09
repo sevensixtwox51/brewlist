@@ -691,6 +691,7 @@ class Table:
         self.played: set[str] = set()  # normalized names of lands and ramp already on the battlefield
         self.auto_draw = True  # cast pure card-draw spells with mana left over after ramp (the Turn Clock turns this off)
         self.devotion = None   # set by the clock: color -> devotion, for Nykthos
+        self.skip_draw = False  # set by the clock while Necropotence is in play
         self.legend_colors = None  # set by the clock: the colors of the legendary creatures and planeswalkers in play, for Mox Amber
         self.engines = 0       # extra cards drawn every turn by draw engines on the battlefield
         self.fodder = None     # set by the Turn Clock: fodder(kind) gives a function that sacrifices one, or None
@@ -973,7 +974,7 @@ class Table:
         self.turn = turn
         self.drawn = 0
         self.hand[:] = [c for c in self.hand if c.get("until", turn) >= turn]  # exiled cards nobody got to
-        self.draw(1 + self.engines)
+        self.draw(0 if self.skip_draw else 1 + self.engines)  # Necropotence: no draw step, so nothing that triggers in it either
         for keeps in self.impulse_engines:
             self.draw(1, keeps)
         self.land_played = None

@@ -62,7 +62,7 @@ r = peek([('Mountain', 30), ('Eye of Ugin', 40), ('Hill Giant', 29)], 'Ghalta, P
 check('Eye of Ugin is on the battlefield as a permanent', any(n == 'Eye of Ugin' for n, *_ in r['perms']), r['perms'])
 
 # cycling
-check('cycling is read', t._cycling_of('Cycling {2}') == {'cost': 2, 'land': None} and t._cycling_of('Basic landcycling {1}')['land'] == 'basic')
+check('cycling is read', t._cycling_of('Cycling {2}') == {'cost': 2, 'land': None, 'x': False, 'pips': {}} and t._cycling_of('Basic landcycling {1}')['land'] == 'basic')
 r = peek([('Mountain', 30), ('Airship Crash', 30), ('Counterspell', 39)], 'Krenko, Mob Boss', 10, 4)
 check('a card with cycling is cycled for the mana left over', 'Airship Crash' in r['yard'], r['yard'])
 print('FAILURES:', fails or 'none')

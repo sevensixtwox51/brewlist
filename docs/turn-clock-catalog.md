@@ -97,6 +97,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | "If artifact tokens would be created, that many 5/5 flying Dragons instead": Treasures, Food and Clues from any source are Dragon tokens | `artifact_dragons` | Draconic Visitor | none yet |
 | "If you would create a Clue, Food, or Treasure token, instead create one of each": every Treasure, Food or Clue made brings the other two kinds as well | `artifact_trio` | Academy Manufactor | none yet |
 | "Whenever you activate a loyalty ability, create a 2/2 token": a token for every planeswalker ability used (Ajani Unrelenting's Cadet); a walker with it is worth casting for the tokens alone | `loyalty_tokens` | Ajani Unrelenting | none yet |
+| Necropotence: no draw step (nor what triggers in it), four cards at the end step for four life while thirty life over a game lasts and one a turn after that, and discarded cards are exiled instead of reaching the graveyard | `skip_draw`, `life_draw`, `exile_discards` | Necropotence | none yet |
 | Life paid for cards ("whenever you gain life, you may pay that much life; draw that many cards"): a card for each life gained, the life not counted | `gain_draw` | Niv-Mizzet, Ghost Counsel | none yet |
 | Which turn-trigger damage is red (for a damage floor) | `each_turn_red` | Quakebringer | none yet |
 | A damage floor for red sources | `floor` | Ojer Axonil, Deepest Might // Temple of Power | basics, commander_returns, mana, prepare |
@@ -327,6 +328,7 @@ Added by `_prepare`, not part of the board profile.
 |---|---|---|---|
 | Card draw spells, with what they cost: "draw X" takes the mana left over, a sacrifice needs something to give up, a buff needs a creature. Only a card's arrival or your own upkeep, draw step or end step counts | `draw` | Divination; Village Rites; Finale of Revelation | draw_prices, free_things |
 | A permanent whose arrival draws only while you control a creature with power N or greater ("ferocious") | `draw_if` | Garruk's Uprising | conditional_draw |
+| Cycling with an X (Shark Typhoon: "when you cycle this card, create an X/X flying Shark"): cycled at the end step when the mana left over makes a Shark of 2 or more, all of it spent | `cycling` | Shark Typhoon | cycle_token |
 | A loot ("draw a card, then discard a card", on entering or as a spell): cast with spare mana only when the hand has lands to throw away, and the spare land goes | `draw` | Faithless Looting; Cloistered Telepath | loots |
 | A rummage ("discard a card, then draw a card", "discard up to two cards, then draw that many", "you may discard a card. If you do, draw a card"): the discard comes first, so the drawn card can't be the one thrown away | `draw` | Fear of Missing Out; Viashino Racketeer | loots |
 | A land card put into the hand from the library ("search for a basic land card ... put it into your hand") | `draw` | Pilgrim's Eye; Changeling Wayfinder | loots |
