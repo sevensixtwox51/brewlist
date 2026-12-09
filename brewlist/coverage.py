@@ -291,6 +291,12 @@ def _kind_of_line(plain: str) -> str | None:
     filt = re.match(r"^\{(\d+)\}, \{t\}: add (one|two|three|four|five|six|seven|eight|\d+) mana in any combination of (?:colors|\{[^}]+\}(?: and/or \{[^}]+\})*)\.?$", low)
     if filt and {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8}.get(filt.group(2), int(filt.group(2)) if filt.group(2).isdigit() else 0) <= int(filt.group(1)):
         return "a filter: it costs as much mana as it makes, so it adds nothing the goldfish counts"
+    if re.match(r"^\{2\}, \{t\}, sacrifice ~: destroy target nonbasic land an opponent controls\. .*basic land card, puts? it onto the battlefield", low):
+        return "gives up this land for a basic one and costs {2}: the goldfish never makes that trade (the opponent's land isn't followed)"
+    if re.match(r"^at the beginning of your next upkeep, pay \{3\}\{u\}\{u\}\. if you don't, you lose the game\.?$", low):
+        return "the delayed cost of a free counterspell, which the goldfish never casts"
+    if re.match(r"^if x is 10 or more, instead shuffle your graveyard into your library, draw x cards, untap up to five lands", low):
+        return "only with X of 10 or more (twelve mana): the plain draw is read, the rest is left out"
     if re.match(r"^exile (?:~|this spell)\.?$", low):
         return "the spell exiles itself instead of going to the graveyard: only recursion cares, and recursion skips it"
     if re.match(r"^if you control a commander, you may cast ~ without paying its mana cost\.?$", low):

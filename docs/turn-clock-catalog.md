@@ -93,6 +93,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | A creature that gets a +1/+1 counter whenever an artifact enters under your control ("another" leaves out its own arrival) | `art_grow` | Machinesmith Automaton; Tidus, Blitzball Star | none yet |
 | A card drawn whenever tokens you control enter (once for each batch a spell or ability makes; a trigger doubler or Torpor Orb changes it) | `token_draw` | Mister Fantastic, Reed Richards | none yet |
 | Harness ("{6}{B}, {T}, exile a creature you control: harness ~", then a creature card returns from your graveyard at every upkeep): done with seven mana left over and a small creature to give up; the best creature in the graveyard comes back each turn | `harness` | The Soul Stone | none yet |
+| "Exile all the cards from your hand, then draw that many cards" (Hex Magic): drawn for you alone, so it stays when shared wheels are removed; the exiled cards are left in hand, which overstates them by a turn at most | `etb_special` | Hex Magic | none yet |
 | "If artifact tokens would be created, that many 5/5 flying Dragons instead": Treasures, Food and Clues from any source are Dragon tokens | `artifact_dragons` | Draconic Visitor | none yet |
 | Life paid for cards ("whenever you gain life, you may pay that much life; draw that many cards"): a card for each life gained, the life not counted | `gain_draw` | Niv-Mizzet, Ghost Counsel | none yet |
 | Which turn-trigger damage is red (for a damage floor) | `each_turn_red` | Quakebringer | none yet |

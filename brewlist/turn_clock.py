@@ -841,7 +841,9 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         if life:
             out[key] = int(life.group(1))
     group = _GROUP_DRAW_RE.search(effect)
-    if group:
+    if re.search(r"exile all the cards from your hand, then draw that many cards\. until the end of your next turn, you may play cards exiled this way", effect):
+        out["group_draw"] = {"cards": -1, "lose": False}  # Hex Magic: the hand comes back as new cards, the old ones stay playable for a turn
+    elif group:
         n = group.group("n")
         out["group_draw"] = {"cards": WHEEL_HAND if n.startswith(("that", "cards")) else _num(n), "lose": bool(group.group("lose"))}
     tok = _tokens_in(effect)
@@ -2476,11 +2478,14 @@ def _useful(profile: dict) -> bool:
 def _without_group_draw(profile: dict) -> dict | None:
     """The profile with wheels and shared extra draws removed: with nothing punishing the opponents for drawing they are
     card draw, not a way to win, and stay with the mana table."""
+    def solo(a: dict):  # Hex Magic draws only for you: nothing about it is shared
+        return a["group_draw"] if (a.get("group_draw") or {}).get("cards") == -1 else None
+
     def strip(effects: list) -> list:
-        return [e for e in ({**e, "group_draw": None} for e in effects) if _has_effect(e)]
+        return [e for e in ({**e, "group_draw": solo(e)} for e in effects) if _has_effect(e)]
 
     out = {**profile, "extra_draws": 0, "etb_special": strip(profile["etb_special"]), "activated": [
-        {**a, "group_draw": None} for a in profile["activated"] if _has_effect({**a, "group_draw": None})]}
+        {**a, "group_draw": solo(a)} for a in profile["activated"] if _has_effect({**a, "group_draw": solo(a)})]}
     return out if _useful(out) else None
 
 
@@ -4180,6 +4185,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             drain_foe(foe, foe.get("per_draw", 0) * cards * opponents)
 
     def group_draw(wheel: dict) -> None:
+        if wheel["cards"] < 0:  # draws as many as the hand it set aside (still playable until the end of next turn: kept in hand)
+            table.draw(len(table.hand))
+            return
         opponents_draw(wheel["cards"], wheel["cards"])
         if wheel["lose"]:
             yard.extend(table.hand)
@@ -4452,7 +4460,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 + (5 if a.get("monarch") else 0) + (12 if a.get("extra_turn") else 0) + 4 * a.get("poison", 0)
                 + a.get("investigate", 0) + a.get("connive", 0) + a.get("explore", 0) + 0.3 * (a.get("scry", 0) + a.get("surveil", 0))
                 + (4 if a["polymorph"] else 0) + a["assimilate"] * 6 + a["mill"] * 0.1
-                + (a["group_draw"]["cards"] * (2 + 2 * len(draw_punishers)) if a["group_draw"] else 0)
+                + (max(a["group_draw"]["cards"], 2) * (2 + 2 * len(draw_punishers)) if a["group_draw"] else 0)
                 + counter_worth(a["counters"]) + (a["raise"]["power"] if a.get("raise") else 0)
                 + (3 * len(unprepared()) if a.get("prepare_all") else 0)
                 + (4.5 if a.get("mv_tokens") else 0)  # about three tokens a spell
@@ -7063,7 +7071,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         if not profile and by_toughness and "Creature" in (e.type_line or info.get("type_line") or ""):
             plain = _profile(e, info, stats, keep=True)
             profile = plain if plain["toughness"] > 0 else None
-        draws_for_all = bool(profile and (profile["extra_draws"] or any(a.get("group_draw") for a in profile["etb_special"] + profile["activated"])))
+        draws_for_all = bool(profile and (profile["extra_draws"] or any((a.get("group_draw") or {}).get("cards", 0) > 0 for a in profile["etb_special"] + profile["activated"])))
         if draws_for_all and not punishes:
             profile = _without_group_draw(profile)
             draws_for_all = False
