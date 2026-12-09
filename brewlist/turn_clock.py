@@ -948,7 +948,7 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
 
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
-                or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all")
+                or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all") or e.get("prepare_one")
                 or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("dig") or e.get("sac_draw") or e.get("mirror") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"] or e.get("draw_per"))
@@ -1283,7 +1283,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "color_anthem": 0, "sac_grow": False, "braids": 0, "yard_haste": False, "skip_draw": False, "top_play": False, "sac_ten": 0, "sac_ten_cost": 0, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "color_anthem": 0, "sac_grow": False, "braids": 0, "yard_haste": False, "skip_draw": False, "top_play": False, "ozolith": False, "ozolith_move": False, "sac_ten": 0, "sac_ten_cost": 0, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "chosen_doubles": False, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1637,6 +1637,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             profile["sac_ten"] = _num(ten.group(2))  # Bolas's Citadel: ten permanents for ten life, taken as the finishing blow
             profile["sac_ten_cost"] = _num(ten.group(1))
             continue
+        if is_permanent and re.match(r"^whenever a creature you control leaves the battlefield, if it had counters on it, put those counters on ~\.?$", ln):
+            profile["ozolith"] = True  # The Ozolith: the counters of what dies wait on it, then go to a creature at the beginning of combat
+            continue
+        if is_permanent and re.match(r"^at the beginning of combat on your turn, if ~ has counters on it, you may move all counters from ~ onto target creature\.?$", ln):
+            profile["ozolith_move"] = True
+            continue
         if is_permanent and re.match(r"^skip your draw step\.?$", ln):
             profile["skip_draw"] = True  # Necropotence
             continue
@@ -1916,6 +1922,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                     effects["raise"] = {"power": int(raised.group(1)), "type": raised.group(2).capitalize()}
                 if "each creature you control becomes prepared" in effect_part:
                     effects["prepare_all"] = True
+                elif re.search(r"target creature(?: that attacked this turn)? becomes prepared", effect_part):  # Hexhaven Dueling Arena
+                    effects["prepare_one"] = True
                 if _PUMP_PER_ARTIFACT_RE.search(effect_part):
                     effects["pump"] = "artifacts"
                 if _WALKER_PROLIFERATE_RE.search(effect_part):
@@ -2502,7 +2510,8 @@ def _hand_rule(text: str) -> dict | None:
     return rule or None
 
 
-_CYCLING_RE = re.compile(r"^(basic land|plains|island|swamp|mountain|forest|land)?cycling ((?:\{[^}]+\})+)", re.M)
+_CYCLING_RE = re.compile(r"^(basic land|plains|island|swamp|mountain|forest|land|[a-z]+)?cycling ((?:\{[^}]+\})+)", re.M)  # a card type or subtype in front: Halflingcycling, Wizardcycling
+_LAND_WORDS = {"basic land", "plains", "island", "swamp", "mountain", "forest", "land", "basic"}
 
 
 def _cycling_of(text: str) -> dict | None:
@@ -2511,11 +2520,13 @@ def _cycling_of(text: str) -> dict | None:
     if not found:
         return None
     symbols = re.findall(r"\{([^}]+)\}", found.group(2))
-    land = (found.group(1) or "").replace(" land", "").strip() or None
+    word = (found.group(1) or "").strip()
+    typed = word if word and word not in _LAND_WORDS and word != "basic" else None  # Halflingcycling: a Halfling card, not a land
+    land = None if typed else (word.replace(" land", "").strip() or None)
     x = "x" in symbols  # Cycling {X}{1}{U}: the X is up to the one who cycles it
     token = bool(re.search(r"when you cycle (?:this card|~), create an x/x [a-z ]*creature token with flying", re.sub(r"\([^)]*\)", "", text.lower()))) if x else False
     return {"cost": sum(int(x) if x.isdigit() else 1 for x in symbols if x != "x"), "land": land, "x": x and token,
-            "pips": {col.upper(): symbols.count(col) for col in "wubrg" if col in symbols}}
+            "pips": {col.upper(): symbols.count(col) for col in "wubrg" if col in symbols}, **({"type": typed} if typed else {})}
 
 
 @functools.lru_cache(maxsize=1)
@@ -2531,7 +2542,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "color_anthem", "sac_grow", "braids", "yard_haste", "skip_draw", "top_play", "sac_ten", "sac_ten_cost", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "color_anthem", "sac_grow", "braids", "yard_haste", "skip_draw", "top_play", "ozolith", "ozolith_move", "sac_ten", "sac_ten_cost", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
@@ -2823,6 +2834,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     life_paid = 0  # spent instead of black mana (K'rrik)
     necro_life = 0  # paid to Necropotence
     citadel_life = 0  # paid to Bolas's Citadel
+    ozolith_bank = 0  # counters from creatures that died, waiting on The Ozolith
     spent_abilities: set[tuple[int, int]] = set()  # once-a-game abilities already used
     counter_depth = 0
     turn_now = 0
@@ -3436,8 +3448,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def creature_died(dead: dict, turn: int, watchers: list, own: dict | None = None, theirs: bool = False) -> None:
         """Death triggers for one creature. `own`: the permanent that died, whose "~ or another" triggers see itself.
         `theirs`: it was the other side's creature (a duel)."""
-        nonlocal deaths_turn
+        nonlocal deaths_turn, ozolith_bank
         deaths_turn += 1
+        if dead.get("counters") and any(p["profile"]["ozolith"] for p in permanents):  # The Ozolith keeps them
+            ozolith_bank += dead["counters"]
         fired: set = set()  # "only once each turn" triggers that went off for this death (a doubled one goes off twice)
         for perm, d in watchers:
             if (d.get("only") or d.get("whose") == "own") if theirs else d.get("whose") == "theirs":
@@ -4575,7 +4589,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 + (4 if a["polymorph"] else 0) + a["assimilate"] * 6 + a["mill"] * 0.1
                 + (max(a["group_draw"]["cards"], 2) * (2 + 2 * len(draw_punishers)) if a["group_draw"] else 0)
                 + counter_worth(a["counters"]) + (a["raise"]["power"] if a.get("raise") else 0)
-                + (3 * len(unprepared()) if a.get("prepare_all") else 0)
+                + (3 * len(unprepared()) if a.get("prepare_all") else 0) + (3 if a.get("prepare_one") and unprepared() else 0)
                 + (4.5 if a.get("mv_tokens") else 0)  # about three tokens a spell
                 + (4 if a.get("burden") else 0)  # The One Ring: more cards each turn
                 + (scaled_tokens_count(a["token_scale"]) * a["token_scale"]["power"] * 4 if a.get("token_scale") else 0))
@@ -4752,7 +4766,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             table.hand.remove(card)
             yard.append(card)
             kind = card["cycling"]["land"]
-            if kind:  # landcycling: a land from the library to the hand
+            if card["cycling"].get("type"):  # Halflingcycling: a card of that type from the library to the hand
+                word = card["cycling"]["type"]
+                found = next((c for c in table.library if word in (c.get("type_line") or "").lower()), None)
+                if found is not None:
+                    table.library.remove(found)
+                    table.hand.append(found)
+            elif kind:  # landcycling: a land from the library to the hand
                 found = next((c for c in table.library if c["kind"] == "land" and (kind in ("basic", "land") and c.get("basic") or kind in c.get("types", ()))), None)
                 if found is not None:
                     table.library.remove(found)
@@ -5040,6 +5060,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if a.get("prepare_all"):
             for perm in unprepared():
                 perm["prepared"] = True
+        if a.get("prepare_one"):  # the one whose spell is worth most
+            best = max(unprepared(), key=lambda q: q["profile"]["prepare"]["mv"], default=None)
+            if best is not None:
+                best["prepared"] = True
         raised = a.get("raise")
         if raised:
             raise_dead(raised, turn)
@@ -5055,6 +5079,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         value += (3 if p["mass_polymorph"] else 0) + (3 if p["each_turn_scaling"] else 0) + 0.1 * (p["mill"] + p["each_turn_mill"])
         value += 1.5 * eq.get("bonus", 0) + (2 if eq.get("haste") else 0) + (3 if eq.get("trigger_double") and any(q["profile"]["on_attack"] for q in permanents) else 0) + (3 if p["extra_combat"] else 0) + 4 * p["ping"] + 4 * p["etb_ping"]
         value += 5 if p["scaling"] else 0
+        value += 3 if p["ozolith"] and any(c["counters"] for c in creatures) else 0
         value += 0.4 * p["burn"] + (10 if p["floor"] else 0)
         value += (5 if p["walls_attack"] or p["toughness_hits"] else 0) + (2 if p["unwall"] else 0) + (3 if p["wall_enters"] else 0)
         value += sum((4 if t["each"] else 2) * t["amount"] for t in p["attack_hits"])
@@ -6371,6 +6396,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             if a.get("prepare_all") and len(unprepared()) < 2:
                 continue
+            if a.get("prepare_one") and not unprepared():
+                continue
             if a["counters"] and a["counters"]["proliferate"] == "walker_types" and not proliferations(a["counters"]):
                 continue
             body = perm["creature"]
@@ -6521,6 +6548,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for foe in standing():  # Garruk: +5/+5 for attacking its holder
                 for c in attackers if foe.get("apex") else []:
                     c["temp"] = c.get("temp", 0) + foe["apex"]
+        if ozolith_bank and attackers and any(p["profile"]["ozolith_move"] for p in permanents):  # the beginning of combat: all of it onto the best attacker
+            max(attackers, key=power_of)["counters"] += ozolith_bank
+            ozolith_bank = 0
         pump += sum((c["land_of"].get("manland") or {}).get("team", 0) for c in attackers if c.get("land_of"))  # Restless Prairie: the rest get +1/+1
         for perm in permanents:  # {4}{W}: creatures you control get +1/+1 until end of turn, for as long as there is mana
             for sink in perm["profile"]["team_pump"] if attackers else ():

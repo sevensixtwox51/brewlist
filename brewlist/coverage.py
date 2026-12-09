@@ -208,7 +208,8 @@ def _normal(line: str, name: str) -> str:
 # a mode header or an Aura's "Enchant" line: what it does is on the lines under it or on the other lines
 # the opponents never act in a goldfish game, and nothing attacks or targets the player: lines that wait for them or keep the player safe
 _IDLE_RE = re.compile(
-    r"^\[[^\]]+\]: destroy all non-zombie creatures\.?$"
+    r"^you may cast ~ as though it had flash\.(?: if you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning of the next cleanup step\.)?$"
+    r"|^\[[^\]]+\]: destroy all non-zombie creatures\.?$"
     r"|^\{1\}, sacrifice ~: choose one \u2014$|^~ deals 2 damage to target creature\.?$|^destroy target colorless nonland permanent\.?$"
     r"|^exile all attacking creatures target player controls\. that player may search their library for that many basic land cards, put those cards onto the battlefield tapped, then shuffle\.?$"
     r"|^change the target of target spell or ability with a single target\.?$"
@@ -378,6 +379,8 @@ def _kind_of_line(plain: str) -> str | None:
         return "waits for the opponents to act, or keeps the player safe from what never happens in a goldfish game"
     if _OPP_TRIGGER_RE.match(low):
         return "waits for an opponent to cast, discard, sacrifice or lose a creature: the opponents never act in a goldfish game"
+    if re.match(r"^add (?:\{[wubrgc]\})+ for each (?:tapped )?(?:land|artifact|creature|permanent)s? (?:your )?opponents? controls?\.?$", low):
+        return "counts the opponents' permanents, and the goldfish table has no tapped lands or artifacts on your turn"
     if _only_opponent_board(low):
         return "something done to the opponents' creatures or permanents, and a goldfish table has none"
     if _only_safety(low):
@@ -430,7 +433,7 @@ _CLAUSES = [
 
 
 # sentences the goldfish has nothing to do with: sorcery-speed timing, a shock land's other branch (it pays the life), a removal spell's exile
-_NOTHING_TO_ADD_RE = re.compile(r"^activate only during your turn and only once each turn\.?$|^that creature is a black zombie in addition to its other colors and types\.?$|^if the sacrificed creature was legendary, draw three cards instead\.?$|^if there is an instant card and a sorcery card in your graveyard, instead put two of them into your hand and the rest on the bottom of your library in any order\.?$|^it gains lifelink and haste until end of turn\.?$|^it's still a land\.?$|^the \"legend rule\" doesn't apply to permanents you control this turn\.?$|^they're zombies in addition to their other types\.?$|^then each creature you control becomes a phyrexian in addition to its other types\.?$|^round up each time\.?$|^if ~ was cast from exile, you gain twice x life\.?$|^when that mana is spent to cast a creature spell that shares a creature type with your commander, scry 1\.?$|^you draw a card at the beginning of the next turn's upkeep\.?$|^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead|^exile (?:~|this spell)\.?$|^until end of turn, you may cast that card\.?$|^if you do, exile a card from your hand\.?$|^when this aura leaves the battlefield, that creature's controller sacrifices it\.?$|^untap that creature\.?$|^you lose \d+ life\.?$|^as it enters, choose a color\.?$|^put the rest on the bottom of your library in (?:a random|any) order\.?$|^it has \"sacrifice this token: add \{c\}\.\"$", re.I)  # a spell that exiles itself only matters to recursion, which skips it
+_NOTHING_TO_ADD_RE = re.compile(r"^when ~ leaves the battlefield, that creature's controller sacrifices it\.?$|^if you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning of the next cleanup step\.?$|^activate only during your turn and only once each turn\.?$|^that creature is a black zombie in addition to its other colors and types\.?$|^if the sacrificed creature was legendary, draw three cards instead\.?$|^if there is an instant card and a sorcery card in your graveyard, instead put two of them into your hand and the rest on the bottom of your library in any order\.?$|^it gains lifelink and haste until end of turn\.?$|^it's still a land\.?$|^the \"legend rule\" doesn't apply to permanents you control this turn\.?$|^they're zombies in addition to their other types\.?$|^then each creature you control becomes a phyrexian in addition to its other types\.?$|^round up each time\.?$|^if ~ was cast from exile, you gain twice x life\.?$|^when that mana is spent to cast a creature spell that shares a creature type with your commander, scry 1\.?$|^you draw a card at the beginning of the next turn's upkeep\.?$|^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead|^exile (?:~|this spell)\.?$|^until end of turn, you may cast that card\.?$|^if you do, exile a card from your hand\.?$|^when this aura leaves the battlefield, that creature's controller sacrifices it\.?$|^untap that creature\.?$|^you lose \d+ life\.?$|^as it enters, choose a color\.?$|^put the rest on the bottom of your library in (?:a random|any) order\.?$|^it has \"sacrifice this token: add \{c\}\.\"$", re.I)  # a spell that exiles itself only matters to recursion, which skips it
 
 
 def _ignored_clause(reader: Reader, entry, info: dict, lines: list[str], i: int, whole) -> tuple[str, str] | None:
