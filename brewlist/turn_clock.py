@@ -429,6 +429,7 @@ _DISCOUNT_RE = re.compile(r"^(?:as long as ~ is (?:in the command zone|on the ba
                           r"cost \{(\d+)\} less(?: to cast)?\.?$")
 _LIFE_PIPS_RE = re.compile(r"^for each \{([wubrg])\} in a cost, you may pay 2 life")
 _KIND_CAST_RE = re.compile(r"^whenever you cast (?:a|an|another) ((?!kicked\b|nonland\b)[a-z]+(?:, (?:or )?[a-z]+)*(?: or [a-z]+)?) spell, (if ~ is in the command zone or on the battlefield, )?(.*)")
+CITADEL_LIFE = 20  # life Bolas's Citadel is paid over a game for the cards it plays off the top
 NECRO_LIFE = 30  # life Necropotence is paid over a game before it settles for a card a turn
 LIFE_PIPS_BUDGET = 20  # life you are assumed willing to pay for mana over a game, besides casting K'rrik
 # a commander's own rules, each a single known wording
@@ -1282,7 +1283,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "color_anthem": 0, "sac_grow": False, "braids": 0, "yard_haste": False, "skip_draw": False, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "color_anthem": 0, "sac_grow": False, "braids": 0, "yard_haste": False, "skip_draw": False, "top_play": False, "sac_ten": 0, "sac_ten_cost": 0, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "chosen_doubles": False, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1627,6 +1628,14 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if is_creature and re.match(r"^as long as (?:this card|~) is in your graveyard and you control a mountain, creatures you control have haste\.?$", ln):
             profile["yard_haste"] = True  # Anger
+            continue
+        if is_permanent and re.match(r"^you may play lands and cast spells from the top of your library\. if you cast a spell this way, pay life equal to its mana value rather than pay its mana cost\.?$", ln):
+            profile["top_play"] = True  # Bolas's Citadel
+            continue
+        ten = re.match(r"^\{t\}, sacrifice (\w+) nonland permanents: each opponent loses (\d+) life\.?$", ln) if is_permanent else None
+        if ten:
+            profile["sac_ten"] = _num(ten.group(2))  # Bolas's Citadel: ten permanents for ten life, taken as the finishing blow
+            profile["sac_ten_cost"] = _num(ten.group(1))
             continue
         if is_permanent and re.match(r"^skip your draw step\.?$", ln):
             profile["skip_draw"] = True  # Necropotence
@@ -2522,7 +2531,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "color_anthem", "sac_grow", "braids", "yard_haste", "skip_draw", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "color_anthem", "sac_grow", "braids", "yard_haste", "skip_draw", "top_play", "sac_ten", "sac_ten_cost", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
@@ -2813,6 +2822,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     pw_loyalty: dict[int, int] = {}
     life_paid = 0  # spent instead of black mana (K'rrik)
     necro_life = 0  # paid to Necropotence
+    citadel_life = 0  # paid to Bolas's Citadel
     spent_abilities: set[tuple[int, int]] = set()  # once-a-game abilities already used
     counter_depth = 0
     turn_now = 0
@@ -4768,6 +4778,31 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         elif not card.get("permanent", True):
             yard.append(card)
 
+    def play_from_top(turn: int) -> None:
+        """Bolas's Citadel: the top card of the library is played if it is a land (while a land drop is left) or cast for its mana
+        value in life, one after another, until the life set aside for it is gone or the top card can't be played."""
+        nonlocal citadel_life, lost
+        if not any(p["profile"]["top_play"] for p in permanents):
+            return
+        for _ in range(10):
+            if not table.library:
+                return
+            top = table.library[0]
+            if top["kind"] == "land":
+                if table.land_drops - table.drops_used + table.extra_now <= 0:
+                    return
+                table.hand.append(table.library.pop(0))
+                for land in table.play_extra(turn):
+                    land_arrived(land, turn)
+                    land_entered(turn)
+                continue
+            pay = int(top.get("mv") or 0)
+            if citadel_life + pay > CITADEL_LIFE:
+                return
+            citadel_life += pay
+            lost += pay
+            free_cast(table.library.pop(0), turn)
+
     def cascade(limit: int, turn: int) -> None:
         at = next((i for i, c in enumerate(table.library) if c.get("kind") != "land" and c.get("mv", 0) < limit), None)
         if at is None:
@@ -6208,6 +6243,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         table.hand[:] = [c.get("base") or c for c in table.hand]  # a kicked or warped version that wasn't cast goes back to being the card
         sources = cast_spare_rituals(turn, sources)
         sources = cast_prepared(turn, sources)
+        play_from_top(turn)
         # Muldrotha: one permanent spell of each type from the graveyard each turn
         if any(p["profile"]["recast"] for p in permanents):
             for kind in ("Artifact", "Creature", "Enchantment", "Planeswalker"):
@@ -6926,6 +6962,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.battlefield.remove(temple)
                 deal_each(resolve(temple["temple"], turn))
         each_turn_counters("end", turn)
+        for perm in [p for p in permanents if p["profile"]["sac_ten"]]:  # Bolas's Citadel: when it finishes every opponent off
+            fodder = junk_artifacts + sum(1 for c in creatures if not c.get("cmd") and not c.get("land_of")) + sum(
+                1 for q in permanents if q is not perm and q["creature"] is None and not q.get("emblem") and not q["card"].get("kind") == "land")
+            if standing() and fodder >= perm["profile"]["sac_ten_cost"] and all(f["life"] <= perm["profile"]["sac_ten"] for f in standing()):
+                deal_each(perm["profile"]["sac_ten"])
+                break
         if held_emblems:
             emblems_at_end(turn, attackers, sources)
         if monarch:
