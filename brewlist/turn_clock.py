@@ -1275,7 +1275,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "braids": 0, "yard_haste": False, "skip_draw": False, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "sac_grow": False, "braids": 0, "yard_haste": False, "skip_draw": False, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "chosen_doubles": False, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1602,6 +1602,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if is_permanent and re.match(r"^if one or more artifact tokens would be created under your control, that many 5/5 red dragon creature tokens with flying are created instead\.?$", ln):
             profile["artifact_dragons"] = True  # Draconic Visitor
+            continue
+        if is_creature and re.match(r"^at the beginning of your upkeep, you may sacrifice another creature\. if you do, put a \+1/\+1 counter on ~ and exile the top card of your library\. you may play that card this turn\.?$", ln):
+            profile["sac_grow"] = True  # Redcap Gutter-Dweller: a token for a counter and a card
             continue
         braids = re.match(r"^at the beginning of your end step, you may sacrifice an artifact, creature, enchantment, land, or planeswalker\. if you do, each opponent may sacrifice a permanent of their choice that shares a card type with it\. for each opponent who doesn't, that player loses (\d+) life and you draw a card\.?$", ln) if is_permanent else None
         if braids:
@@ -2495,7 +2498,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "braids", "yard_haste", "skip_draw", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "sac_grow", "braids", "yard_haste", "skip_draw", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
@@ -5759,6 +5762,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         table.skip_draw = any(p["profile"]["skip_draw"] for p in permanents)
         table.begin_turn(turn)
         harnessed_upkeep(turn)
+        for perm in [p for p in permanents if p["profile"]["sac_grow"] and p["creature"] is not None]:  # Redcap Gutter-Dweller
+            fodder = [c for c in weak_creatures() if c["token"] and c is not perm["creature"] and power_of(c) <= 1]
+            if fodder:
+                remove_creature(fodder[0], turn)
+                add_counters(perm["creature"], 1)
+                table.draw(1)
         for cards in emblem_rules("draw_step"):  # Sarkhan
             table.draw(cards)
         for entry in [e for e in table.battlefield if e.get("saga") and e["land"] and turn - e["came"] == 2]:  # Urza's Saga, chapter III: a cheap artifact, then the Saga goes
