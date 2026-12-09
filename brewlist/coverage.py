@@ -220,6 +220,7 @@ _OPPONENT_THING_RE = re.compile(
     r"|^corrupted \u2014 as long as an opponent has three or more poison counters, creatures you control with toxic have lifelink\.?$"
     r"|^\[[^\]]+\]: for each opponent, return up to one target [^.]*? that player controls to its owner's hand\.?$"
     r"|^\[[^\]]+\]: (?:~|\w+) deals \d+ damage to each creature except for tokens you control\.?$"
+    r"|^when ~ enters, destroy all tapped creatures your opponents control\. you gain 1 life for each creature destroyed this way\.?$"
     r"|^whenever you cycle or discard another card, put a -1/-1 counter on each creature your opponents control\.?$"
     r"|^(?:when ~ enters, )?(?:exile|tap|detain|destroy|return|bounce) (?:up to (?:one|two|three) )?(?:other )?target [^.]*?\b(?:an opponent|opponents|you don't|target opponent|target player) controls?\b"
     r"|^(?:when ~ enters, )?(?:~|it) deals \d+ damage to (?:up to one )?target (?:creature|planeswalker|battle) an opponent controls"
@@ -334,7 +335,7 @@ _CLAUSES = [
 
 
 # sentences the goldfish has nothing to do with: sorcery-speed timing, a shock land's other branch (it pays the life), a removal spell's exile
-_NOTHING_TO_ADD_RE = re.compile(r"^when that mana is spent to cast a creature spell that shares a creature type with your commander, scry 1\.?$|^you draw a card at the beginning of the next turn's upkeep\.?$|^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead|^exile (?:~|this spell)\.?$|^until end of turn, you may cast that card\.?$|^if you do, exile a card from your hand\.?$|^when this aura leaves the battlefield, that creature's controller sacrifices it\.?$|^untap that creature\.?$|^you lose \d+ life\.?$|^as it enters, choose a color\.?$|^put the rest on the bottom of your library in (?:a random|any) order\.?$|^it has \"sacrifice this token: add \{c\}\.\"$", re.I)  # a spell that exiles itself only matters to recursion, which skips it
+_NOTHING_TO_ADD_RE = re.compile(r"^round up each time\.?$|^if ~ was cast from exile, you gain twice x life\.?$|^when that mana is spent to cast a creature spell that shares a creature type with your commander, scry 1\.?$|^you draw a card at the beginning of the next turn's upkeep\.?$|^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead|^exile (?:~|this spell)\.?$|^until end of turn, you may cast that card\.?$|^if you do, exile a card from your hand\.?$|^when this aura leaves the battlefield, that creature's controller sacrifices it\.?$|^untap that creature\.?$|^you lose \d+ life\.?$|^as it enters, choose a color\.?$|^put the rest on the bottom of your library in (?:a random|any) order\.?$|^it has \"sacrifice this token: add \{c\}\.\"$", re.I)  # a spell that exiles itself only matters to recursion, which skips it
 
 
 def _ignored_clause(reader: Reader, entry, info: dict, lines: list[str], i: int, whole) -> tuple[str, str] | None:
@@ -363,7 +364,7 @@ def _ignored_clause(reader: Reader, entry, info: dict, lines: list[str], i: int,
     sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z{])", bare)
     for j in range(1, len(sentences)):
         sentence = sentences[j]
-        if _kind_of_line(_normal(sentence, entry.name)) or len(sentence) < 12 or _NOTHING_TO_ADD_RE.search(sentence):
+        if _kind_of_line(_normal(sentence, entry.name)) or len(sentence) < 12 or _NOTHING_TO_ADD_RE.search(sentence) or _NOTHING_TO_ADD_RE.search(_normal(sentence, entry.name)):
             continue
         shorter = " ".join(sentences[:j] + sentences[j + 1:])
         again = reader.card(entry, info, "\n".join(lines[:i] + [shorter] + lines[i + 1:]))

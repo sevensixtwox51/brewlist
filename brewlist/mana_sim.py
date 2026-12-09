@@ -267,6 +267,8 @@ _DIG_HEAD = r"(?:^|\n)(when [^,\n]{1,60} enters(?: the battlefield)?, )?(?:you m
 _DIG_PUT_RE = re.compile(_DIG_HEAD + r"(?:you may put (?:a|an) ([a-z]+(?: or [a-z]+)*) card from among them into your hand|put all (land) cards revealed this way into your hand and the rest)(?:\. put the rest)? into your graveyard")
 _MILL_PICK_RE = re.compile(r"(?:^|\n)(when [^,\n]{1,60} enters(?: the battlefield)?, )mill (\w+) cards?\. you may put (?:a|an) ([a-z]+) card from among them into your hand\.")
 _DIG_PICK_RE = re.compile(_DIG_HEAD + r"put (one|two)(?: of them)? into your hand and (?:the rest|the other) (on the bottom of your library|into your graveyard)")
+# Expressive Iteration: one into the hand, one to the bottom, one exiled to play this turn: two cards of the three
+_DIG_EXILE_RE = re.compile(_DIG_HEAD + r"put one of them into your hand, put one of them on the bottom of your library, and exile one of them\. you may play the exiled card this turn")
 _DIG_REVEAL_RE = re.compile(_DIG_HEAD + r"you may reveal (?:up to (one|two) |an? )?([a-z, ]+?) cards? from among them and put (?:it|them) into your hand\.?(?: put the rest on the bottom of your library)?")
 _DIG_TYPES = ("artifact", "creature", "land", "enchantment", "planeswalker", "instant", "sorcery")
 
@@ -278,6 +280,9 @@ def _dig_of(entry: CardEntry, printed: str) -> dict | None:
     other shapes are left alone."""
     permanent = not re.search(r"Instant|Sorcery", entry.type_line.split("//")[0])
     picked = _DIG_PICK_RE.search(printed)
+    exiled = _DIG_EXILE_RE.search(printed)
+    if exiled and not permanent:
+        return {"take": 2, "types": [], "never": [], "yard": False, "n": _NUMBER.get(exiled.group(2), 0)}
     if picked:
         found = {"take": _LOOT_COUNT[picked.group(3)], "types": [], "never": [], "yard": picked.group(4).endswith("graveyard")}
         number = picked.group(2)
