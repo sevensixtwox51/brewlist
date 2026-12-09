@@ -1834,8 +1834,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                                           "pips": {col.upper(): symbols.count(col) for col in "wubrg" if col in symbols}}
                 continue
             lands_gate = re.search(r"activate only if you control (\w+) or more lands", effect_part)  # Cryptic Caves
+            tough_gate = re.search(r"activate only if you control a creature with toughness (\d+) or greater", effect_part)  # Baxter Building
             if (payable and not effect_part.strip().startswith("add ") and "exiled with" not in effect_part
-                    and not _UNMET_RE.search(re.sub(r"activate only if you control \w+ or more lands\.?", "", effect_part))):
+                    and not _UNMET_RE.search(re.sub(r"activate only if you control (?:\w+ or more lands|a creature with toughness \d+ or greater)\.?", "", effect_part))):
                 symbols = re.findall(r"\{([^}]+)\}", cost_part)
                 mana = sum(int(s) if s.isdigit() else 1 for s in symbols if s not in ("t", "q"))
                 pips = {col.upper(): symbols.count(col) for col in "wubrg" if col in symbols}
@@ -1864,7 +1865,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                     # Exhaust and Power-up abilities work once a game; others may say once, or once each turn
                     once = "turn" if "only once each turn" in raw_line or raw_line.startswith("boast") else "game" if "only once" in raw_line or raw_line.startswith(("exhaust", "power-up")) else None
                     profile["activated"].append({"mana": mana, "pips": pips, "tap": "{t}" in cost_part, "once": once, "life": life_cost, "self_sac": self_sac, "rummage": rummage,
-                                                 "min_lands": _num(lands_gate.group(1)) if lands_gate else 0, **_boosted(effects, red)})
+                                                 "min_lands": _num(lands_gate.group(1)) if lands_gate else 0, "min_toughness": int(tough_gate.group(1)) if tough_gate else 0, **_boosted(effects, red)})
         triggered = ln.startswith(("when", "whenever", "at the beginning"))
         activated = ":" in ln.split(".")[0] and not triggered
         if _ADDITIONAL_COMBAT_RE.search(ln) and not is_equipment:  # Equipment is read with its wearer, below
@@ -2218,6 +2219,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["loyalty"] = {"start": int(raw) if raw is not None and str(raw).isdigit() else 4, "abilities": loyalty_abilities}
     gear_rules = {"walls": walls["gear_walls"], "toughness_hits": walls["gear_toughness"], "tough": equip_tough}
     if is_equipment and (equip_bonus or equip_tough or equip_haste or equip_double or living_weapon or equip_base or equip_combat or profile["tap_hits"] or equip_hits or equip_swings
+                         or "prowess" in _granted_keywords(lines)
                          or walls["gear_walls"] or walls["gear_toughness"]):
         plain = equip_cost if equip_cost is not None else equip_legend if equip_legend is not None else 3
         profile["equipment"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double,
@@ -6154,6 +6156,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if a.get("rummage") and not spare_to_discard():
                 continue
             if a.get("min_lands") and sum(1 for x in table.battlefield if x["land"]) < a["min_lands"]:
+                continue
+            if a.get("min_toughness") and not any(toughness_of(x) >= a["min_toughness"] for x in creatures):
                 continue
             if a.get("self_sac") and body is not None and (effect_value(a) < strike_of(body) or body["ready"] <= turn and may_attack(body)):
                 continue  # a creature that can attack is worth more than the ability it would give up

@@ -288,6 +288,9 @@ def _kind_of_line(plain: str) -> str | None:
         return "a toughness boost: nobody blocks or burns the goldfish's creatures, so it changes nothing"
     if _SMALL_SACRIFICE_RE.match(low):
         return "gives up a creature or artifact for a small gain (surveil, +2/+0): the goldfish never makes that trade"
+    filt = re.match(r"^\{(\d+)\}, \{t\}: add (one|two|three|four|five|six|seven|eight|\d+) mana in any combination of (?:colors|\{[^}]+\}(?: and/or \{[^}]+\})*)\.?$", low)
+    if filt and {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8}.get(filt.group(2), int(filt.group(2)) if filt.group(2).isdigit() else 0) <= int(filt.group(1)):
+        return "a filter: it costs as much mana as it makes, so it adds nothing the goldfish counts"
     if re.match(r"^exile (?:~|this spell)\.?$", low):
         return "the spell exiles itself instead of going to the graveyard: only recursion cares, and recursion skips it"
     if re.match(r"^if you control a commander, you may cast ~ without paying its mana cost\.?$", low):
