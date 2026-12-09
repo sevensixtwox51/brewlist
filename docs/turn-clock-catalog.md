@@ -98,6 +98,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | "If you would create a Clue, Food, or Treasure token, instead create one of each": every Treasure, Food or Clue made brings the other two kinds as well | `artifact_trio` | Academy Manufactor | none yet |
 | "Whenever you activate a loyalty ability, create a 2/2 token": a token for every planeswalker ability used (Ajani Unrelenting's Cadet); a walker with it is worth casting for the tokens alone | `loyalty_tokens` | Ajani Unrelenting | none yet |
 | Necropotence: no draw step (nor what triggers in it), four cards at the end step for four life while thirty life over a game lasts and one a turn after that, and discarded cards are exiled instead of reaching the graveyard | `skip_draw`, `life_draw`, `exile_discards` | Necropotence | none yet |
+| "As long as this card is in your graveyard and you control a Mountain, creatures you control have haste" (Anger): checked whenever a creature arrives | `yard_haste` | Anger | none yet |
 | Life paid for cards ("whenever you gain life, you may pay that much life; draw that many cards"): a card for each life gained, the life not counted | `gain_draw` | Niv-Mizzet, Ghost Counsel | none yet |
 | Which turn-trigger damage is red (for a damage floor) | `each_turn_red` | Quakebringer | none yet |
 | A damage floor for red sources | `floor` | Ojer Axonil, Deepest Might // Temple of Power | basics, commander_returns, mana, prepare |
@@ -339,7 +340,7 @@ Added by `_prepare`, not part of the board profile.
 | Tutors (nearest combo piece, else best damage card), plus an artifact's activation cost | `tutor` | Demonic Tutor; Wishclaw Talisman; Diabolic Intent | draw_prices |
 | Flashback and escape | `again` | Think Twice | keywords |
 | A cantrip that scries or surveils first | `look` | Consider; Opt | scry |
-| Reanimation (used by the resilience runs); Reanimate also costs the creature's mana value in life, Victimize brings two back for a creature of yours (`two`), Animate Dead brings it back a point weaker | `reanimate`, `reanimate_cost`, `reanimate_weaker` | Reanimate; Victimize; Animate Dead | reanimation |
+| Reanimation (used by the resilience runs); Reanimate also costs the creature's mana value in life, Victimize brings two back for a creature of yours (`two`), Animate Dead brings it back a point weaker, Living Death swaps the board for the graveyard (`swap`, only when the graveyard has 4 more power than the board), Breach the Multiverse mills ten of the library first (`reanimate_mill`) | `reanimate`, `reanimate_cost`, `reanimate_weaker`, `reanimate_mill` | Reanimate; Victimize; Animate Dead; Living Death; Breach the Multiverse; Afterlife from the Loam | reanimation |
 | The life a spell gains besides its main effect ("Return target creature card ... You gain 3 life"): gained as it is cast | `spell_gain` | Emerge from the Cocoon; Pull from the Grave | spell_gain |
 | A tutor that puts the best creatures of the library into the graveyard (one card for Entomb, up to three creatures for Buried Alive), cast only with a reanimation spell in hand | `entomb` | Entomb; Buried Alive | entomb |
 | A creature the mana table casts as a mana source or land fetch (Solemn Simulacrum): its body and its other triggers, with the land fetch left to the table | `body_profile` | Solemn Simulacrum | mana_body |

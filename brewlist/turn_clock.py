@@ -1275,7 +1275,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "skip_draw": False, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "yard_haste": False, "skip_draw": False, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "chosen_doubles": False, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1602,6 +1602,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if is_permanent and re.match(r"^if one or more artifact tokens would be created under your control, that many 5/5 red dragon creature tokens with flying are created instead\.?$", ln):
             profile["artifact_dragons"] = True  # Draconic Visitor
+            continue
+        if is_creature and re.match(r"^as long as (?:this card|~) is in your graveyard and you control a mountain, creatures you control have haste\.?$", ln):
+            profile["yard_haste"] = True  # Anger
             continue
         if is_permanent and re.match(r"^skip your draw step\.?$", ln):
             profile["skip_draw"] = True  # Necropotence
@@ -2488,7 +2491,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "skip_draw", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "yard_haste", "skip_draw", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
@@ -3115,7 +3118,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if only[0] == "types":
             return bool(only[1] & x["subtypes"])
         if only[0] == "kw":
-            quick = {k for k in ("haste", "flash") if x.get(k) or (k == "haste" and global_haste)}
+            quick = {k for k in ("haste", "flash") if x.get(k) or (k == "haste" and hasty_all())}
             return bool(only[1] & (quick | keywords_of(x)))
         return False
 
@@ -3316,6 +3319,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 for _ in range(1 + extra_triggers("etb", kinds)):
                     apply_counters(counters, turn_now, perm["creature"])
         return c
+
+    def hasty_all() -> bool:
+        """Every creature has haste: a permanent that says so, or Anger in the graveyard with a Mountain in play."""
+        return global_haste or (any((c.get("profile") or {}).get("yard_haste") for c in yard)
+                                and any(e["land"] and "Mountain" in ((e.get("card") or {}).get("type_line") or "") for e in table.battlefield))
 
     def refresh() -> None:
         """Recompute every ongoing effect from the permanents on the battlefield (so destroying one removes its effects)."""
@@ -3553,7 +3561,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         refresh()
 
     def token_ready(turn: int) -> int:
-        return turn if global_haste else turn + 1
+        return turn if hasty_all() else turn + 1
 
     def station_up(group: list, turn: int) -> list:
         """Spacecraft: tap creatures to charge them. Creatures that just arrived do it for free; attackers only to finish the job, when the
@@ -3914,7 +3922,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if profile["creature"]:
             turn_card_red[0] = profile["red"]
             made = new_creature(profile["power"], profile["subtypes"], profile["double_strike"],
-                                turn if (profile["haste"] or global_haste) else turn + 1, token=bool(card.get("is_token")),
+                                turn if (profile["haste"] or hasty_all()) else turn + 1, token=bool(card.get("is_token")),
                                 tough=profile["toughness"], kw=profile["keywords"])
             made["card"] = card
             if chosen_kind and profile["is_chosen_type"]:  # "~ is the chosen type in addition to its other types"
@@ -5882,7 +5890,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                             table.played.update(_name_keys(card.get("name", "")))
                     if card is commander or card.get("kind") == "land" or not re.search(r"Instant|Sorcery", card.get("type_line") or ""):
                         on_battlefield.update(_name_keys(card.get("name", "") if card is not commander else commander["name"]))
-                    sick = sick or (card.get("creature") and not (card.get("profile") or {}).get("haste") and not global_haste)
+                    sick = sick or (card.get("creature") and not (card.get("profile") or {}).get("haste") and not hasty_all())
                     if card.get("kind") != "land":
                         on_spell_cast(card, turn)
                     if card.get("profile"):
@@ -5977,13 +5985,22 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             rng.shuffle(table.library)
         # bring creatures back from the graveyard (destroyed or milled)
         for spell in [c for c in table.hand if c.get("reanimate")]:
+            if not any(spell is h for h in table.hand):  # an earlier one's creatures arriving moved it (a discard, a cast)
+                continue
             dead = [c for c in yard if c.get("creature")]
-            if not dead:
+            milling = spell.get("reanimate_mill", 0) if len(table.library) > spell.get("reanimate_mill", 0) else 0  # Breach the Multiverse mills first
+            if not dead and not milling:
                 break
-            by_power = sorted(dead, key=lambda c: -(c["profile"]["power"] if c.get("profile") else 0))
-            revived = dead if spell["reanimate"] == "mass" else by_power[:2] if spell["reanimate"] == "two" else by_power[:1]
-            if sum(c["profile"]["power"] for c in revived if c.get("profile")) < spell["mv"]:
+
+            def pick_revived() -> list:
+                found = [c for c in yard if c.get("creature")]
+                ranked = sorted(found, key=lambda c: -(c["profile"]["power"] if c.get("profile") else 0))
+                return found if spell["reanimate"] in ("mass", "swap") else ranked[:2] if spell["reanimate"] == "two" else ranked[:1]
+            revived = pick_revived()
+            if not milling and sum(c["profile"]["power"] for c in revived if c.get("profile")) < spell["mv"]:
                 continue  # not worth the turn's mana: wait for something bigger in the graveyard
+            if spell["reanimate"] == "swap" and sum(c["profile"]["power"] for c in revived if c.get("profile")) <= sum(power_of(c) for c in creatures) + 4:
+                continue  # Living Death gives up the board for the graveyard: only when the graveyard is the bigger one
             price = None
             if spell["reanimate"] == "two":  # Victimize: a creature of yours goes first, a token before a card, never the commander
                 price = next(iter(sorted(weak_creatures(), key=lambda c: (not c["token"], power_of(c)))), None)
@@ -5999,6 +6016,17 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             cast_count += 1
             on_spell_cast(spell, turn)
             yard.append(spell)
+            if milling:
+                mill(milling)
+                revived = pick_revived()
+            if spell["reanimate"] == "swap":  # exile theirs first, then everything on the battlefield is sacrificed, then they come back
+                for back in revived:
+                    yard.remove(back)
+                wipe_board(turn)
+                for back in revived:
+                    if back.get("profile"):
+                        deal_each(resolve(back, turn))
+                continue
             for back in revived:
                 if not any(back is y for y in yard):
                     continue  # a death trigger moved it
@@ -6958,7 +6986,9 @@ def _combos_for(combos_included: list[dict] | None) -> list[dict]:
 _PROTECT_RE = re.compile(r"(?:gain|gains|get|gets|has|have)[^.]*(?:indestructible|hexproof|protection from|shroud)|phases? out|\bregenerate\b")
 _REANIMATE_RE = re.compile(r"(?:return|put) (?:target |up to \w+ target |all |each )?(?:other )?creature cards? [^.]*from (?:your|a|any) graveyard[^.]*(?:to|onto) the battlefield"
                            r"|choose two target creature cards in your graveyard\. sacrifice a creature\. if you do, return the chosen cards to the battlefield"  # Victimize
-                           r"|return enchanted creature card to the battlefield under your control")  # Animate Dead
+                           r"|return enchanted creature card to the battlefield under your control"  # Animate Dead
+                           r"|for each player, choose (?:up to one target |a )creature(?: or planeswalker)? card in that player's graveyard\. put those cards onto the battlefield under your control"  # Afterlife from the Loam, Breach the Multiverse
+                           r"|each player exiles all creature cards from their graveyard, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield")  # Living Death
 
 
 def _back_profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
@@ -7262,8 +7292,10 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         short = e.name.split(" // ")[0].lower()
         card["paradigm"] = bool(re.search(r"(?m)^paradigm\b", low_printed)) and card["kind"] in ("spell", "draw")
         card["self_exile"] = any(ln.strip().rstrip(".") in ("exile " + short, "exile this spell", "exile ~") for ln in low_printed.split("\n"))  # Teferi's Protection
+        milled_first = re.search(r"each player mills (\w+) cards", text) if reanimates else None
+        card["reanimate_mill"] = _num(milled_first.group(1)) if milled_first else 0
         card["reanimate_cost"] = bool(reanimates and re.search(r"you lose life equal to that card's mana value", text))
-        card["reanimate"] = (("mass" if re.search(r"\b(?:all|each) (?:other )?creature cards?", text) else "two" if sac_reanimate else "single") if reanimates else None)
+        card["reanimate"] = (("swap" if "sacrifices all creatures they control" in text else "mass" if re.search(r"\b(?:all|each) (?:other )?creature cards?", text) else "two" if sac_reanimate else "single") if reanimates else None)
         gated = re.search(r"when [^,]{1,40} enters(?: the battlefield)?, if you control a creature with power (\w+) or greater, draw (a|an|one|two|three) cards?\b", low_printed)
         entomb = re.search(r"search your library for (?:up to (\w+) creature cards?|a card), put (?:that card|them) into your graveyard", low_printed) if card["kind"] == "spell" else None
         card["entomb"] = (_num(entomb.group(1)) if entomb.group(1) else 1) if entomb else 0  # Entomb, Buried Alive

@@ -206,6 +206,15 @@ def _normal(line: str, name: str) -> str:
 
 
 # a mode header or an Aura's "Enchant" line: what it does is on the lines under it or on the other lines
+# the opponents never act in a goldfish game, and nothing attacks or targets the player: lines that wait for them or keep the player safe
+_IDLE_RE = re.compile(
+    r"^whenever an opponent (?:casts a spell, if no mana was spent to cast it, counter that spell|sacrifices a nontoken permanent or discards a permanent card, you may put that card from a graveyard onto the battlefield under your control)\.?$"
+    r"|^you can't lose the game and your opponents can't win the game\.?$|^creatures you control can't have -1/-1 counters put on them\.?$"
+    r"|^\[[^\]]+\]: destroy all creatures with power (?:\d+) or greater\.?$"
+    r"|^\{x\}\{[wubrg]\}: put target artifact or creature card with mana value x from an opponent's graveyard onto the battlefield tapped under your control\. then that player mills x cards\.?$"
+    r"|^\{x\}: destroy each nonland permanent with mana value x whose controller was dealt combat damage by ~ this turn\. activate only once each turn\.?$"
+    r"|^(?:[a-z' ]+ \u2014 )?\{1\}, \{t\}: target legendary creature gains menace until end of turn\. activate only as a sorcery\.?$"
+    r"|^[a-z' ]+ \u2014 when ~ enters from a graveyard, exile up to one target nonland permanent\.?$", re.I)
 _STRUCTURE_RE = re.compile(r"^(?:whenever you cast a spell, )?choose up to one (?:\u2014|—)$|^choose one\. if ~ was cast using teamwork, choose both instead\.?$|^(?:when ~ enters, )?choose (?:one|two|three|one or both|one or more|up to \w+)(?: or (?:both|more))? ?(?:\u2014|—)$|^enchant (?:creature|land|permanent|artifact)\b[^.]*$|^as ~ enters, choose (?:an? )?[a-z, ]*(?:type|color|artifact, creature)|^storied$")
 # a plain mana ability, possibly with its life or damage price; a land that has one is read by the mana table
 _MANA_LINE_RE = re.compile(r"^\{t\}(?:, pay \d+ life)?: add (?:\{[wubrgc]\}(?:,? (?:or )?)?|one mana of any color[^.]*)+\.?(?: ~ deals \d damage to you\.)?$")
@@ -287,6 +296,8 @@ def _kind_of_line(plain: str) -> str | None:
         return "deck construction or private information: no game of goldfish changes"
     if _COPIES_RE.search(low):
         return "needs a second copy of this card, and a Commander deck holds one"
+    if _IDLE_RE.match(low):
+        return "waits for the opponents to act, or keeps the player safe from what never happens in a goldfish game"
     if _OPPONENT_THING_RE.match(low):
         return "something done to the opponents' cards or hands, which the goldfish doesn't follow"
     if _TOUGHNESS_ONLY_RE.match(low):
@@ -335,7 +346,7 @@ _CLAUSES = [
 
 
 # sentences the goldfish has nothing to do with: sorcery-speed timing, a shock land's other branch (it pays the life), a removal spell's exile
-_NOTHING_TO_ADD_RE = re.compile(r"^round up each time\.?$|^if ~ was cast from exile, you gain twice x life\.?$|^when that mana is spent to cast a creature spell that shares a creature type with your commander, scry 1\.?$|^you draw a card at the beginning of the next turn's upkeep\.?$|^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead|^exile (?:~|this spell)\.?$|^until end of turn, you may cast that card\.?$|^if you do, exile a card from your hand\.?$|^when this aura leaves the battlefield, that creature's controller sacrifices it\.?$|^untap that creature\.?$|^you lose \d+ life\.?$|^as it enters, choose a color\.?$|^put the rest on the bottom of your library in (?:a random|any) order\.?$|^it has \"sacrifice this token: add \{c\}\.\"$", re.I)  # a spell that exiles itself only matters to recursion, which skips it
+_NOTHING_TO_ADD_RE = re.compile(r"^they're zombies in addition to their other types\.?$|^then each creature you control becomes a phyrexian in addition to its other types\.?$|^round up each time\.?$|^if ~ was cast from exile, you gain twice x life\.?$|^when that mana is spent to cast a creature spell that shares a creature type with your commander, scry 1\.?$|^you draw a card at the beginning of the next turn's upkeep\.?$|^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead|^exile (?:~|this spell)\.?$|^until end of turn, you may cast that card\.?$|^if you do, exile a card from your hand\.?$|^when this aura leaves the battlefield, that creature's controller sacrifices it\.?$|^untap that creature\.?$|^you lose \d+ life\.?$|^as it enters, choose a color\.?$|^put the rest on the bottom of your library in (?:a random|any) order\.?$|^it has \"sacrifice this token: add \{c\}\.\"$", re.I)  # a spell that exiles itself only matters to recursion, which skips it
 
 
 def _ignored_clause(reader: Reader, entry, info: dict, lines: list[str], i: int, whole) -> tuple[str, str] | None:
