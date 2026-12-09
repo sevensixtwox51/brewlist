@@ -1256,7 +1256,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     # you gave up for them aren't free ones (The Eagles Are Coming!)
     # Nor are the tokens Pongify gives the creature's controller yours, and recruit's draw is discarded again
     lines = [re.sub(r" ?(?:then )?if (?:this spell|~) was cast from a graveyard, [^.]*\.|[^.]*\bcreate [^.]*\bfor each creature returned[^.]*\."
-                    r"|[^.]*\b(?:its|that \w+'s) controller creates [^.]*\.|draw a card, then discard a card\. (?=if you discarded)"
+                    r"|[^.]*\b(?:its|that \w+'s) controller (?:creates|draws) [^.]*\.|[^.]*\bif (?:it|that \w+|that permanent) was attacking, [^.]*\.|draw a card, then discard a card\. (?=if you discarded)"
                     r"|[^.]*\bwhen (?:its|~'s) power becomes [^.]*\."
                     r"|\bcreate [^.]*? token[^.]*? if there (?:are|is) [^.]*\.", "", ln).strip()
              for ln in lines]
@@ -1292,7 +1292,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "color_anthem": 0, "sac_grow": False, "braids": 0, "yard_haste": False, "skip_draw": False, "top_play": False, "token_drain": 0, "story": False, "no_lands": False, "gain_plus": 0, "gain_twice": 0, "life_anthem": None, "lands_untapped": False, "double_draws": False, "charge_count": None, "charge_mana": "", "ozolith": False, "ozolith_move": False, "sac_ten": 0, "sac_ten_cost": 0, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "color_anthem": 0, "sac_grow": False, "braids": 0, "yard_haste": False, "skip_draw": False, "top_play": False, "token_drain": 0, "story": False, "no_lands": False, "teamwork_tap": None, "evade_historic": False, "gain_plus": 0, "gain_twice": 0, "life_anthem": None, "lands_untapped": False, "double_draws": False, "charge_count": None, "charge_mana": "", "ozolith": False, "ozolith_move": False, "sac_ten": 0, "sac_ten_cost": 0, "exile_discards": False, "life_draw": False, "loyalty_tokens": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "chosen_doubles": False, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1353,7 +1353,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["flash"] = "flash" in keywords
         profile["double_strike"] = "double strike" in keywords
         profile["lifelink"] = "lifelink" in keywords
-        unblockable = {"unblockable"} if any(ln.startswith("~ can't be blocked") and "except" not in ln and " by " not in ln for ln in lines) else set()
+        unblockable = {"unblockable"} if any(ln.startswith("~ can't be blocked") and "except" not in ln and " by " not in ln and " if " not in ln and "as long as" not in ln and "while" not in ln for ln in lines) else set()
         cannot_block = {"can't block"} if any(ln.startswith("~ can't block") for ln in lines) else set()
         if any(re.match(r"~ can't attack(?: or block)?\.", ln) for ln in lines):
             keywords = keywords | {"defender"}
@@ -2214,6 +2214,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if is_creature and _GEAR_DRAIN_RE.match(ln):  # Whiplash
             profile["gear_drain"] = True
             continue
+        if is_creature and ln.startswith("whenever ~ becomes tapped to pay a teamwork cost, "):
+            profile["teamwork_tap"] = _effects_in(ln.split(", ", 1)[1])  # Agent Maria Hill: tapped for another card's teamwork cost, not by attacking
+            continue
+        if is_creature and re.match(r"^~ can't be blocked if you've cast a historic spell this turn\.?$", ln):
+            profile["evade_historic"] = True  # Relic Runner
+            continue
         if ln.startswith(("whenever ~ attacks", "whenever ~ and at least", "whenever ~ enters or attacks", "whenever ~ becomes tapped")):
             cheat = _CHEAT_RE.search(ln)
             if cheat:
@@ -2587,7 +2593,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "color_anthem", "sac_grow", "braids", "yard_haste", "skip_draw", "top_play", "token_drain", "story", "no_lands", "gain_plus", "gain_twice", "life_anthem", "lands_untapped", "double_draws", "charge_count", "charge_mana", "ozolith", "ozolith_move", "sac_ten", "sac_ten_cost", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "color_anthem", "sac_grow", "braids", "yard_haste", "skip_draw", "top_play", "token_drain", "story", "no_lands", "teamwork_tap", "evade_historic", "gain_plus", "gain_twice", "life_anthem", "lands_untapped", "double_draws", "charge_count", "charge_mana", "ozolith", "ozolith_move", "sac_ten", "sac_ten_cost", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
@@ -2623,7 +2629,7 @@ _DEFENCE_RE = re.compile(r"^ward\b|can't attack (?:you\b|jaces\b|~s\b)|^(?:your 
 _NO_EFFECT_RE = re.compile(r"^(?:flying|first strike|vigilance|trample|lifelink|deathtouch|menace|reach|indestructible|hexproof|shroud|"
                            r"flash|defender|fear|intimidate|skulk|shadow|horsemanship|\w*walk|ward\b.*|protection from .*|"
                            r"partner\b.*|friends forever|choose a background|doctor's companion|~ can be your commander|"
-                           r"~ can't be countered|~ can't be blocked.*)\.?$", re.I)
+                           r"~ can't be countered|~ can't be blocked(?! if you've cast a historic spell).*)\.?$", re.I)
 
 
 def _unread_lines(entry: CardEntry, info: dict, stats: dict) -> list[str]:
@@ -4394,6 +4400,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         nonlocal life_paid, lost, spells_this_turn
         spells_this_turn += 1
         cast_this_turn.append(card)
+        if any(w in (card.get("type_line") or "") for w in ("Artifact", "Legendary", "Saga")):  # a historic spell: Relic Runner can't be blocked this turn
+            for perm in permanents:
+                if perm["profile"]["evade_historic"] and perm["creature"] is not None:
+                    perm["creature"]["evaded"] = turn
         if not card.get("creature"):
             cast_kinds.add("noncreature")
         if re.search(r"Instant|Sorcery", card.get("type_line") or ""):
@@ -4413,6 +4423,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     break
                 x["tapped"] = turn_now
                 need -= power_of(x)
+                owner = next((p for p in permanents if p["creature"] is x), None)
+                if owner is not None and owner["profile"]["teamwork_tap"]:  # Agent Maria Hill
+                    apply_effects(owner["profile"]["teamwork_tap"], turn, x)
         lost += card.get("warp_life", 0)
         gain_life(card.get("spell_gain", 0))
         if paid_here:
@@ -6179,6 +6192,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 break
         # Entomb, Buried Alive: the best creatures of the library go to the graveyard, but only when something is in hand to bring them back
         for spell in [c for c in table.hand if c.get("entomb")]:
+            if not any(c is spell for c in table.hand):
+                continue  # the first one's cast discarded or played it
             if not any(c.get("reanimate") for c in table.hand):
                 break
             pool = sorted((c for c in table.library if c.get("profile") and c["profile"]["creature"]), key=lambda c: -c["profile"]["power"])[:spell["entomb"]]
@@ -7390,7 +7405,8 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
             made = out[-1]
             if made.get("profile"):
                 made["profile"] = {**made["profile"], "fleeting": "dies"}
-            if not (made.get("profile") or made.get("draw")):
+            bodiless = {**made["profile"], "creature": False, "power": 0, "crew": 0, "station": 0} if made.get("profile") else None
+            if not (made.get("draw") or (bodiless and _useful(bodiless))):  # a body that is given up at once is worth nothing: Shriekmaw's removal is for the other side
                 out.pop()
     encore = _ENCORE_RE.search(plain)
     if encore and card["permanent"] and card.get("profile") and card.get("creature"):  # from the graveyard: a hasty copy for each opponent, sacrificed at the end step
@@ -7425,6 +7441,18 @@ def _choose_types(deck: list[dict], commander: dict | None) -> None:
     chosen = max(set(kinds), key=lambda k: (kinds.count(k), k))
     for c in caverns:
         c["upgrade"] = {"only": frozenset({chosen}), "makes": frozenset("WUBRG")}
+
+
+_REMOVAL_TRIVIA_RE = re.compile(r"^(?:surveil|scry) \d+$|^the ring tempts you$|^amass \w+ \d+$|^recruit$|^if that spell's mana value was \d+ or less, recruit$|^kicker .*$|^flashback .*$")
+_REMOVAL_SENTENCE_RE = re.compile(r"^(?:destroy|exile) target (?:nonartifact, nonblack |nonland |nontoken )?(?:creature|permanent|artifact|enchantment|planeswalker|land)[^.]*$"
+                                  r"|^return target (?:nonland |nontoken )?(?:creature|permanent)[^.]* to its owner's hand$|^counter target [a-z ,']*(?:spell|ability)$")
+
+
+def _only_removal_with_trivia(low: str) -> bool:
+    """A spell that only removes, bounces or counters a permanent or spell and then scries, surveils, tempts the Ring or amasses: with
+    nothing on the other side to remove, the extras are all a goldfish could get, and they aren't worth the mana."""
+    sentences = [x.strip() for x in re.split(r"[.\n]", re.sub(r"\([^)]*\)", "", low)) if x.strip()]
+    return bool(sentences) and bool(_REMOVAL_SENTENCE_RE.match(sentences[0])) and all(_REMOVAL_TRIVIA_RE.match(x) for x in sentences[1:])
 
 
 def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overrides: dict | None = None, variants: bool = True):
@@ -7554,6 +7582,8 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
             card["again"] = {"pips": {x.upper(): symbols.count(x) for x in "wubrg" if x in symbols},
                              "mv": sum(int(x) if x.isdigit() else 1 for x in symbols),
                              "exiles": _num(back_again.group(2)) if back_again.re is _ESCAPE_RE else 0}
+        if card["kind"] == "spell" and not card["permanent"] and _only_removal_with_trivia(low_printed):
+            card["profile"], card["draw"] = None, None  # Hour of Defeat, Claim the Precious: the kill is for the other side's creature, and surveil 1 alone isn't worth a turn's mana
         card["rebound"] = bool(re.search(r"^rebound\b", low_printed, re.M)) and card["kind"] in ("spell", "draw", "landramp")
         if re.search(r"^retrace\b", low_printed, re.M) and card["kind"] == "spell" and not back_again:  # cast again from the graveyard by discarding a land card
             card["again"] = {"pips": None, "mv": None, "exiles": 0, "retrace": True}

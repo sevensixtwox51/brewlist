@@ -27,6 +27,31 @@ check('Throes of Chaos and Formless Genesis can be retraced', getc('Throes of Ch
 old_bird = getc('Most Decrepit Old Bird')['profile']['self_boost']
 check('Threshold: +1/+1 once the graveyard holds seven cards', old_bird and old_bird[0]['cond'] == {'kind': 'yard', 'n': 7}, old_bird)
 
+# found by measuring cards against real games: a conditional evasion is not unconditional, and a teamwork tap is not an attack
+runner = getc('Relic Runner')['profile']
+check("Relic Runner: can't be blocked only after a historic spell", runner['evade_historic'] and 'unblockable' not in runner['keywords'], (runner['evade_historic'], runner['keywords']))
+check("Bilbo, Luckwearer: plain can't be blocked still counts", 'unblockable' in getc('Bilbo, Luckwearer')['profile']['keywords'], '')
+hill = getc('Agent Maria Hill')['profile']
+check('Agent Maria Hill: the counter and the card come from a teamwork tap, not from attacking', hill['teamwork_tap'] and hill['teamwork_tap']['draw'] == 1 and not hill['on_attack'], (hill['teamwork_tap'], hill['on_attack']))
+
+# a counterspell has nothing to counter in a goldfish game, so its cantrip is never cast; nothing is drawn for what an opponent controls
+for name in ('Arcane Denial', 'Remand'):
+    check(f'{name}: no cards drawn', getc(name)['draw'] is None, getc(name)['draw'])
+isildur = getc('Scroll of Isildur')['profile']['chapters']
+check('Scroll of Isildur: nothing is drawn for the opponents\' tapped creatures', not any(ch and ch.get('draw') for ch in isildur), isildur)
+check('Secret Rendezvous still draws three for you', getc('Secret Rendezvous')['draw']['net'] == 3, '')
+# a body given up at once is worth nothing without its enter trigger being useful: Shriekmaw is cast whole, Mulldrifter is still evoked
+check('Shriekmaw has no evoke version', not any(v['variant'] == 'evoke' for v in getc('Shriekmaw').get('variants') or ()), '')
+check('Mulldrifter keeps its evoke version', any(v['variant'] == 'evoke' for v in getc('Mulldrifter').get('variants') or ()), '')
+
+# removal with nothing to remove: the surveil, the Ring and the amass are not worth a cast, and its controller's card isn't yours
+for name in ('Hour of Defeat', 'Claim the Precious', 'Saruman\'s Trickery', 'Banishing Betrayal'):
+    x = getc(name)
+    check(f'{name}: not cast for its rider', not x['profile'] and not x['draw'], (bool(x['profile']), x['draw']))
+check('Prophesied End: its controller draws, not you', getc('Prophesied End')['draw'] is None, getc('Prophesied End')['draw'])
+check('Desculpting Blast: no Drone for an attacker that never comes', not getc('Desculpting Blast')['profile'], '')
+check('Lightning Helix is still cast: it burns a player', bool(getc('Lightning Helix')['profile']), '')
+
 # the table: doubled draws leave the first card of the draw step alone, and lands come in untapped
 deck, cmd, colors, *_ = prep([('Plains', 30), ('Savannah Lions', 20)])
 table = ms.Table(deck, colors, random.Random(1))

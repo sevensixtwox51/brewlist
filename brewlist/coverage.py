@@ -30,6 +30,7 @@ repository: they list your collection.
   python3 -m brewlist.coverage             audit the collection (only what changed since the last run)
   python3 -m brewlist.coverage --new       just the cards added or changed since the last audit
   python3 -m brewlist.coverage --card "Cloud Key" "Land Tax"   one card, line by line
+  python3 -m brewlist.coverage --measure   play every read card against a plain one and list the extremes (data/coverage_play.json)
   python3 -m brewlist.coverage --skipped   the lines skipped on purpose, grouped by reason
   python3 -m brewlist.coverage --gaps      the unread lines grouped into families, biggest first
   python3 -m brewlist.coverage --all       rebuild everything
@@ -373,6 +374,11 @@ def _only_safety(low: str) -> bool:
     return seen
 
 
+# reasons whose claim ("the goldfish never uses it") is checked against the card before it is believed
+_CHECKED_REASONS = {"a keyword the goldfish can't use", "hands out keywords the goldfish can't use",
+                    "evades only some blockers (the goldfish follows plain unblockable, flying and menace, not the rest) or shields a permanent from removal and counterspells, which a goldfish table never casts"}
+
+
 def _kind_of_line(plain: str) -> str | None:
     """"ignored" with the reason when the goldfish can't care about the line."""
     if _STRUCTURE_RE.match(plain.lower().lstrip("\u2022 ")):
@@ -395,7 +401,7 @@ def _kind_of_line(plain: str) -> str | None:
     if _only_opponent_board(low):
         return "something done to the opponents' creatures or permanents, and a goldfish table has none"
     if _only_safety(low):
-        return "evades blockers or shields a permanent from removal and counterspells: a goldfish table has neither"
+        return "evades only some blockers (the goldfish follows plain unblockable, flying and menace, not the rest) or shields a permanent from removal and counterspells, which a goldfish table never casts"
     if _OPPONENT_THING_RE.match(low):
         return "something done to the opponents' cards or hands, which the goldfish doesn't follow"
     if _TOUGHNESS_ONLY_RE.match(low):
@@ -500,6 +506,11 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
             continue
         plain = _normal(line, name)
         ignored = _kind_of_line(plain)
+        if ignored in _CHECKED_REASONS:  # said to change nothing, but the combat rules read flying, trample, menace, deathtouch and more: take it away and see
+            less = reader.card(entry, info, "\n".join(lines[:i] + lines[i + 1:]))
+            if less != "error" and less != whole:
+                out.append({"text": plain, "mark": "read", "why": ""})  # no play check: a plain blocker table rarely tests one keyword on a small creature
+                continue
         if ignored:
             out.append({"text": plain, "mark": "ignored", "why": ignored})
             continue
@@ -661,6 +672,60 @@ def families(report: dict) -> list[tuple[str, list[str]]]:
     return sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0]))
 
 
+PLAY_FILE = "coverage_play.json"
+
+
+def _play_score(runs) -> dict | None:
+    """The averages of a probe deck's games: damage dealt, spells cast, and the turn it killed (11 when it did not)."""
+    if runs == "error" or not runs:
+        return None
+    cast = lambda r: r["cast"] if isinstance(r.get("cast"), (int, float)) else len(r.get("cast") or [])
+    n = len(runs)
+    return {"damage": round(sum(r.get("damage", 0) for r in runs) / n, 2), "cast": round(sum(cast(r) for r in runs) / n, 2),
+            "kill": round(sum((r.get("kill_turn") or 11) for r in runs) / n, 2)}
+
+
+def measure(data_dir: str, games: int = 60, progress=None) -> dict:
+    """The play check: every card that is read (or read but unseen) is played in the probe deck twice, as printed and as a plain card of
+    its type with no rules text, with the opponents blocking and without. The difference is what the simulation thinks the card is
+    worth. A card far above or below the rest is where a misreading hides: a condition played as always true, a draw for a spell that
+    can't be cast, a trigger that fires on the wrong thing. Written to data/coverage_play.json; `--measure` lists the extremes."""
+    report = _load(os.path.join(data_dir, DATA_FILE))
+    names = [n for n, c in report.get("cards", {}).items() if c["status"] in ("verified", "read", "unseen")]
+    cards = owned_cards(data_dir)
+    reader = Reader(clock.ensure_card_stats([n for n in names if any(t in (cards[n].get("type_line") or "") for t in ("Creature", "Planeswalker", "Vehicle"))]))
+    saved = (PROBE_GAMES, clock.BLOCKS)
+    out = {}
+    try:
+        globals()["PROBE_GAMES"] = games
+        for done, name in enumerate(names, 1):
+            info = cards[name]
+            row = {}
+            for mode, blocks in (("blocked", True), ("open", False)):
+                clock.BLOCKS = blocks
+                row[mode] = {"card": _play_score(reader.plays(name, info, info.get("oracle_text") or "")), "plain": _play_score(reader.plays(name, info, ""))}
+            out[name] = row
+            if progress and done % 100 == 0:
+                progress(done, len(names))
+    finally:
+        globals()["PROBE_GAMES"], clock.BLOCKS = saved
+    with open(os.path.join(data_dir, PLAY_FILE), "w", encoding="utf-8") as f:
+        json.dump({"code": code_version(), "games": games, "cards": out}, f, ensure_ascii=False)
+    return out
+
+
+def play_gain(row: dict, mode: str) -> float | None:
+    """How much more damage the probe deck deals with the card as printed than with a plain one."""
+    a, b = row[mode]["card"], row[mode]["plain"]
+    return None if not a or not b else round(a["damage"] - b["damage"], 1)
+
+
+def play_extremes(measured: dict, mode: str, count: int = 25) -> tuple[list, list]:
+    """(the cards the simulation likes most, the ones it likes least) as [(gain, name)]."""
+    rows = sorted(((play_gain(r, mode), n) for n, r in measured.items() if play_gain(r, mode) is not None), reverse=True)
+    return rows[:count], rows[-count:]
+
+
 def skipped(report: dict) -> list[dict]:
     """The lines marked "ignored", grouped by the reason given: [{reason, lines, cards: [names]}], the most cards first.
     These are the lines the goldfish deliberately doesn't model, so the Insights panel can show what is skipped and why."""
@@ -759,6 +824,15 @@ def main(argv: list[str] | None = None) -> int:
         for name in report["new"]:
             card = report["cards"][name]
             print(f"  {card['status']:9} {name}")
+        return 0
+    if "--measure" in args:
+        measured = measure(data_dir, progress=lambda done, total: print(f"  {done}/{total}", flush=True))
+        for mode in ("blocked", "open"):
+            best, worst = play_extremes(measured, mode)
+            print(f"\n{mode}: the cards worth the most damage over a plain card of their type, then the least")
+            print("  " + "\n  ".join(f"{g:6.1f}  {n}" for g, n in best[:15]))
+            print("  ...")
+            print("  " + "\n  ".join(f"{g:6.1f}  {n}" for g, n in worst[-10:]))
         return 0
     if "--skipped" in args:
         for g in skipped(report):

@@ -18,7 +18,8 @@ check('Icetill: the extra land drop, the graveyard lands and the mill are all re
 
 # what is read, and what can't matter
 check('Sol Ring is read', audit('Sol Ring')['base'] == 'read', marks('Sol Ring'))
-check('a keyword line is ignored, not a gap', audit('Serra Angel')['base'] == 'read' and 'ignored' in marks('Serra Angel'), marks('Serra Angel'))
+check('a keyword the games never read is ignored, not a gap', audit('Razortooth Rats')['base'] == 'read' and marks('Razortooth Rats') == ['ignored'], marks('Razortooth Rats'))
+check('flying and vigilance are read: the combat rules use them', marks('Serra Angel') == ['read', 'read'], marks('Serra Angel'))
 check('Counterspell is ignored: the opponents cast nothing', marks('Counterspell') == ['ignored'], marks('Counterspell'))
 check('a pain land: the mana and the damage to you are both read', marks('Battlefield Forge') == ['read', 'read'], marks('Battlefield Forge'))
 
@@ -59,7 +60,7 @@ check('a spell with "Activate only as a sorcery" is not a gap for that', 'partia
 
 # the play check: Dawnwing Marshal's pump shows in the probe games, and a line that changes nothing doesn't
 a = audit('Dawnwing Marshal')
-check('Dawnwing Marshal: its pump line changes the probe games', [x.get('seen') for x in a['lines'] if x['mark'] == 'read'] == [True], a['lines'])
+check('Dawnwing Marshal: its pump line changes the probe games', [x.get('seen') for x in a['lines'] if x['mark'] == 'read' and 'seen' in x] == [True], a['lines'])
 a = audit('Prairie Stream')
 check('the probe notices a line that changes no game: card is unseen, not verified', a['base'] in ('unseen', 'read'), a)
 solo = reader.plays('Dawnwing Marshal', gp[c.normalize_name('Dawnwing Marshal')], gp[c.normalize_name('Dawnwing Marshal')]['oracle_text'])
@@ -75,7 +76,12 @@ check('a basic land has nothing to audit', cov.audit_card(reader, 'Island', gp[c
 # lines no goldfish game can change are ignored with a reason, and an Equipment's cost is read when its bonus is
 check('Banishing Light: exiling an opponent card is ignored', set(marks('Banishing Light')) == {'ignored'}, marks('Banishing Light'))
 check('Basilisk Collar: deathtouch and lifelink on a wearer, and so its equip cost, are ignored', set(marks('Basilisk Collar')) == {'ignored'}, marks('Basilisk Collar'))
-check('Jousting Lance: +2/+0 and the equip cost are read', marks('Jousting Lance') == ['read', 'ignored', 'read'], marks('Jousting Lance'))
+check('Jousting Lance: +2/+0 and the equip cost are read', marks('Jousting Lance') == ['read', 'read', 'read'], marks('Jousting Lance'))
+# an "ignored" keyword is checked against the card: flying, deathtouch and lifelink change what the games do, so they are read
+check('Baleful Strix: flying and deathtouch are read, not skipped', marks('Baleful Strix')[0] == 'read', marks('Baleful Strix'))
+check('Bilbo, Luckwearer: "can\'t be blocked" is read', marks('Bilbo, Luckwearer // Burglar\'s Plot')[0] == 'read', marks('Bilbo, Luckwearer // Burglar\'s Plot'))
+check('Relic Runner: the historic condition is read', marks('Relic Runner') == ['read'], marks('Relic Runner'))
+check('Shriekmaw: fear stays ignored, evoke is ignored once it is never used', marks('Shriekmaw') == ['ignored', 'read', 'ignored'], marks('Shriekmaw'))
 check('Hare Apparent: the deck-building line is ignored', 'ignored' in marks('Hare Apparent'), marks('Hare Apparent'))
 
 # the Collection Insights panel: nothing audited yet, then counts, a stale card and grouped wordings

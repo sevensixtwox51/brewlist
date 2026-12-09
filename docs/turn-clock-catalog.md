@@ -108,6 +108,8 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | "Lands you control enter untapped" (The Wandering Minstrel, Warp Speed): every land, fetched or ramped, is ready the turn it lands | `lands_untapped` | The Wandering Minstrel; Warp Speed | cheap_batch |
 | "If you would draw a card except the first one you draw in each of your draw steps, draw two cards instead" (Alhammarret's Archive, Bard): every draw but the first of the draw step is doubled | `double_draws` | Alhammarret's Archive; Bard, King of Dale | cheap_batch |
 | "Whenever a creature (you control) dies, put a charge counter on ~" with "at the beginning of your first main phase, add {B} for each charge counter" (Black Market, Gardenize): the goldfish only sees its own creatures die | `charge_count`, `charge_mana` | Black Market; Gardenize | cheap_batch |
+| "~ can't be blocked if you've cast a historic spell this turn" (Relic Runner): unblockable for the turn an artifact, legendary or Saga spell is cast; other conditional "can't be blocked" lines stay unread | `evade_historic` | Relic Runner | play_check |
+| "Whenever ~ becomes tapped to pay a teamwork cost, ..." (Agent Maria Hill): the effect goes off when a teamwork spell taps her, not when she attacks | `teamwork_tap` | Agent Maria Hill | play_check |
 | The Ozolith: the counters on a creature that leaves the battlefield wait on it, and at the beginning of combat all of them go onto the best attacker | `ozolith`, `ozolith_move` | The Ozolith | ozolith |
 | "{T}, Sacrifice ten nonland permanents: each opponent loses 10 life" (Bolas's Citadel), used only when every opponent is at or under 10 and there are ten permanents to give up | `sac_ten`, `sac_ten_cost` | Bolas's Citadel | citadel |
 | "As long as this card is in your graveyard and you control a Mountain, creatures you control have haste" (Anger): checked whenever a creature arrives | `yard_haste` | Anger | none yet |
@@ -406,7 +408,20 @@ python3 -m brewlist.coverage --gaps          # unread wordings, most cards first
 ```
 
 "Read" means a pattern matched and changed the card, not that the whole sentence was followed; the gaps below are those.
-Lines that can't matter in a goldfish (flying, ward, counter target spell, destroy target creature) are marked ignored.
+Lines that can't matter in a goldfish (ward, hexproof, counter target spell, destroy target creature) are marked ignored,
+and the Insights panel lists them by reason. An ignored keyword is checked against the card first: flying, trample,
+menace, deathtouch and the like are read by the combat rules (the opponents block), so they count as read.
+
+### The play check
+
+"Read" says a pattern matched, not that the numbers are right. `python3 -m brewlist.coverage --measure` plays every read card
+in the probe deck twice, as printed and as a plain card of its type, with the opponents blocking and without, and writes the
+damage and spells cast of both to `data/coverage_play.json`. A card far above or below the rest is where a misreading hides.
+Reading the extremes against the oracle text found: a conditional "can't be blocked" played as always true (Relic Runner), a
+trigger meant for another card's teamwork cost firing on every attack (Agent Maria Hill), counterspells cast for their
+cantrip (Arcane Denial), cards drawn for what the opponents control (Scroll of Isildur), the other player's draw counted as
+yours (Prophesied End), a rider for an attacker that never comes (Desculpting Blast), removal cast for its surveil, and a
+creature evoked just to be sacrificed (Shriekmaw). Run it after a change to the reading code and look at the top and bottom.
 Tests in `tests/turn_clock/test_coverage.py` name a few cards that are gaps today (Cloud Key, Land Tax, Omniscience, Eye of
 Ugin); when one is taught, change that test.
 

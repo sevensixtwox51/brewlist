@@ -322,6 +322,11 @@ def _draw_info(entry: CardEntry, text: str, cost: str = "") -> dict | None:
     while you control your commander."""
     if is_land(entry.type_line):
         return None
+    if re.search(r"(?m)^counter target [a-z, ]*(?:spell|ability)", text.lower()):
+        return None  # a counterspell has nothing to counter in a goldfish game: its draws (Arcane Denial, Remand) never happen
+    # "draw a card for each tapped creature target opponent controls": the opponents have none
+    text = re.sub(r"[^.\n]*\b(?:its|that \w+'s) controller (?:may )?draws [^.\n]*\.?", "", text, flags=re.I)  # Prophesied End: the card is for whoever lost the creature
+    text = re.sub(r"[^.\n]*\bdraws? [^.\n]*? for each [^.\n]*\b(?:opponents?|that player|they) controls?\b[^.\n]*\.?", "", text, flags=re.I)
     cost = cost or getattr(entry, "mana_cost", None) or ""  # a deck from the builder carries no cost: pass the card's
     if "{X}" in cost:
         low = re.sub(r"\([^)]*\)", "", text.lower())
