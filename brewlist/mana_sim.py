@@ -254,7 +254,7 @@ def _x_draw(entry: CardEntry, cost: str, low: str) -> dict | None:
 
 
 _FETCH_LINE_RE = re.compile(r"(?:^|\n)(?:when [^,\n]{1,60} enters(?: the battlefield)?, (?:you may )?)?search your library for (?:a|an|up to one) (basic )?land card(?: with [^,.]*)?,? (?:and )?(?:reveal (?:it|that card),? )?(?:and |then )?put (?:it|that card) into your hand")
-_REGROW_LINE_RE = re.compile(r"(?:^|\n)(?:when [^,\n]{1,60} enters(?: the battlefield)?, (?:you may )?)?(?:you may )?return (?:up to (one|two|three) )?(?:another )?target (creature|permanent|artifact|land|nonland|instant or sorcery|instant|sorcery|enchantment|planeswalker)? ?cards? from your graveyard to your hand")
+_REGROW_LINE_RE = re.compile(r"(?:^|\n)(?:when [^,\n]{1,60} enters(?: the battlefield)?, (?:you may )?)?(?:you may )?return (?:up to (one|two|three) )?(?:another )?target (creature|nonland permanent|permanent|artifact|land|nonland|instant or sorcery|instant|sorcery|enchantment|planeswalker)? ?cards?(?: with mana value (\d+) or less)? from your graveyard to your hand")
 _LOOT_COUNT = {"a": 1, "one": 1, "two": 2, "three": 3}
 # "discard a card, then draw a card" / "discard up to two cards, then draw that many cards" (Fear of Missing Out, Joshua): the same trade the other way round, with no
 # drawn card to throw away
@@ -342,7 +342,7 @@ def _draw_info(entry: CardEntry, text: str, cost: str = "") -> dict | None:
     if not result or result[0] - sacrificed < 1:
         regrown = _REGROW_LINE_RE.search(printed)  # a card back from the graveyard: nothing drawn, one more to cast
         if regrown and not sacrificed and not fodder:
-            return {"net": 0, "engine": False, "regrow": regrown.group(2) or "card", "regrow_n": _LOOT_COUNT.get(regrown.group(1), 1)}
+            return {"net": 0, "engine": False, "regrow": (regrown.group(2) or "card").replace("nonland permanent", "nonland") + (f"<={regrown.group(3)}" if regrown.group(3) else ""), "regrow_n": _LOOT_COUNT.get(regrown.group(1), 1)}
         fetched = _FETCH_LINE_RE.search(printed)  # a land card into the hand: the land drop is made, no spell is drawn
         if fetched and not sacrificed and not fodder and "with" not in fetched.group(0):
             return {"net": 0, "engine": False, "fetch": "basic" if fetched.group(1) else "land"}

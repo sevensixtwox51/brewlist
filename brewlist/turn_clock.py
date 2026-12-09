@@ -511,7 +511,7 @@ _FILL_HAND_RE = re.compile(r"if you have fewer than (\w+) cards in hand, draw ca
 _SELF_CAST_RE = re.compile(r"^when you cast ~, (.*)")
 _HALVE_RE = re.compile(r"\b(?:they|that player|target opponent) loses? half (?:their|his or her) life, rounded (?:up|down)")  # Unstoppable Slasher
 _D20_TREASURE_RE = re.compile(r"^roll a d20\. you create a number of treasure tokens equal to the result")  # Ancient Copper Dragon: 10.5 on average
-_REGROW_HIT_RE = re.compile(r"\breturn target (land|creature|artifact|permanent|nonland permanent)? ?card from your graveyard to your hand")
+_REGROW_HIT_RE = re.compile(r"\breturn (?:up to one )?(?:another )?target (land|creature|artifact|enchantment|permanent|nonland permanent|instant or sorcery)? ?card(?: with mana value (\d+) or less)? from your graveyard to your hand")
 _SELF_HIT_RE = re.compile(r"^whenever ~ deals combat damage to (?:a player|an opponent), (.*)")
 # "Whenever a creature you control [with a counter on it] deals combat damage to a player, you may draw a card" (Bident of Thassa, Phlox): a card for each one that connects;
 # "whenever one or more creatures you control with +1/+1 counters on them deal combat damage to a player, draw a card" (Haliya): one card
@@ -796,7 +796,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         out["halve"] = bool(_HALVE_RE.search(effect))
 
         regrown = _REGROW_HIT_RE.search(effect)
-        out["regrow"] = (regrown.group(1) or "card").replace("nonland permanent", "nonland") if regrown else None
+        out["regrow"] = ((regrown.group(1) or "card").replace("nonland permanent", "nonland") + (f"<={regrown.group(2)}" if regrown.group(2) else "")) if regrown else None
         ramp = _LAND_FETCH_RE.search(effect) if " or " not in effect.split(",")[0] else None  # Spider-Man: a land onto the battlefield
         out["land_fetch"] = 1 if ramp else 0
         junk = _JUNK_RE.search(effect)  # Food, Blood, Lander: artifacts with nothing the goldfish cashes in, but they are artifacts
@@ -4494,8 +4494,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def regrow(kind: str, n: int) -> bool:
         """Returns the best fitting cards of the graveyard to the hand (a Regrowth, an Eternal Witness); with n == 0 only asks if there is one.
         The dearest spell that does something comes first, a land only when nothing else fits or it is what was asked for."""
+        what, _, cap = kind.partition("<=")  # "permanent<=3": with mana value 3 or less
+
         def fits(c: dict) -> bool:
             line = (c.get("type_line") or "").split("//")[0]
+            if cap and c.get("mv", 0) > int(cap):
+                return False
+            kind = what
             if kind == "creature":
                 return "Creature" in line
             if kind == "nonland":
