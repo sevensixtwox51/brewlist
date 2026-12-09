@@ -37,4 +37,7 @@ check('Temple of Power turns back into Ojer when the damage is there', back(3) >
 emeritus, *_ = prep([('Emeritus of Woe // Demonic Tutor', 1), ('Swamp', 1)])
 emer = next(x for x in emeritus if x['name'].startswith('Emeritus'))
 check('Emeritus of Woe is prepared on entering and again after two creatures died', set(emer['profile']['prepare_when']) == {'enters', 'deaths'}, emer['profile']['prepare_when'])
+recoll, *_ = prep([('Bloodline Recollector // Ancestral Craving', 1), ('Swamp', 1)])
+rec = next(x for x in recoll if x['name'].startswith('Bloodline'))
+check('Bloodline Recollector is prepared after three creatures died', 'deaths3' in rec['profile']['prepare_when'], rec['profile']['prepare_when'])
 print('FAILURES:', fails or 'none')

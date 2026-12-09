@@ -95,6 +95,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Harness ("{6}{B}, {T}, exile a creature you control: harness ~", then a creature card returns from your graveyard at every upkeep): done with seven mana left over and a small creature to give up; the best creature in the graveyard comes back each turn | `harness` | The Soul Stone | none yet |
 | "Exile all the cards from your hand, then draw that many cards" (Hex Magic): drawn for you alone, so it stays when shared wheels are removed; the exiled cards are left in hand, which overstates them by a turn at most | `etb_special` | Hex Magic | none yet |
 | "If artifact tokens would be created, that many 5/5 flying Dragons instead": Treasures, Food and Clues from any source are Dragon tokens | `artifact_dragons` | Draconic Visitor | none yet |
+| "If you would create a Clue, Food, or Treasure token, instead create one of each": every Treasure, Food or Clue made brings the other two kinds as well | `artifact_trio` | Academy Manufactor | none yet |
 | Life paid for cards ("whenever you gain life, you may pay that much life; draw that many cards"): a card for each life gained, the life not counted | `gain_draw` | Niv-Mizzet, Ghost Counsel | none yet |
 | Which turn-trigger damage is red (for a damage floor) | `each_turn_red` | Quakebringer | none yet |
 | A damage floor for red sources | `floor` | Ojer Axonil, Deepest Might // Temple of Power | basics, commander_returns, mana, prepare |
@@ -249,7 +250,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Drawing for life opponents lost | `draw_on_loss` | Kefka, Ruler of Ruin | none yet |
 | An emblem given on turning over | `emblem` | Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel | more_commanders, emblems |
 | A planeswalker that charges itself | `loyalty_gain` | Ajani Resolute; Tezzeret, Cruel Captain | emblems |
-| Prepared spells (prepared on entering, at upkeep, on landfall, after gaining life, or at the end step after two creatures died; a creature can have several) | `prepare`, `prepare_when`, `copy_prepared` | Studious First-Year // Rampant Growth; Codie, Ravenous Codex | prepare |
+| Prepared spells (prepared on entering, at upkeep, on landfall, after gaining life, at the end step after two creatures died, or after three at any end step; a creature can have several) | `prepare`, `prepare_when`, `copy_prepared` | Studious First-Year // Rampant Growth; Codie, Ravenous Codex | prepare |
 | Empower and what it grants | `empower`, `grants` | Academic Ascent; Sanctum Lurker | none yet |
 
 ## Effects inside a trigger or ability
@@ -348,6 +349,7 @@ Added by `_prepare`, not part of the board profile.
 | A land that taps for two or three colorless (Ancient Tomb's {C}{C} and the 2 damage to you) | `amount`, `pain` | Ancient Tomb | pain_lands |
 | A land that makes a color for each land of a type you control (Cabal Coffers: Swamps less the {2}); a one-time rock (Basalt Monolith) | `scale`, `once` | Cabal Coffers; Basalt Monolith | pain_lands |
 | A land that pays {2} to make mana of the color you are most devoted to (net of the {2}; it taps for {C} when that is no better) | `devotion_mana` | Nykthos, Shrine to Nyx | none yet |
+| A rock that makes one mana of a color among the legendary creatures and planeswalkers in play (the commander counts): no mana while none is out, and a legend that arrives later in a turn counts from the next | `legend_mox` | Mox Amber | none yet |
 | A land that turns mana into permanent +1/+1 counters on itself and becomes a creature of that size ("{4}: put two +1/+1 counters on it, then it becomes a 0/0 creature"): each {4} left over, repeated, then it attacks | `grow_land` | Crawling Barrens | none yet |
 | A mana rock that sacrifices itself for cards ("{1}, {T}, Sacrifice: Draw a card"): cashed in once six lands are out and the mana would go unused, losing its own tap that turn. Rocks above mana value 3 are not in the mana table | `cash` | Mind Stone; Commander's Sphere | cash_in |
 | A multikicker rock ({T}: add {C} for each charge counter): cast once kicked, for {2}, as a rock making one mana | `paid_mv` | Everflowing Chalice | none yet |

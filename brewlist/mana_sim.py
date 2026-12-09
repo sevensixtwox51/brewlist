@@ -496,6 +496,8 @@ def _classify(entry: CardEntry, info: dict) -> dict:
                 "taxed": bool(re.search(r"when (?:~|this land) enters, sacrifice it unless you tap an untapped permanent you control", low_text)),  # Command Bridge
                 "devotion_mana": bool(re.search(r"\{2\}, \{t\}: choose a color\. add an amount of mana of that color equal to your devotion to that color", low_text)),  # Nykthos
                 "chosen_type_mana": bool(re.search(r"\{t\}: add one mana of any color\. spend this mana only to cast a creature spell of the chosen type", low_text))}
+    if category == "Artifacts" and re.search(r"^\{t\}: add one mana of any color among legendary creatures and planeswalkers you control", text, re.I | re.M):
+        return {**base, "kind": "rock", "mv": 0, "makes": {"C"}, "amount": 0, "tapped": False, "legend_mox": True}  # Mox Amber: mana once a legend is in play
     if category == "Artifacts" and re.search(r"^multikicker \{2\}", text, re.I | re.M) and re.search(r"^\{t\}: add \{c\} for each charge counter on", text, re.I | re.M):
         return {**base, "kind": "rock", "mv": 2, "makes": {"C"}, "amount": 1, "tapped": False, "paid_mv": True}  # Everflowing Chalice: kicked once, for {2}
     if mv <= 3 and category in ("Artifacts", "Creatures", "Enchantments"):
@@ -689,6 +691,7 @@ class Table:
         self.played: set[str] = set()  # normalized names of lands and ramp already on the battlefield
         self.auto_draw = True  # cast pure card-draw spells with mana left over after ramp (the Turn Clock turns this off)
         self.devotion = None   # set by the clock: color -> devotion, for Nykthos
+        self.legend_colors = None  # set by the clock: the colors of the legendary creatures and planeswalkers in play, for Mox Amber
         self.engines = 0       # extra cards drawn every turn by draw engines on the battlefield
         self.fodder = None     # set by the Turn Clock: fodder(kind) gives a function that sacrifices one, or None
         self.has_creature = None  # set by the Turn Clock: whether there is a creature of yours to target
@@ -993,6 +996,10 @@ class Table:
                 net = self.devotion(best) - 2
                 p["amount"] = max(1, net)
                 p["makes"] = {"C"} | ({best} if net > 1 else set())
+        for p in battlefield:  # Mox Amber: one mana of a color among the legends in play (a legend that arrives later in the turn counts from the next one)
+            if (p.get("card") or {}).get("legend_mox") and self.legend_colors:
+                cols = self.legend_colors()
+                p["amount"], p["makes"] = (1, cols) if cols else (0, {"C"})
         produced = sum(p["amount"] for p in battlefield if p["ready_turn"] <= turn)
         pool = produced
         ramp = sorted((c for c in hand if c["kind"] in ("rock", "dork", "landramp")), key=lambda c: c["mv"])
@@ -1011,6 +1018,9 @@ class Table:
                     hand.append({"kind": "land", "mv": 0, "makes": set(deck_colors), "amount": 1, "tapped": True})
             else:
                 ready = turn + (1 if (c["tapped"] or c["kind"] == "dork") else 0)
+                if c.get("legend_mox"):  # a legend already in play: its mana counts from the turn the Mox comes down
+                    cols = self.legend_colors() if self.legend_colors else set()
+                    c = {**c, "amount": 1 if cols else 0, "makes": cols or {"C"}}
                 battlefield.append({"makes": c["makes"], "amount": c["amount"], "ready_turn": ready, "land": False,
                                     "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade"), "once": c.get("once", False), "cash": c.get("cash"),
                                     "card": c})

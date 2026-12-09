@@ -476,7 +476,8 @@ _PREPARE_WHEN = (("enters", re.compile(r"enters prepared")),
                  ("upkeep", re.compile(r"at the beginning of your upkeep, if ~ isn't prepared, it becomes prepared")),
                  ("landfall", re.compile(r"whenever a land you control enters, ~ becomes prepared")),
                  ("life", re.compile(r"if you gained \d+ or more life this turn, ~ becomes prepared")),
-                 ("deaths", re.compile(r"at the beginning of your end step, if two or more creatures died this turn, ~ becomes prepared")))
+                 ("deaths", re.compile(r"at the beginning of your end step, if two or more creatures died this turn, ~ becomes prepared")),
+                 ("deaths3", re.compile(r"at the beginning of each end step, if three or more creatures died this turn, ~ becomes prepared")))
 _THEY_DRAW_RE = re.compile(r"(?:^|\. |, |then )(?:you |target player )?draws? (a|one|two|three|four|five) (?:additional )?cards?")
 _TEMPLE_BACK_RE = re.compile(r"\{2\}\{r\}, \{t\}: transform (?:~|this land)\. activate only if red sources you controlled dealt (\d+) or more noncombat damage")
 # mechanics any card may have
@@ -1270,7 +1271,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
-                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "artifact_dragons": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
+                     "scaling": None, "scaling_gain": False, "extra_combat": None, "ping": 0, "etb_ping": 0, "art_ping": 0, "art_grow": 0, "harness": None, "artifact_dragons": False, "artifact_trio": False, "token_draw": 0, "gain_draw": False, "loyalty": None, "activated": [], "equipment": None, "aura": None,
                      "doubles": None, "chosen_doubles": False, "stifle": None, "outlet": None, "draw_punish": [], "extra_draws": 0,
                      "enters_counters": 0, "enters_scaled": [], "increment": False, "each_turn_counters": [], "counter_boost": None, "token_boost": False, "on_counters": [],
                      "creature_enters": [], "discount": None, "life_pips": None, "mana": None,
@@ -1597,6 +1598,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if is_permanent and re.match(r"^if one or more artifact tokens would be created under your control, that many 5/5 red dragon creature tokens with flying are created instead\.?$", ln):
             profile["artifact_dragons"] = True  # Draconic Visitor
+            continue
+        if is_permanent and re.match(r"^if you would create a clue, food, or treasure token, instead create one of each\.?$", ln):
+            profile["artifact_trio"] = True  # Academy Manufactor
             continue
         harness = re.match(r"^\{(\d+)\}(\{[wubrg]\})?, \{t\}, exile a creature you control: harness ~\.?$", ln) if is_permanent else None
         if harness:  # The Soul Stone: seven mana and a creature, then a creature comes back at every upkeep
@@ -2464,7 +2468,7 @@ def _creature_types() -> frozenset:
 
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
-    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "artifact_dragons", "token_draw", "gain_draw", "equipment",
+    keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "artifact_dragons", "artifact_trio", "token_draw", "gain_draw", "equipment",
             "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
@@ -3137,11 +3141,30 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         make_tokens([(count, 5, frozenset({"Dragon"}), False, 5, frozenset({"flying"}))], turn)
         return True
 
+    def trio_extra(kind: str, count: int, turn: int) -> None:
+        """Academy Manufactor: a Clue, Food or Treasure that would be made comes with one of each other kind."""
+        nonlocal clues, junk_artifacts
+        if not any(p["profile"]["artifact_trio"] for p in permanents):
+            return
+        for other in ("treasure", "junk", "clue"):
+            if other == kind:
+                continue
+            for _ in range(count):
+                if other == "treasure":
+                    treasure(turn)
+                elif other == "junk":
+                    junk_artifacts += 1
+                    artifact_entered(turn)
+                else:
+                    clues += 1
+
     def treasures(turn: int, count: int) -> None:
         if dragons_instead(count, turn):
             return
-        for _ in range(min(count * 2 ** sum(1 for p in permanents if p["profile"]["token_boost"]), 20)):
+        made = min(count * 2 ** sum(1 for p in permanents if p["profile"]["token_boost"]), 20)
+        for _ in range(made):
             treasure(turn)
+        trio_extra("treasure", made, turn)
 
     def draw_fodder(kind: str):
         """For a draw spell paid with a sacrifice: a function that gives up a small token creature, a creature whose death
@@ -3307,6 +3330,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return int(sum(p["card"]["devo"].get(col, 0) for p in permanents for col in colors))
 
     table.devotion = lambda color: devotion_to([color])
+    table.legend_colors = lambda: {col for perm in permanents if perm["card"].get("type_line") and "Legendary" in perm["card"]["type_line"]
+                                   and ("Creature" in perm["card"]["type_line"] or "Planeswalker" in perm["card"]["type_line"]) for col in perm["card"].get("pips", {})}
 
     def death_watchers() -> list[tuple[dict, dict]]:
         """(permanent, death trigger) for every death trigger on the battlefield, once per time it will go off."""
@@ -4834,9 +4859,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if a.get("junk") and dragons_instead(a["junk"], turn):
             pass
         elif a.get("junk"):
-            for _ in range(min(a["junk"] * 2 ** sum(1 for p in permanents if p["profile"]["token_boost"]), 20)):
+            made = min(a["junk"] * 2 ** sum(1 for p in permanents if p["profile"]["token_boost"]), 20)
+            for _ in range(made):
                 junk_artifacts += 1
                 artifact_entered(turn)
+            trio_extra("junk", made, turn)
         spawns(turn, a.get("spawn", 0))
         for _ in range(a.get("tempt", 0)):
             tempt(turn)
@@ -4848,6 +4875,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             pass
         else:
             clues += a.get("investigate", 0)
+            trio_extra("clue", a.get("investigate", 0), turn)
         if a.get("investigate"):
             artifact_entered(turn)
         if a.get("extra_turn"):
@@ -6760,6 +6788,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             become_prepared("life")
         if deaths_turn >= 2:
             become_prepared("deaths")
+        if deaths_turn >= 3:
+            become_prepared("deaths3")
         temple = next((s for s in table.battlefield if s.get("temple")), None)
         if temple and red_noncombat >= temple["needs"]:
             paid = _pay(sources, {"R": 2}, 4)  # {2}{R}, and the land itself taps
