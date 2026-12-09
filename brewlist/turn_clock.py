@@ -211,7 +211,7 @@ _TUTOR_LABELS = {"tutor-to-hand", "tutor-card", "tutor-creature", "tutor-artifac
 _LOYALTY_RE = re.compile(r"^\[?([+\u2212\-]?\d+|[+\u2212\-]x)\]?: (.+)")
 _TOKEN_DRAW_RE = re.compile(r"whenever one or more (?:creature )?tokens you control enter, (?:you may )?draw a card\.?$")
 _ART_GROW_RE = re.compile(r"whenever (?:another|an) artifact you control enters, put a \+1/\+1 counter on (?:~|it|this creature)\.?$")
-_DRAW_PER_RE = re.compile(r"\bdraw a card for each (artifact|creature|land) you control")
+_DRAW_PER_RE = re.compile(r"\bdraw a card for each (?:other )?((?:multicolored |colorless )?[a-z]+) you control")
 _DRAW_N_RE = re.compile(r"\bdraw (a|an|one|two|three|four|\d+) cards?")
 # a planeswalker that charges itself: Ajani Resolute (life), Tezzeret, Cruel Captain (artifacts)
 _LOYALTY_GAIN_RE = re.compile(r"^whenever (you gain life|an artifact you control enters), put a loyalty counter on ~\.")
@@ -578,6 +578,7 @@ _BURDEN_LOSE_RE = re.compile(r"^at the beginning of your upkeep, you lose 1 life
 # Rogue's Passage, Elvenking's Harper: "Target creature can't be blocked this turn" (one attacker walks past the blockers)
 _EVADE_RE = re.compile(r"^(?:another )?target creature(?: you control)?(?: with power (\d+) or less)? can't be blocked this turn\.?$")
 _SCALED_TOKENS_RE = re.compile(r"create x (\d+)/(\d+) ([^.]*?)creature tokens?,? where x is the number of ([a-z]+) you control")
+_TOKENS_FOR_EACH_RE = re.compile(r"create (?:a|an|one) (?:tapped )?(\d+)/(\d+) ([^.]*?)creature tokens?[^.]*? for each (?:other )?((?:multicolored |colorless )?[a-z]+) you control")
 _X_TOKEN_RE = re.compile(r"create x (\d+)/(\d+) ([^.\n]*?)creature tokens?")
 
 
@@ -813,6 +814,10 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         if scaled_tokens:
             out["token_scale"] = {"power": int(scaled_tokens.group(1)), "tough": int(scaled_tokens.group(2)), "count": next(iter(_types_in(scaled_tokens.group(4)) or ()), None),
                                   "types": frozenset(w.capitalize() for w in re.findall(r"[a-z]+", scaled_tokens.group(3).lower()) if w not in _NOT_TOKEN_TYPES)}
+        each_token = None if scaled_tokens else _TOKENS_FOR_EACH_RE.search(effect)
+        if each_token:  # Infinite Guideline Station: a Robot for each multicolored permanent
+            out["token_scale"] = {"power": int(each_token.group(1)), "tough": int(each_token.group(2)), "count": "perm:" + each_token.group(4),
+                                  "types": frozenset(w.capitalize() for w in re.findall(r"[a-z]+", each_token.group(3).lower()) if w not in _NOT_TOKEN_TYPES)}
         evading = _EVADE_RE.match(effect.strip())
         if evading:
             out["evade"] = int(evading.group(1)) if evading.group(1) else 99
@@ -852,7 +857,8 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
             out["draw"] = max(0, out["draw"] - 1)
     per = _DRAW_PER_RE.search(effect)
     if per and out["draw"] == 1:  # Memnarch: a card for each artifact you control
-        out["draw"], out["draw_per"] = 0, ({"artifact": "artifacts", "creature": "creatures", "land": "lands"}[per.group(1)], 0)
+        word = per.group(1)
+        out["draw"], out["draw_per"] = 0, ({"artifact": "artifacts", "creature": "creatures", "land": "lands"}.get(word, "perm"), 0 if word in ("artifact", "creature", "land") else word)
     if not out["draw"] and _IMPULSE_RE.search(effect):  # exiled to play: a card, for as long as it says
         out["draw"] = 1
         if "next turn" in effect or "next end step" in effect:
@@ -2135,7 +2141,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["gain"] += here["gain"]
         profile["lose"] += here["lose"]
         extras = {k: here[k] for k in ("heartwood", "treasure", "junk", "land_fetch", "tutor_hand", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
-                                       "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "blink", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n")}
+                                       "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "blink", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n", "token_scale")}
         if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(v for k, v in extras.items() if k != "target_pump_n")) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"],
                                                     "group_draw": here["group_draw"], "counters": here["counters"], **extras}, red))
@@ -3717,6 +3723,27 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         pool = able or creatures
         return max(pool, key=lambda c: (may_attack(c), strike_of(c))) if pool else None
 
+    def perm_count(word: str) -> int:
+        """The permanents you control that "for each ..." names: multicolored or colorless ones, or by card type or subtype (Gate, Shrine, Elf)."""
+        word = word.lower()
+        word = word[:-1] if word.endswith("s") and not word.endswith("ss") else word
+        many, none = word.startswith("multicolored"), word.startswith("colorless")
+        word = word.split()[-1] if (many or none) and " " in word else word
+        total = 0
+        for p in permanents:
+            if p.get("emblem"):
+                continue
+            colors = sum(1 for v in (p["card"].get("devo") or {}).values() if v)
+            if many:
+                total += colors >= 2
+            elif none:
+                total += colors == 0
+            else:
+                total += word in {w.lower() for w in re.findall(r"[A-Za-z]+", p["card"].get("type_line") or "")}
+        total += sum(1 for c in creatures if c["token"] and (word in {x.lower() for x in c["subtypes"]} or word == "creature"))
+        total += sum(1 for x in table.battlefield if x["land"] and (word == "land" or word in {t.lower() for t in x.get("types", ())}))
+        return total
+
     def scaling_value(kind: tuple) -> int:
         what, arg = kind
         if what == "treasures":
@@ -3727,6 +3754,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return max(0, len(creatures) + arg)
         if what == "greatest_power":
             return max((power_of(c) for c in creatures), default=0)
+        if what == "perm":
+            return perm_count(arg)
         if what == "artifacts":
             return artifact_count()
         if what == "lands":
@@ -4375,6 +4404,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def scaled_tokens_count(rule: dict) -> int:
         """"X is the number of Goblins you control": the creatures of that type on the board."""
+        if rule["count"].startswith("perm:"):
+            return perm_count(rule["count"][5:])
         return sum(1 for c in creatures if rule["count"] in c["subtypes"])
 
     def effect_value(a: dict) -> float:

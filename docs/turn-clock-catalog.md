@@ -255,7 +255,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
-| "Draw a card for each artifact (creature, land) you control": the cards drawn follow the board when it goes off | `draw_per` | Memnarch, the Warden | draw_per |
+| "Draw a card for each artifact (creature, land, multicolored permanent, Gate ...) you control", and "create a token for each multicolored permanent" (`token_scale`): the count follows the board when it goes off, by card type, subtype, or colors | `draw_per`, `token_scale` | Memnarch, the Warden; Infinite Guideline Station | draw_per |
 | The whole team gets +X/+0 until end of turn, X counting your artifacts | `team_temp` | Craterclaw Colossus | etb_library |
 | A creature put from the library into the graveyard on entering (kept for a reanimation spell in hand) | `entomb_one` | Corpse Connoisseur | etb_library |
 | A basic land put on top of the library (the next draw) | `land_top` | Old Thrush | etb_library |
