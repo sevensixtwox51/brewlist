@@ -1239,6 +1239,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         low = re.sub(r"(?<!\w)" + re.escape(alias.lower()) + r"(?!\w)", "~", low)  # whole words: "Pawn" is not in "spawn"
     low = re.sub(r"\bthis (?:creature|permanent|artifact|enchantment|equipment|aura|spell|vehicle|spacecraft|land)\b", "~", low)
     lines = [ln.strip() if _REMINDER_IS_EFFECT_RE.search(ln) else _REMINDER_RE.sub("", ln).strip() for ln in low.split("\n")]
+    # a card for "target player" is a card for you (the goldfish picks itself): Cost of Brilliance, Gleaming Splendor's second target is an opponent's
+    lines = [re.sub(r"\btwo target players each draw a card\b", "draw a card", ln) for ln in lines]
+    lines = [re.sub(r"\btarget player draws (\w+ cards?)( and loses (\d+) life)?", lambda m: f"draw {m.group(1)}" + (f" and you lose {m.group(3)} life" if m.group(2) else ""), ln) for ln in lines]
     # what only happens on a flashback isn't part of the first cast (Moment of Glory), and tokens counted off creatures
     # you gave up for them aren't free ones (The Eagles Are Coming!)
     # Nor are the tokens Pongify gives the creature's controller yours, and recruit's draw is discarded again
@@ -1308,6 +1311,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     equip_swings: list[dict] = []
     clamp_effects, clamp_shrinks = None, 0
     living_weapon = False
+    trigger_double = False  # Wizard's Staff: what the wearer's triggered abilities do, they do twice
     attach_free = False
     leveled = False
     is_vehicle = "Vehicle" in type_line and not is_creature
@@ -2109,6 +2113,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 equip_double = True
         if ln.startswith("living weapon"):
             living_weapon = True
+        if is_equipment and re.match(r"^if a triggered ability of equipped creature triggers, that ability triggers an additional time\.?$", ln):
+            trigger_double = True
         if is_equipment and re.match(r"^when (?:this equipment|~) enters, (?:you may )?attach it to (?:up to one )?target creature you control\.?(?: (?:that creature gains [a-z ]+ until end of turn|untap that creature)\.?)?$", ln):
             attach_free = True
         tapped_in = _ENTERS_TAPPED_RE.match(ln) if is_creature else None
@@ -2276,12 +2282,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["loyalty"] = {"start": int(raw) if raw is not None and str(raw).isdigit() else 4, "abilities": loyalty_abilities}
     gear_rules = {"walls": walls["gear_walls"], "toughness_hits": walls["gear_toughness"], "tough": equip_tough}
     if is_equipment and (equip_bonus or equip_tough or equip_haste or equip_double or living_weapon or equip_base or equip_combat or profile["tap_hits"] or equip_hits or equip_swings
-                         or "prowess" in _granted_keywords(lines)
+                         or trigger_double or "prowess" in _granted_keywords(lines)
                          or walls["gear_walls"] or walls["gear_toughness"]):
         plain = equip_cost if equip_cost is not None else equip_legend if equip_legend is not None else 3
         profile["equipment"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double,
                                 "equip": plain, "legend": equip_legend, "less_power": equip_less_power, "base": equip_base,
-                                "combat": equip_combat or None, "living_weapon": living_weapon, "attach_free": attach_free, "kw": _granted_keywords(lines),
+                                "combat": equip_combat or None, "living_weapon": living_weapon, "attach_free": attach_free, "trigger_double": trigger_double, "kw": _granted_keywords(lines),
                                 "tap_hits": profile["tap_hits"], "hits": equip_hits, "swings": equip_swings, **gear_rules}
     if is_equipment and clamp_effects and _has_effect(clamp_effects) and clamp_shrinks:
         profile["clamp"] = {"equip": equip_cost if equip_cost is not None else 3, "shrinks": clamp_shrinks, "effects": _boosted(clamp_effects, red)}
@@ -3837,6 +3843,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 return boss
         return best_carrier(turn)
 
+    def staffed(creature: dict) -> int:
+        """How many more times the creature's own triggers go off: a Wizard's Staff on it."""
+        return sum(1 for item in equipment if item.get("trigger_double") and item["on"] is creature)
+
+    def trigger_carrier(turn: int):
+        """The creature a trigger doubler belongs on: one that attacks and has something to trigger."""
+        keyed = [p["creature"] for p in permanents if p["creature"] is not None and p["profile"]["on_attack"] and p["creature"]["ready"] <= turn]
+        return max(keyed, key=power_of, default=None)
+
     def equip_price(item: dict, creature: dict) -> int:
         price = item["legend"] if item.get("legend") is not None and creature.get("cmd") else item["equip"]
         return max(0, price - power_of(creature)) if item.get("less_power") else price
@@ -5003,7 +5018,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         value += 0.5 * sum(effect_value(d) for d in p["death"]) + (2 if p["recast"] else 0) + (2 if p["sacrifice"] else 0)
         value += (3 if p["self_scaling"] else 0) + (3 if p["cast_milled"] else 0)
         value += (3 if p["mass_polymorph"] else 0) + (3 if p["each_turn_scaling"] else 0) + 0.1 * (p["mill"] + p["each_turn_mill"])
-        value += 1.5 * eq.get("bonus", 0) + (2 if eq.get("haste") else 0) + (3 if p["extra_combat"] else 0) + 4 * p["ping"] + 4 * p["etb_ping"]
+        value += 1.5 * eq.get("bonus", 0) + (2 if eq.get("haste") else 0) + (3 if eq.get("trigger_double") and any(q["profile"]["on_attack"] for q in permanents) else 0) + (3 if p["extra_combat"] else 0) + 4 * p["ping"] + 4 * p["etb_ping"]
         value += 5 if p["scaling"] else 0
         value += 0.4 * p["burn"] + (10 if p["floor"] else 0)
         value += (5 if p["walls_attack"] or p["toughness_hits"] else 0) + (2 if p["unwall"] else 0) + (3 if p["wall_enters"] else 0)
@@ -6220,7 +6235,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         # equip: put loose Equipment on the carrier, and move a piece over when whoever has it can't attack (or, in a
         # voltron deck, isn't the commander). A living weapon stays with its germ.
         for item in equipment:
-            carrier = gear_carrier(turn) if creatures else None
+            carrier = (trigger_carrier(turn) if item.get("trigger_double") else None) or gear_carrier(turn) if creatures else None
             holder = item["on"]
             if carrier is None or holder is carrier:
                 continue
@@ -6615,7 +6630,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         attackers = attackers + [new_creature(1, {"Warrior"}, False, turn, decayed=True)]
             for perm in list(permanents):  # the attack triggers of whatever is attacking
                 if perm["creature"] is not None and any(perm["creature"] is c for c in attackers):
-                    for trigger in perm["profile"]["on_attack"] * (1 + extra_triggers("attack")):
+                    for trigger in perm["profile"]["on_attack"] * (1 + extra_triggers("attack") + staffed(perm["creature"])):
                         if trigger.get("needs") and not attack_met(trigger["needs"], perm["creature"], attackers):
                             continue
                         if trigger["cost"]:
