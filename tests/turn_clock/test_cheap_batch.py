@@ -302,4 +302,13 @@ check('Mabel counters a newcomer', bool(getc('Mabel, Valley Hero')['profile']['c
 
 # a named token (Mowu, Darkstar) is still a token
 check('Jiang Yanggu makes Mowu', any(tk[1] == 3 for tk in getc('Jiang Yanggu, Never Alone')['profile']['tokens']), getc('Jiang Yanggu, Never Alone')['profile']['tokens'])
+
+# tokens sized by what died: Elenda (power), Grakmaw (counters), Hangarback Walker (a Thopter per counter), Hallowed Spiritkeeper (creature cards in the yard)
+for _nm, _kind in (('Elenda, the Dusk Rose', 'power'), ('Grakmaw, Skyclave Ravager', 'counters'), ('Hangarback Walker', 'counters'), ('Hallowed Spiritkeeper', 'yard')):
+    _d = [e_ for e_ in getc(_nm)['profile']['death'] if e_.get('dead_tokens')]
+    check(_nm + ' leaves tokens sized by what it was', bool(_d) and _d[0]['dead_tokens']['count'] == _kind, _d)
+
+# Dictate of Kruphix is a draw engine for you; Verdant Kraken makes a token at every player's upkeep
+check('Dictate of Kruphix draws every turn', (getc('Dictate of Kruphix').get('draw') or {}).get('engine') is True, getc('Dictate of Kruphix').get('draw'))
+check('Verdant Kraken makes two tokens a turn', len(getc('Verdant Kraken')['profile']['each_turn_tokens']) == 2, getc('Verdant Kraken')['profile']['each_turn_tokens'])
 print('FAILURES:', fails or 'none')

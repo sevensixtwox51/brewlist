@@ -271,6 +271,10 @@ _POWER_WAS_RE = re.compile(r"^if its power was (\d+) or greater, (.*)")
 _HIT_POWER_RE = re.compile(r"\b(?:it )?deals damage equal to its power to (?:any target|target (?:player|opponent))")
 _PACT_RE = re.compile(r"^each (?:opponent|other player) sacrifices a creature(?: of their choice)?\.$")  # Grave Pact
 _THAT_PLAYER_LOSES_RE = re.compile(r"^that player loses (\d+) life\.$")  # Massacre Wurm: whose creature it was
+# "when ~ dies, create X 1/1 white Vampire tokens with lifelink, where X is ~'s power" (Elenda), "an X/X Hydra token, where X is the number of +1/+1 counters on ~"
+# (Grakmaw), "a 1/1 Thopter token with flying for each +1/+1 counter on ~" (Hangarback Walker), "where X is the number of creature cards in your graveyard" (Hallowed Spiritkeeper)
+_DEATH_SCALED_RE = re.compile(r"^create (?:(?P<n>x|an?|\d+) )?(?P<pt>x/x|\d+/\d+) (?P<kind>[^.,]*?)creature tokens?(?: with (?P<kw>[a-z, ]+?))?"
+                              r"(?:,? (?:where x is|for each) (?P<what>the number of \+1/\+1 counters on ~|\+1/\+1 counter on ~|~'s power|the number of creature cards in your graveyard))\.?$")
 _OWN_DEATH_RE = re.compile(r"^when(?:ever)? ~ (?:dies|is put into a graveyard from the battlefield)(?: or is (?:put into exile|exiled)[^,]*)?, (.*)")
 # a repeatable sacrifice outlet: "Sacrifice a creature: ...", "{1}{B}, Sacrifice a creature: ...", "Pay 1 life, Sacrifice another creature: ..."
 _OUTLET_COST_RE = re.compile(r"sacrifice (?:an?|another) (?:artifact or |enchantment or )?([a-z]+)(?: or [a-z]+)?$")
@@ -571,7 +575,7 @@ _FLASHBACK_RE = re.compile(r"^(?:flashback|harmonize)(?: |—)((?:\{[^}]+\})+)",
 _ESCAPE_RE = re.compile(r"^escape[—-]((?:\{[^}]+\})+), exile (\w+) other cards from your graveyard", re.M)
 POISON_KILL = 10
 ASSIMILATED_POWER = 3  # an opponent's creature we know nothing about (it also gets a +1/+1 counter)
-_EACH_TURN_RE = re.compile(r"^at the beginning of (?:(?:your|each) (?:upkeep|end step|combat|precombat main phase|postcombat main phase)|combat on your turn)", re.I)
+_EACH_TURN_RE = re.compile(r"^at the beginning of (?:(?:your|each) (?:upkeep|end step|combat|precombat main phase|postcombat main phase)|each player's upkeep, you |combat on your turn)", re.I)
 
 
 def _tokens_in(ln: str) -> tuple[int, int, frozenset, bool, int, frozenset] | None:
@@ -1934,6 +1938,18 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         own_death = _OWN_DEATH_RE.match(ln)
         if own_death and is_permanent:
             said = own_death.group(1)
+            scaled_death = _DEATH_SCALED_RE.match(said)
+            if scaled_death:
+                what = scaled_death.group("what")
+                kind = "power" if "power" in what else "yard" if "graveyard" in what else "counters"
+                types = frozenset(w.capitalize() for w in re.findall(r"[a-z]+", scaled_death.group("kind").lower()) if w not in _NOT_TOKEN_TYPES)
+                size = scaled_death.group("pt").split("/")
+                one_big = scaled_death.group("pt") == "x/x"  # one token as big as the count; otherwise a token for each
+                profile["death"].append({"only": True, "self": True, "nontoken": False, "type": "creature", "nondecayed": False, "min_power": 0, "hit_power": False,
+                                         **_boosted(_effects_in(""), red),
+                                         "dead_tokens": {"count": kind, "one_big": one_big, "power": None if one_big else int(size[0]), "tough": None if one_big else int(size[1]),
+                                                         "types": types, "kw": frozenset(k for k in _COMBAT_KEYWORDS if scaled_death.group("kw") and k in scaled_death.group("kw"))}})
+                continue
             big = _POWER_WAS_RE.match(said)
             if big:
                 said = big.group(2)
@@ -2350,6 +2366,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             tok = None if conditional else _tokens_in(ln)
             if tok:
                 profile["each_turn_tokens"].append(tok)
+                if ln.startswith("at the beginning of each player's upkeep, you "):  # Verdant Kraken: the opponents' upkeeps come round too
+                    profile["each_turn_tokens"].append(tok)
             drain = None if conditional else _DRAIN_RE.search(ln)
             if drain:
                 profile["each_turn_drain"] += int(next(g for g in drain.groups() if g))
@@ -3673,6 +3691,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 used_this_turn.add(key)
                 fired.add(key)
             apply_effects(d, turn, perm["creature"])
+            if d.get("dead_tokens") and not theirs:  # tokens sized by what the creature was
+                rule = d["dead_tokens"]
+                amount = (power_of(dead) // (2 if dead["ds"] else 1) if rule["count"] == "power" else dead["counters"] if rule["count"] == "counters"
+                          else sum(1 for x in yard if x.get("creature")))
+                if rule["one_big"]:
+                    make_tokens([(1, amount, rule["types"], False, amount, rule["kw"])] if amount > 0 else [], turn)
+                else:
+                    make_tokens([(amount, rule["power"], rule["types"], False, rule["tough"], rule["kw"])] if amount > 0 else [], turn)
             if d.get("hit_power") and not theirs:
                 deal_one(power_of(dead))
             flip = perm.get("profile", {}).get("transform")

@@ -322,6 +322,8 @@ def _draw_info(entry: CardEntry, text: str, cost: str = "") -> dict | None:
     while you control your commander."""
     if is_land(entry.type_line):
         return None
+    text = re.sub(r"(?im)^at the beginning of each player's draw step, that player draws (an|one|two|three) additional cards?",
+                  r"At the beginning of your draw step, draw \1 additional card", text)  # Dictate of Kruphix: you are one of "each player", the rest is theirs
     if re.search(r"(?m)^counter target [a-z, ]*(?:spell|ability)", text.lower()):
         return None  # a counterspell has nothing to counter in a goldfish game: its draws (Arcane Denial, Remand) never happen
     # "draw a card for each tapped creature target opponent controls": the opponents have none
