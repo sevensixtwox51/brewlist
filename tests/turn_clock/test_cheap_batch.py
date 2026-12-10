@@ -325,4 +325,21 @@ check('Jarad counts the graveyard once', not getc('Jarad, Golgari Lich Lord')['p
 # Jarad: sacrificing a creature drains each opponent for its power, and the gollum-style "return from graveyard" line is no outlet
 check('Jarad drains for the power fed in', getc('Jarad, Golgari Lich Lord')['profile']['outlet']['drain_power'], getc('Jarad, Golgari Lich Lord')['profile']['outlet'])
 check('Gollum has no sacrifice outlet on the battlefield', not getc('Gollum, Patient Plotter')['profile']['outlet'], getc('Gollum, Patient Plotter')['profile']['outlet'])
+
+# lands whose second color needs something in play (Verge lands, Hidden Lair), and any-color taps that only pay for some spells (Maelstrom of the Spirit Dragon)
+import random as _random
+from brewlist import mana_sim as _ms
+_deck_l, *_rest_l = prep([('Hidden Lair', 1), ('Plains', 1), ('Maelstrom of the Spirit Dragon', 1), ('Blazemire Verge', 1), ('Swamp', 1)])
+_by_l = {y['name']: y for y in _deck_l}
+def _colors(*names, turn=2):
+    tb = _ms.Table(_deck_l, {'W', 'U', 'B', 'R', 'G'}, _random.Random(1))
+    tb.battlefield = [tb.land_entry(_by_l[nm], 0) for nm in names]
+    return [sorted(s_) for s_ in tb.mana_sources(turn)]
+check('Hidden Lair alone is colorless', _colors('Hidden Lair') == [[]], _colors('Hidden Lair'))
+check('Hidden Lair with a basic makes blue or black', ['B', 'U'] in _colors('Hidden Lair', 'Plains'), _colors('Hidden Lair', 'Plains'))
+check('Blazemire Verge alone makes only black', _colors('Blazemire Verge') == [['B']], _colors('Blazemire Verge'))
+check('Blazemire Verge with a Swamp makes red too', ['B', 'R'] in _colors('Blazemire Verge', 'Swamp'), _colors('Blazemire Verge', 'Swamp'))
+check('Maelstrom makes colorless, any color only for Dragons', _colors('Maelstrom of the Spirit Dragon') == [['C']] and _by_l['Maelstrom of the Spirit Dragon']['upgrade']['only'] == frozenset({'dragon', 'omen'}), _by_l['Maelstrom of the Spirit Dragon']['upgrade'])
+
+check('Villainous Hideout connives only a Villain', _by_l.get('Villainous Hideout') is None and getc('Villainous Hideout')['land_profile']['activated'][0]['connive_type'] == 'Villain', getc('Villainous Hideout')['land_profile']['activated'])
 print('FAILURES:', fails or 'none')

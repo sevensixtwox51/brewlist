@@ -795,7 +795,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
            "mill": 0, "polymorph": None, "assimilate": 0, "group_draw": None, "counters": _counters_in(effect),
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "junk": 0, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
-           "monarch": False, "extra_turn": False, "poison": 0, "hit_poison": 0, "investigate": 0, "connive": 0, "explore": 0, "scry": 0, "surveil": 0,
+           "monarch": False, "extra_turn": False, "poison": 0, "hit_poison": 0, "investigate": 0, "connive": 0, "connive_type": None, "explore": 0, "scry": 0, "surveil": 0,
            "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "yard_top": 0, "blink": 0, "dig": None, "sac_draw": 0, "mirror": 0, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
     if re.search(r"\brecruits?\b", plain):  # draw, discard, and a Soldier only if a nonland card went: not from the reminder
@@ -803,6 +803,8 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         out["counters"] = _counters_in(effect)
         out["recruit"] = 0 if re.search(r"\bif |\bunless ", plain) else 1
     out["connive"] = 1 if _CONNIVE_RE.search(plain) and not re.search(r"\bif |\bunless ", plain) else 0
+    aimed = re.search(r"\btarget ((?!creature\b)[a-z]+) you control connives", plain)
+    out["connive_type"] = aimed.group(1).capitalize() if out["connive"] and aimed else None  # Villainous Hideout: only a Villain can connive
     for word, amount in _SCRY_RE.findall(plain) if not re.search(r"\bif |\bunless |\bwhenever |\bthat many\b", plain) else ():
         out[word] += int(amount)
     out["explore"] = 1 if _EXPLORE_RE.search(plain) and not re.search(r"\bif |\bunless ", plain) else 0
@@ -4876,7 +4878,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 + (artifact_count() if a["pump"] == "artifacts" else a["pump"]) + _emblem_value(a["emblem"], bool(link)) + 1.5 * a.get("heartwood", 0)
                 + a.get("treasure", 0) + a.get("spawn", 0) + 2 * a.get("tempt", 0) + (3 if a.get("discover") else 0)
                 + (5 if a.get("monarch") else 0) + (12 if a.get("extra_turn") else 0) + 4 * a.get("poison", 0)
-                + a.get("investigate", 0) + a.get("connive", 0) + a.get("explore", 0) + 0.3 * (a.get("scry", 0) + a.get("surveil", 0))
+                + a.get("investigate", 0) + (a.get("connive", 0) if not a.get("connive_type") or any(a["connive_type"] in c["subtypes"] for c in creatures) else 0) + a.get("explore", 0) + 0.3 * (a.get("scry", 0) + a.get("surveil", 0))
                 + (4 if a["polymorph"] else 0) + a["assimilate"] * 6 + a["mill"] * 0.1
                 + (max(a["group_draw"]["cards"], 2) * (2 + 2 * len(draw_punishers)) if a["group_draw"] else 0)
                 + counter_worth(a["counters"]) + (a["raise"]["power"] if a.get("raise") else 0)
@@ -5324,7 +5326,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         add_poison(a.get("poison", 0), True)
         if a.get("hit_poison"):
             add_poison(a["hit_poison"], False)
-        for _ in range(a.get("connive", 0)):
+        for _ in range(a.get("connive", 0) if not a.get("connive_type") or any(a["connive_type"] in c["subtypes"] for c in creatures) else 0):
             table.draw(1)
             if any(c.get("kind") != "land" for c in discard(1)):
                 add_counters(source, 1)

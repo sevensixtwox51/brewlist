@@ -318,6 +318,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | Monarch, extra turn, poison | `monarch`, `extra_turn`, `poison` | Palace Jailer; Time Warp; Infectious Bite | keywords |
 | Poison counters for the one player a creature just hit ("that player gets two poison counters") | `hit_poison` | Fynn, the Fangbearer | keywords |
 | Investigate, connive, explore | `investigate`, `connive`, `explore` | Thraben Inspector; Raffine's Informant; Merfolk Branchwalker | keywords |
+| A connive aimed at a creature of a type (only works while one is out) | `connive_type` | Villainous Hideout | keywords |
 | Scry and surveil on entering or as a spell resolves (a land stays only while the deck wants one, a spell too dear for the lands out goes to the bottom or the graveyard) | `scry`, `surveil` | Cloudreader Sphinx; A.I.M. Synthoids | scry |
 | Heartwood tokens | `heartwood` | Aerid Konstrari | more_commanders |
 | Cards that go straight back | `discard` | Dreadwing Scavenger; Relic of Sauron | free_things |

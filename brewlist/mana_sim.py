@@ -444,6 +444,34 @@ def pain_of(text: str) -> int:
     return price
 
 
+# "{T}: Add {R}. Activate only if you control a Swamp or a Mountain" (Verge lands), "... if this land entered this turn or if you control a basic land" (Hidden Lair)
+_COND_LAND_TAP_RE = re.compile(r"^\{t\}: add ((?:\{[wubrg]\}(?: or )?)+)\. activate only if (.*?)\.?$", re.I | re.M)
+
+
+def _conditional_taps(text: str) -> list[dict]:
+    """The colors a land makes only while a condition holds: {"colors", "types": land types one of which you must control, "basic", "entered"}."""
+    out = []
+    for found in _COND_LAND_TAP_RE.finditer(text or ""):
+        cond = found.group(2).lower()
+        types = set(re.findall(r"\b(swamp|island|forest|mountain|plains)\b", cond)) if re.match(r"you control an? ", cond) else set()
+        basic = "if you control a basic land" in cond
+        entered = bool(re.match(r"(?:this land|~) entered this turn", cond))
+        if not (types or basic):
+            continue  # a condition the table can't check
+        out.append({"colors": set(re.findall(r"\{([WUBRG])\}", found.group(1).upper())), "types": types, "basic": basic, "entered": entered})
+    return out
+
+
+def _restricted_land_taps(text: str) -> tuple[frozenset, set]:
+    """Any-color taps that only pay for some spells (Maelstrom of the Spirit Dragon): (the words of what they may cast, the colors)."""
+    words, colors = set(), set()
+    for line in (text or "").split("\n"):
+        if _TAP_ADD_RE.match(line.strip()) and re.search(r"any color|any one color", line, re.I) and (only := restriction_of(line)):
+            words |= only
+            colors |= set("WUBRG")
+    return frozenset(words), colors
+
+
 _LAND_SCALE_RE = re.compile(r"^\{(\d+)\}, \{t\}: add \{([wubrg])\} for each (swamp|island|forest|mountain|plains) you control", re.I | re.M)
 _LAND_DOUBLE_RE = re.compile(r"^\{t\}: add ((?:\{c\}){2,3})(?:\.| this land deals)", re.I | re.M)
 
@@ -495,7 +523,11 @@ def _classify(entry: CardEntry, info: dict) -> dict:
     base = {"kind": "spell", "mv": mv, "makes": set(), "amount": 0, "tapped": False, "draw": _draw_info(entry, text, info.get("mana_cost") or "")}
     if category in ("Lands", "Basic Lands"):
         tapped, rule = tapped_rule(text)
-        makes = _land_produces({"type_line": entry.type_line, "oracle_text": text})
+        conds = _conditional_taps(text)
+        kept_text = "\n".join(ln for ln in text.split("\n") if not (_COND_LAND_TAP_RE.match(ln.strip()) and conds)
+                              and not (re.search(r"any (?:one )?color", ln, re.I) and _TAP_ADD_RE.match(ln.strip()) and restriction_of(ln)))
+        makes = _land_produces({"type_line": entry.type_line, "oracle_text": kept_text})
+        extra_only, extra_colors = _restricted_land_taps(text)
         # "Add {C}" lands and utility lands still make mana even with no colors
         amount = land_amount(text)
         front = entry.type_line.split("//")[0]
@@ -506,7 +538,11 @@ def _classify(entry: CardEntry, info: dict) -> dict:
         if _saga_land_of(low_text):
             makes = set(makes) | {"C"}
         reflect = bool(re.search(r"add one mana of any (?:type|color) that a land you control could produce", low_text))  # Reflecting Pool: what the other lands make
-        return {**base, "kind": "land", "makes": makes, "reflect": reflect, "amount": amount, "tapped": tapped, "tapped_rule": rule, "types": types,
+        full = set(makes) | {c for cond in conds for c in cond["colors"]}
+        return {**base, "kind": "land", "makes": full or ({"C"} if extra_only else makes), "makes_base": set(makes) if conds else None,
+                "cond_makes": conds or None,
+                "upgrade": ({"only": extra_only, "makes": frozenset(extra_colors - set(makes))} if extra_only and extra_colors - set(makes) else None),
+                "reflect": reflect, "amount": amount, "tapped": tapped, "tapped_rule": rule, "types": types,
                 "snow": "snow" in front.split("\u2014")[0].lower(), "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text), "manland": manland_of(text, entry.name), "scale": _land_scale(text),
                 "lands_are": ({_BASIC_COLOR[m.group(1).lower()]} if (m := _EACH_LAND_IS_RE.search(text)) else None),
                 "saga": _saga_land_of(low_text),
@@ -808,10 +844,11 @@ class Table:
             tapped = False
         elif tapped is None:
             tapped = self.enters_tapped(land, turn)
-        return {"makes": land["makes"], "amount": land.get("amount", 1), "ready_turn": turn + (1 if tapped else 0), "land": True,
+        return {"makes": set(land["makes_base"]) if land.get("makes_base") is not None else land["makes"], "amount": land.get("amount", 1), "ready_turn": turn + (1 if tapped else 0), "land": True,
                 "artifact": is_artifact_card(land), "types": land.get("types", set()), "basic": land.get("basic", False), "snow": land.get("snow", False), "name": land.get("name"),
                 "scry": land.get("scry", 0), "pain": land.get("pain", 0), "manland": land.get("manland"), "came": turn, "scale": land.get("scale"),
-                "reflect": land.get("reflect", False), "lands_are": land.get("lands_are"), "upgrade": land.get("upgrade"), "saga": land.get("saga"), "card": land}
+                "reflect": land.get("reflect", False), "lands_are": land.get("lands_are"), "upgrade": land.get("upgrade"),
+                "cond_makes": land.get("cond_makes"), "base_makes": set(land["makes_base"]) if land.get("makes_base") is not None else None, "saga": land.get("saga"), "card": land}
 
     def play_land(self, turn: int) -> dict | None:
         """Plays the best land in hand as a land drop (untapped ones first, then ones that add a missing color); None without one."""
@@ -1110,6 +1147,13 @@ class Table:
         for p in self.battlefield:  # Reflecting Pool: any color another land could make
             if p.get("reflect"):
                 p["makes"] = {col for q in self.battlefield if q is not p and q["land"] and not q.get("reflect") for col in q["makes"] if col in "WUBRG"}
+        for p in self.battlefield:  # Verge lands, Hidden Lair: the second color only while a Swamp or Mountain (a basic land, or this land's first turn) is there
+            if p.get("cond_makes"):
+                lands = [q for q in self.battlefield if q["land"]]
+                p["makes"] = set(p["base_makes"] or ()) | {
+                    col for cond in p["cond_makes"] for col in cond["colors"]
+                    if (cond["entered"] and p.get("came") == turn) or (cond["basic"] and any(q.get("basic") for q in lands))
+                    or (cond["types"] and any(q.get("types", set()) & cond["types"] for q in lands))}
         also = {col for p in self.battlefield if p.get("lands_are") for col in p["lands_are"]}  # Urborg: every land is a Swamp
         sources = sorted(
             ((set("WUBRG") if self.lands_any and p["land"] and not p.get("manland") and not isinstance(source_of(p), RestrictedMana)
