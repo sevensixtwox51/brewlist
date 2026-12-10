@@ -576,6 +576,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
                 "lands_are": ({_BASIC_COLOR[m.group(1).lower()]} if (m := _EACH_LAND_IS_RE.search(text)) else None),
                 "saga": _saga_land_of(low_text),
                 "grow_land": ({"mana": int(g.group(1)), "counters": {"one": 1, "two": 2, "three": 3}[g.group(2).lower()]} if (g := _GROW_LAND_RE.search(text)) else None),
+                "lands_needed": (5 if re.search(r"^\{t\}: add \{c\}\{c\}\. activate only if you control five or more lands\.?$", low_text, re.M) else 0),  # Temple of the False God
                 "ruins": bool(re.search(r"\{1\}\{u\}, \{t\}: put target artifact card from your graveyard on top of your library", low_text)),  # Academy Ruins
                 "taxed": bool(re.search(r"when (?:~|this land) enters, sacrifice it unless you tap an untapped permanent you control", low_text)),  # Command Bridge
                 "devotion_mana": bool(re.search(r"\{2\}, \{t\}: choose a color\. add an amount of mana of that color equal to your devotion to that color", low_text)),  # Nykthos
@@ -1206,11 +1207,12 @@ class Table:
                     if (cond["entered"] and p.get("came") == turn) or (cond["basic"] and any(q.get("basic") for q in lands))
                     or (cond["types"] and any(q.get("types", set()) & cond["types"] for q in lands))
                     or (cond.get("artifact") and (any(q.get("artifact") for q in self.battlefield) or "artifact" in (self.board_types() if self.board_types else ())))}
+        short = sum(1 for p in self.battlefield if p["land"])
         also = {col for p in self.battlefield if p.get("lands_are") for col in p["lands_are"]}  # Urborg: every land is a Swamp
         sources = sorted(
             ((set("WUBRG") if self.lands_any and p["land"] and not p.get("manland") and not isinstance(source_of(p), RestrictedMana)
               else (source_of(p) | also) if also and p["land"] and not p.get("manland") and not isinstance(source_of(p), RestrictedMana) else source_of(p))
-             for p in self.battlefield if p["ready_turn"] <= turn for _ in range(p["amount"])),
+             for p in self.battlefield if p["ready_turn"] <= turn and short >= (p.get("card") or {}).get("lands_needed", 0) for _ in range(p["amount"])),
             key=lambda x: (isinstance(x, RestrictedMana), len(x)),  # mana for only some spells is last in line
         )
         sources = sources[self.produced - self.pool:]

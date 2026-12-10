@@ -607,4 +607,24 @@ for _nm in ('Stratagem Emulator', "Elenda's Hierophant"):
     check(_nm + ' leaves a token for each point of power', _d and _d[0]['dead_tokens']['count'] == 'power' and not _d[0]['dead_tokens']['one_big'], _d)
 for _nm in ('Command Subadjunct', 'Primary Unimatrix Adjunct', 'Vraska, Soul of Stone'):
     check(_nm + ' gives artifact creatures its keyword', _hive(_nm).get('kw_for'), _hive(_nm))
+for _seed in range(1, 5):  # an attack trigger that is a plain effect, not a pump
+    _p = peek([('Swamp', 20), ('Forest', 20), ('Colossal Dreadmaw', 20), ('The Chief Warg', 5), ('Grizzly Bears', 10)], 'The Chief Warg', 10, _seed)
+    check('The Chief Warg attacks without stopping the game', _p is not None, _p)
+for _nm, _key in (('Alisaie Leveilleur', 'second_less'), ("G'raha Tia, Scion Reborn", 'graha'), ('Krile Baldesion', 'krile'), ('Lyse Hext', 'two_spells_ds'),
+                  ('Emet-Selch of the Third Seat', 'emet'), ('Urianger Augurelt', 'arcanum_play'), ("Archaeomancer's Map", 'map'), ('Relic of Legends', 'legend_tap'),
+                  ('Tome of Legends', 'page_start'), ("Reaper's Scythe", 'soul_size'), ("Astrologian's Planisphere", 'planisphere')):
+    check(_nm + ' is read', _hive(_nm).get(_key), _hive(_nm))
+for _nm in ("Reaper's Scythe", "Astrologian's Planisphere", "Dancer's Chakrams", "Sage's Nouliths", "Blue Mage's Cane"):
+    _g = (getc(_nm).get('profile') or {})
+    check(_nm + ' makes its Hero and can be equipped at its own price', _g.get('equipment') and _g['equipment']['equip'] in (2, 3) and _g.get('tokens'), _g.get('equipment'))
+check('Temple of the False God waits for five lands', getc('Temple of the False God')['lands_needed'] == 5, getc('Temple of the False God').get('lands_needed'))
+check('Sublime Epiphany copies your creature', any(x.get('copy_best') for x in (getc('Sublime Epiphany').get('profile') or {}).get('etb_special', ())), getc('Sublime Epiphany').get('profile'))
+check('Rite of Replication makes five when kicked', any(x.get('copy_best') == 5 for v in getc('Rite of Replication')['variants'] for x in v['profile']['etb_special']), 0)
+for _seed in (1, 2, 3):
+    for _extra in (['Alisaie Leveilleur', "G'raha Tia, Scion Reborn", 'Krile Baldesion', 'Lyse Hext', 'Emet-Selch of the Third Seat', 'Urianger Augurelt'],
+                   ["Archaeomancer's Map", 'Relic of Legends', 'Tome of Legends', "Reaper's Scythe", "Astrologian's Planisphere", 'Champions from Beyond'],
+                   ['Torrential Gearhulk', 'Sublime Epiphany', 'Rite of Replication', 'Summon: Good King Mog XII', 'Hildibrand Manderville', 'Fandaniel, Telophoroi Ascian'],
+                   ['Hermes, Overseer of Elpis', 'Murderous Rider', 'Eye of Nidhogg', 'Temple of the False God', 'Thirst for Knowledge', 'Diabolic Intent']):
+        _p = peek([('Island', 14), ('Swamp', 12), ('Plains', 12), ('Opt', 8)] + [(n, 6) for n in _extra], 'Alisaie Leveilleur', 13, _seed)
+        check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
 print('FAILURES:', fails or 'none')

@@ -613,7 +613,7 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
         if re.match(r"^when ~ enters, attach it to target (?:legendary )?creature you control\.?$", plain.lower()) and "Equipment" in type_line and not (gear and (gear.get("equipment") or gear.get("clamp"))):
             out.append({"text": plain, "mark": "ignored", "why": "attaches an Equipment whose bonus the goldfish doesn't use"})
             continue
-        if re.match(r"^equip\b", plain.lower()) and "Equipment" in type_line:
+        if re.match(r"^(?:[a-z' -]{3,24} \u2014 )?equip\b", plain.lower()) and "Equipment" in type_line:
             if gear and (gear.get("equipment") or gear.get("clamp")):
                 out.append({"text": plain, "mark": "read", "why": "the equip cost"})
             else:
