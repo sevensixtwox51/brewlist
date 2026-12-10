@@ -382,6 +382,9 @@ def _self_boosts(lines: list[str]) -> list[dict]:
     rules = []
     for line in lines:
         line = re.sub(r"^(?:threshold|delirium|metalcraft|hellbent|ferocious|formidable|descend \d+) \u2014 ", "", line)  # an ability word names the condition
+        if re.match(r"^~ gets \+x/\+0, where x is the greatest mana value among other artifacts you control\.?$", line):  # Emissary Escort
+            rules.append({"a": 1, "b": 0, "cond": {"kind": "artifact_mv"}})
+            continue
         if _GRAVE_COUNT_RE.match(line):
             continue  # "+1/+1 for each creature card in your graveyard" is the profile's self_scaling: counting it here too would double it (Jarad)
         line = line.replace(" and its toughness is equal to that number plus 1", " and toughness are each")  # Tarmogoyf's wording
@@ -2328,6 +2331,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             profile["team_kw"] = profile["team_kw"] | {k for k in _COMBAT_KEYWORDS if k in shared.group(1)}
         if is_permanent and not triggered and ln.startswith("all creatures have haste") and "until end of turn" not in ln:
             profile["global_haste"] = profile["all_haste"] = True  # theirs too, which only the Duel has to care about
+        if is_permanent and re.match(r"^each other creature you control with a \+1/\+1 counter on it has haste\.?$", ln):
+            profile["haste_who"] = ("counter",)  # Gallia
+            continue
         tribe_haste = re.match(r"^(?!creature)([a-z]+?)s you control have haste\.?$", ln) if is_permanent else None  # Saheeli, Jewel of Avishkar's Thopters
         if tribe_haste:
             profile["haste_who"] = ("subtype", frozenset({tribe_haste.group(1).capitalize()}))
@@ -4017,6 +4023,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 times = 1
             elif cond is not None and cond["kind"] == "greatest":
                 times = max((x["power"] + x["counters"] + x["bonus"] for x in creatures), default=0)
+            elif cond is not None and cond["kind"] == "artifact_mv":
+                times = max((p["card"].get("mv", 0) for p in permanents if "Artifact" in (p["card"].get("type_line") or "") and p["creature"] is not c), default=0)
             elif cond is not None and cond["kind"] == "swarm":
                 times = int(sum(1 for x in creatures if x.get("swung") == turn_now) >= cond["n"])
             elif cond is not None and cond["kind"] == "big":
@@ -4073,6 +4081,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return bool(c.get("cmd"))
         if kind == "equipped":
             return any(item["on"] is c for item in equipment)
+        if kind == "counter":
+            return c["counters"] > 0
         if kind in ("legendary", "nonlegendary"):
             return ("Legendary" in (card.get("type_line") or "")) == (kind == "legendary")
         if kind == "never":
@@ -5026,6 +5036,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 return "Land" not in line
             if kind == "instant or sorcery":
                 return bool(re.search(r"Instant|Sorcery", line))
+            if kind in ("artifact or enchantment", "creature or land"):
+                return any(k.capitalize() in line for k in kind.split(" or "))
             if kind in ("instant", "sorcery", "artifact", "land", "enchantment", "planeswalker"):
                 return kind.capitalize() in line
             if kind == "permanent":

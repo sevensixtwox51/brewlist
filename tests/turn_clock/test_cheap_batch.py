@@ -362,4 +362,10 @@ check('Centaur Vinecrasher enters with the land cards in graveyards', getc('Cent
 check('Dyadrine enters with the mana spent', getc('Dyadrine, Synthesis Amalgam')['profile']['enters_scaled'][0]['spent'], getc('Dyadrine, Synthesis Amalgam')['profile']['enters_scaled'])
 check('Frantic Search untaps three lands as mana', len(getc('Frantic Search')['ritual']['makes']) == 3, getc('Frantic Search').get('ritual'))
 check('Ponder looks at three', getc('Ponder')['look']['scry'] == 3, getc('Ponder').get('look'))
+
+# Emissary Escort grows with the dearest artifact; Gallia hastes the countered; returns of artifact/enchantment and creature/land
+check('Emissary Escort reads the dearest artifact', getc('Emissary Escort')['profile']['self_boost'][0]['cond']['kind'] == 'artifact_mv', getc('Emissary Escort')['profile']['self_boost'])
+check('Gallia hastes creatures with counters', getc('Gallia, the Merrymaker')['profile']['haste_who'] == ('counter',), getc('Gallia, the Merrymaker')['profile']['haste_who'])
+for _nm, _kind in (('Argivian Find', 'artifact or enchantment'), ('Say Its Name', 'creature or land'), ('Echoing Return', 'creature')):
+    check(_nm + ' returns a card to hand', (getc(_nm).get('draw') or {}).get('regrow') == _kind, getc(_nm).get('draw'))
 print('FAILURES:', fails or 'none')
