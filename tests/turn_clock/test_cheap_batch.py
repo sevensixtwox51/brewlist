@@ -499,4 +499,13 @@ check('Elenda grows with life gained', [r['a'] for r in getc('Elenda, Saint of D
 check("Master's Councillors grows with a full graveyard", getc("Master's Councillors")['profile']['self_boost'][0]['cond']['kind'] == 'yard')
 check('The Chief Warg draws when something big attacks', _trigs('The Chief Warg', 'you_attack')[0]['big_needed'] == 4)
 check('Surrak hastes a creature with total power 8', _trigs('Surrak, the Hunt Caller', 'end_if')[0]['haste_one'])
+
+# "whenever ..., choose one": the trigger is read with its best mode
+check('Black Panther makes a Soldier for each Hero', _trigs('Black Panther, Vanguard', 'creature_arrivals')[0]['tokens'])
+check('Bejeweled Warg takes a mode on connecting', _trigs('Bejeweled Warg', 'hit_effects'))
+check('Felidar Retreat makes Cats on landfall', _trigs('Felidar Retreat', 'landfall')[0]['tokens'])
+check('Captain Kirk, called "Captain Kirk" in his text, makes Officers', _trigs('Captain James T. Kirk', 'on_attack')[0]['tokens'], _trigs('Captain James T. Kirk', 'on_attack'))
+check('Mister Hyde takes turns growing and drawing', _trigs('Mister Hyde, Monster Within', 'end_if')[0]['special'] == 'grow_or_draw')
+check('Sylvan Scavenging chooses by what you control', _trigs('Sylvan Scavenging', 'end_if')[0]['special'] == 'raccoon', _trigs('Sylvan Scavenging', 'end_if'))
+check('Wardens of the Cycle draws when something died', _trigs('Wardens of the Cycle', 'end_if')[0]['cond'][0] == 'died' and _trigs('Wardens of the Cycle', 'end_if')[0]['draw'] == 1)
 print('FAILURES:', fails or 'none')

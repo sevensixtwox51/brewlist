@@ -1027,6 +1027,8 @@ def _plan_of(line: str) -> dict | None:
 
 # upkeep, combat and end-step lines that each need their own few moves: (pattern, when it happens, name)
 _STEP_SPECIALS = (
+    (r"^at the beginning of your upkeep, take turns growing and drawing\.$", "upkeep", "grow_or_draw"),
+    (r"^at the beginning of your end step, take a raccoon with something big, else a counter\.$", "end", "raccoon"),
     (r"^at the beginning of your upkeep, put a filibuster counter on ~\. then if ~ has five or more filibuster counters on it, you win the game\.?$", "upkeep", "filibuster"),
     (r"^at the beginning of your upkeep, look at the top card of your library\. you may reveal that card\. if an instant or sorcery card is revealed this way, transform ~\.?$", "upkeep", "reveal_flip"),
     (r"^at the beginning of your upkeep, mill a card\. if an instant or sorcery card was milled this way, transform ~\.?$", "upkeep", "mill_flip"),
@@ -1326,7 +1328,36 @@ def _mode_score(text: str) -> float:
         score += 2
     if re.search(r"\b(?:destroy|exile|fights?|counter target)\b", body):
         score += 1
+    score -= 2 * e["discard"]  # "discard a card, then draw a card" gains nothing: a body or a counter is worth more
     return score + 0.1
+
+
+_TRIGGER_MODES_RE = re.compile(r"^(?:[a-z' ]{3,24} \u2014 )?((?:whenever|at the beginning)\b[^\u2014\u2022]*?), choose one\b[^\u2022]*?(?:\u2014|instead\.)\s*$")
+
+
+def _merge_modes(lines: list[str]) -> list[str]:
+    """"Whenever ..., choose one": the trigger is read with its best mode, as one sentence."""
+    out, i = [], 0
+    while i < len(lines):
+        head = _TRIGGER_MODES_RE.match(lines[i])
+        block = []
+        j = i + 1
+        while head and j < len(lines) and lines[j].startswith("\u2022"):
+            block.append(lines[j])
+            j += 1
+        best = max((m for m in block if " if you control " not in m), key=_mode_score, default=None) or max(block, key=_mode_score, default=None)
+        if best is None or _mode_score(best) <= 0.1:
+            out.append(lines[i])
+            i += 1
+            continue
+        said = re.sub(r"^[a-z' ]{2,24} \u2014 ", "", best.lstrip("\u2022 "))
+        if any("put a +1/+1 counter on ~" in m for m in block) and any("remove a counter from a creature you control. if you do, draw a card" in m for m in block):
+            said = "take turns growing and drawing."  # Mister Hyde: one upkeep feeds the next
+        if any("create a 3/3 green raccoon creature token if you control a creature with power 4 or greater" in m for m in block):
+            said = "take a raccoon with something big, else a counter."  # Sylvan Scavenging
+        out.append(f"{head.group(1)}, {said}")
+        i = j
+    return out
 
 
 def _pick_modes(lines: list[str]) -> list[str]:
@@ -1366,6 +1397,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     first = short.split()[0] if short.split() else ""
     if "Legendary" in type_line and first.lower() not in ("the", "a", "an"):  # "The Borg Queen" is not called "The"
         aliases.add(first)
+    if "Legendary" in type_line and len(short.split()) >= 3:  # "Captain Jean-Luc Picard" calls himself "Captain Picard"
+        aliases.add(f"{short.split()[0]} {short.split()[-1]}")
     for alias in sorted(aliases, key=len, reverse=True):
         low = re.sub(r"(?<!\w)" + re.escape(alias.lower()) + r"(?!\w)", "~", low)  # whole words: "Pawn" is not in "spawn"
     low = re.sub(r"\bthis (?:creature|permanent|artifact|enchantment|equipment|aura|spell|vehicle|spacecraft|land)\b", "~", low)
@@ -1384,6 +1417,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     # Survival's choices and land animation, read as the best of them: a +1/+1 counter, a 3/3 body (Reluctant Role Model, Rootwise Survivor)
     lines = [re.sub(r"put a flying, lifelink, or \+1/\+1 counter on it", "put a +1/+1 counter on ~", ln) for ln in lines]
     lines = [re.sub(r"put three \+1/\+1 counters on up to one target land you control\. that land becomes a 0/0 elemental creature in addition to its other types[^.]*\.", "create a 3/3 green elemental creature token.", ln) for ln in lines]
+    if categorize(type_line) not in ("Instants", "Sorceries"):
+        lines = _merge_modes(lines)
     # a modal ability that waits for something to happen isn't a list of things you get when the permanent arrives
     waiting, kept = False, []
     for ln in lines:
@@ -4087,6 +4122,18 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 yard.append(perm["card"])
                 deal_each(2)
                 gain_life(2)
+        elif name == "raccoon":
+            if any(power_of(c) >= 4 for c in creatures):
+                make_tokens([(1, 3, frozenset({"Raccoon"}), False, 3, frozenset())], turn)
+            elif creatures:
+                add_counters(max(creatures, key=lambda c: (may_attack(c), power_of(c))), 1)
+        elif name == "grow_or_draw" and body is not None:
+            spare = next((c for c in creatures if c["counters"] > 0), None)
+            if spare is None:
+                add_counters(body, 1)
+            else:
+                spare["counters"] -= 1
+                table.draw(1)
         elif name == "discard_one" and table.hand:
             discard(1)
         elif name == "go_home" and perm["drew_at"][0] != turn:
