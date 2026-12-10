@@ -777,6 +777,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     one), cards drawn or milled, a power pump on itself, an emblem it hands out, a creature cheated in from
     the library, or one assimilated. `condition_checked`: the game tests the ability's "if" itself."""
     given, effect = emblems.split(effect)  # an emblem's own words don't happen as it is made
+    effect = re.sub(r"^target player (gains? \d+ life)", r"you \1", effect)  # Restorative Technique: aimed at oneself in a goldfish game
     out = {"tokens": [], "each": 0, "one": 0, "draw": 0, "draw_per": None, "pump": 0, "emblem": _emblem_of(*given) if given else None, "each_damage": False, "one_damage": False,
            "mill": 0, "polymorph": None, "assimilate": 0, "group_draw": None, "counters": _counters_in(effect),
            "heartwood": 1 if "create a heartwood token" in effect else 0,
@@ -833,7 +834,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
 
         regrown = _REGROW_HIT_RE.search(effect)
         out["regrow"] = ((regrown.group(1) or "card").replace("nonland permanent", "nonland") + (f"<={regrown.group(2)}" if regrown.group(2) else "")) if regrown else None
-        ramp = _LAND_FETCH_RE.search(effect) if " or " not in effect.split(",")[0] else None  # Spider-Man: a land onto the battlefield
+        ramp = _LAND_FETCH_RE.search(effect.replace("searches their library", "search your library").replace(", puts it onto", ", put it onto")) if " or " not in effect.split(",")[0] else None  # Spider-Man: a land onto the battlefield; Restorative Technique: the target player searches
         out["land_fetch"] = 1 if ramp else 0
         junk = _JUNK_RE.search(effect)  # Food, Blood, Lander: artifacts with nothing the goldfish cashes in, but they are artifacts
         out["junk"] = _num(junk.group(1)) if junk else 0
@@ -2365,8 +2366,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(v for k, v in extras.items() if k != "target_pump_n")) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"],
                                                     "group_draw": here["group_draw"], "counters": here["counters"], **extras}, red))
-        tok = _tokens_in(ln)
-        if tok and "until end of turn" not in ln:
+        tok = _tokens_in(" ".join(x for x in re.split(r"(?<=\.) ", ln) if "until end of turn" not in x))  # Heroic Reinforcements: the pump is another sentence
+        if tok:
             profile["tokens"].append(tok)
         drain = _DRAIN_RE.search(ln)
         if drain and (not triggered or re.match(r"when(?:ever)? ~ enters", ln)):
@@ -2479,7 +2480,7 @@ def _granted_keywords(lines: list[str]) -> frozenset:
     """The combat keywords an Equipment or Aura gives its creature."""
     out: set[str] = set()
     for ln in lines:
-        granted = re.search(r"(?:equipped|enchanted) creature (?:gets [^.]*? and )?(?:has|gains) ([^.\"]+)", ln)
+        granted = re.search(r"(?:equipped|enchanted) creature (?:gets [^.]*?(?: and |, ))?(?:has|gains) ([^.\"]+)", ln)
         if granted:
             out |= {k for k in _COMBAT_KEYWORDS if k in granted.group(1)}
             out |= {f"annihilator {n}" for n in re.findall(r"annihilator (\d+)", granted.group(1))}  # the Duel makes the other side sacrifice

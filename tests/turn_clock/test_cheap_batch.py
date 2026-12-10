@@ -250,4 +250,11 @@ check("Azusa's Many Journeys I plays an extra land", _az[0] and _az[0].get('extr
 for _s, _n in (("untap target creature you control. it gets +2/+2 until end of turn. if it's a dwarf, you may attach an equipment you control to it.", 2),
                ("target creature gets +2/+2 until end of turn. put a flying counter on it. scry 1.", 2)):
     check('pump read: ' + _s[:40], t._effects_in(_s).get('target_pump') == _n, t._effects_in(_s))
+
+# flagged misreadings now read
+check('Heroic Reinforcements makes its two Soldiers', getc('Heroic Reinforcements')['profile']['tokens'] and getc('Heroic Reinforcements')['profile']['tokens'][0][0] == 2, getc('Heroic Reinforcements')['profile']['tokens'])
+_rt = getc('Restorative Technique')['profile']['etb_special'][0]
+check('Restorative Technique fetches a land and gains 2', _rt['land_fetch'] == 1 and getc('Restorative Technique')['profile']['gain'] == 2, (_rt['land_fetch'], getc('Restorative Technique')['profile']['gain']))
+check('H.E.R.B.I.E. puts a land onto the battlefield', getc('H.E.R.B.I.E. Scout Unit')['draw'].get('put_land') == 'tapped', getc('H.E.R.B.I.E. Scout Unit')['draw'])
+check("Samurai's Katana grants trample", 'trample' in t._granted_keywords(["equipped creature gets +2/+2, has trample and haste, and is a samurai in addition to its other types."]))
 print('FAILURES:', fails or 'none')
