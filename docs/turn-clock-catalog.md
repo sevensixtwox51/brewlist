@@ -279,6 +279,10 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Creature cards put into your graveyard from anywhere | `yard_arrive` | Robot Domination | triggers |
 | Pay 4 life at the end step for a Vampire for each card drawn | `drawn_army` | Elenda and Azor | triggers |
 | Attacking creatures of a type get double strike | `attack_ds` | Atarka, World Render | triggers |
+| A dead creature without flying returns with flying | `winged_return` | Luminous Broodmoth | triggers |
+| A card the first time each turn a creature's ability is used | `ability_draw` | Elrond, Moon-Reader | triggers |
+| Discarding a land makes a Treasure | `discard_land` | Green Goblin, Nemesis | triggers |
+| Discarding another card grows a creature of a type | `discard_other` | Green Goblin, Nemesis | triggers |
 | Tokens that come with entering only if another creature of a type is already out | `etb_gate` | Dwynen's Elite | triggers |
 | Amassing when opponents cast, the Ring's wheel | `opp_cast`, `army_tempts`, `tempt_wheel` | Sauron, the Dark Lord | more_commanders |
 | Drawing for life opponents lost | `draw_on_loss` | Kefka, Ruler of Ruin | none yet |

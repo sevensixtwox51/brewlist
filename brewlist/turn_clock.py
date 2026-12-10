@@ -1427,7 +1427,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "attack_ds": None, "drawn_army": False, "plan": None, "yard_arrive": [], "blood": False, "copy_self": 0, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
+                     "scaling_one": False, "winged_return": False, "ability_draw": False, "discard_land": False, "discard_other": None, "attack_ds": None, "drawn_army": False, "plan": None, "yard_arrive": [], "blood": False, "copy_self": 0, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -2313,6 +2313,42 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if handed:  # Baron Helmut Zemo
             profile["on_cast"].append({"spell": f"a {handed.group(1)} spell", **_boosted({**_effects_in(""), "connive": 1}, red)})
             continue
+        arrival = {"copy_power": False, "other": True, "min_power": None, "max_power": None, "kind": None, "nontoken": False, "legend": False}
+        if is_permanent and re.match(r"^whenever another colorless creature you control enters, ~ deals 1 damage to each opponent\.?$", ln):  # Glaring Fleshraker
+            profile["creature_arrivals"].append({**arrival, **_boosted({**_effects_in(""), "each": 1, "each_damage": True}, red), "colorless": True})
+            continue
+        if is_permanent and re.match(r"^whenever another villain and/or artifact you control enters, ~ deals 1 damage to target opponent\.?$", ln):  # HYDRA Assault Robot
+            ping = _boosted({**_effects_in(""), "one": 1, "one_damage": True}, red)
+            profile["creature_arrivals"].append({**arrival, "kind": "Villain", "not_type": "Artifact", **ping})
+            profile["art_arrivals"].append({"once": False, **ping})
+            continue
+        if is_permanent and re.match(r"^whenever another creature you control with power 2 or less enters, you may pay \{1\}\. if you do, draw a card\.?$", ln):  # Mentor of the Meek
+            profile["creature_arrivals"].append({**arrival, "max_power": 2, **_boosted({**_effects_in(""), "draw": 1}, red), "price": 1})
+            continue
+        if is_permanent and re.match(r"^whenever another artifact you control enters, you may pay \{1\}\. if you do, put a \+1/\+1 counter on ~\.?$", ln):  # Oreplate Pangolin
+            profile["art_arrivals"].append({"once": False, **_boosted(_effects_in("put a +1/+1 counter on ~."), red), "price": 1})
+            continue
+        if is_permanent and re.match(r"^whenever you scry or surveil, you may pay \{2\}\. if you do, put a \+1/\+1 counter on ~ and draw a card\.?$", ln):  # Proft
+            profile["on_scry"].append({"once": False, **_boosted({**_effects_in("put a +1/+1 counter on ~."), "draw": 1}, red), "price": 2})
+            continue
+        if is_permanent and re.match(r"^whenever you draw a card, if you control another hero, ~ deals 1 damage to target opponent\.?$", ln):  # Human Torch
+            profile["draw_trigger"].append({"when": "each", **_boosted({**_effects_in(""), "one": 1, "one_damage": True}, red), "needs_other": "Hero"})
+            continue
+        if is_permanent and re.match(r"^whenever a creature you control without flying dies, return it to the battlefield under its owner's control with a flying counter on it\.?$", ln):  # Luminous Broodmoth
+            profile["winged_return"] = True
+            continue
+        if is_permanent and re.match(r"^whenever you activate an ability of a creature, draw a card\. this ability triggers only once each turn\.?$", ln):  # Elrond
+            profile["ability_draw"] = True
+            continue
+        if is_permanent and re.match(r"^whenever you attack, you may remove a \+1/\+1 counter from each of two creatures you control\. if you do, draw a card and create a 2/2 colorless robot artifact creature token\.?$", ln):  # Dyadrine
+            profile["you_attack"].append({**_boosted(_effects_in(""), red), "counter_trade": True})
+            continue
+        if is_permanent and re.match(r"^whenever you discard a land card, create a tapped treasure token\.?$", ln):  # Green Goblin
+            profile["discard_land"] = True
+            continue
+        if is_permanent and re.match(r"^whenever you discard a nonland card, put a \+1/\+1 counter on target goblin you control\.?$", ln):
+            profile["discard_other"] = "Goblin"
+            continue
         if is_permanent and re.match(r"^whenever a dragon you control attacks, it gains double strike until end of turn\.?$", ln):  # Atarka
             profile["attack_ds"] = "Dragon"
             continue
@@ -2940,7 +2976,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "team_hits", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "attack_ds", "drawn_army", "plan", "yard_arrive", "blood", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "winged_return", "ability_draw", "discard_land", "discard_other", "attack_ds", "drawn_army", "plan", "yard_arrive", "blood", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -3791,6 +3827,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for t in perm["profile"]["creature_arrivals"]:
                 if (t["other"] and perm["creature"] is c) or (perm["profile"]["creature"] and perm["creature"] is None):
                     continue
+                if t.get("not_type") and t["not_type"] in subtypes:
+                    continue
+                if t.get("colorless") and not (subtypes & {"Eldrazi", "Construct", "Thopter", "Servo", "Golem", "Artifact"} if token
+                                               else entering_card[0] is not None and not any(entering_card[0].get("devo", {}).values())):
+                    continue
                 size = power_of(c) // (2 if c["ds"] else 1)
                 if t.get("kind") and t["kind"] not in c["subtypes"] and "Changeling" not in c["subtypes"]:
                     continue
@@ -3896,6 +3937,22 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     table.fixers = lambda: [p["card"]["fixer"] for p in permanents if p["card"].get("fixer")]
     table.lossy_fixers = lambda: any(p["card"].get("lossy_fixer") for p in permanents)
 
+    owed: list = []  # "you may pay {1}. If you do, ...": paid at the end of the turn, from what the turn left unspent
+    entering_card: list = [None]  # the card whose creature is coming in right now
+
+    def pay_owed(turn: int, sources: list) -> list:
+        for price, effect, source in owed:
+            paid = _pay(sources, {}, price)
+            if paid is None:
+                continue
+            sources = paid
+            if effect.get("shrines"):
+                make_tokens([(effect["shrines"], 1, frozenset({"Spirit"}), False, 1, frozenset())], turn)
+            else:
+                apply_effects({**effect, "price": 0}, turn, source)
+        owed.clear()
+        return sources
+
     arrived_land: list = []  # the land that came in last, for "whenever a Forest you control enters"
 
     def death_watchers() -> list[tuple[dict, dict]]:
@@ -3970,10 +4027,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.battlefield.remove(worst)
                 table.hand.append(worst["card"])
         elif name == "shrine_spirits":
-            paid = _pay(table.mana_sources(turn), {}, 1)
-            if paid is not None:
-                table.pool -= 1
-                make_tokens([(sum(1 for p in permanents if "Shrine" in (p["card"].get("type_line") or "")), 1, frozenset({"Spirit"}), False, 1, frozenset())], turn)
+            owed.append((1, {"shrines": sum(1 for p in permanents if "Shrine" in (p["card"].get("type_line") or ""))}, None))
         elif name == "fresh_hand" and len(table.hand) <= 1 and sum(1 for c in creatures if c.get("tapped") == turn) >= 2:
             discard(len(table.hand))
             table.draw(2)
@@ -4145,6 +4199,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         on_battlefield.difference_update(_name_keys(perm["card"].get("name", "")))
         goes = perm["profile"]["dies_to"] if (not exiled or perm["profile"]["dies_to"] == "library3") else None
         revive = perm["profile"]["revive"]
+        if (not revive and dead is not None and "flying" not in dead["kw"] and not exiled
+                and any(p["profile"]["winged_return"] for p in permanents)):  # Luminous Broodmoth
+            revive = {"times": 1, "clean": None, "delay": False, "flying": True, "counter": 0, "tapped": False, "stun": 0}
         times = came_back.pop(id(perm["card"]), 0)  # how often this one has already come back; a card that stays dead starts over
         if (revive and not back and not exiled and dead is not None and not perm["card"].get("is_token") and not perm["commander"]
                 and times < revive["times"]
@@ -4184,6 +4241,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             again = next((p for p in reversed(permanents) if p["card"] is perm["card"]), None)
             made = again["creature"] if again else None
             if made is not None:
+                if revive.get("flying"):
+                    made["kw"] = frozenset(made["kw"]) | {"flying"}
                 if revive["counter"] > 0:
                     made["counters"] += revive["counter"]
                 elif revive["counter"] < 0:
@@ -4627,6 +4686,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             permanents[-1]["vehicle"] = car
         if profile["creature"]:
             turn_card_red[0] = profile["red"]
+            entering_card[0] = card
             made = new_creature(profile["power"], profile["subtypes"], profile["double_strike"],
                                 turn if (profile["haste"] or hasty_all()) else turn + 1, token=bool(card.get("is_token")),
                                 tough=profile["toughness"], kw=profile["keywords"])
@@ -5362,6 +5422,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if not any(p["profile"]["exile_discards"] for p in permanents):  # Necropotence exiles what is discarded
                 yard.append(card)
             gone.append(card)
+            for perm in list(permanents):  # Green Goblin
+                if card.get("kind") == "land" and perm["profile"]["discard_land"]:
+                    treasure(turn_now, 1)
+                if card.get("kind") != "land" and perm["profile"]["discard_other"]:
+                    goblins = [c for c in creatures if perm["profile"]["discard_other"] in c["subtypes"]]
+                    if goblins:
+                        add_counters(max(goblins, key=power_of), 1)
         return gone
 
     def turn_cond_holds(cond: tuple, turn: int, perm: dict | None = None) -> bool:
@@ -5617,6 +5684,16 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def apply_effects(a: dict, turn: int, source: dict | None = None) -> None:
         nonlocal lost, junk_artifacts
+        if a.get("price"):
+            owed.append((a["price"], a, source))
+            return
+        if a.get("counter_trade"):  # Dyadrine: two creatures give up a counter each for a card and a Robot
+            donors = sorted((c for c in creatures if c["counters"] > 0), key=lambda c: -c["counters"])[:2]
+            if len(donors) == 2:
+                for c in donors:
+                    c["counters"] -= 1
+                table.draw(1)
+                make_tokens([(1, 2, frozenset({"Robot", "Artifact"}), False, 2, frozenset())], turn)
         if a.get("plan"):
             plan_counter(a)
         if a.get("special"):
@@ -7291,6 +7368,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     break
                 sources = paid
                 activations += 1
+                if body is not None and (id(perm), "ability_draw") not in used_this_turn and any(p["profile"]["ability_draw"] for p in permanents):
+                    watcher = next(p for p in permanents if p["profile"]["ability_draw"])
+                    if (id(watcher), "ability_draw") not in used_this_turn:
+                        used_this_turn.add((id(watcher), "ability_draw"))
+                        table.draw(1)
                 lost += price
                 life_paid += price
                 if a["tap"]:
@@ -7465,6 +7547,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             before = max(came_drawn if came_turn == turn else 0, perm.get("drew_done", (0, 0))[1] if perm.get("drew_done", (0, 0))[0] == turn else 0)
             for t in perm["profile"]["draw_trigger"]:
                 times = max(0, table.drawn - before) if t["when"] == "each" else int(before < 2 <= table.drawn)
+                if t.get("needs_other") and not any(t["needs_other"] in c["subtypes"] for c in creatures if c is not perm["creature"]):
+                    times = 0
                 for _ in range(times):
                     apply_effects(t, turn, perm["creature"])
             perm["drew_done"] = (turn, table.drawn)
@@ -7873,6 +7957,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if attackers and not link:
             for foe in standing():  # Garruk: each attacker is bigger against its holder
                 drain_foe(foe, foe.get("apex", 0) * sum(times(c) for c in attackers))
+        sources = pay_owed(turn, sources)
         sources = use_outlets(turn, sources)
         if any(p["profile"]["draw_on_loss"] for p in permanents):
             table.draw(min(table_damage - theirs_at_start, 20))

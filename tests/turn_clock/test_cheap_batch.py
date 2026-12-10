@@ -467,4 +467,15 @@ check('Arnyn watches small creatures die', _trigs('Arnyn, Deathbloom Botanist', 
 _koth = peek([('Plains', 30)], 'Koth of the Homestead', 8, 1)['creatures']
 check('Koth grows with each Plains', _koth[0][0] > 3, _koth)
 check('Namor raises Merfolk from blue spells', len(peek([('Island', 30), ('Opt', 20)], 'Namor the Sub-Mariner', 9, 1)['creatures']) > 3)
+
+# pay-when-triggered cards, arrivals by color or type, discard and scry triggers
+check('Glaring Fleshraker watches colorless arrivals', _trigs('Glaring Fleshraker', 'creature_arrivals')[0]['colorless'])
+check('HYDRA Assault Robot watches Villains and artifacts', bool(_trigs('HYDRA Assault Robot', 'creature_arrivals')) and bool(_trigs('HYDRA Assault Robot', 'art_arrivals')))
+for _nm, _key, _price in (('Mentor of the Meek', 'creature_arrivals', 1), ('Oreplate Pangolin', 'art_arrivals', 1), ('Proft, Consulting Detective', 'on_scry', 2)):
+    check(_nm + ' pays when it triggers', _trigs(_nm, _key)[0]['price'] == _price, _trigs(_nm, _key))
+check('Human Torch needs another Hero', _trigs('Human Torch, Johnny Storm', 'draw_trigger')[0]['needs_other'] == 'Hero')
+check('Luminous Broodmoth brings the flightless back', getc('Luminous Broodmoth')['profile']['winged_return'])
+check('Elrond draws on a creature ability', getc('Elrond, Moon-Reader')['profile']['ability_draw'])
+check('Dyadrine trades counters when you attack', _trigs('Dyadrine, Synthesis Amalgam', 'you_attack')[0]['counter_trade'])
+check('Green Goblin pays for discards', getc('Green Goblin, Nemesis')['profile']['discard_land'] and getc('Green Goblin, Nemesis')['profile']['discard_other'] == 'Goblin')
 print('FAILURES:', fails or 'none')
