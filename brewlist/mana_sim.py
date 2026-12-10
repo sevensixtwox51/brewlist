@@ -422,9 +422,11 @@ def manland_of(text: str, name: str = "") -> dict | None:
     """A creature land (Mishra's Factory, Needle Spires, Restless Anchorage): {"mana", "pips", "power", "tough", "kw"} for "{1}: This
     land becomes a 2/2 ... creature until end of turn", or None. Ones whose size depends on something else are not read."""
     plain = (text or "").replace(name, "~") if name else (text or "")
-    echo = re.search(r"^\{(\d+)\}: (?:~|this land|" + re.escape(name or "~") + r") becomes a copy of target creature you control until end of turn\.", plain, re.I | re.M)
-    if echo:  # Hall of Echoes: as big as the best creature there is, with what it has
-        return {"mana": int(echo.group(1)), "pips": {}, "power": 0, "tough": 0, "kw": frozenset(), "team": 0, "copy": True}
+    echo = re.search(r"^((?:\{[\dWUBRG]+\})+): (?:~|this land|" + re.escape(name or "~") + r") becomes a copy of target creature you control until end of turn(\.|, except it isn't legendary and it's a robot artifact)", plain, re.I | re.M)
+    if echo:  # Hall of Echoes, Shore Leave Planet: as big as the best creature there is, with what it has
+        symbols = re.findall(r"\{([^}]+)\}", echo.group(1))
+        return {"mana": sum(int(x) if x.isdigit() else 1 for x in symbols), "pips": {c: symbols.count(c) for c in "WUBRG" if c in symbols},
+                "power": 0, "tough": 0, "kw": frozenset(), "team": 0, "copy": True, "robot": "robot" in echo.group(2).lower()}
     found = _MANLAND_RE.search(plain)
     if not found:
         return None
@@ -450,6 +452,9 @@ def pain_of(text: str) -> int:
 _COND_LAND_TAP_RE = re.compile(r"^\{t\}: add ((?:\{[wubrg]\}(?: or )?)+)\. activate only if (.*?)\.?$", re.I | re.M)
 
 
+_ARTIFACT_TAP_RE = re.compile(r"^\{t\}, pay 1 life: add one mana of any color\. activate only if you control an artifact\.?$", re.I | re.M)
+
+
 def _conditional_taps(text: str) -> list[dict]:
     """The colors a land makes only while a condition holds: {"colors", "types": land types one of which you must control, "basic", "entered"}."""
     out = []
@@ -461,6 +466,8 @@ def _conditional_taps(text: str) -> list[dict]:
         if not (types or basic):
             continue  # a condition the table can't check
         out.append({"colors": set(re.findall(r"\{([WUBRG])\}", found.group(1).upper())), "types": types, "basic": basic, "entered": entered})
+    if _ARTIFACT_TAP_RE.search(text or ""):  # Spire of Industry: any color while there is an artifact
+        out.append({"colors": set("WUBRG"), "types": set(), "basic": False, "entered": False, "artifact": True})
     return out
 
 
@@ -490,7 +497,7 @@ def land_amount(text: str) -> int:
     return found.group(1).count("{") if found else 1
 
 
-_CASH_RE = re.compile(r"^(?:\{(\d+)\}, )?(?:\{t\}, )?sacrifice [^:\n]+: draw (a|two|three) cards?\.?$", re.I | re.M)
+_CASH_RE = re.compile(r"^(?:\{(\d+)\}, )?(?:\{t\}, )?sacrifice [^:\n]+: (?:exile any number of target players' graveyards\. )?draw (a|two|three) cards?\.?$", re.I | re.M)
 
 
 def _cash_of(text: str) -> dict | None:
@@ -546,7 +553,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
     if category in ("Lands", "Basic Lands"):
         tapped, rule = tapped_rule(text)
         conds = _conditional_taps(text)
-        kept_text = "\n".join(ln for ln in text.split("\n") if not (_COND_LAND_TAP_RE.match(ln.strip()) and conds)
+        kept_text = "\n".join(ln for ln in text.split("\n") if not ((_COND_LAND_TAP_RE.match(ln.strip()) or _ARTIFACT_TAP_RE.match(ln.strip())) and conds)
                               and not (re.search(r"any (?:one )?color", ln, re.I) and _TAP_ADD_RE.match(ln.strip()) and restriction_of(ln)))
         makes = _land_produces({"type_line": entry.type_line, "oracle_text": kept_text})
         extra_only, extra_colors = _restricted_land_taps(text)
@@ -569,6 +576,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
                 "lands_are": ({_BASIC_COLOR[m.group(1).lower()]} if (m := _EACH_LAND_IS_RE.search(text)) else None),
                 "saga": _saga_land_of(low_text),
                 "grow_land": ({"mana": int(g.group(1)), "counters": {"one": 1, "two": 2, "three": 3}[g.group(2).lower()]} if (g := _GROW_LAND_RE.search(text)) else None),
+                "ruins": bool(re.search(r"\{1\}\{u\}, \{t\}: put target artifact card from your graveyard on top of your library", low_text)),  # Academy Ruins
                 "taxed": bool(re.search(r"when (?:~|this land) enters, sacrifice it unless you tap an untapped permanent you control", low_text)),  # Command Bridge
                 "devotion_mana": bool(re.search(r"\{2\}, \{t\}: choose a color\. add an amount of mana of that color equal to your devotion to that color", low_text)),  # Nykthos
                 "chosen_type_mana": bool(re.search(r"\{t\}: add one mana of any color\. spend this mana only to cast a creature spell of the chosen type", low_text))}
@@ -649,6 +657,8 @@ def _land_ramp(text: str, permanent: bool, names: tuple) -> int | None:
     for line in text.lower().split("\n"):
         if not line.startswith("\u2022"):
             header = line
+        if "remove a counter from" in header and "choose one" in header:
+            continue  # Reconnaissance Partition: the search waits for the creature to tap, and the game does that
         plain = re.sub(r'\([^)]*\)|"[^"]*"', "", line)
         for name in names:
             plain = plain.replace(name, "this card")
@@ -1194,7 +1204,8 @@ class Table:
                 p["makes"] = set(p["base_makes"] or ()) | {
                     col for cond in p["cond_makes"] for col in cond["colors"]
                     if (cond["entered"] and p.get("came") == turn) or (cond["basic"] and any(q.get("basic") for q in lands))
-                    or (cond["types"] and any(q.get("types", set()) & cond["types"] for q in lands))}
+                    or (cond["types"] and any(q.get("types", set()) & cond["types"] for q in lands))
+                    or (cond.get("artifact") and (any(q.get("artifact") for q in self.battlefield) or "artifact" in (self.board_types() if self.board_types else ())))}
         also = {col for p in self.battlefield if p.get("lands_are") for col in p["lands_are"]}  # Urborg: every land is a Swamp
         sources = sorted(
             ((set("WUBRG") if self.lands_any and p["land"] and not p.get("manland") and not isinstance(source_of(p), RestrictedMana)

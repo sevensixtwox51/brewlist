@@ -289,6 +289,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Pay and sacrifice a Food: damage each opponent | `food_burn` | Ragost, Deft Gastronaut | triggers |
 | Untaps at the end step after life gain | `food_untap` | Ragost, Deft Gastronaut | triggers |
 | Nonartifact creatures get -1/-1 | `flesh_weak` | The Flesh Is Weak | triggers |
+| A collective of artifact creatures: shared keywords, charge counters, quests, replicate, undaunted | `hive` | Ambulatory Reactor; Hugh, First of Many; Maturation Chamber; Door of Destinies | triggers |
 | Pay to copy each nontoken artifact that enters | `art_copy` | Ultron, Artificial Malevolence | triggers |
 | Spells from hand cost nothing | `free_spells` | Omniscience | triggers |
 | Any mana casts creature spells | `any_creature_mana` | Vizier of the Menagerie | triggers |

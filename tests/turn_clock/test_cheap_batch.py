@@ -580,4 +580,31 @@ for names, leader in ((['Liquimetal Torque', 'Synthesizer Labship', 'Shuri, Waka
     for seed in (1, 2, 3, 4):
         peek([('Island', 8), ('Swamp', 8), ('Plains', 8), ('Mountain', 8), ('Forest', 8)] + [(n, 6) for n in names], leader, 16, seed)
 check('the artifact cards play out', True)
+def _hive(name):
+    c = getc(name)
+    return (c.get('profile') or c.get('body_profile') or {}).get('hive') or {}
+for _nm, _key in (('Ambulatory Reactor', 'bot_mana'), ('Optimization Annex', 'charge_plus'), ('Maturation Chamber', 'charge_army'), ('Door of Destinies', 'door'),
+                  ('Astral Cornucopia', 'charge_taps'), ("Queen's Diamond", 'commander_charges'), ('Hugh, First of Many', 'replicate'), ('Võx, Child of the Collective', 'undaunted'),
+                  ('Forsaken Monument', 'monument'), ('The Immortal Sun', 'no_loyalty'), ('Unwinding Clock', 'clock'), ('Reclamation Specialist', 'bot_sac'),
+                  ('Conquest Mission', 'quest'), ('Stonespeaker Crystal', 'flood_cash'), ('One, Borg Evolved', 'kw_for'), ('Extraction Integrant', 'kw_for'),
+                  ('Reconnaissance Partition', 'partition'), ('Seven of Nine, Tertiary Adjunct', 'loot_charge')):
+    check(_nm + ' is read', _hive(_nm).get(_key), _hive(_nm))
+for _nm in ('Supplementation Node', 'Co-Option Adjutant', 'Hive Mind Coprocessor', 'Jurati, Cordial Queen', 'Locutus of Borg'):
+    check(_nm + ' gives artifact creatures its combat trigger', _trigs(_nm, 'team_hits'), _trigs(_nm, 'team_hits'))
+check('the Partition fetches and draws only when it taps', getc('Reconnaissance Partition')['kind'] == 'spell' and not getc('Reconnaissance Partition')['draw'],
+      (getc('Reconnaissance Partition')['kind'], getc('Reconnaissance Partition')['draw']))
+_one = peek([('Island', 30), ('Swamp', 10), ('Plains', 10), ('Gift of Perfection', 20), ('One, Borg Evolved', 20)], 'Locutus of Borg', 14, 3)
+check('an assimilated Borg strikes twice beside One, Borg Evolved', any('Borg' in c[1] and c[0] >= 6 for c in _one['creatures']), _one['creatures'])
+for _seed in (1, 2, 3):
+    for _extra in (['Maturation Chamber', 'Optimization Annex', 'Astral Cornucopia', 'Conquest Mission', "Queen's Diamond", 'Door of Destinies'],
+                   ['Unwinding Clock', 'Seven of Nine, Tertiary Adjunct', 'Reconnaissance Partition', 'Hugh, First of Many', 'Võx, Child of the Collective', 'Ambulatory Reactor'],
+                   ['The Best of Both Worlds', 'Transwarp Hub', 'Thirst for Knowledge', 'Korok, Liberated Rage', 'Jurati, Cordial Queen', 'Stonespeaker Crystal'],
+                   ['Academy Ruins', 'Spire of Industry', 'Shore Leave Planet', 'Forsaken Monument', 'The Immortal Sun', 'Reclamation Specialist']):
+        _p = peek([('Island', 20), ('Swamp', 10), ('Plains', 8)] + [(n, 7) for n in _extra], 'Locutus of Borg', 12, _seed)
+        check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
+for _nm in ('Stratagem Emulator', "Elenda's Hierophant"):
+    _d = _trigs(_nm, 'death')
+    check(_nm + ' leaves a token for each point of power', _d and _d[0]['dead_tokens']['count'] == 'power' and not _d[0]['dead_tokens']['one_big'], _d)
+for _nm in ('Command Subadjunct', 'Primary Unimatrix Adjunct', 'Vraska, Soul of Stone'):
+    check(_nm + ' gives artifact creatures its keyword', _hive(_nm).get('kw_for'), _hive(_nm))
 print('FAILURES:', fails or 'none')
