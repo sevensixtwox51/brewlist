@@ -285,15 +285,17 @@ _GRAVE_GREATEST_RE = re.compile(r"~ gets \+x/\+(?:0|x), where x is the greatest 
 _NUMBER_WORD_N = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8}
 _BOOST_CDA_RE = re.compile(r"^~'s power(?P<both> and toughness are each| is) equal to the number of (.+?)\.?$")  # Crusader of Odric, Pack Rat, Bronze Guardian
 _BOOST_EACH_RE = re.compile(r"^~ gets ([+-]\d+)/([+-]\d+) for each (.+?)\.?$")
-_BOOST_WHEN_RE = re.compile(r"^as long as (.+?), ~ gets ([+-]\d+)/([+-]\d+)(?: and (?:has|is) [a-z ]+)?\.?$")
-_BOOST_TAIL_RE = re.compile(r"^~ gets ([+-]\d+)/([+-]\d+) as long as (.+?)\.?$")
-_BOOST_TERM_RE = re.compile(r"^(other )?((?:basic |snow |legendary |nonbasic )*)([a-z]+(?: or [a-z]+)?)( card)?( in your graveyard)?$")
+_BOOST_WHEN_RE = re.compile(r"^as long as (.+?), ~ gets (?:an additional )?([+-]\d+)/([+-]\d+)(?: and (?:has|is|can't) [a-z' ]+)?\.?$")
+_BOOST_TAIL_RE = re.compile(r"^~ gets ([+-]\d+)/([+-]\d+)(?: and (?:has|is) [a-z ]+?)? as long as (.+?)\.?$")
+_BOOST_TERM_RE = re.compile(r"^(other )?((?:basic |snow |legendary |nonbasic )*)([a-z]+(?: (?:or|and) [a-z]+)?)( cards?)?( in (?:your|all) graveyards?)?$")
 _BOOST_NOT_A_THING = {"opponent", "player", "spell", "counter", "color", "colors", "card", "cards", "turn", "life", "mana", "creatures"}
 
 
 def _boost_term(text: str) -> dict | None:
     """One thing to count in "for each ..." or "as long as you control ...": {words, other, basic, snow, legend, yard}."""
     text = re.sub(r" you control$", "", text.strip())
+    if re.fullmatch(r"card types among cards in (?:your|all) graveyards?", text):  # Tarmogoyf, Barrowgoyf
+        return {"words": ["__types__"], "other": False, "basic": False, "snow": False, "legend": False, "yard": True}
     if text in ("aura and equipment attached to it", "equipment attached to it"):
         return {"words": ["attached"], "other": False, "basic": False, "snow": False, "legend": False, "yard": False}
     match = _BOOST_TERM_RE.match(text)
@@ -365,12 +367,15 @@ def _self_boosts(lines: list[str]) -> list[dict]:
     the creature's own size, re-read from the table each time it is asked for."""
     rules = []
     for line in lines:
-        line = re.sub(r"^(?:threshold|delirium|metalcraft|hellbent|ferocious|formidable) \u2014 ", "", line)  # an ability word names the condition
+        line = re.sub(r"^(?:threshold|delirium|metalcraft|hellbent|ferocious|formidable|descend \d+) \u2014 ", "", line)  # an ability word names the condition
+        line = line.replace(" and its toughness is equal to that number plus 1", " and toughness are each")  # Tarmogoyf's wording
+        both_sizes = " and toughness are each" in line
+        line = line.replace(" and toughness are each", "") if both_sizes and "power is equal to" in line else line
         cda = _BOOST_CDA_RE.match(line)
         if cda:
             term = _boost_term(cda.group(2))
-            if term and term["words"] != ["land"]:  # the lands count has its own key (cda "lands")
-                rules.append({"a": 1, "b": 1 if "toughness" in cda.group("both") else 0, "each": [term]})
+            if term and (term["words"] != ["land"] or term["yard"]):  # the lands count has its own key (cda "lands")
+                rules.append({"a": 1, "b": 1 if ("toughness" in cda.group("both") or both_sizes) else 0, "each": [term]})
             continue
         each = _BOOST_EACH_RE.match(line)
         if each:
@@ -3903,6 +3908,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if term["words"] == ["attached"]:
             return sum(1 for item in equipment if item["on"] is c)
         if term["yard"]:
+            if words == {"__types__"}:
+                return yard_types()
+            if "permanent" in words:  # Descend: permanent cards in the graveyard
+                return sum(1 for x in yard if not (type_words(x) & {"instant", "sorcery"}))
             return sum(1 for x in yard if words & type_words(x))
         land_words = {"land", "mountain", "island", "swamp", "forest", "plain"}
         everything = "permanent" in words

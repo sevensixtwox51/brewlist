@@ -281,4 +281,17 @@ check('Forced Adaptation grows the enchanted creature', bool(getc('Forced Adapta
 check('Spirit of the Aldergard fetches a land', getc('Spirit of the Aldergard')['draw'].get('fetch') == 'land', getc('Spirit of the Aldergard')['draw'])
 check('Warp Speed fetches a basic land', getc('Warp Speed')['draw'].get('fetch') == 'basic', getc('Warp Speed')['draw'])
 check('pump aimed at a Human is read', t._effects_in('another target human you control gets +2/+2 until end of turn.').get('target_pump') == 2)
+
+# graveyard-sized creatures: Tarmogoyf (card types), Enigma Drake (instants and sorceries), Uurg (lands), Threshold lines
+for _nm, _word in (('Tarmogoyf', '__types__'), ('Enigma Drake', 'instant'), ('Uurg, Spawn of Turg', 'land'), ('Winter, Tormented Loner', 'creature')):
+    _rules = getc(_nm)['profile']['self_boost']
+    check(_nm + ' counts the graveyard', any(_word in r.get('each', [{}])[0].get('words', []) for r in _rules if r.get('each')), _rules)
+check('Dreadwing Scavenger reads threshold', any(r.get('cond', {}).get('kind') == 'yard' for r in getc('Dreadwing Scavenger')['profile']['self_boost']), getc('Dreadwing Scavenger')['profile']['self_boost'])
+def goyf_power(seeds=8):
+    best = 0
+    for sd in range(seeds):
+        r = peek([('Forest', 14), ('Tarmogoyf', 1), ('Opt', 6), ('Lightning Bolt', 4), ('Divination', 4)], 'Tarmogoyf', 9, sd)
+        best += sum(c[0] for c in r['creatures'])
+    return best
+check('Tarmogoyf grows from the graveyard', goyf_power() > 0, goyf_power())
 print('FAILURES:', fails or 'none')
