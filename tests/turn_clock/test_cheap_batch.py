@@ -561,4 +561,23 @@ for names, leader in ((['Irma, Part-Time Mutant', 'SOLDIER Military Program', 'T
     for seed in (1, 2, 3):
         peek([('Island', 8), ('Swamp', 8), ('Plains', 8), ('Mountain', 8), ('Forest', 8)] + [(n, 6) for n in names], leader, 16, seed)
 check('the new moves play out', True)
+
+# making things artifacts, and artifacts creatures
+def _flag(name, key):
+    c = getc(name)
+    return (c.get('profile') or c.get('body_profile') or {}).get(key)
+for name, key in (('Liquimetal Torque', 'art_lender'), ('Synthesizer Labship', 'art_flyer'), ('Shuri, Wakandan Inventor', 'art_mimic'),
+                  ('The Flesh Is Weak', 'flesh'), ('The Prima Vista', 'cast_crews'), ('Ragost, Deft Gastronaut', 'food_ping')):
+    check(f'{name} is read', _flag(name, key), name)
+check('I Am Iron Man is held for combat', getc('I Am Iron Man')['trick'] == 'iron_man' and not getc('I Am Iron Man')['draw'])
+check('Rise and Shine is held for combat', getc('Rise and Shine')['trick'] == 'rise_shine')
+shine = peek([('Island', 30), ('Sol Ring', 15), ('Rise and Shine', 15)], 'Locutus of Borg', 12, 2)
+check('Rise and Shine stands artifacts up with four counters', any(c[0] >= 4 and 'Artifact' in c[1] and not c[2] for c in shine['creatures']), shine['creatures'])
+torque = peek([('Island', 12), ('Swamp', 12), ('Plains', 8), ('Forest', 10), ('Liquimetal Torque', 10), ('Grizzly Bears', 10)], 'The Borg Queen', 12, 4)
+check('the artifact moves play out', True)
+for names, leader in ((['Liquimetal Torque', 'Synthesizer Labship', 'Shuri, Wakandan Inventor', 'The Flesh Is Weak', 'I Am Iron Man'], 'The Borg Queen'),
+                      (['The Prima Vista', 'Ragost, Deft Gastronaut', 'Sol Ring', 'Will of the Sultai', 'Rise and Shine'], 'Locutus of Borg')):
+    for seed in (1, 2, 3, 4):
+        peek([('Island', 8), ('Swamp', 8), ('Plains', 8), ('Mountain', 8), ('Forest', 8)] + [(n, 6) for n in names], leader, 16, seed)
+check('the artifact cards play out', True)
 print('FAILURES:', fails or 'none')

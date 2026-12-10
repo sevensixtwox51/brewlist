@@ -280,6 +280,15 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Pay 4 life at the end step for a Vampire for each card drawn | `drawn_army` | Elenda and Azor | triggers |
 | Attacking creatures of a type get double strike | `attack_ds` | Atarka, World Render | triggers |
 | A dead creature without flying returns with flying | `winged_return` | Luminous Broodmoth | triggers |
+| Lend the artifact type for a turn | `art_lender` | Liquimetal Torque | triggers |
+| An artifact attacks as a 2/2 flyer each combat | `art_flyer` | Synthesizer Labship | triggers |
+| A spare artifact copies an artifact creature | `art_mimic` | Shuri, Wakandan Inventor | triggers |
+| Creatures with counters are artifacts, others shrink | `flesh` | The Flesh Is Weak | triggers |
+| A big noncreature spell wakes the Vehicle | `cast_crews` | The Prima Vista | triggers |
+| Sacrifice artifacts as Food for damage | `food_ping` | Ragost, Deft Gastronaut | triggers |
+| Pay and sacrifice a Food: damage each opponent | `food_burn` | Ragost, Deft Gastronaut | triggers |
+| Untaps at the end step after life gain | `food_untap` | Ragost, Deft Gastronaut | triggers |
+| Nonartifact creatures get -1/-1 | `flesh_weak` | The Flesh Is Weak | triggers |
 | Pay to copy each nontoken artifact that enters | `art_copy` | Ultron, Artificial Malevolence | triggers |
 | Spells from hand cost nothing | `free_spells` | Omniscience | triggers |
 | Any mana casts creature spells | `any_creature_mana` | Vizier of the Menagerie | triggers |

@@ -961,6 +961,8 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     poly = _POLYMORPH_RE.search(effect)
     if poly and "opponent" not in effect:
         out["polymorph"] = poly.group(1)
+    if re.search(r"untap target artifact or creature\. if it's an artifact creature, put a \+1/\+1 counter on it", effect):  # Tezzeret, Cruel Captain
+        out["art_counter"] = True
     if ("assimilate" in effect and "opponent exiles cards" in effect) or "assimilate target creature card from an opponent's graveyard" in effect:
         out["assimilate"] = 1
     if "assimilate target creature card from a graveyard" in effect:  # Death Is Irrelevant: yours or theirs
@@ -1073,7 +1075,7 @@ def _board_reading(effects: dict, line: str) -> None:
 
 
 def _has_effect(e: dict) -> bool:
-    return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
+    return bool(e.get("art_counter") or e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all") or e.get("prepare_one") or e.get("empower_jace")
                 or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("dig") or e.get("sac_draw") or e.get("mirror") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
@@ -1372,7 +1374,26 @@ def _merge_modes(lines: list[str]) -> list[str]:
     return out
 
 
+_ARTIFACT_LINES = (  # abilities that make something an artifact (or an artifact a creature) without anything entering
+    (r"^\{t\}: target nonland permanent becomes an artifact in addition to its other types until end of turn\.?$", "art_lender"),  # Liquimetal Torque
+    (r"^(?:2\+ \| )?at the beginning of combat on your turn, up to one other target artifact you control becomes an artifact creature with base power and toughness 2/2 and gains flying until end of turn\.?$", "art_flyer"),
+    (r"^\{1\}, \{t\}: target artifact you control becomes a copy of a second target artifact you control until end of turn, except it isn't legendary\.", "art_mimic"),  # Shuri
+    (r"^creatures you control with \+1/\+1 counters on them are artifacts in addition to their other types\.?$", "flesh"),
+    (r"^whenever you cast a noncreature spell, if at least four mana was spent to cast it, ~ becomes an artifact creature until end of turn\.?$", "cast_crews"),  # The Prima Vista
+    (r'^artifacts you control are foods in addition to their other types and have "\{2\}, \{t\}, sacrifice (?:~|this artifact): you gain 3 life\."$', "food_ping"),  # Ragost
+    (r"^\{1\}, \{t\}, sacrifice a food: ~ deals 3 damage to each opponent\.?$", "food_burn"),
+    (r"^at the beginning of each end step, if you gained life this turn, untap ~\.?$", "food_untap"),
+    (r"^nonartifact creatures get -1/-1\.?$", "flesh_weak"),
+)
+
+
 def _whole_spell(low: str) -> str | None:
+    if "put x +1/+1 counters on target creature, where x is the number of lands you control" in low and "return all land cards from your graveyard" in low:
+        return "sultai_will"
+    if "becomes an artifact creature with base power and toughness 4/4 and gains flying" in low:
+        return "iron_man"
+    if "target noncreature artifact you control becomes a 0/0 artifact creature" in low:
+        return "rise_shine"
     if "create a 1/1 colorless borg artifact creature token for each attacking creature" in low:
         return "override"
     if "except it's a 4/4 dragon creature with flying" in low and "greatest mana value among permanents you control" in low:
@@ -1490,7 +1511,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "art_copy": 0, "free_spells": False, "any_creature_mana": False, "enter_counter": None, "tribe_drop": None, "winged_return": False, "ability_draw": False, "discard_land": False, "discard_other": None, "attack_ds": None, "drawn_army": False, "plan": None, "yard_arrive": [], "blood": False, "copy_self": 0, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
+                     "scaling_one": False, "art_lender": False, "art_flyer": False, "art_mimic": False, "flesh": False, "cast_crews": False, "food_ping": False, "food_burn": False, "food_untap": False, "flesh_weak": False, "art_copy": 0, "free_spells": False, "any_creature_mana": False, "enter_counter": None, "tribe_drop": None, "winged_return": False, "ability_draw": False, "discard_land": False, "discard_other": None, "attack_ds": None, "drawn_army": False, "plan": None, "yard_arrive": [], "blood": False, "copy_self": 0, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -1511,6 +1532,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     if "Spacecraft" in type_line and not is_creature and any(ln.startswith("station") for ln in low.split("\n")):
         # a Spacecraft is a creature once it holds enough charge counters: the biggest "N+" line is the one that gives it its size
         profile["station"] = max((int(m.group(1)) for m in (re.match(r"^(\d+)\+ \|", ln) for ln in low.split("\n")) if m), default=0)
+        # Synthesizer Labship's combat ability is the one "N+" line followed: the game checks its two counters
+        profile["art_flyer"] = "2+ | at the beginning of combat on your turn, up to one other target artifact you control becomes an artifact creature" in low
         # what the "N+" lines give only counts once it is charged: not read, rather than counted from the start
         lines = [ln for ln in lines if not re.match(r"^\d+\+ \|", ln.lower())]
         low = "\n".join(ln for ln in low.split("\n") if not re.match(r"^\d+\+ \|", ln))
@@ -1602,6 +1625,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["transform"] = {"spell_mv": _num(flip.group(1)), "need": _num(flip.group(2))}
     profile["prepare_when"] = tuple(when for when, rx in _PREPARE_WHEN if rx.search(whole)) if is_creature else ()
     for ln in lines:
+        made_artifact = next((key for rx, key in _ARTIFACT_LINES if re.match(rx, ln)), None) if is_permanent else None
+        if made_artifact:
+            profile[made_artifact] = True
+            continue
         if any(rx.search(ln) for _, rx in _PREPARE_WHEN):
             continue
         if _COPY_PREPARED_RE.match(ln) and is_permanent:
@@ -3141,7 +3168,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "team_hits", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "art_copy", "free_spells", "any_creature_mana", "enter_counter", "tribe_drop", "winged_return", "ability_draw", "discard_land", "discard_other", "attack_ds", "drawn_army", "plan", "yard_arrive", "blood", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "art_lender", "art_flyer", "art_mimic", "flesh", "cast_crews", "food_ping", "food_burn", "food_untap", "flesh_weak", "art_copy", "free_spells", "any_creature_mana", "enter_counter", "tribe_drop", "winged_return", "ability_draw", "discard_land", "discard_other", "attack_ds", "drawn_army", "plan", "yard_arrive", "blood", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -3572,6 +3599,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return
         creature["counters"] += boosted_count(n)
         creature["fed"] = turn_now
+        if "Artifact" not in creature["subtypes"] and any(p["profile"]["flesh"] for p in permanents):  # The Flesh Is Weak
+            creature["subtypes"] = set(creature["subtypes"]) | {"Artifact"}
+            creature["bonus"] += creature.pop("weak", 0)
         if counter_depth < 2:  # "whenever you put counters on ..." (The Great Goblin), without looping on itself
             counter_depth += 1
             for perm in list(permanents):
@@ -3985,6 +4015,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             red = (turn_card_red[0] if bite["by_entering"] else perm["profile"]["red"])
             for _ in range(1 if perm.get("emblem") else 1 + extra_triggers("etb", kinds)):
                 aim(sum(1 for x in creatures if bite["count"] in x["subtypes"]) if bite.get("count") else power, red, turn_now)
+        if "Artifact" not in subtypes and any(p["profile"]["flesh_weak"] for p in permanents):  # The Flesh Is Weak: -1/-1 for the others
+            c["weak"] = 1
+            c["bonus"] -= 1
         for perm in permanents:  # Dragonstorm Globe: each of the kind comes in one bigger
             if perm["profile"]["enter_counter"] and (perm["profile"]["enter_counter"] in subtypes or "Changeling" in subtypes) and perm["creature"] is not c:
                 add_counters(c, 1)
@@ -5352,6 +5385,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         clock paid for it, so any life paid for its mana comes off the budget."""
         nonlocal life_paid, lost, spells_this_turn
         spells_this_turn += 1
+        spells_wake(card, turn)
         cast_this_turn.append(card)
         if any(w in (card.get("type_line") or "") for w in ("Artifact", "Legendary", "Saga")):  # a historic spell: Relic Runner can't be blocked this turn
             for perm in permanents:
@@ -5691,7 +5725,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def artifact_count() -> int:
         return (sum(1 for s in table.battlefield if s.get("artifact")) + junk_artifacts
                 + sum(1 for p in permanents if "Artifact" in (p["card"].get("type_line") or ""))
-                + sum(1 for c in creatures if c["token"] and "Artifact" in c["subtypes"]))
+                + sum(1 for c in creatures if "Artifact" in c["subtypes"] and not any(p["creature"] is c for p in permanents)))
 
     def discard(n: int) -> list:
         """Throw away what is least needed: a spare land, else the most expensive card. Returns what went."""
@@ -5873,6 +5907,16 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.draw(1)
         yard.extend(table.cleanup(limit, hand_value))
         return sources
+
+    def spells_wake(card: dict, turn: int) -> None:
+        if card.get("creature") or card.get("mv", 0) < 4:
+            return
+        for perm in permanents:
+            car = perm.get("vehicle")
+            if perm["profile"]["cast_crews"] and car is not None and not any(car is c for c in creatures):
+                car["crewed"] = turn
+                creatures.append(car)
+                perm["creature"] = car
 
     def free_cast(card: dict, turn: int) -> None:
         """Cast a card without paying for it (cascade, Ur-Sphinx)."""
@@ -6109,6 +6153,22 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     copied = {**model["profile"], "creature": True, "power": 4, "toughness": 4, "subtypes": set(model["profile"]["subtypes"]) | {"Dragon"},
                               "keywords": frozenset(model["profile"]["keywords"] or ()) | {"flying"}}
                     deal_each(resolve({**model["card"], "profile": copied, "is_token": True, "permanent": True, "draw": None}, turn))
+        if a.get("sultai_will"):  # lands back from the graveyard; with a commander the counters too
+            both = any(p["commander"] for p in permanents)
+            lands_back = sum(1 for c in yard if c.get("kind") == "land")
+            if both or lands_back >= 2:
+                mill(3)
+                return_lands(turn)
+            if (both or lands_back < 2) and creatures:
+                add_counters(max(creatures, key=lambda c: (may_attack(c), power_of(c))), sum(1 for e in table.battlefield if e["land"]))
+        if a.get("art_counter"):  # untap an artifact: a counter on your biggest artifact creature, else a rock taps once more
+            mine = max((c for c in creatures if "Artifact" in c["subtypes"]), key=lambda c: (may_attack(c), power_of(c)), default=None)
+            if mine is not None:
+                add_counters(mine, 1)
+            else:
+                rock = max((e for e in table.battlefield if e.get("artifact") and not e["land"] and not e.get("once")), key=lambda e: e["amount"], default=None)
+                if rock is not None:
+                    table.battlefield.append({"makes": rock["makes"], "amount": rock["amount"], "ready_turn": turn, "land": False, "once": True})
         if a.get("x_lands"):  # Worldsoul's Rage: lands from your hand and graveyard onto the battlefield tapped
             found = [c for c in [*table.hand, *yard] if c.get("kind") == "land"][:a["x_lands"]]
             for land in found:
@@ -6946,6 +7006,137 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             foretold[id(c)] = turn
         return sources
 
+    def idle_rocks(turn: int, mana_left: int) -> list:
+        """Mana rocks that could attack instead of tapping: their mana has to be spare."""
+        return [e for e in table.battlefield if e.get("artifact") and not e["land"] and not e.get("treasure") and not e.get("once")
+                and e["ready_turn"] <= turn and 0 < e["amount"] <= mana_left]
+
+    def quiet_artifacts() -> list:
+        """Permanents that are artifacts and not creatures."""
+        return [p for p in permanents if p["creature"] is None and p.get("vehicle") is None and "Artifact" in (p["card"].get("type_line") or "")
+                and not (p["profile"] or {}).get("equipment")]
+
+    def stand_up(power: int, kw: frozenset, turn: int, sources: list, counters: int = 0, passing: bool = True) -> tuple[bool, list]:
+        """Turn a quiet artifact or a spare mana rock into an attacker (for this turn, or for good). Returns (done, sources left)."""
+        body = {"power": power, "subtypes": {"Artifact"}, "ds": False, "ready": turn, "bonus": 0, "counters": counters, "token": False,
+                "decayed": False, "tough": power, "kw": kw, "born": turn}
+        if passing:
+            body["animated"] = True
+        quiet = [p for p in quiet_artifacts() if not p.get("stood") == turn]
+        if quiet:
+            quiet[0]["stood"] = turn
+            if not passing:
+                quiet[0]["creature"] = body
+        else:
+            rocks = idle_rocks(turn, len(sources))
+            rock = min((e for e in rocks if e.get("stood") != turn), key=lambda e: e["amount"], default=None)
+            if rock is None:
+                return False, sources
+            sources = sources[rock["amount"]:]
+            rock["stood"] = turn
+            if not passing:
+                table.battlefield.remove(rock)  # it attacks from now on instead of making mana
+        creatures.append(body)
+        return True, sources
+
+    def artifact_moves(turn: int, sources: list) -> list:
+        """Before combat: things that make something an artifact, or an artifact a creature."""
+        for card in [c for c in table.hand if c.get("trick") == "rise_shine"]:
+            paid, times = _pay(sources, {"U": 2}, 6) if card["trick_overload"] else None, len(quiet_artifacts())  # overload: each of them
+            if paid is not None:
+                times += len(idle_rocks(turn, len(paid)))
+            if paid is None or times < 2:
+                paid, times = _pay(sources, {"U": 1}, 2), 1
+            if paid is None or not (quiet_artifacts() or idle_rocks(turn, len(paid))):
+                continue  # nothing it could stand up with the mana left over
+            sources = paid
+            table.hand.remove(card)
+            on_spell_cast(card, turn)
+            yard.append(card)
+            for _ in range(times):
+                done, sources = stand_up(0, frozenset(), turn, sources, counters=card["trick_counters"], passing=False)
+                if not done:
+                    break
+        for card in [c for c in table.hand if c.get("trick") == "iron_man"]:  # a 4/4 flyer for the turn, and a card
+            able = [c for c in creatures if c["ready"] <= turn and may_attack(c) and power_of(c) < 3]
+            if not able and not quiet_artifacts() and not idle_rocks(turn, len(sources) - card.get("mv", 3)):
+                continue
+            paid = pay_for(card, sources)
+            if paid is None:
+                continue
+            sources = paid
+            table.hand.remove(card)
+            on_spell_cast(card, turn)
+            yard.append(card)
+            table.draw(card["trick_draw"])
+            done, sources = stand_up(4, frozenset({"flying"}), turn, sources)
+            if not done and able:
+                small = min(able, key=power_of)
+                small["temp"] = small.get("temp", 0) + max(0, 4 - power_of(small))
+        for perm in list(permanents):
+            profile = perm["profile"] or {}
+            if profile.get("art_flyer") and ((perm.get("vehicle") or perm.get("creature") or {}).get("charge", 0) >= 2):  # Synthesizer Labship
+                done, sources = stand_up(2, frozenset({"flying"}), turn, sources)
+                if not done:
+                    small = next((c for c in creatures if "Artifact" in c["subtypes"] and c is not perm["creature"] and power_of(c) < 2), None)
+                    if small is not None:
+                        small["temp"] = small.get("temp", 0) + 2 - power_of(small)
+            if profile.get("art_mimic") and sources and perm["creature"] is not None and perm["creature"]["ready"] <= turn:  # Shuri
+                model = max((c for c in creatures if "Artifact" in c["subtypes"] and not c.get("animated")), key=power_of, default=None)
+                if model is not None and power_of(model) > power_of(perm["creature"]) + 1:
+                    done, left = stand_up(model["power"] + model["counters"], model["kw"], turn, sources[1:])
+                    if done:
+                        sources = left
+                        perm["creature"]["tapped"] = turn
+            if profile.get("art_lender") and sources:  # Liquimetal Torque: worth it when artifact creatures get something
+                paid_off = any(q["profile"]["type_anthem"] and q["profile"]["type_anthem"][0][0] == "subtype" and "Artifact" in q["profile"]["type_anthem"][0][1]
+                               or any("Artifact" in (t.get("types") or ()) for t in q["profile"]["team_hits"]) for q in permanents if q["profile"])
+                plain = [c for c in creatures if "Artifact" not in c["subtypes"] and c["ready"] <= turn and may_attack(c)]
+                if paid_off and plain:
+                    chosen = max(plain, key=power_of)
+                    chosen["subtypes"] = set(chosen["subtypes"]) | {"Artifact"}
+                    chosen["art_lent"] = True
+                    sources = sources[1:]
+            if profile.get("food_burn") and perm["creature"] is not None and perm["creature"]["ready"] <= turn:  # Ragost
+                sources = serve_food(turn, sources, perm["creature"])
+        return sources
+
+    def take_food() -> bool:
+        """Sacrifice an artifact that is least missed: junk, a Clue, an artifact token, a Treasure."""
+        nonlocal junk_artifacts, clues
+        if junk_artifacts:
+            junk_artifacts -= 1
+        elif clues:
+            clues -= 1
+        else:
+            token = min((c for c in creatures if c["token"] and "Artifact" in c["subtypes"]), key=power_of, default=None)
+            treasure_entry = next((e for e in table.battlefield if e.get("treasure")), None)
+            if token is not None and power_of(token) <= 2:
+                remove_creature(token, turn_now)
+            elif treasure_entry is not None:
+                table.battlefield.remove(treasure_entry)
+            else:
+                return False
+        return True
+
+    def serve_food(turn: int, sources: list, ragost: dict) -> list:
+        """{1}, {T}, sacrifice a Food: 3 to each opponent. Life gained untaps Ragost at the end step for a second helping."""
+        if not sources or not take_food():
+            return sources
+        sources = sources[1:]
+        ragost["tapped"] = turn
+        deal_each(3)
+        untaps = any(p["profile"]["food_untap"] for p in permanents)
+        if untaps and len(sources) >= 3 and gained == gained_before[0] and any(p["profile"]["food_ping"] for p in permanents) and take_food():
+            sources = sources[2:]  # {2} and a Food for 3 life, so that it untaps
+            gain_life(3)
+        if untaps and gained > gained_before[0] and sources and take_food():
+            sources = sources[1:]
+            deal_each(3)
+        return sources
+
+    gained_before: list = [0]  # life gained before this turn began
+
     def animate_lands(turn: int, sources: list) -> list:
         """Creature lands (Mishra's Factory, Needle Spires): pay the animation price with mana the spells left over, keeping back the
         land's own mana, since it taps to attack. Animated, it is a creature until the next turn (a land that came in this turn is
@@ -7112,7 +7303,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             car.pop("crewed", None)
             if any(car is x for x in creatures):
                 creatures.remove(car)
-        creatures[:] = [c for c in creatures if not c.get("land_of")]  # a creature land is a land again
+        creatures[:] = [c for c in creatures if not c.get("land_of") and not c.get("animated")]  # a creature land or an animated artifact is itself again
+        for c in creatures:
+            if c.pop("art_lent", False):
+                c["subtypes"] = set(c["subtypes"]) - {"Artifact"}
+        gained_before[0] = gained
         for perm in list(permanents):  # a werewolf turns over at the upkeep after a turn with no spells (every turn but yours is quiet here)
             flip = perm["profile"]["transform"]
             if flip and flip.get("quiet") and perm["profile"]["back"] and perm["creature"] is not None and perm["creature"].get("born", turn) < turn:
@@ -7903,6 +8098,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             sources = sources[spent:]
             table_casts(turn)
         sources = animate_lands(turn, sources)
+        sources = artifact_moves(turn, sources)
         attackers = [c for c in creatures if c["ready"] <= turn and c.get("tapped") != turn and not any(c is x for x in asleep)
                      and may_attack(c)]
         if vehicles and not link:
@@ -8820,8 +9016,16 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         card["reanimate_gear"] = "return up to two target aura and/or equipment cards from your graveyard to the battlefield attached to that creature" in text
         if re.search(r"draw a card for each tapped creature its controller controls|sacrifice another creature\. you gain x life and draw x cards", text):
             card["draw"] = None  # Observed Stasis needs their creature; Disciple of Bolas draws for what it sacrifices
+        if _whole_spell(text) in ("iron_man", "rise_shine", "sultai_will"):
+            card["trick"] = _whole_spell(text)
+            card["trick_draw"] = int(bool(re.search(r"^draw a card\.$", text, re.M)))
+            grows = re.search(r"put (\w+) \+1/\+1 counters on each artifact that became a creature this way", text)
+            card["trick_counters"] = _num(grows.group(1)) if grows else 0
+            card["trick_overload"] = bool(re.search(r"^overload \{4\}\{u\}\{u\}", text, re.M))
         if _whole_spell(text):
             card["draw"] = None  # these draw by what is on the board, in the game itself
+        if card.get("trick") in ("iron_man", "rise_shine"):
+            card["profile"] = None  # held until just before combat (artifact_moves)
         reanimates = _REANIMATE_RE.search(text) if card["kind"] == "spell" and "Creature" not in type_line else None
         sac_reanimate = bool(reanimates and "choose two target creature cards" in text)  # Victimize: two come back, for a creature of yours
         if card["profile"] and not card["permanent"] and (card.get("draw") or card["protect"]):
