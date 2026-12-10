@@ -329,6 +329,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | A connive aimed at a creature of a type (only works while one is out) | `connive_type` | Villainous Hideout | keywords |
 | Adapt: +1/+1 counters, only while it has none | `adapt` | Basking Broodscale | keywords |
 | A land from the hand onto the battlefield, outside the land drop | `put_land` | Llanowar Scout | keywords |
+| An upkeep, combat or end-step line with its own moves (filibuster, flips, Helm of the Host copies) | `special` | Azor's Elocutors; Helm of the Host | keywords |
 | Returns itself to hand when a Dragon enters, to be cast again | `bounce_self` | Breaching Dragonstorm; Corroding Dragonstorm | keywords |
 | The others of a type get +X/+X, X the attacker's toughness | `tribe_temp` | Captain America, Wings of Freedom | keywords |
 | Attacking: spare mana becomes cards | `x_draw` | Elenda and Azor | keywords |

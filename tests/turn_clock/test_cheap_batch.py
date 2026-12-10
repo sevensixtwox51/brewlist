@@ -440,4 +440,15 @@ for _nm in ('Breaching Dragonstorm', 'Corroding Dragonstorm'):
 check('Captain America boosts the other Heroes by its toughness', getc('Captain America, Wings of Freedom')['profile']['on_attack'][0]['tribe_temp'] == 'Hero')
 _elenda = peek([('Plains', 10), ('Island', 10), ('Swamp', 10)], 'Elenda and Azor', 12, 1)
 check('Elenda and Azor draw with spare mana and raise Vampire Knights', sum('Vampire' in c[1] and 'Sphinx' not in c[1] for c in _elenda['creatures']) >= 2, _elenda['creatures'])
+
+# upkeep, combat and end-step lines with their own moves
+for _nm, _what in (("Azor's Elocutors", 'filibuster'), ('Delver of Secrets // Insectile Aberration', 'reveal_flip'), ('Aberrant Researcher // Perfected Form', 'mill_flip'),
+                   ('Eye of Jace', 'eye'), ('Necrogoyf', 'discard_one'), ('Cactuar', 'go_home'), ('Zell Dincht', 'land_home'), ('Go-Shintai of Shared Purpose', 'shrine_spirits'),
+                   ('Vaultguard Trooper', 'fresh_hand'), ('Estinien Varlineau', 'hit_draw'), ('Fractal Tender', 'fed_fractal'), ('Guiding Hydra', 'share_counter'),
+                   ('Jenova, Ancient Calamity', 'power_gift'), ('Helm of the Host', 'helm')):
+    _p = getc(_nm)['profile']
+    check(_nm + ' has its step line', any(e.get('special') == _what for e in _p['end_if']), [e.get('special') for e in _p['end_if']])
+check("Azor's Elocutors wins on the fifth upkeep", peek([('Plains', 25), ('Island', 5)], "Azor's Elocutors", 14, 1)['kill'] is not None)
+check('Helm of the Host makes a copy each combat', len(peek([('Forest', 30), ('Helm of the Host', 10)], 'Grizzly Bears', 14, 1)['creatures']) > 5)
+check('Delver of Secrets turns over on an instant', any('Insect' in c[1] for c in peek([('Island', 20), ('Opt', 30)], 'Delver of Secrets // Insectile Aberration', 8, 1)['creatures']))
 print('FAILURES:', fails or 'none')

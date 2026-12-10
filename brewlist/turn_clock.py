@@ -1018,6 +1018,25 @@ def _plan_of(line: str) -> dict | None:
             "tokens": [made] if made else []}
 
 
+# upkeep, combat and end-step lines that each need their own few moves: (pattern, when it happens, name)
+_STEP_SPECIALS = (
+    (r"^at the beginning of your upkeep, put a filibuster counter on ~\. then if ~ has five or more filibuster counters on it, you win the game\.?$", "upkeep", "filibuster"),
+    (r"^at the beginning of your upkeep, look at the top card of your library\. you may reveal that card\. if an instant or sorcery card is revealed this way, transform ~\.?$", "upkeep", "reveal_flip"),
+    (r"^at the beginning of your upkeep, mill a card\. if an instant or sorcery card was milled this way, transform ~\.?$", "upkeep", "mill_flip"),
+    (r"^at the beginning of your upkeep, surveil 1\. then if there are seven or more cards in your graveyard, sacrifice ~, it deals 2 damage to each opponent, and you gain 2 life\.?$", "upkeep", "eye"),
+    (r"^at the beginning of each player's upkeep, that player discards a card\.?$", "upkeep", "discard_one"),
+    (r"^at the beginning of your end step, if ~ didn't enter the battlefield this turn, return it to its owner's hand\.?$", "end", "go_home"),
+    (r"^at the beginning of your end step, return a land you control to its owner's hand\.?$", "end", "land_home"),
+    (r"^at the beginning of your end step, you may pay \{1\}\. if you do, create a 1/1 colorless spirit creature token for each shrine you control\.?$", "end", "shrine_spirits"),
+    (r"^at the beginning of your end step, if you control two or more tapped creatures, you may discard your hand\. if you do, draw two cards\.?$", "end", "fresh_hand"),
+    (r"^at the beginning of your second main phase, you draw x cards and lose x life, where x is the number of your opponents who were dealt combat damage by ~ or a dragon this turn\.?$", "end", "hit_draw"),
+    (r"^at the beginning of each end step, if you put a counter on ~ this turn, create a 0/0 green and blue fractal creature token and put three \+1/\+1 counters on it\.?$", "end", "fed_fractal"),
+    (r"^at the beginning of combat on your turn, you may remove a \+1/\+1 counter from ~\. if you do, put a \+1/\+1 counter on each other creature you control\.?$", "combat", "share_counter"),
+    (r"^at the beginning of combat on your turn, put a number of \+1/\+1 counters equal to ~'s power on up to one other target creature\.", "combat", "power_gift"),
+    (r"^at the beginning of combat on your turn, create a token that's a copy of equipped creature, except the token isn't legendary\. that token gains haste\.?$", "combat", "helm"),
+)
+
+
 def _board_reading(effects: dict, line: str) -> None:
     """What an attack trigger counts or trades on the board, written into its effects."""
     traded = re.search(r"you may sacrifice (an artifact|another creature or artifact|another creature)\. if you do, draw a card", line)
@@ -1930,6 +1949,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if topped and topped.group(1) in _NUMBER_WORDS:  # Doctor Octopus: refill the hand at the end step
             profile["end_if"].append({"cond": ("always", 0), "when": "end", "boost": 0, **_boosted({**_effects_in(""), "fill_hand": _NUMBER_WORDS[topped.group(1)]}, red)})
             continue
+        step = next(((when, name) for pattern, when, name in _STEP_SPECIALS if re.match(pattern, ln)), None) if is_permanent else None
+        if step:
+            if step[1] in ("reveal_flip", "mill_flip"):
+                profile["transform"] = {"top": True}  # so the back face is read too
+            profile["end_if"].append({"cond": ("always", 0), "when": step[0], "boost": 0, **_boosted(_effects_in(""), red), "special": step[1]})
+            continue
         ln_cond = _front_condition(ln) if is_permanent else ln
         end_if = _END_IF_RE.match(ln_cond) if is_permanent else None
         cond = _turn_cond(end_if.group(2)) if end_if else None
@@ -2617,6 +2642,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["loyalty"] = {"start": int(raw) if raw is not None and str(raw).isdigit() else 4, "abilities": loyalty_abilities}
     gear_rules = {"walls": walls["gear_walls"], "toughness_hits": walls["gear_toughness"], "tough": equip_tough}
     if is_equipment and (equip_bonus or equip_tough or equip_haste or equip_double or living_weapon or equip_base or equip_combat or profile["tap_hits"] or equip_hits or equip_swings
+                         or any(t.get("special") == "helm" for t in profile["end_if"])
                          or trigger_double or "prowess" in _granted_keywords(lines)
                          or walls["gear_walls"] or walls["gear_toughness"]):
         plain = equip_cost if equip_cost is not None else equip_legend if equip_legend is not None else 3
@@ -3300,6 +3326,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if n <= 0 or creature is None or not any(c is creature for c in creatures):
             return
         creature["counters"] += boosted_count(n)
+        creature["fed"] = turn_now
         if counter_depth < 2:  # "whenever you put counters on ..." (The Great Goblin), without looping on itself
             counter_depth += 1
             for perm in list(permanents):
@@ -3856,6 +3883,84 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     apply_effects(t, turn_now, perm["creature"])
 
     yard.arrive = came_to_yard
+
+    def step_special(a: dict, turn: int) -> None:
+        """The upkeep, combat and end-step lines of _STEP_SPECIALS."""
+        nonlocal lost
+        perm = next((p for p in permanents if any(a is t for t in p["profile"]["end_if"])), None)
+        if perm is None:
+            return
+        name, body = a["special"], perm["creature"]
+        if name == "filibuster":
+            perm["filibuster"] = perm.get("filibuster", 0) + 1
+            if perm["filibuster"] >= 5:
+                combo_goes_off(turn, False)
+        elif name in ("reveal_flip", "mill_flip") and table.library:
+            spell = bool(re.search(r"Instant|Sorcery", table.library[0].get("type_line") or ""))
+            if name == "mill_flip":
+                mill(1)
+            if spell:
+                transform(perm)
+        elif name == "eye":
+            table.scry(1, yard)
+            if len(yard) >= 7:
+                permanents.remove(perm)
+                refresh()
+                yard.append(perm["card"])
+                deal_each(2)
+                gain_life(2)
+        elif name == "discard_one" and table.hand:
+            discard(1)
+        elif name == "go_home" and perm["drew_at"][0] != turn:
+            permanents.remove(perm)
+            creatures[:] = [c for c in creatures if c is not body]
+            for item in equipment:
+                if item["on"] is body:
+                    item["on"] = None
+            refresh()
+            table.hand.append(perm["card"].get("base") or perm["card"])
+        elif name == "land_home":  # mandatory: the plainest land comes back, to be played again
+            lands = [x for x in table.battlefield if x["land"] and x.get("card")]
+            if lands:
+                worst = min(lands, key=lambda x: (not x["card"].get("basic"), len(x["makes"])))
+                table.battlefield.remove(worst)
+                table.hand.append(worst["card"])
+        elif name == "shrine_spirits":
+            paid = _pay(table.mana_sources(turn), {}, 1)
+            if paid is not None:
+                table.pool -= 1
+                make_tokens([(sum(1 for p in permanents if "Shrine" in (p["card"].get("type_line") or "")), 1, frozenset({"Spirit"}), False, 1, frozenset())], turn)
+        elif name == "fresh_hand" and len(table.hand) <= 1 and sum(1 for c in creatures if c.get("tapped") == turn) >= 2:
+            discard(len(table.hand))
+            table.draw(2)
+        elif name == "hit_draw" and body is not None and (body.get("tapped") == turn or any("Dragon" in c["subtypes"] and c.get("tapped") == turn for c in creatures)):
+            table.draw(1)
+            lost += 1
+        elif name == "fed_fractal" and body is not None and body.get("fed") == turn:
+            make_tokens([(1, 0, frozenset({"Fractal"}), False, 0, frozenset())], turn)
+            add_counters(creatures[-1], 3)
+        elif name == "share_counter" and body is not None and body["counters"] > 0 and len(creatures) >= 3:
+            body["counters"] -= 1
+            for c in [x for x in creatures if x is not body]:
+                add_counters(c, 1)
+        elif name == "power_gift" and body is not None:
+            others = [c for c in creatures if c is not body]
+            if others:
+                heir = max(others, key=lambda c: (may_attack(c), power_of(c)))
+                add_counters(heir, power_of(body))
+                heir["subtypes"] = set(heir["subtypes"]) | {"Mutant"}
+        elif name == "helm":
+            bearer = next((item["on"] for item in equipment if item.get("card") is perm["card"]), None)
+            if bearer is None:
+                return
+            model = next((p for p in permanents if p["creature"] is bearer), None)
+            had = len(creatures)
+            if model is not None:  # a full copy: what it does on entering happens again
+                deal_each(resolve({**model["card"], "is_token": True}, turn))
+            else:
+                make_tokens([(1, bearer["power"], frozenset(bearer["subtypes"]), False, bearer["tough"], frozenset(bearer["kw"]))], turn)
+            for c in creatures[had:]:
+                c["ready"] = turn
 
     def plan_counter(a: dict) -> None:
         """A plan counter on the enchantment whose trigger this was; at its number it is sacrificed and pays off."""
@@ -4524,7 +4629,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             extra_combat_once += ec["count"]
         eq = profile["equipment"]
         if eq:
-            item = {**eq, "on": None, "bonus": eq["bonus"]}
+            item = {**eq, "on": None, "bonus": eq["bonus"], "card": card}
             equipment.append(item)
             if eq["living_weapon"]:
                 germ = new_creature(0, set(), False, token_ready(turn))
@@ -5445,6 +5550,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         nonlocal lost, junk_artifacts
         if a.get("plan"):
             plan_counter(a)
+        if a.get("special"):
+            step_special(a, turn)
         if a.get("bounce_self"):
             gone = next((p for p in permanents if any(a is t for t in p["profile"]["creature_arrivals"])), None)
             if gone is not None:
