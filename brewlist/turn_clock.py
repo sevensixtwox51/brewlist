@@ -1427,7 +1427,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "drawn_army": False, "plan": None, "yard_arrive": [], "blood": False, "copy_self": 0, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
+                     "scaling_one": False, "attack_ds": None, "drawn_army": False, "plan": None, "yard_arrive": [], "blood": False, "copy_self": 0, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -2279,6 +2279,48 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         cast = _CAST_TRIGGER_RE.match(ln)
         land = _LANDFALL_RE.match(ln)
+        typed_land = re.match(r"^whenever a (plains|island|swamp|mountain|forest) you control enters, (put a \+1/\+1 counter on target creature(?: you control)?)\.?$", ln) if is_permanent else None
+        if typed_land:  # Koth of the Homestead
+            profile["landfall"].append({**_boosted(_effects_in(typed_land.group(2)), red), "land_type": typed_land.group(1)})
+            continue
+        canopy = re.match(r"^whenever a forest you control enters, if you control at least five other forests, target creature you control gets \+(\d+)/\+\d+ until end of turn\.?$", ln) if is_permanent else None
+        if canopy:  # Roiling Canopy
+            profile["landfall"].append({**_boosted(_effects_in(""), red), "land_type": "forest", "land_count": 6, "team_one": int(canopy.group(1))})
+            continue
+        both = re.match(r"^whenever you cast a green spell and whenever a forest you control enters, (put a \+1/\+1 counter on target creature you control)\.?$", ln) if is_permanent else None
+        if both:  # Necklace of Girion
+            profile["on_cast"].append({"spell": "a green spell", **_boosted(_effects_in(both.group(1)), red)})
+            profile["landfall"].append({**_boosted(_effects_in(both.group(1)), red), "land_type": "forest"})
+            continue
+        by_color = re.match(r"^whenever you cast a noncreature spell with one or more (white|blue|black|red|green) mana symbols in its mana cost, create that many 1/1 [a-z ]*?([a-z]+) creature tokens\.?$", ln) if is_permanent else None
+        if by_color:  # Namor
+            profile["on_cast"].append({"spell": "a noncreature spell", **_boosted(_effects_in(""), red), "pip_tokens": (_COLOR_WORDS[by_color.group(1)], by_color.group(2).capitalize())})
+            continue
+        if is_creature and re.match(r"^whenever you cast a spell, put a \+1/\+1 counter on ~ for each of that spell's colors\.?$", ln):  # Ramos
+            profile["on_cast"].append({"spell": "a spell", **_boosted(_effects_in(""), red), "color_counters": True})
+            continue
+        if is_creature and re.match(r"^whenever you cast a spell, if the amount of mana spent to cast that spell is greater than ~'s power, put a \+1/\+1 counter on ~\.?$", ln):  # Liberator
+            profile["on_cast"].append({"spell": "a spell", **_boosted(_effects_in(""), red), "if_bigger": True})
+            continue
+        if is_permanent and re.match(r"^whenever you cast an instant or sorcery spell, creatures you control get \+1/\+0 until end of turn for each color of mana spent to cast that spell\.?$", ln):  # Magmablood Archaic
+            profile["on_cast"].append({"spell": "an instant or sorcery spell", **_boosted(_effects_in(""), red), "color_pump": True})
+            continue
+        kicked = re.match(r"^whenever you cast a spell, if that spell was kicked, put a \+1/\+1 counter on ~, then ~ deals damage equal to the number of \+1/\+1 counters on it to each opponent\.?$", ln) if is_creature else None
+        if kicked:  # Hallar
+            profile["on_cast"].append({"spell": "a spell", **_boosted(_effects_in(""), red), "if_kicked": True})
+            continue
+        handed = re.match(r"^whenever you cast a (white|blue|black|red|green) spell from your hand, ~ connives\.?$", ln) if is_creature else None
+        if handed:  # Baron Helmut Zemo
+            profile["on_cast"].append({"spell": f"a {handed.group(1)} spell", **_boosted({**_effects_in(""), "connive": 1}, red)})
+            continue
+        if is_permanent and re.match(r"^whenever a dragon you control attacks, it gains double strike until end of turn\.?$", ln):  # Atarka
+            profile["attack_ds"] = "Dragon"
+            continue
+        small_death = re.match(r"^whenever a creature you control with power or toughness 1 or less dies, target opponent loses (\d+) life and you gain (\d+) life\.?$", ln) if is_permanent else None
+        if small_death:  # Arnyn
+            profile["death"].append({"whose": "mine", "self": True, "nontoken": False, "type": "creature", "nondecayed": False, "min_power": 0, "hit_power": False, "max_small": 1,
+                                     **_boosted({**_effects_in(""), "one": int(small_death.group(1)), "gain": int(small_death.group(2))}, red)})
+            continue
         kind = None if cast else _KIND_CAST_RE.match(ln)
         if kind and is_permanent:
             effect = kind.group(3).split(". ")[0]
@@ -2898,7 +2940,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "team_hits", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "drawn_army", "plan", "yard_arrive", "blood", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "attack_ds", "drawn_army", "plan", "yard_arrive", "blood", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -3854,6 +3896,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     table.fixers = lambda: [p["card"]["fixer"] for p in permanents if p["card"].get("fixer")]
     table.lossy_fixers = lambda: any(p["card"].get("lossy_fixer") for p in permanents)
 
+    arrived_land: list = []  # the land that came in last, for "whenever a Forest you control enters"
+
     def death_watchers() -> list[tuple[dict, dict]]:
         """(permanent, death trigger) for every death trigger on the battlefield, once per time it will go off."""
         if frozen is not None:
@@ -4015,6 +4059,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if d.get("cond") == "flash_or_haste" and not (dead.get("flash") or dead.get("haste")):
                 continue
             if d.get("min_power") and power_of(dead) < d["min_power"]:
+                continue
+            if d.get("max_small") and power_of(dead) > d["max_small"] and toughness_of(dead) > d["max_small"]:
                 continue
             if d.get("once"):
                 key = (id(perm), id(d))
@@ -4829,6 +4875,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """What a land does on coming in besides making mana: life gained or paid, an artifact land, Mountains, and its own
         abilities (Eye of Ugin's discount, Reliquary Tower's hand size), which begin from here."""
         nonlocal lost
+        arrived_land[:] = [land]
         gain_life(land.get("gain_life", 0))
         lost += land.get("lose_life", 0)
         if is_artifact_card(land):
@@ -4848,6 +4895,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for perm, t in trigger_sources("landfall"):
                 if t.get("distinct") and len({p.get("name") for p in table.battlefield if p["land"]}) < t["distinct"]:  # Field of the Dead: seven differently named lands
                     continue
+                if t.get("land_type"):
+                    if not arrived_land or t["land_type"] not in arrived_land[0].get("types", ()):
+                        continue
+                    if t.get("land_count") and sum(1 for x in table.battlefield if x["land"] and t["land_type"] in x.get("types", ())) < t["land_count"]:
+                        continue
+                    if t.get("team_one") and creatures:
+                        best = max(creatures, key=lambda c: (may_attack(c), power_of(c)))
+                        best["temp"] = best.get("temp", 0) + t["team_one"]
                 if not (again and perm.get("emblem")):
                     apply_effects(t, turn, perm["creature"])
                     if isinstance(t["pump"], int) and t["pump"] and perm["creature"] is not None:  # "gets +2/+2 until end of turn"
@@ -5047,6 +5102,20 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 spent = card.get("mv", 0)
                 base = t["big"] if t.get("big") and spent >= 5 else {**t, "discard": 0} if t.get("free_at") and spent >= t["free_at"] else t  # Opus
                 apply_effects(base, turn, source["creature"])
+                colors = [c for c, v in (card.get("devo") or {}).items() if v]
+                if t.get("pip_tokens") and (card.get("devo") or {}).get(t["pip_tokens"][0]):  # Namor: a Merfolk for each blue symbol
+                    many = max(1, int(card["devo"][t["pip_tokens"][0]]))
+                    make_tokens([(many, 1, frozenset({t["pip_tokens"][1]}), False, 1, frozenset())], turn)
+                if t.get("color_counters"):
+                    add_counters(source["creature"], len(colors))
+                if t.get("if_bigger") and source["creature"] is not None and spent > power_of(source["creature"]):
+                    add_counters(source["creature"], 1)
+                if t.get("if_kicked") and card.get("variant") == "kick" and source["creature"] is not None:
+                    add_counters(source["creature"], 1)
+                    deal_each(source["creature"]["counters"])
+                if t.get("color_pump"):
+                    for c in creatures:
+                        c["temp"] = c.get("temp", 0) + len(colors)
                 if isinstance(base["pump"], int) and base["pump"] and source["creature"] is not None:  # "~ gets +1/+1 until end of turn"
                     source["creature"]["temp"] = source["creature"].get("temp", 0) + base["pump"]
                 scaled = t.get("mv_scaled")  # "X is that spell's mana value": counters, a Shark, an Army, a pump, a card at four
@@ -6590,6 +6659,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         cast_this_turn.clear()
         deaths_turn = 0
         damage_turn_start = damage
+        for c in creatures:  # double strike lent for last turn's attack
+            if c.pop("lent_ds", False):
+                c["ds"] = False
         cast_kinds.clear()
         for c in creatures:
             c["temp"] = 0  # prowess and exalted wear off
@@ -7380,6 +7452,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 pumped[id(best)] = pumped.get(id(best), 0) + bonus * (2 if best["ds"] else 1)
         if any(p["commander"] and p["creature"] is not None and any(p["creature"] is c for c in attackers) for p in permanents):
             turn_page()
+        for kind in [p["profile"]["attack_ds"] for p in permanents if p["profile"]["attack_ds"]]:  # Atarka
+            for c in attackers:
+                if kind in c["subtypes"] and not c["ds"]:
+                    c["ds"] = c["lent_ds"] = True
         for c in attackers:
             c["swung"] = turn  # "whenever ~ attacks, it gets +1/+1 for each ...": counted from here on
         for perm in list(permanents):  # "Whenever you draw a card ...": the cards drawn so far this turn, from when it came in

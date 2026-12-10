@@ -451,4 +451,20 @@ for _nm, _what in (("Azor's Elocutors", 'filibuster'), ('Delver of Secrets // In
 check("Azor's Elocutors wins on the fifth upkeep", peek([('Plains', 25), ('Island', 5)], "Azor's Elocutors", 14, 1)['kill'] is not None)
 check('Helm of the Host makes a copy each combat', len(peek([('Forest', 30), ('Helm of the Host', 10)], 'Grizzly Bears', 14, 1)['creatures']) > 5)
 check('Delver of Secrets turns over on an instant', any('Insect' in c[1] for c in peek([('Island', 20), ('Opt', 30)], 'Delver of Secrets // Insectile Aberration', 8, 1)['creatures']))
+
+# cast triggers by color, mana and kicking; land-type landfall; Atarka's double strike; small deaths
+def _trigs(name, key):
+    c = getc(name)
+    return (c.get('profile') or c.get('land_profile') or c.get('body_profile'))[key]
+for _nm, _what in (('Namor the Sub-Mariner', 'pip_tokens'), ('Ramos, Dragon Engine', 'color_counters'), ("Liberator, Urza's Battlethopter", 'if_bigger'),
+                   ('Magmablood Archaic', 'color_pump'), ('Hallar, the Firefletcher', 'if_kicked'), ('Baron Helmut Zemo', 'connive')):
+    check(_nm + ' has its cast trigger', any(t.get(_what) for t in _trigs(_nm, 'on_cast')), _trigs(_nm, 'on_cast'))
+check('Koth counts Plains', any(t.get('land_type') == 'plains' for t in _trigs('Koth of the Homestead', 'landfall')))
+check('Roiling Canopy waits for six Forests', _trigs('Roiling Canopy', 'landfall')[0]['land_count'] == 6)
+check('Necklace of Girion counts green spells and Forests', bool(_trigs('Necklace of Girion', 'landfall')) and bool(_trigs('Necklace of Girion', 'on_cast')))
+check('Atarka gives attacking Dragons double strike', getc('Atarka, World Render')['profile']['attack_ds'] == 'Dragon')
+check('Arnyn watches small creatures die', _trigs('Arnyn, Deathbloom Botanist', 'death')[0]['max_small'] == 1)
+_koth = peek([('Plains', 30)], 'Koth of the Homestead', 8, 1)['creatures']
+check('Koth grows with each Plains', _koth[0][0] > 3, _koth)
+check('Namor raises Merfolk from blue spells', len(peek([('Island', 30), ('Opt', 20)], 'Namor the Sub-Mariner', 9, 1)['creatures']) > 3)
 print('FAILURES:', fails or 'none')

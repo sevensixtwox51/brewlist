@@ -278,6 +278,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | A "Plan" enchantment's count and payoff | `plan` | Death to Our Enemies; Robot Domination | triggers |
 | Creature cards put into your graveyard from anywhere | `yard_arrive` | Robot Domination | triggers |
 | Pay 4 life at the end step for a Vampire for each card drawn | `drawn_army` | Elenda and Azor | triggers |
+| Attacking creatures of a type get double strike | `attack_ds` | Atarka, World Render | triggers |
 | Tokens that come with entering only if another creature of a type is already out | `etb_gate` | Dwynen's Elite | triggers |
 | Amassing when opponents cast, the Ring's wheel | `opp_cast`, `army_tempts`, `tempt_wheel` | Sauron, the Dark Lord | more_commanders |
 | Drawing for life opponents lost | `draw_on_loss` | Kefka, Ruler of Ruin | none yet |
