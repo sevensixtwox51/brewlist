@@ -530,4 +530,35 @@ royal = peek([('Island', 20), ('Swamp', 15), ('Plains', 15)], 'The Borg Queen', 
 check('what The Borg Queen assimilates is a 3 with a counter under +2/+2', any(c[0] == 6 and 'Borg' in c[1] and not c[2] for c in royal['creatures']), royal['creatures'])
 hive = peek([('Island', 20), ('Swamp', 15), ('Plains', 15), ('Ultron, Artificial Malevolence', 12)], 'The Borg Queen', 20, 3)
 check('Ultron copies what The Borg Queen assimilates', any(c[2] and not c[1] for c in hive['creatures']), hive['creatures'])
+
+# precon fixes: Borg cards, dies-modes, and cards that count the board
+check('Atsushi makes Treasures only when it dies', _trigs('Atsushi, the Blazing Sky', 'death')[0]['treasure'] == 3)
+check('Junji drains only when it dies', _trigs('Junji, the Midnight Sky', 'death')[0]['each'] == 2)
+check('Borg Incursion makes two Borg and is not held back', getc('Borg Incursion')['profile']['tokens'] and not getc('Borg Incursion')['protect'])
+check('Locutus gives Borg tokens on connecting, not on entering', _trigs('Locutus of Borg', 'team_hits')[0]['when'] == 'hit' and not getc('Locutus of Borg')['profile']['tokens'])
+locutus = peek([('Island', 15), ('Swamp', 15), ('Plains', 15)], 'Locutus of Borg', 14, 1)
+check('Locutus connecting makes more Borg', any(c[2] and 'Borg' in c[1] for c in locutus['creatures']), locutus['creatures'])
+check('Disciple of Bolas sacrifices for its cards', _trigs('Disciple of Bolas', 'etb_special')[0]['bolas'] and not getc('Disciple of Bolas')['draw'])
+check('Grapple with the Past gets a card back', _trigs('Grapple with the Past', 'etb_special')[0]['regrow'] == 'creature or land')
+check("Tezzeret's Gambit proliferates", getc("Tezzeret's Gambit")['proliferate'] == 1)
+check('Roiling Regrowth costs a land', getc('Roiling Regrowth')['sac_land'])
+check('Verix needs the kicker for the token', not getc('Verix Bladewing')['profile']['tokens'] and getc('Verix Bladewing')['variants'][0]['profile']['tokens'])
+check('Triarch Praetorian draws only from the graveyard', not getc('Triarch Praetorian')['profile'].get('lose'))
+check('Typhoid Mary picks a face', _trigs('Typhoid Mary, Fractured', 'on_attack')[0]['mary'])
+check('SOLDIER Military Program is read whole', _trigs('SOLDIER Military Program', 'end_if')[0]['special'] == 'program')
+check('Irma copies and grows', _trigs('Irma, Part-Time Mutant', 'end_if')[0]['special'] == 'irma')
+check("Nesting Dragon's Eggs can hatch", all('Hatchling' in t[2] for t in _trigs('Nesting Dragon', 'landfall')[0]['tokens']))
+check('Technomancer raises artifact creatures', _trigs('Technomancer', 'etb_special')[0]['raise_artifacts'] == 6)
+check('Collective Override counts attackers', _trigs('Collective Override', 'etb_special')[0]['override'] and not getc('Collective Override')['draw'])
+check('Will of the Temur counts the board', _trigs('Will of the Temur', 'etb_special')[0]['temur_will'] and not getc('Will of the Temur')['draw'])
+check("Worldsoul's Rage puts lands in", getc("Worldsoul's Rage")['profile']['x_use']['lands'])
+check('Unfinished Business brings gear back', getc('Unfinished Business')['reanimate_gear'])
+check('Mona Lisa taps for her power', getc('Mona Lisa, Science Geek')['board_mana'] == 'own_power')
+check('Observed Stasis draws nothing without their creature', not getc('Observed Stasis')['draw'])
+# played out, so the new moves run
+for names, leader in ((['Irma, Part-Time Mutant', 'SOLDIER Military Program', 'Typhoid Mary, Fractured', 'Disciple of Bolas', 'Technomancer'], 'The Borg Queen'),
+                      (['Collective Override', 'Will of the Temur', "Worldsoul's Rage", 'Unfinished Business', 'Nesting Dragon', 'Mona Lisa, Science Geek'], 'Locutus of Borg')):
+    for seed in (1, 2, 3):
+        peek([('Island', 8), ('Swamp', 8), ('Plains', 8), ('Mountain', 8), ('Forest', 8)] + [(n, 6) for n in names], leader, 16, seed)
+check('the new moves play out', True)
 print('FAILURES:', fails or 'none')

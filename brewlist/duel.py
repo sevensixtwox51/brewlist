@@ -128,6 +128,10 @@ def read_answer(name: str, type_line: str, oracle: str, mana_cost: str = "") -> 
                 if amount == "x" and "pay x life" not in text:
                     size = extra = _ASSUMED_X
                 found["wipe"] = {"mode": mode, "amount": size, "one_sided": one_sided, "extra": extra}
+                if "where x is the number of nonartifact creatures destroyed this way" in text:  # Join the Collective
+                    found["wipe"]["after"] = "borg"
+                elif "return a creature card put into a graveyard this way to the battlefield" in text:  # Necromantic Selection
+                    found["wipe"]["after"] = "raise"
         if _EACH_EDICT_RE.search(ln):
             found.setdefault("single", {"mode": "edict", "amount": 0, "each": True})
         if "wipe" in found and needs_x:
@@ -386,6 +390,18 @@ class Seat:
             for c in mine:
                 if any(c is x for x in self.side.creatures):
                     self._take(c, how["mode"])
+        gone = [c for c in [*theirs, *mine] if not any(c is x for x in foe.side.creatures) and not any(c is x for x in self.side.creatures)]
+        if how.get("after") == "borg":
+            count = sum(1 for c in gone if "Artifact" not in c["subtypes"])
+            if count:
+                self.side.make_tokens([(count, 1, frozenset({"Artifact", "Borg"}), False, 1, frozenset())], self.side.turn())
+        elif how.get("after") == "raise" and gone:
+            best = max(gone, key=lambda c: (c["power"], not c["token"]))
+            card = best.get("card")
+            if card is not None and any(card is x for x in self.side.yard):
+                self.side.bring_back(card)
+            elif not best["token"]:  # theirs: a black Zombie of the same size
+                self.side.make_tokens([(1, best["power"], frozenset({"Zombie"}), False, best["tough"], best["kw"])], self.side.turn())
         self.stats["wipes_cast"] += 1
 
     def _targets(self, how: dict) -> list:

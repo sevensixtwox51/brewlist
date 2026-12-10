@@ -521,6 +521,7 @@ _BOARD_MANA = (
     ("Artifacts", r"^\{t\}: add \{c\} for each artifact you control named ", "named"),  # Powerstone Shard
     ("Creatures", r"^\{t\}: add \{c\} for each halfling you control\.?$", "halflings"),  # The Notary Hobbits
     ("Creatures", r"^\{t\}: choose a color\. add one mana of that color for each different power among creatures you control\.?$", "powers"),  # Loot, the Nexus
+    ("Creatures", r"^\{t\}: add x mana of any one color, where x is [^.]*'s power\.?$", "own_power"),  # Mona Lisa
     ("Creatures", r"^tap an untapped artifact you control: add \{u\}\.?$", "artifacts"),  # Urza, Lord High Artificer
     ("Creatures", r"^\{t\}, tap an untapped permanent you control: add one mana of any color\.?$", "helper"),  # Gene Pollinator
     ("Artifacts", r"^\{t\}, tap an untapped creature you control: add one mana of any color\.?$", "helper_creature"),  # Dragonbroods' Relic
@@ -611,6 +612,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
              if mv <= 4 and "Land" not in entry.type_line else None)
     if extra is not None:
         return {**base, "kind": "landramp", "mv": mv + extra, "amount": 1, "ramp_lands": _ramp_lands(text), "extra_land_to_hand": bool(_LANDS_IN_HAND_RE.search(text)),
+                "sac_land": bool(re.search(r"^(?:sacrifice a land\.|as an additional cost to cast this spell, sacrifice a land\.)", text, re.I | re.M)),
                 "rebound": bool(re.search(r"^rebound\b", text, re.I | re.M))}
     return base
 
@@ -1149,6 +1151,10 @@ class Table:
             self.cast_log.append(c)
             self._mark_played(c)
             if c["kind"] == "landramp":
+                if c.get("sac_land"):  # Roiling Regrowth, Harrow: one of your lands pays for them
+                    gone = next((e for e in reversed(battlefield) if e["land"] and e.get("basic")), None) or next((e for e in reversed(battlefield) if e["land"]), None)
+                    if gone is not None:
+                        battlefield.remove(gone)
                 for _ in range(c.get("ramp_lands", 1)):
                     battlefield.append({"makes": self._basic_makes(), "amount": 1, "ready_turn": turn + (0 if self.untapped_lands else 1), "land": True, "basic": True, "types": set()})
                 if c.get("rebound"):
