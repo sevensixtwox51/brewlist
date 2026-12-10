@@ -396,4 +396,14 @@ check('Mazemind Tome fills with page counters', all(a['page_cost'] for a in _ab(
 check('Tome of Legends spends page counters', _ab('Tome of Legends')[0]['story_cost'], _ab('Tome of Legends'))
 _city = [peek([('Forest', 15), ('Swamp', 15), ('Great Arashin City', 10), ("Stitcher's Supplier", 20)], "Stitcher's Supplier", 9, s) for s in range(6)]
 check('Great Arashin City makes Spirits from a stocked graveyard', any('Spirit' in c[1] for r in _city for c in r['creatures']), [r['creatures'][:3] for r in _city[:2]])
+
+# mana that counts the board, and color-changing creatures
+for _nm, _asked in (('Mox Jasper', 'dragon'), ('Powerstone Shard', 'named'), ('The Notary Hobbits', 'halflings'), ('Loot, the Nexus', 'powers'),
+                    ('Urza, Lord High Artificer', 'artifacts'), ('Gene Pollinator', 'helper'), ("Dragonbroods' Relic", 'helper_creature')):
+    check(_nm + ' counts the board for its mana', getc(_nm).get('board_mana') == _asked, getc(_nm).get('board_mana'))
+check('Jeskai Devotee changes a mana to its colors', getc('Jeskai Devotee').get('fixer') == {'U', 'R', 'W'}, getc('Jeskai Devotee').get('fixer'))
+_with = sum(any(p[0] == 'Wind Drake' for p in peek([('Wastes', 30), ('Three Tree Mascot', 20), ('Wind Drake', 20)], 'Grizzly Bears', 8, s)['perms']) for s in range(6))
+check('a color changer casts a blue spell off Wastes', _with >= 3, _with)
+check('The Notary Hobbits bring two copies', getc('The Notary Hobbits')['body_profile']['copy_self'] == 2, getc('The Notary Hobbits')['body_profile']['copy_self'])
+check('Prismatic Lens and Stonework Packbeast trade two mana for a missing color', getc('Prismatic Lens').get('lossy_fixer') and getc('Stonework Packbeast').get('lossy_fixer'))
 print('FAILURES:', fails or 'none')

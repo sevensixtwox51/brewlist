@@ -1371,7 +1371,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
+                     "scaling_one": False, "copy_self": 0, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -2381,6 +2381,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if re.match(r"^when there are four or more page counters on ~, exile it\. if you do, you gain 4 life\.?$", ln):  # Mazemind Tome
             profile["pages"] = "tome"
             continue
+        if is_creature and re.match(r"^when ~ enters?, if (?:they're|it's) not a token, create two tokens that are copies of (?:them|it), except the tokens aren't legendary\.?$", ln):  # The Notary Hobbits
+            profile["copy_self"] = 2
+            continue
         if is_creature and _GEAR_DRAIN_RE.match(ln):  # Whiplash
             profile["gear_drain"] = True
             continue
@@ -2790,7 +2793,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "team_hits", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -3708,6 +3711,28 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     table.legend_colors = lambda: {col for perm in permanents if perm["card"].get("type_line") and "Legendary" in perm["card"]["type_line"]
                                    and ("Creature" in perm["card"]["type_line"] or "Planeswalker" in perm["card"]["type_line"]) for col in perm["card"].get("pips", {})}
 
+    def board_mana(card: dict, hand: list) -> tuple[int, set]:
+        """How much mana a source that counts the board makes now, and of which colors."""
+        asked = card["board_mana"]
+        if asked == "dragon":  # Mox Jasper
+            return (1, set("WUBRG")) if any("Dragon" in c["subtypes"] for c in creatures) else (0, {"C"})
+        if asked == "named":  # each Shard taps for the number of Shards
+            return sum(1 for p in table.battlefield if (p.get("card") or {}).get("name") == card.get("name")) or 1, {"C"}
+        if asked == "halflings":
+            tapping = sum(1 for p in permanents if p["card"].get("name") == card.get("name"))  # the token copies tap for it too
+            return sum(1 for c in creatures if "Halfling" in c["subtypes"]) * max(1, tapping), {"C"}
+        if asked == "powers":  # one color, the one the hand asks for most
+            return len({power_of(c) for c in creatures}), {max("WUBRG", key=lambda col: sum(x.get("pips", {}).get(col, 0) for x in hand))}
+        if asked == "artifacts":  # Urza: the artifacts that are not already tapping for mana themselves, and are not creatures
+            return sum(1 for p in permanents if "Artifact" in (p["card"].get("type_line") or "") and p["creature"] is None), {"U"}
+        if asked == "helper":
+            return (1, set("WUBRG")) if len(permanents) > 1 else (0, {"C"})
+        return (1, set("WUBRG")) if creatures else (0, {"C"})  # Dragonbroods' Relic
+
+    table.board_mana = board_mana
+    table.fixers = lambda: [p["card"]["fixer"] for p in permanents if p["card"].get("fixer")]
+    table.lossy_fixers = lambda: any(p["card"].get("lossy_fixer") for p in permanents)
+
     def death_watchers() -> list[tuple[dict, dict]]:
         """(permanent, death trigger) for every death trigger on the battlefield, once per time it will go off."""
         if frozen is not None:
@@ -4293,6 +4318,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                                "drew_at": (turn, table.drawn), "prepared": bool(profile["prepare"]) and "enters" in profile["prepare_when"]})
             if profile["pages"] == "commander":
                 permanents[-1]["story"] = 1
+            if profile["copy_self"] and not card.get("is_token"):
+                for _ in range(profile["copy_self"]):
+                    deal_each(resolve({**card, "is_token": True}, turn))
             if card is commander:
                 turn_page()
             refresh()  # before anything enters, so a haste or anthem permanent already counts for its own tokens

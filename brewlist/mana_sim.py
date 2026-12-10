@@ -511,6 +511,20 @@ def _saga_land_of(low_text: str) -> dict | None:
 _EACH_LAND_IS_RE = re.compile(r"^each land is an? (swamp|forest|island|mountain|plains)(?: in addition to its other land types)?\.?$", re.I | re.M)  # Urborg, Yavimaya: every land taps for that color
 _BASIC_COLOR = {"swamp": "B", "forest": "G", "island": "U", "mountain": "R", "plains": "W"}
 _LANDS_ANY_RE = re.compile(r"^lands you control have \"\{t\}: add one mana of any (?:one )?color\.\"$", re.I | re.M)  # Chromatic Lantern: every land fixes
+# "{1}: Add {U}, {R}, or {W}": one mana in, one mana of another color out, so it only changes a color
+_FIXER_RE = re.compile(r"^\{1\}(, \{t\})?: add (one mana of any color|(?:\{[wubrg]\},? )+or \{[wubrg]\})\.", re.I | re.M)
+# mana that depends on what else is in play: (kind of card it must be, pattern, what the board is asked)
+_BOARD_MANA = (
+    ("Artifacts", r"^\{t\}: add one mana of any color\. activate only if you control a dragon\.?$", "dragon"),  # Mox Jasper
+    ("Artifacts", r"^\{t\}: add \{c\} for each artifact you control named ", "named"),  # Powerstone Shard
+    ("Creatures", r"^\{t\}: add \{c\} for each halfling you control\.?$", "halflings"),  # The Notary Hobbits
+    ("Creatures", r"^\{t\}: choose a color\. add one mana of that color for each different power among creatures you control\.?$", "powers"),  # Loot, the Nexus
+    ("Creatures", r"^tap an untapped artifact you control: add \{u\}\.?$", "artifacts"),  # Urza, Lord High Artificer
+    ("Creatures", r"^\{t\}, tap an untapped permanent you control: add one mana of any color\.?$", "helper"),  # Gene Pollinator
+    ("Artifacts", r"^\{t\}, tap an untapped creature you control: add one mana of any color\.?$", "helper_creature"),  # Dragonbroods' Relic
+)
+# Prismatic Lens, Stonework Packbeast: two mana go in (the Lens's own among them) and one of any color comes out
+_LOSSY_FIXER_RE = re.compile(r"^(?:\{1\}, \{t\}|\{2\}): add one mana of any color\.", re.I | re.M)
 _MAIN_PHASE_MANA_RE = re.compile(r"^at the beginning of your first main phase, add ((?:\{[wubrgc]\})+)\.( spend this mana only [^\n]*)?$", re.I | re.M)
 
 
@@ -521,6 +535,11 @@ def _classify(entry: CardEntry, info: dict) -> dict:
     text = info.get("oracle_text") or ""
     mv = int(entry.cmc or info.get("cmc") or 0)
     base = {"kind": "spell", "mv": mv, "makes": set(), "amount": 0, "tapped": False, "draw": _draw_info(entry, text, info.get("mana_cost") or "")}
+    fixes = _FIXER_RE.search(text)
+    if category not in ("Lands", "Basic Lands") and _LOSSY_FIXER_RE.search(text) and (re.search(r"^\{t\}: add ", text, re.I | re.M) or re.search(r"^\{2\}: add ", text, re.I | re.M)):
+        base["lossy_fixer"] = True
+    elif fixes and category not in ("Lands", "Basic Lands") and (not fixes.group(1) or not re.search(r"^\{t\}: add ", text, re.I | re.M)):
+        base["fixer"] = set("WUBRG") if "any color" in fixes.group(2).lower() else {c.upper() for c in re.findall(r"\{([wubrg])\}", fixes.group(2), re.I)}
     if category in ("Lands", "Basic Lands"):
         tapped, rule = tapped_rule(text)
         conds = _conditional_taps(text)
@@ -552,6 +571,9 @@ def _classify(entry: CardEntry, info: dict) -> dict:
                 "chosen_type_mana": bool(re.search(r"\{t\}: add one mana of any color\. spend this mana only to cast a creature spell of the chosen type", low_text))}
     if category == "Artifacts" and re.search(r"^\{t\}: add one mana of any color among legendary creatures and planeswalkers you control", text, re.I | re.M):
         return {**base, "kind": "rock", "mv": 0, "makes": {"C"}, "amount": 0, "tapped": False, "legend_mox": True}  # Mox Amber: mana once a legend is in play
+    for wanted, pattern, asked in _BOARD_MANA:
+        if category == wanted and re.search(pattern, text, re.I | re.M):
+            return {**base, "kind": "rock" if wanted == "Artifacts" else "dork", "makes": {"C"}, "amount": 0, "tapped": False, "board_mana": asked, "name": entry.name}
     if category == "Artifacts" and re.search(r"^multikicker \{2\}", text, re.I | re.M) and re.search(r"^\{t\}: add \{c\} for each charge counter on", text, re.I | re.M):
         return {**base, "kind": "rock", "mv": 2, "makes": {"C"}, "amount": 1, "tapped": False, "paid_mv": True}  # Everflowing Chalice: kicked once, for {2}
     if mv <= 3 and category in ("Artifacts", "Creatures", "Enchantments"):
@@ -768,6 +790,9 @@ class Table:
         self.devotion = None   # set by the clock: color -> devotion, for Nykthos
         self.skip_draw = False  # set by the clock while Necropotence is in play
         self.legend_colors = None  # set by the clock: the colors of the legendary creatures and planeswalkers in play, for Mox Amber
+        self.board_mana = None  # set by the clock: (amount, colors) a source that counts the board makes right now
+        self.lossy_fixers = None  # set by the clock: whether a creature that trades two mana for a color is in play
+        self.fixers = None  # set by the clock: the colors each color-changing creature in play can give one mana
         self.engines = 0       # extra cards drawn every turn by draw engines on the battlefield
         self.fodder = None     # set by the Turn Clock: fodder(kind) gives a function that sacrifices one, or None
         self.has_creature = None  # set by the Turn Clock: whether there is a creature of yours to target
@@ -1106,6 +1131,9 @@ class Table:
             if (p.get("card") or {}).get("legend_mox") and self.legend_colors:
                 cols = self.legend_colors()
                 p["amount"], p["makes"] = (1, cols) if cols else (0, {"C"})
+        for p in battlefield:  # Powerstone Shard, Loot: as much as the board says
+            if (p.get("card") or {}).get("board_mana") and self.board_mana:
+                p["amount"], p["makes"] = self.board_mana(p["card"], hand)
         produced = sum(p["amount"] for p in battlefield if p["ready_turn"] <= turn)
         pool = produced
         ramp = sorted((c for c in hand if c["kind"] in ("rock", "dork", "landramp")), key=lambda c: c["mv"])
@@ -1128,6 +1156,9 @@ class Table:
                 if c.get("legend_mox"):  # a legend already in play: its mana counts from the turn the Mox comes down
                     cols = self.legend_colors() if self.legend_colors else set()
                     c = {**c, "amount": 1 if cols else 0, "makes": cols or {"C"}}
+                if c.get("board_mana") and self.board_mana:
+                    amount, cols = self.board_mana(c, hand)
+                    c = {**c, "amount": amount, "makes": cols}
                 battlefield.append({"makes": c["makes"], "amount": c["amount"], "ready_turn": ready, "land": False,
                                     "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade"), "once": c.get("once", False), "cash": c.get("cash"),
                                     "card": c})
@@ -1161,7 +1192,19 @@ class Table:
              for p in self.battlefield if p["ready_turn"] <= turn for _ in range(p["amount"])),
             key=lambda x: (isinstance(x, RestrictedMana), len(x)),  # mana for only some spells is last in line
         )
-        return sources[self.produced - self.pool:]
+        sources = sources[self.produced - self.pool:]
+        for colors in self.fixers() if self.fixers else ():  # one of the plainest mana changes color on the way through
+            at = next((i for i, x in enumerate(sources) if not isinstance(x, RestrictedMana) and not colors <= x), None)
+            if at is not None:
+                sources[at] = set(sources[at]) | colors
+        lossy = any((p.get("card") or {}).get("lossy_fixer") for p in self.battlefield) or (self.lossy_fixers and self.lossy_fixers())
+        if lossy:
+            made = set().union(*sources) if sources else set()
+            wanted = next((col for c in self.hand for col in c.get("pips", {}) if col in "WUBRG" and col not in made), None)
+            plain = [i for i, x in enumerate(sources) if not isinstance(x, RestrictedMana)]
+            if wanted and len(plain) >= 2:  # worth losing a mana for a color nothing else gives
+                sources = [x for i, x in enumerate(sources) if i not in plain[:2]] + [{wanted}]
+        return sorted(sources, key=lambda x: (isinstance(x, RestrictedMana), len(x)))
 
     def prune(self) -> None:
         """A one-shot source that is a creature (an Eldrazi Spawn) is gone when the creature is."""
