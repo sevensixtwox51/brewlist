@@ -487,6 +487,8 @@ _LAND_DOUBLE_RE = re.compile(r"^\{t\}: add ((?:\{c\}){2,3})(?:\.| this land deal
 
 def _land_scale(text: str) -> dict | None:
     """Cabal Coffers: "{2}, {T}: Add {B} for each Swamp you control". What it nets is the Swamps less the {2} it asks for."""
+    if re.search(r"\{2\}, \{t\}: add \{b\} for each black creature card in your graveyard", (text or "").lower()):  # Crypt of Agadeem
+        return {"cost": 2, "color": "B", "type": "black_yard"}
     found = _LAND_SCALE_RE.search(text or "")
     return {"cost": int(found.group(1)), "color": found.group(2).upper(), "type": found.group(3).lower()} if found else None
 
@@ -582,6 +584,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
                 "fetch_sac": bool(re.search(r"^\{t\}, (?:pay 1 life, )?sacrifice (?:~|this land): search your library for [^.]*card, put it onto the battlefield", low_text, re.M)),
                 "splits": bool(re.search(r"\{2\}, \{t\}, sacrifice (?:~|this land): search your library for up to two basic land cards that share a land type, put them onto the battlefield tapped", low_text)),  # Myriad Landscape
                 "hatches": "put a hatchling counter on" in low_text,
+                "bounce": bool(re.search(r"when (?:~|this land) enters(?: the battlefield)?, return a land you control to its owner's hand", low_text)),
                 "ruins": bool(re.search(r"\{1\}\{u\}, \{t\}: put target artifact card from your graveyard on top of your library", low_text)),  # Academy Ruins
                 "taxed": bool(re.search(r"when (?:~|this land) enters, sacrifice it unless you tap an untapped permanent you control", low_text)),  # Command Bridge
                 "devotion_mana": bool(re.search(r"\{2\}, \{t\}: choose a color\. add an amount of mana of that color equal to your devotion to that color", low_text)),  # Nykthos
@@ -819,6 +822,7 @@ class Table:
         self.alive = None      # set by the Turn Clock: whether a creature is still on the battlefield (an Eldrazi Spawn's mana goes with it)
         self.sacrificed = None  # set by the Turn Clock: gives up the creature a spent one-shot mana source was
         self.on_sacrifice = None  # set by the Turn Clock: a land (the card) or a token (no card) was sacrificed
+        self.black_yard = None    # set by the Turn Clock: black creature cards in the graveyard (Crypt of Agadeem)
         self.turn = 0
         self.lands_any = False  # Chromatic Lantern is out: every land makes any color
         self.impulse_engines: list[int] = []  # engines whose card is gone if not played: how many turns it keeps
@@ -911,6 +915,11 @@ class Table:
         if land.get("taxed") and not self.battlefield:
             return land  # Command Bridge with nothing to tap: it is sacrificed
         self.battlefield.append(self.land_entry(land, turn))
+        if land.get("bounce"):  # a Karoo: one of your lands goes back to hand, a tapped one by choice (itself if there is no other)
+            others = [e for e in self.battlefield[:-1] if e["land"] and e.get("card")]
+            back = next((e for e in others if e["ready_turn"] > turn), None) or (others[0] if others else self.battlefield[-1])
+            self.battlefield = [e for e in self.battlefield if e is not back]
+            self.hand.append(back["card"])
         if land.get("fetch_sac") and self.on_sacrifice:  # a fetch land goes to the graveyard; the entry stands for what it found
             self.on_sacrifice(land)
         if land.get("scry"):
@@ -1144,6 +1153,9 @@ class Table:
         self.drops_used = len(self.lands_played)
         for p in battlefield:  # Cabal Coffers: a Swamp for each Swamp you control, less the {2} it takes to tap it
             if p.get("scale"):
+                if p["scale"]["type"] == "black_yard":  # it taps for {B} itself when that is no better
+                    p["amount"] = max(1, (self.black_yard() if self.black_yard else 0) - p["scale"]["cost"])
+                    continue
                 kin = sum(1 for q in battlefield if q["land"] and p["scale"]["type"] in q.get("types", ()) and q["ready_turn"] <= turn)
                 p["amount"] = max(0, kin - p["scale"]["cost"])
         for p in battlefield:  # Nykthos: {2}, tap for the color you are most devoted to (it still taps for {C} when that is no better)

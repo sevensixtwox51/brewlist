@@ -652,4 +652,27 @@ check('Ka-Zar brings Zabu', any(x.get('zabu') for x in (getc('Ka-Zar of the Sava
 for _seed in (1, 2, 3):
     _p = peek([('Forest', 24), ('Mountain', 8), ('Evolving Wilds', 4)] + [(n, 6) for n in ('Ka-Zar of the Savage Land', 'Hobbit Hole', 'Escape Tunnel', 'Hearthhull, the Worldseed')], 'Ka-Zar of the Savage Land', 12, _seed)
     check('a game with Ka-Zar and the fetching lands plays through', _p is not None, _p)
+for _nm, _key in (('Kotis, Sibsig Champion', 'kotis_cast'), ('Kotis, Sibsig Champion', 'kotis_grow'), ('Floral Evoker', 'evoker'), ('Steward of the Harvest', 'steward'),
+                  ('Colossal Grave-Reaver', 'reaver'), ('Gravecrawler', 'crawl'), ('River Kelpie', 'kelpie'), ('River Kelpie', 'kelpie_cast'), ('Lord of the Forsaken', 'yard_mana'),
+                  ('Ob Nixilis, the Fallen', 'obnix'), ('Tasigur, the Golden Fang', 'tasigur'), ('Woe Strider', 'escape_counters'), ('Shigeki, Jukai Visionary', 'shigeki_ramp'),
+                  ('Shigeki, Jukai Visionary', 'channel'), ('Jarad, Golgari Lich Lord', 'jarad_back'), ('Meren of Clan Nel Toth', 'experience'), ('Meren of Clan Nel Toth', 'meren_end'),
+                  ('Hedron Crab', 'crab'), ('Timeless Witness', 'eternalize'), ('Nyx Weaver', 'weaver'), ('Skull Prophet', 'prophet'), ("Teval's Judgment", 'judgment'),
+                  ('Crawling Sensation', 'sensation'), ('Conduit of Worlds', 'conduit'), ('Essence Anchor', 'anchor')):
+    check(_nm + ' is read (' + _key + ')', _hive(_nm).get(_key), _hive(_nm))
+for _nm, _key in (('Command Beacon', 'beacon'), ('Cephalid Coliseum', 'coliseum')):
+    check(_nm + ' is read (' + _key + ')', ((getc(_nm).get('land_profile') or {}).get('hive') or {}).get(_key), getc(_nm).get('land_profile'))
+check('Life from the Loam can be dredged', getc('Life from the Loam')['dredge'] == 3, getc('Life from the Loam').get('dredge'))
+check('Golgari Rot Farm returns a land', getc('Golgari Rot Farm')['bounce'], 0)
+check('Crypt of Agadeem counts the graveyard', (getc('Crypt of Agadeem').get('scale') or {}).get('type') == 'black_yard', getc('Crypt of Agadeem').get('scale'))
+check('Lord of Extinction is as big as the graveyards', getc('Lord of Extinction')['profile']['cda'] == 'all_yards', 0)
+check('Consuming Aberration counts theirs', getc('Consuming Aberration')['profile']['cda'] == 'foe_yards', 0)
+for _seed in (1, 2, 3, 4):
+    for _extra in (['Kotis, Sibsig Champion', 'Floral Evoker', 'Steward of the Harvest', 'Colossal Grave-Reaver', 'Gravecrawler', 'River Kelpie'],
+                   ['Lord of the Forsaken', 'Ob Nixilis, the Fallen', 'Tasigur, the Golden Fang', 'Woe Strider', 'Shigeki, Jukai Visionary', 'Jarad, Golgari Lich Lord'],
+                   ['Meren of Clan Nel Toth', 'Hedron Crab', 'Timeless Witness', 'Nyx Weaver', 'Skull Prophet', "Teval's Judgment"],
+                   ['Teval, the Balanced Scale', 'Diviner of Mist', 'Welcome the Dead', 'Life from the Loam', 'Essence Anchor', 'Conduit of Worlds'],
+                   ['Crawling Sensation', 'Consuming Aberration', 'Lord of Extinction', 'Command Beacon', 'Cephalid Coliseum', 'Crypt of Agadeem'],
+                   ['Golgari Rot Farm', 'Dakmor Salvage', 'Evolving Wilds', 'Kishla Skimmer', "Teval's Judgment", 'Life from the Loam']):
+        _p = peek([('Forest', 12), ('Swamp', 12), ('Island', 10), ('Evolving Wilds', 4)] + [(n, 6) for n in _extra], 'Meren of Clan Nel Toth', 13, _seed)
+        check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
 print('FAILURES:', fails or 'none')
