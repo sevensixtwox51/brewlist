@@ -627,4 +627,29 @@ for _seed in (1, 2, 3):
                    ['Hermes, Overseer of Elpis', 'Murderous Rider', 'Eye of Nidhogg', 'Temple of the False God', 'Thirst for Knowledge', 'Diabolic Intent']):
         _p = peek([('Island', 14), ('Swamp', 12), ('Plains', 12), ('Opt', 8)] + [(n, 6) for n in _extra], 'Alisaie Leveilleur', 13, _seed)
         check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
+for _nm, _key in (('Hearthhull, the Worldseed', 'sac_drain'), ('Hearthhull, the Worldseed', 'hull_draw'), ('Exploration Broodship', 'station_drop'),
+                  ('Exploration Broodship', 'yard_cast'), ('Baloth Prime', 'sac_beast'), ('Scouring Swarm', 'sac_swarm'), ('Szarel, Genesis Shepherd', 'sac_szarel'),
+                  ('Evendo Brushrazer', 'sac_exile'), ('Evendo Brushrazer', 'land_for_mana'), ('Korvold, Fae-Cursed King', 'sac_feast'), ('Juri, Master of the Revue', 'sac_juri'),
+                  ('Mazirek, Kraul Death Priest', 'sac_mazirek'), ('Mayhem Devil', 'sac_devil'), ('Tireless Tracker', 'sac_clue'), ('Titania, Protector of Argoth', 'land_titania'),
+                  ('The Gitrog Monster', 'land_gitrog'), ('The Gitrog Monster', 'upkeep_land'), ('Centaur Vinecrasher', 'land_vine'), ("Multani, Yavimaya's Avatar", 'regrow_lands'),
+                  ('World Breaker', 'regrow_sac'), ('Groundskeeper', 'groundskeeper'), ('Soul of Windgrace', 'land_shield'), ('Soul of Windgrace', 'land_loot'),
+                  ('Augur of Autumn', 'coven'), ('Oracle of Mul Daya', 'top_lands'), ('Moraug, Fury of Akoum', 'moraug_combat'), ('Moraug, Fury of Akoum', 'moraug_grow')):
+    check(_nm + ' is read (' + _key + ')', _hive(_nm).get(_key), _hive(_nm))
+from brewlist import duel
+check('Myriad Landscape splits into two basics', getc('Myriad Landscape').get('splits'), getc('Myriad Landscape').get('makes'))
+check('Arid Mesa counts as a land sacrificed', getc('Arid Mesa').get('fetch_sac'), getc('Arid Mesa'))
+_gaze = duel.read_answer('Gaze of Granite', 'Sorcery', 'Destroy each nonland permanent with mana value X or less.', '{X}{B}{B}{G}')
+check('Gaze of Granite is an X wipe in the Duel', _gaze and _gaze['wipe']['max_mv'] == 4 and _gaze['wipe']['extra'] == 4, _gaze)
+for _seed in (1, 2, 3, 4):
+    for _extra in (['Hearthhull, the Worldseed', 'Exploration Broodship', 'Baloth Prime', 'Scouring Swarm', 'Titania, Protector of Argoth', 'Evolving Wilds'],
+                   ['Korvold, Fae-Cursed King', 'Mayhem Devil', 'Mazirek, Kraul Death Priest', 'The Gitrog Monster', 'Juri, Master of the Revue', 'Evendo Brushrazer'],
+                   ['Soul of Windgrace', 'Moraug, Fury of Akoum', 'Augur of Autumn', 'Oracle of Mul Daya', 'Centaur Vinecrasher', "Multani, Yavimaya's Avatar"],
+                   ['Szarel, Genesis Shepherd', 'Horizon Explorer', 'Eumidian Wastewaker', 'Loamcrafter Faun', 'World Breaker', 'Groundskeeper'],
+                   ['Formless Genesis', 'Pest Infestation', 'Sprouting Goblin', 'Tireless Tracker', 'Eumidian Hatchery', 'Dakmor Salvage']):
+        _p = peek([('Forest', 14), ('Swamp', 10), ('Mountain', 10), ('Myriad Landscape', 4)] + [(n, 6) for n in _extra], 'Korvold, Fae-Cursed King', 13, _seed)
+        check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
+check('Ka-Zar brings Zabu', any(x.get('zabu') for x in (getc('Ka-Zar of the Savage Land').get('profile') or {}).get('etb_special', ())), getc('Ka-Zar of the Savage Land').get('profile'))
+for _seed in (1, 2, 3):
+    _p = peek([('Forest', 24), ('Mountain', 8), ('Evolving Wilds', 4)] + [(n, 6) for n in ('Ka-Zar of the Savage Land', 'Hobbit Hole', 'Escape Tunnel', 'Hearthhull, the Worldseed')], 'Ka-Zar of the Savage Land', 12, _seed)
+    check('a game with Ka-Zar and the fetching lands plays through', _p is not None, _p)
 print('FAILURES:', fails or 'none')

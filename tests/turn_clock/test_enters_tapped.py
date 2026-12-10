@@ -25,7 +25,8 @@ check('an ordinary creature attacks the turn after', waits('Ragavan, Nimble Pilf
 check('one that comes in tapped, the turn after', waits('Gutterbones') == [1], waits('Gutterbones'))
 check('a stun counter costs another turn', waits('Tonberry') == [2], waits('Tonberry'))
 check('and team haste does not wake it', waits('Tonberry', (('Fervor', 10),)) == [2], waits('Tonberry', (('Fervor', 10),)))
-check('six stun counters', waits('Baloth Prime', boss='Ghalta, Primal Hunger', land='Forest') == [7], waits('Baloth Prime', boss='Ghalta, Primal Hunger', land='Forest'))
+_prime = waits('Baloth Prime', boss='Ghalta, Primal Hunger', land='Forest')  # feeding it a land takes a stun counter off
+check('six stun counters, fewer for each land it is fed', max(_prime) == 7 and 1 <= min(_prime) < 7, _prime)
 
 # paying to untap it: Grimgrin gives up a creature (and grows), Leviathan its Islands
 p = entry('Grimgrin, Corpse-Born')

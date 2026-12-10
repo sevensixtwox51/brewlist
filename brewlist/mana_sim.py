@@ -568,6 +568,8 @@ def _classify(entry: CardEntry, info: dict) -> dict:
             makes = set(makes) | {"C"}
         reflect = bool(re.search(r"add one mana of any (?:type|color) that a land you control could produce", low_text))  # Reflecting Pool: what the other lands make
         full = set(makes) | {c for cond in conds for c in cond["colors"]}
+        if re.search(r"search your library for up to two basic land cards that share a land type", low_text):  # Myriad Landscape taps for {C} itself
+            makes, full = {"C"}, {"C"}
         return {**base, "kind": "land", "makes": full or ({"C"} if extra_only else makes), "makes_base": set(makes) if conds else None,
                 "cond_makes": conds or None,
                 "upgrade": ({"only": extra_only, "makes": frozenset(extra_colors - set(makes))} if extra_only and extra_colors - set(makes) else None),
@@ -577,6 +579,9 @@ def _classify(entry: CardEntry, info: dict) -> dict:
                 "saga": _saga_land_of(low_text),
                 "grow_land": ({"mana": int(g.group(1)), "counters": {"one": 1, "two": 2, "three": 3}[g.group(2).lower()]} if (g := _GROW_LAND_RE.search(text)) else None),
                 "lands_needed": (5 if re.search(r"^\{t\}: add \{c\}\{c\}\. activate only if you control five or more lands\.?$", low_text, re.M) else 0),  # Temple of the False God
+                "fetch_sac": bool(re.search(r"^\{t\}, (?:pay 1 life, )?sacrifice (?:~|this land): search your library for [^.]*card, put it onto the battlefield", low_text, re.M)),
+                "splits": bool(re.search(r"\{2\}, \{t\}, sacrifice (?:~|this land): search your library for up to two basic land cards that share a land type, put them onto the battlefield tapped", low_text)),  # Myriad Landscape
+                "hatches": "put a hatchling counter on" in low_text,
                 "ruins": bool(re.search(r"\{1\}\{u\}, \{t\}: put target artifact card from your graveyard on top of your library", low_text)),  # Academy Ruins
                 "taxed": bool(re.search(r"when (?:~|this land) enters, sacrifice it unless you tap an untapped permanent you control", low_text)),  # Command Bridge
                 "devotion_mana": bool(re.search(r"\{2\}, \{t\}: choose a color\. add an amount of mana of that color equal to your devotion to that color", low_text)),  # Nykthos
@@ -813,6 +818,7 @@ class Table:
         self.has_creature = None  # set by the Turn Clock: whether there is a creature of yours to target
         self.alive = None      # set by the Turn Clock: whether a creature is still on the battlefield (an Eldrazi Spawn's mana goes with it)
         self.sacrificed = None  # set by the Turn Clock: gives up the creature a spent one-shot mana source was
+        self.on_sacrifice = None  # set by the Turn Clock: a land (the card) or a token (no card) was sacrificed
         self.turn = 0
         self.lands_any = False  # Chromatic Lantern is out: every land makes any color
         self.impulse_engines: list[int] = []  # engines whose card is gone if not played: how many turns it keeps
@@ -905,6 +911,8 @@ class Table:
         if land.get("taxed") and not self.battlefield:
             return land  # Command Bridge with nothing to tap: it is sacrificed
         self.battlefield.append(self.land_entry(land, turn))
+        if land.get("fetch_sac") and self.on_sacrifice:  # a fetch land goes to the graveyard; the entry stands for what it found
+            self.on_sacrifice(land)
         if land.get("scry"):
             self.scry(land["scry"])
         return land
@@ -1166,6 +1174,8 @@ class Table:
                     gone = next((e for e in reversed(battlefield) if e["land"] and e.get("basic")), None) or next((e for e in reversed(battlefield) if e["land"]), None)
                     if gone is not None:
                         battlefield.remove(gone)
+                        if self.on_sacrifice:
+                            self.on_sacrifice(gone.get("card"), gone)
                 for _ in range(c.get("ramp_lands", 1)):
                     battlefield.append({"makes": self._basic_makes(), "amount": 1, "ready_turn": turn + (0 if self.untapped_lands else 1), "land": True, "basic": True, "types": set()})
                 if c.get("rebound"):
@@ -1248,6 +1258,9 @@ class Table:
             needed -= used
             if source.get("treasure"):
                 self.treasures_spent += used
+                if self.on_sacrifice:
+                    for _ in range(used):
+                        self.on_sacrifice()
         spent_up = [p for p in self.battlefield if not p["amount"] and p.get("body")]
         self.battlefield = [p for p in self.battlefield if p["amount"]]
         for source in spent_up:

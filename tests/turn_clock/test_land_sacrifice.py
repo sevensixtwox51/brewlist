@@ -23,7 +23,7 @@ def cards_drawn(extra, seeds=40):
     return drawn[0] / seeds
 more, less = cards_drawn([('Aggressive Mining', 4)]), cards_drawn([('Mountain', 4)])
 check('Aggressive Mining turns spare lands into cards', more > less + 1, (more, less))
-W = instrumented(swap=('                if a.get("land_sac"):\n                    table.battlefield.remove(land_to_give_up())', '                if a.get("land_sac"):\n                    X.append(sum(1 for e in table.battlefield if e["land"]))\n                    table.battlefield.remove(land_to_give_up())'))
+W = instrumented(swap=('                if a.get("land_sac"):\n                    give_up_land(land_to_give_up(), turn)', '                if a.get("land_sac"):\n                    X.append(sum(1 for e in table.battlefield if e["land"]))\n                    give_up_land(land_to_give_up(), turn)'))
 W['X'] = []
 for s_ in range(30):
     peek([('Mountain', 22), ('Hill Giant', 8), ('Hammer of Purphoros', 4)], 'Tyrox, Saurid Tyrant', 12, s_, None, W)

@@ -41,6 +41,7 @@ _WIPES = (
     (re.compile(r"destroy all (?:other )?(?:non-?\w+ )?creatures(?! (?:cards|you control|your opponents control with))"), "destroy", False),
     (re.compile(r"exile all (?:other )?(?:non-?\w+ )?creatures(?! (?:cards|you control))"), "exile", False),
     (re.compile(r"destroy all (?:artifacts and creatures|nonland permanents)"), "destroy", False),
+    (re.compile(r"destroy each nonland permanent with mana value x or less"), "destroy", False),  # Gaze of Granite
     (re.compile(r"deals " + _X + r" damage to each (?:other )?(?:non-?\w+ )?creature(?: and (?:each )?planeswalker)? (?:you don't control|your opponents control)"), "damage", True),
     (re.compile(r"deals " + _X + r" damage to each (?:other )?(?:non-?\w+ )?creature(?! your)"), "damage", False),
     (re.compile(r"(?:creatures your opponents control|creatures target player controls) get -" + _X + r"/-(?:\d+|x)"), "shrink", True),
@@ -128,6 +129,8 @@ def read_answer(name: str, type_line: str, oracle: str, mana_cost: str = "") -> 
                 if amount == "x" and "pay x life" not in text:
                     size = extra = _ASSUMED_X
                 found["wipe"] = {"mode": mode, "amount": size, "one_sided": one_sided, "extra": extra}
+                if "mana value x or less" in ln:  # X is paid in mana and sets how big a permanent it reaches
+                    found["wipe"].update(extra=_ASSUMED_X, max_mv=_ASSUMED_X)
                 if "where x is the number of nonartifact creatures destroyed this way" in text:  # Join the Collective
                     found["wipe"]["after"] = "borg"
                 elif "return a creature card put into a graveyard this way to the battlefield" in text:  # Necromantic Selection
