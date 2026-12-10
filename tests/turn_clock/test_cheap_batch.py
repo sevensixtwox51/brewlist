@@ -368,4 +368,13 @@ check('Emissary Escort reads the dearest artifact', getc('Emissary Escort')['pro
 check('Gallia hastes creatures with counters', getc('Gallia, the Merrymaker')['profile']['haste_who'] == ('counter',), getc('Gallia, the Merrymaker')['profile']['haste_who'])
 for _nm, _kind in (('Argivian Find', 'artifact or enchantment'), ('Say Its Name', 'creature or land'), ('Echoing Return', 'creature')):
     check(_nm + ' returns a card to hand', (getc(_nm).get('draw') or {}).get('regrow') == _kind, getc(_nm).get('draw'))
+
+# adapt puts counters once; Llanowar Scout puts extra lands from hand onto the battlefield
+check('Basking Broodscale adapts', getc('Basking Broodscale')['profile']['activated'][0]['adapt'], getc('Basking Broodscale')['profile']['activated'])
+check('Broodscale adapts only once', peek([('Forest', 30)], 'Basking Broodscale', 8, 1)['perms'][0][2] == 1, peek([('Forest', 30)], 'Basking Broodscale', 8, 1)['perms'])
+check('Llanowar Scout gets lands out faster', len(peek([('Forest', 30)], 'Llanowar Scout', 7, 1)['lands']) > 8, len(peek([('Forest', 30)], 'Llanowar Scout', 7, 1)['lands']))
+
+# a card in the graveyard used for its effect (Suspicious Shambler's two Zombies, Seasoned Cryomancer's two cards)
+check('Suspicious Shambler gives two Zombies from the graveyard', getc('Suspicious Shambler')['profile']['yard_use']['tokens'][0][0] == 2, getc('Suspicious Shambler')['profile']['yard_use'])
+check('Seasoned Cryomancer draws two from the graveyard', getc('Seasoned Cryomancer')['profile']['yard_use']['draw'] == 2, getc('Seasoned Cryomancer')['profile']['yard_use'])
 print('FAILURES:', fails or 'none')

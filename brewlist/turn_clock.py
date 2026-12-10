@@ -1005,7 +1005,7 @@ def _has_effect(e: dict) -> bool:
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all") or e.get("prepare_one") or e.get("empower_jace")
                 or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("dig") or e.get("sac_draw") or e.get("mirror") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
-                or e["scry"] or e["surveil"] or e["gain"] or e.get("draw_per"))
+                or e["scry"] or e["surveil"] or e["gain"] or e.get("draw_per") or e.get("put_land"))
 
 
 def _scaling(descriptor: str):
@@ -1371,7 +1371,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
+                     "scaling_one": False, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -2068,6 +2068,13 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             life_colors = any(re.fullmatch(r"\s*pay life equal to the number of colors in your commanders' color identity\s*", c) for c in cost_part.split(","))  # War Room
             payable = all(_MANA_COST_RE.fullmatch(c.strip()) or re.fullmatch(r"\s*pay \d+ life\s*", c) or (self_sac and re.fullmatch(r"\s*sacrifice ~\s*", c))
                           or re.fullmatch(r"\s*discard a card\s*", c) or re.fullmatch(r"\s*sacrifice a land\s*", c) or re.fullmatch(r"\s*pay life equal to the number of colors in your commanders' color identity\s*", c) or re.fullmatch(r"\s*remove a story counter from ~\s*", c) for c in cost_part.split(",")) and "{x}" not in cost_part and "{e}" not in cost_part
+            if re.fullmatch(r"(?:\{[^}]+\})+, exile this card from your graveyard", cost_part.strip()):  # Suspicious Shambler, Seasoned Cryomancer
+                effects = _effects_in(re.sub(r" activate only as a sorcery\.?$", "", effect_part.strip()))
+                if _has_effect(effects) and "activate only if" not in effect_part:
+                    symbols = re.findall(r"\{([^}]+)\}", cost_part)
+                    profile["yard_use"] = {"mana": sum(int(x) if x.isdigit() else 1 for x in symbols), "pips": {col.upper(): symbols.count(col) for col in "wubrg" if col in symbols},
+                                           **_boosted(effects, red)}
+                    continue
             back = re.fullmatch(r"return (?:~|this card) from your graveyard to (?:the|your) (battlefield|hand)( tapped)?\.?", effect_part.strip())
             if back and not rummage and is_permanent and all(_MANA_COST_RE.fullmatch(c.strip()) for c in cost_part.split(",")):
                 symbols = re.findall(r"\{([^}]+)\}", cost_part)  # {1}{B}: Return this card from your graveyard to the battlefield tapped
@@ -2087,6 +2094,11 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 if team and is_permanent and "{t}" not in cost_part:  # a mana sink for the attack: each payment is +N for every attacker
                     profile["team_pump"].append({"mana": mana, "pips": pips, "amount": int(team.group(1))})
                 effects = _effects_in(effect_part)
+                adapting = re.fullmatch(r"adapt (\d+)\.?", effect_part.strip())
+                if adapting and is_creature:  # counters, once: only while it has none
+                    effects["counters"], effects["adapt"] = {"self": int(adapting.group(1)), "each": None, "target": 0, "proliferate": 0, "amass": None}, True
+                if re.fullmatch(r"you may put a land card from your hand onto the battlefield\.?", effect_part.strip()):  # Llanowar Scout, PuPu UFO
+                    effects["put_land"] = 1
                 if _BURDEN_DRAW_RE.match(effect_part.strip()):
                     effects["draw"], effects["burden"] = 0, True
                 raised = _RAISE_RE.match(effect_part.strip())
@@ -2760,7 +2772,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "team_hits", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -4941,7 +4953,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 + a.get("treasure", 0) + a.get("spawn", 0) + 2 * a.get("tempt", 0) + (3 if a.get("discover") else 0)
                 + (5 if a.get("monarch") else 0) + (12 if a.get("extra_turn") else 0) + 4 * a.get("poison", 0)
                 + a.get("investigate", 0) + (a.get("connive", 0) if not a.get("connive_type") or any(a["connive_type"] in c["subtypes"] for c in creatures) else 0) + a.get("explore", 0) + 0.3 * (a.get("scry", 0) + a.get("surveil", 0))
-                + (4 if a["polymorph"] else 0) + a["assimilate"] * 6 + a["mill"] * 0.1
+                + (4 if a["polymorph"] else 0) + 3 * a.get("put_land", 0) + a["assimilate"] * 6 + a["mill"] * 0.1
                 + (max(a["group_draw"]["cards"], 2) * (2 + 2 * len(draw_punishers)) if a["group_draw"] else 0)
                 + counter_worth(a["counters"]) + (a["raise"]["power"] if a.get("raise") else 0)
                 + (3 * len(unprepared()) if a.get("prepare_all") else 0) + (3 if a.get("prepare_one") and unprepared() else 0)
@@ -5229,6 +5241,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         lost += a.get("lose", 0)
         gain_life(a.get("gain", 0))
         make_tokens(a["tokens"], turn)
+        if a.get("put_land"):  # a land from the hand onto the battlefield, outside the land drop
+            before = len(table.battlefield)
+            table.take({"net": 0, "engine": False, "put_land": "untapped"})
+            if len(table.battlefield) > before:
+                land_entered(turn)
         if a.get("evade"):
             options = [c for c in creatures if c["ready"] <= turn and c.get("tapped") != turn and may_attack(c) and power_of(c) <= a["evade"]]
             if options:
@@ -6149,6 +6166,22 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 deal_each(resolve({**v, "base": c}, turn))
         return sources
 
+    def use_yard(turn: int, sources: list) -> list:
+        """"{4}{B}{B}, Exile this card from your graveyard: ...": a card in the graveyard is used once for its effect."""
+        for c in [x for x in yard if (x.get("profile") or {}).get("yard_use")]:
+            use = c["profile"]["yard_use"]
+            if use["counters"] and use["counters"]["target"] and not creatures:
+                continue  # nothing to put the counters on: keep the card for later
+            if use.get("regrow") and not any(x is not c and (use["regrow"] != "creature" or x.get("creature")) for x in yard):
+                continue
+            paid = _pay(sources, use["pips"], use["mana"])
+            if paid is None or c not in yard:
+                continue
+            sources = paid
+            yard.remove(c)
+            apply_effects(use, turn, None)
+        return sources
+
     def cast_from_hand(card: dict, turn: int, sources: list, cost: tuple | None = None, as_itself: bool = True) -> list | None:
         """For the referee: cast a card it chose (removal, goad). Returns the mana left, or None when it can't be paid.
         `as_itself` False: only what the referee does with it happens, and the card goes to the graveyard."""
@@ -6645,6 +6678,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         sources = cast_warps(turn, sources)
         sources = harness_up(turn, sources)
         sources = cast_encores(turn, sources)
+        sources = use_yard(turn, sources)
         sources = foretell_spare(turn, sources)
         for c in table.hand:
             c.pop("_x", None)
@@ -6795,6 +6829,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if a.get("land_sac") and land_to_give_up() is None:
                 continue
             if a.get("story_cost") and not perm.get("story"):
+                continue
+            if a.get("adapt") and body is not None and body["counters"] > 0:
+                continue
+            if a.get("put_land") and not any(c["kind"] == "land" for c in table.hand):
                 continue
             if a.get("min_lands") and sum(1 for x in table.battlefield if x["land"]) < a["min_lands"]:
                 continue
