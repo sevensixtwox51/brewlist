@@ -813,6 +813,8 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
            "monarch": False, "extra_turn": False, "poison": 0, "hit_poison": 0, "investigate": 0, "connive": 0, "connive_type": None, "explore": 0, "scry": 0, "surveil": 0,
            "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "yard_top": 0, "blink": 0, "dig": None, "sac_draw": 0, "mirror": 0, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
+    if re.search(r"(?:put|and) a plan counter on ~", plain):
+        out["plan"] = 1
     if re.search(r"\brecruits?\b", plain):  # draw, discard, and a Soldier only if a nonland card went: not from the reminder
         effect = plain
         out["counters"] = _counters_in(effect)
@@ -1000,6 +1002,22 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
     return 8.0 * anthem if anthem and not emblem["rules"] else 16.0
 
 
+_PLAN_NEED_RE = re.compile(r"^when the (third|fourth|fifth|seventh) plan counter is put on ~, sacrifice it\b(.*)")
+
+
+def _plan_of(line: str) -> dict | None:
+    """The "Plan" enchantments' payoff line: how many counters it takes, and what a goldfish game gets for them."""
+    found = _PLAN_NEED_RE.match(line)
+    if not found:
+        return None
+    rest = found.group(2)
+    hit = re.search(r"it deals (\d+) damage divided", rest)
+    armor = "put an indestructible counter on target creature you control" in rest
+    made = _tokens_in(rest.replace(" and create", ". create")) if "create" in rest else None
+    return {"need": {"third": 3, "fourth": 4, "fifth": 5, "seventh": 7}[found.group(1)], "damage": int(hit.group(1)) if hit else 0, "armor": armor,
+            "tokens": [made] if made else []}
+
+
 def _board_reading(effects: dict, line: str) -> None:
     """What an attack trigger counts or trades on the board, written into its effects."""
     traded = re.search(r"you may sacrifice (an artifact|another creature or artifact|another creature)\. if you do, draw a card", line)
@@ -1024,7 +1042,7 @@ def _has_effect(e: dict) -> bool:
                 or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("dig") or e.get("sac_draw") or e.get("mirror") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"] or e.get("draw_per") or e.get("put_land")
-                or e.get("trade") or e.get("gain_per") or e.get("equipped_hit") or e.get("empower_jace"))
+                or e.get("trade") or e.get("gain_per") or e.get("equipped_hit") or e.get("empower_jace") or e.get("plan"))
 
 
 def _scaling(descriptor: str):
@@ -1390,7 +1408,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "blood": False, "copy_self": 0, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
+                     "scaling_one": False, "plan": None, "yard_arrive": [], "blood": False, "copy_self": 0, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -1817,6 +1835,18 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["on_gain"].append({"equal": equal, "lotus": lotus, "once": "only once each turn" in ln or "for the first time" in ln.split(",")[0],
                                            "each_many": each_many, "some_many": some_many, **_boosted(effects, red)})
             continue
+        if is_permanent and _PLAN_NEED_RE.match(ln):
+            profile["plan"] = _plan_of(ln)
+            continue
+        arrivals = re.match(r"^whenever one or more creature cards are put into your graveyard from anywhere, (.*)", ln) if is_permanent else None
+        if arrivals:  # Robot Domination
+            gained = _effects_in(arrivals.group(1))
+            lose = re.search(r"you draw a card, lose (\d+) life", arrivals.group(1))
+            if lose:
+                gained["draw"], gained["lose"] = 1, int(lose.group(1))
+            if _has_effect(gained):
+                profile["yard_arrive"].append(_boosted(gained, red))
+                continue
         if is_permanent and re.match(r"^whenever an opponent loses life, you gain that much life\.?$", ln):  # Exquisite Blood, Bloodthirsty Conqueror
             profile["blood"] = True
             continue
@@ -1951,6 +1981,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if arrived and is_permanent and not _ETB_PING_RE.match(ln):  # Garruk, Temur Ascendancy: a big creature of yours comes in
             said = arrived.group(8).split(". ")[0]
             effects = _effects_in(said)
+            if "put a plan counter on ~" in arrived.group(8):  # Doom Reigns Supreme
+                effects["plan"] = 1
             copy_power = bool(re.match(r"~ gets \+x/\+0 until end of turn, where x is that creature's power", said))
             if (_has_effect(effects) or copy_power) and not said.startswith(("if ", "pay ")):
                 profile["creature_arrivals"].append({"copy_power": copy_power, "other": arrived.group(1) == "another", "min_power": int(arrived.group(6)) if arrived.group(6) and arrived.group(7) == "greater" else None,
@@ -2822,7 +2854,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "team_hits", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "blood", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "plan", "yard_arrive", "blood", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -3068,8 +3100,21 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
 
 class _Yard(list):
-    """The graveyard: a list that tells `leave` (set by the game) when a card is taken out, for "whenever cards leave your graveyard"."""
+    """The graveyard: a list that tells `leave` (set by the game) when a card is taken out, for "whenever cards leave your graveyard",
+    and `arrive` when cards are put in."""
     leave = None
+    arrive = None
+
+    def append(self, card) -> None:
+        super().append(card)
+        if self.arrive is not None:
+            self.arrive([card])
+
+    def extend(self, cards) -> None:
+        cards = list(cards)
+        super().extend(cards)
+        if self.arrive is not None and cards:
+            self.arrive(cards)
 
     def remove(self, card) -> None:
         super().remove(card)
@@ -3783,6 +3828,34 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     yard.leave = left_yard
 
+    def came_to_yard(cards: list) -> None:
+        """Whenever one or more creature cards are put into your graveyard: once for each batch."""
+        if any(c.get("creature") and not c.get("is_token") for c in cards):
+            for perm in list(permanents):
+                for t in perm["profile"]["yard_arrive"]:
+                    apply_effects(t, turn_now, perm["creature"])
+
+    yard.arrive = came_to_yard
+
+    def plan_counter(a: dict) -> None:
+        """A plan counter on the enchantment whose trigger this was; at its number it is sacrificed and pays off."""
+        plans = [p for p in permanents if p["profile"]["plan"]]
+        perm = next((p for p in plans if any(a is e for v in p["profile"].values() if isinstance(v, list) for e in v)), plans[0] if plans else None)
+        if perm is None:
+            return
+        perm["plan"] = perm.get("plan", 0) + 1
+        rule = perm["profile"]["plan"]
+        if perm["plan"] >= rule["need"]:
+            permanents.remove(perm)
+            refresh()
+            yard.append(perm["card"])
+            if rule["damage"]:
+                deal_one(rule["damage"])
+            if rule["armor"] and creatures:  # Claim the Kingdom: the biggest creature can no longer be destroyed
+                best = max(creatures, key=power_of)
+                best["kw"] = frozenset(best["kw"]) | {"indestructible"}
+            make_tokens(rule["tokens"], turn_now)
+
     def own_watchers() -> list[tuple[dict, dict]]:
         """The ones your own creatures' deaths can set off."""
         return [(p, d) for p, d in death_watchers() if d.get("whose") != "theirs"]
@@ -3966,10 +4039,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def wipe_board(turn: int) -> None:
         watchers = death_watchers()  # everything dies at once, so each still sees the others
-        tokens = [c for c in creatures if all(p["creature"] is not c for p in permanents)]
-        dying = [p for p in permanents if p["creature"] is not None or p["card"].get("creature") or p["profile"]["aura"]]
+        tough = [c for c in creatures if "indestructible" in keywords_of(c)]  # what a wipe cannot destroy stays
+        tokens = [c for c in creatures if all(p["creature"] is not c for p in permanents) and not any(c is x for x in tough)]
+        dying = [p for p in permanents if (p["creature"] is not None or p["card"].get("creature") or p["profile"]["aura"])
+                 and not any(p["creature"] is x for x in tough)]
         saved = [comes_back(p) for p in dying]  # decided before any of them is gone
-        there = list(creatures)
+        there = [c for c in creatures if not any(c is x for x in tough)]
         for perm, back in zip(dying, saved):
             kill_permanent(perm, turn, watchers, back=back)
         creatures[:] = [c for c in creatures if not any(c is x for x in there)]  # tokens go too; what the deaths made stays
@@ -5348,6 +5423,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def apply_effects(a: dict, turn: int, source: dict | None = None) -> None:
         nonlocal lost, junk_artifacts
+        if a.get("plan"):
+            plan_counter(a)
         if a.get("blink"):
             blink(turn)
         lost += a.get("lose", 0)

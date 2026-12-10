@@ -424,4 +424,12 @@ check('Rufus Shinra keeps one Darkstar', sum('Dog' in c[1] for c in _dog['creatu
 # Exquisite Blood gains what opponents lose; with Sanguine Bond that is the game
 for _nm in ('Exquisite Blood', 'Bloodthirsty Conqueror'):
     check(_nm + ' gains the life opponents lose', getc(_nm)['profile']['blood'])
+
+# the Plan enchantments count up and pay off; creature cards hitting the graveyard trigger Robot Domination
+for _nm, _need in (('Robot Domination', 3), ('Claim the Kingdom', 4), ('Death to Our Enemies', 4), ('Doom Reigns Supreme', 5), ('Construct a Cosmic Cube', 7)):
+    check(_nm + ' counts to its number', getc(_nm)['profile']['plan']['need'] == _need, getc(_nm)['profile']['plan'])
+check('Death to Our Enemies pays off with damage', getc('Death to Our Enemies')['profile']['plan']['damage'] == 7)
+check('Robot Domination pays off with three Robots', getc('Robot Domination')['profile']['plan']['tokens'][0][0] == 3, getc('Robot Domination')['profile']['plan'])
+_kingdom = peek([('Forest', 30), ('Claim the Kingdom', 4)], 'Grizzly Bears', 12, 1)
+check('Claim the Kingdom leaves after its fourth counter', 'Claim the Kingdom' in str(_kingdom['yard']), (_kingdom['perms'], _kingdom['yard'][:3]))
 print('FAILURES:', fails or 'none')

@@ -275,6 +275,8 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Page counters: Mazemind Tome leaves after four, Tome of Legends gains them from the commander | `pages` | Mazemind Tome; Tome of Legends | triggers |
 | Token copies of itself on entering | `copy_self` | The Notary Hobbits | triggers |
 | Gain what opponents lose; endless with Sanguine Bond or Vito | `blood` | Exquisite Blood; Bloodthirsty Conqueror | triggers |
+| A "Plan" enchantment's count and payoff | `plan` | Death to Our Enemies; Robot Domination | triggers |
+| Creature cards put into your graveyard from anywhere | `yard_arrive` | Robot Domination | triggers |
 | Tokens that come with entering only if another creature of a type is already out | `etb_gate` | Dwynen's Elite | triggers |
 | Amassing when opponents cast, the Ring's wheel | `opp_cast`, `army_tempts`, `tempt_wheel` | Sauron, the Dark Lord | more_commanders |
 | Drawing for life opponents lost | `draw_on_loss` | Kefka, Ruler of Ruin | none yet |
