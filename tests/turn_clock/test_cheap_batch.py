@@ -257,4 +257,23 @@ _rt = getc('Restorative Technique')['profile']['etb_special'][0]
 check('Restorative Technique fetches a land and gains 2', _rt['land_fetch'] == 1 and getc('Restorative Technique')['profile']['gain'] == 2, (_rt['land_fetch'], getc('Restorative Technique')['profile']['gain']))
 check('H.E.R.B.I.E. puts a land onto the battlefield', getc('H.E.R.B.I.E. Scout Unit')['draw'].get('put_land') == 'tapped', getc('H.E.R.B.I.E. Scout Unit')['draw'])
 check("Samurai's Katana grants trample", 'trample' in t._granted_keywords(["equipped creature gets +2/+2, has trample and haste, and is a samurai in addition to its other types."]))
+
+# "Whenever you cast a spell that targets a creature you control"
+_mb = [tr for tr in getc('Mockingbird, Ace Agent')['profile']['on_cast'] if tr['spell'] == 'a spell that targets a creature you control']
+check('Mockingbird reads its cast trigger', len(_mb) == 1 and _mb[0]['counters']['self'] == 1, _mb)
+check('Tethermage\'s Advantage targets your creature', getc("Tethermage's Advantage")['targets_own_creature'] is True)
+check('Lightning Bolt does not', getc('Lightning Bolt')['targets_own_creature'] is False)
+def mockingbird_counters(spell, seeds=8):
+    n = 0
+    for sd in range(seeds):
+        r = peek([('Plains', 8), ('Forest', 8), ('Mockingbird, Ace Agent', 1), (spell, 10)], 'Mockingbird, Ace Agent', 8, sd)
+        n += sum(c for nm, pw, c in r['perms'] if nm == 'Mockingbird, Ace Agent')
+    return n
+check('Mockingbird grows when you pump it', mockingbird_counters("Tethermage's Advantage") > mockingbird_counters('Opt'), (mockingbird_counters("Tethermage's Advantage"), mockingbird_counters('Opt')))
+
+# upkeep and end-step triggers: "if you control no Snakes", fill the hand, damage to yourself, counters on the enchanted creature
+check('Ophiomancer makes a Snake only while you have none', getc('Ophiomancer')['profile']['end_if'][0]['cond'] == ('none_of', 'Snake'), getc('Ophiomancer')['profile']['end_if'])
+check('Doctor Octopus refills to eight', any(e.get('fill_hand') == 8 for e in getc('Doctor Octopus, Master Planner')['profile']['end_if']), getc('Doctor Octopus, Master Planner')['profile']['end_if'])
+check('Ravenous Giant hurts you each upkeep', getc('Ravenous Giant')['profile']['each_turn_lose'] == 1, getc('Ravenous Giant')['profile']['each_turn_lose'])
+check('Forced Adaptation grows the enchanted creature', bool(getc('Forced Adaptation')['profile']['each_turn_counters']), getc('Forced Adaptation')['profile']['each_turn_counters'])
 print('FAILURES:', fails or 'none')

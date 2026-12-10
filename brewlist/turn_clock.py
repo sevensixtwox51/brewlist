@@ -220,7 +220,7 @@ _PUMP_ONE_RE = re.compile(r"^(?:untap target creature\. it|target creature(?: yo
 _PUMP_SELF_RE = re.compile(r"~ gets? \+(\d+)/[+-]\d+(?: and (?:gains?|has) [a-z, ]+?)? until end of turn")
 _WIN_FEATURES = ("win the game", "loses the game", "infinite damage", "infinite lifeloss", "infinite combat")
 _CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell|a (?:white|blue|black|red|green) spell|your second spell each turn|your first noncreature spell each turn"
-                              r"|a spell with mana value \d+ or greater|a creature spell(?=, [^.]*where x is (?:that spell's mana value|the amount of mana spent))), (.*)")
+                              r"|a spell that targets a creature you control|a spell with mana value \d+ or greater|a creature spell(?=, [^.]*where x is (?:that spell's mana value|the amount of mana spent))), (.*)")
 _NONCREATURE_MV_RE = re.compile(r"^whenever you cast a noncreature spell with mana value (\d+) or greater, ")  # Y'shtola
 _MV_X_RE = re.compile(r"where x is (?:that spell's mana value|the amount of mana spent to cast that spell)")
 _MV_COUNTERS_RE = re.compile(r"^put x \+1/\+1 counters on (~|target creature you control)")
@@ -416,6 +416,7 @@ _COUNTER_EACH_RE = re.compile(r"\bput " + _N + r" \+1/\+1 counters? on each (oth
 _COUNTER_TARGET_RE = re.compile(r"\b(?:put " + _N + r" \+1/\+1 counters? on (?:each of )?(?:up to (?:one|two|three) )?(?:other )?(?:another )?"
                                 r"target (?:other )?(?:attacking )?(?:[a-z]+ )?creature(?! an opponent| you don't)"
                                 r"|put " + _N + r" \+1/\+1 counters? on (?:another )?target (?!land|artifact|permanent|planeswalker|creature|player|opponent|spell)[a-z]+ you control"
+                                r"|put " + _N + r" \+1/\+1 counters? on enchanted creature"
                                 r"|distribute " + _N + r" \+1/\+1 counters among (?:one|up to \w+)(?:, \w+,)?(?: or \w+)? target creatures you control)")
 _PROLIFERATE_RE = re.compile(r"(?<![a-z])proliferate(?P<twice> twice)?(?! x)(?![a-z])")
 _AMASS_RE = re.compile(r"\bamass (?:([a-z]+) )?(\d+|one|two|three|four|five)\b")
@@ -865,6 +866,9 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         life = re.search(r"\b(?:you (?:draw (?:a|an|one|two|three|\d+) cards? and )?|target player draws (?:a|an|one|two|three|\d+) cards? and )" + verb + r"s? (\d+) life", effect)
         if life:
             out[key] = int(life.group(1))
+    hurts_you = re.search(r"(?:^|, )~ deals (\d+) damage to you\.?$", effect.strip())  # Ravenous Giant: a price paid in life every upkeep
+    if hurts_you:
+        out["lose"] = int(hurts_you.group(1))
     group = _GROUP_DRAW_RE.search(effect)
     if re.search(r"exile all the cards from your hand, then draw that many cards\. until the end of your next turn, you may play cards exiled this way", effect):
         out["group_draw"] = {"cards": -1, "lose": False}  # Hex Magic: the hand comes back as new cards, the old ones stay playable for a turn
@@ -1096,6 +1100,8 @@ def _turn_cond(text: str) -> tuple | None:
         return "self_tapped", 0  # Survival
     if text == "you attacked this turn":
         return "attacked", 1  # Raid
+    if m := re.fullmatch(r"you control no (\w+?)s?(?: other than ~)?", text):
+        return "none_of", m.group(1).capitalize()  # Ophiomancer: no Snakes, Thopter Assembly: no other Thopters
     return None
 _YOU_ATTACK_RE = re.compile(r"^whenever you attack, (.*)")
 _ONE_PUMP_RE = re.compile(r"^target (?:attacking )?creature gets \+(\d+|x)/\+(?:\d+|x)(?: and gains [a-z, ]+?)? until end of turn(?:, where x is the number of attacking creatures)?\.?$")
@@ -1812,6 +1818,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             effects = _effects_in(walled.group(2))
             if _has_effect(effects):
                 profile["wall_enters"].append({"other": walled.group(1) == "another", **_boosted(effects, red)})
+            continue
+        topped = re.match(r"^at the beginning of your end step, if you have fewer than (\w+) cards in hand, draw cards equal to the difference", ln) if is_permanent else None
+        if topped and topped.group(1) in _NUMBER_WORDS:  # Doctor Octopus: refill the hand at the end step
+            profile["end_if"].append({"cond": ("always", 0), "when": "end", "boost": 0, **_boosted({**_effects_in(""), "fill_hand": _NUMBER_WORDS[topped.group(1)]}, red)})
             continue
         ln_cond = _front_condition(ln) if is_permanent else ln
         end_if = _END_IF_RE.match(ln_cond) if is_permanent else None
@@ -4595,6 +4605,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             if t["spell"] == "a targeted instant or sorcery spell" and not (("Instant" in type_line or "Sorcery" in type_line) and card.get("targets_creature")):
                 continue  # Repartee
+            if t["spell"] == "a spell that targets a creature you control" and not card.get("targets_own_creature"):
+                continue  # Colleen Wing, Mockingbird, Danitha: a pump, a counter or an Aura of your own
             if t["spell"] == "a creature or planeswalker spell" and not (card.get("creature") or "Planeswalker" in type_line):
                 continue
             if t["spell"] == "a creature spell" and not card.get("creature"):
@@ -4876,6 +4888,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return sum(1 for p in table.battlefield if p["land"]) >= need
         if kind == "died":
             return deaths_turn >= need
+        if kind == "none_of":
+            return not any(need in c["subtypes"] for c in creatures if not (perm and c is perm["creature"]))
         return spells_this_turn == 0
 
     def spare_to_discard() -> bool:
@@ -7649,6 +7663,9 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
             card["mv"] = max(price, card["mv"])
         card["type_line"] = type_line
         card["targets_creature"] = bool(_TARGETS_CREATURE_RE.search((info.get("oracle_text") or "").lower()))
+        low_text = (info.get("oracle_text") or "").lower()  # a boost the goldfish aims at its own creature: a pump, counters, protection, an untap, an Aura
+        card["targets_own_creature"] = bool(card["targets_creature"] and re.search(r"gets? \+\d|\+1/\+1 counter|hexproof|indestructible|untap target|^enchant creature$|gains? (?:flying|trample|haste|lifelink|first strike|double strike|reach)", low_text, re.M)
+                                            and not re.search(r"destroy|exile|damage|gets? -|fights?|sacrifice|gain control|tap target|-\d+/-\d+|its controller|its owner", low_text))
         card["profile"] = profile if card["kind"] == "spell" else None
         card["body_profile"] = profile if card["kind"] in ("dork", "landramp") and "Creature" in type_line else None  # the creature that taps for mana or fetches a land
         if card["kind"] == "rock" and profile and not card.get("cash"):  # an artifact that taps for mana and does something else (the table cashes in a Mind Stone itself)
