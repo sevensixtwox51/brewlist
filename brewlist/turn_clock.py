@@ -523,8 +523,9 @@ RECRUIT_TOKEN = [1, 1, ["Human", "Soldier"], False, 1, []]
 # Call of the Ring: a card for 2 life each time you choose a Ring-bearer, which takes a creature
 _RING_DRAW_RE = re.compile(r"^whenever you choose a creature as your ring-bearer, you may pay (\d+) life\. if you do, draw a card")
 # a creature that draws when it connects (Gateway Sneak; Illvoi Infiltrator), with a discard after it if it loots
-_TARGET_PUMP_RE = re.compile(r"^(?:when ~ enters, )?(?:(?:another )?target creature(?: you control)? gets|up to (two|three) target creatures(?: you control)? each gets?) "
-                             r"\+(\d+)/\+\d+(?: and gains? [a-z, ]+?)? until end of turn\.?$")  # Gladiolus Amicitia, Rampart Hunter, Karfell Kennel-Master
+_TARGET_PUMP_RE = re.compile(r"^(?:until end of turn, )?(?:when ~ enters, )?(?:(?:another )?target creature(?: you control)? gets?|up to (two|three) target creatures(?: you control)? each gets?) "
+                             r"\+(\d+)/\+\d+(?: and gains? [a-z, ]+?)?(?: and (?:gains? )?\"[^\"]*\")?(?:, gains? [a-z]+, and becomes [^.]*)?(?: until end of turn)?(?: and must be blocked this turn if able)?"
+                             r"(?:\.? (?:untap it|it must be blocked this turn if able|when it dies this turn, [^.]*))?\.?$")  # Gladiolus Amicitia, Rampart Hunter, Karfell Kennel-Master
 _ON_SELF_COUNTERS_RE = re.compile(r"^whenever one or more \+1/\+1 counters are put on ~, (?:you may )?(.*)")  # Basking Broodscale
 _FILL_HAND_RE = re.compile(r"if you have fewer than (\w+) cards in hand, draw cards equal to the difference")  # Kozilek, the Great Distortion
 _SELF_CAST_RE = re.compile(r"^when you cast ~, (.*)")

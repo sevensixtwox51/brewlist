@@ -221,4 +221,22 @@ check('Cat Collector: the first gain each turn makes a Cat', getc('Cat Collector
 check('Arni, Renowned Champion: +X/+0 for the newcomer\'s power', getc('Arni, Renowned Champion')['profile']['creature_arrivals'][0]['copy_power'], getc('Arni, Renowned Champion')['profile']['creature_arrivals'])
 for name in ('Mechan Assembler', 'Rook Turret'):
     check(f'{name}: another artifact entering is read', bool(getc(name)['profile']['art_arrivals']), getc(name)['profile']['art_arrivals'])
+
+# pump spells with a rider that changes nothing in a goldfish game: must be blocked, untap it, a dies clause, a type change
+for text, amount in (('target creature gets +3/+3 until end of turn and must be blocked this turn if able.', 3), ('target creature gets +2/+2 and gains reach until end of turn. untap it.', 2),
+                     ('target creature gets +2/+0 and gains "when ~ dies, return it to the battlefield under its owner\'s control and suspect it." until end of turn.', 2),
+                     ('until end of turn, target creature gets +2/+2, gains flying, and becomes a horror enchantment creature in addition to its other types.', 2),
+                     ('target creature gets +3/+0 until end of turn. when it dies this turn, manifest dread.', 3)):
+    check('pump spell read: ' + text[:44], t._effects_in(text)['target_pump'] == amount, t._effects_in(text)['target_pump'])
+
+# a draw spell that also puts a land from the hand onto the battlefield
+check('Growth Spiral: a land goes out untapped', getc('Growth Spiral')['draw'].get('put_land') == 'untapped', getc('Growth Spiral')['draw'])
+check('Embrace the Paradox: a land goes out tapped', getc('Embrace the Paradox')['draw'].get('put_land') == 'tapped', getc('Embrace the Paradox')['draw'])
+def lands_out(name, seeds=8):
+    out = 0
+    for sd in range(seeds):
+        r = peek([('Forest', 14), ('Island', 8), (name, 4)], name, 5, sd)
+        out += len(r['lands'])
+    return out
+check('Growth Spiral ramps more than a plain cantrip', lands_out('Growth Spiral') > lands_out('Opt'), (lands_out('Growth Spiral'), lands_out('Opt')))
 print('FAILURES:', fails or 'none')

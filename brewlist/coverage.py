@@ -495,7 +495,7 @@ _NOTHING_TO_ADD_RE = re.compile(r"^when ~ leaves the battlefield, that creature'
 
 
 # conditions a goldfish game always meets: the first combat phase, the one opponent being the player with the most life, an Aura that is on the battlefield
-_ALWAYS_MET_RE = re.compile(r"if it's the first combat phase of the turn|attacking the player with the most life|if it's on the battlefield|if you cast it$", re.I)
+_ALWAYS_MET_RE = re.compile(r"if it's the first combat phase of the turn|attacking the player with the most life|if it's on the battlefield|if you cast it$|unless you attacked this turn", re.I)
 
 
 def _ignored_clause(reader: Reader, entry, info: dict, lines: list[str], i: int, whole) -> tuple[str, str] | None:

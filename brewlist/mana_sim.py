@@ -387,6 +387,9 @@ def _draw_info(entry: CardEntry, text: str, cost: str = "") -> dict | None:
         extra["creature"] = True  # with none, that is no cards
     if "if you control a commander as you cast this spell, you may choose both" in printed:
         extra["commander"] = True
+    landed = re.search(r"you may put a land card from your hand onto the battlefield( tapped)?", printed)  # Growth Spiral, Embrace the Paradox
+    if landed and not engine:
+        extra["put_land"] = "tapped" if landed.group(1) else "untapped"
     return {"net": min(net, 3), "engine": engine, **extra}
 
 
@@ -909,6 +912,14 @@ class Table:
     def take(self, draw: dict, times: int = 1) -> None:
         """The cards of a card's one-off draw (see _draw_info)."""
         self.draw(draw["net"] * times, draw.get("until"))
+        for _ in range(times if draw.get("put_land") else 0):  # a land from the hand onto the battlefield, outside the land drop
+            lands_in_hand = [c for c in self.hand if c["kind"] == "land"]
+            if lands_in_hand:
+                have_colors = {col for p in self.battlefield for col in p["makes"]}
+                land = min(lands_in_hand, key=lambda c: (self.enters_tapped(c, self.turn), -len((c["makes"] & self.deck_colors) - have_colors), -len(c["makes"])))
+                self.hand.remove(land)
+                self._mark_played(land)
+                self.battlefield.append(self.land_entry(land, self.turn, True if draw["put_land"] == "tapped" else None))
         if draw.get("regrow") and self.regrow_hook:
             self.regrow_hook(draw["regrow"], draw.get("regrow_n", 1) * times)
         if draw.get("fetch"):
