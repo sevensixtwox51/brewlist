@@ -470,7 +470,7 @@ _POWER_TREASURE_RE = re.compile(r"if ~ has power (\d+) or greater, create (a|one
 _WALKER_PROLIFERATE_RE = re.compile(r"proliferate x times, where x is the number of planeswalker types")
 _RAISE_RE = re.compile(r"^exile target creature card from a graveyard\. create a token that's a copy of it, except it's a (\d+)/\d+ [a-z]+ ([a-z]+)")
 # life: gaining it, losing it, and losing it on the opponents' turns
-_CREATURE_GAIN_RE = re.compile(r"^whenever (?:~ or )?(?:a|an|another) (?:other )?creature(?: or (?:artifact|planeswalker))?(?: you control)? enters[^,]*, you gain (\d+) life")
+_CREATURE_GAIN_RE = re.compile(r"^whenever (?:~ or )?(?:a|an|another) (?:other )?creature(?: or (?:artifact|planeswalker))?(?: you control)? enters[^,]*, (?:you may )?(?:you )?gain (\d+) life")
 _ON_GAIN_RE = re.compile(r"^whenever you gain life(?: for the first time (?:each|during each of your) turns?)?, (.*)")
 _LOTUS_RE = re.compile(r"create a [^.]*token named lotus")
 _END_STEP_LIFE_RE = re.compile(r"^at the beginning of your end step, put a number of \+1/\+1 counters on up to one other target creature you control "
@@ -517,7 +517,7 @@ _REVEAL_TOP_RE = re.compile(r"reveal the top card of your library\. if it's a la
 _LAND_HAND_RE = re.compile(r"search your library for (?:up to (one|two|three) |an? )(?:basic )?(?:land|plains|island|swamp|mountain|forest)(?:(?:, | or |, or )(?:plains|island|swamp|mountain|forest))* cards?, "
                            r"(?:reveal (?:it|them|that card), )?put (?:it|them|that card) into your hand")
 _LAND_FETCH_RE = re.compile(r"search your library for (?:a|an) (basic )?(?:land|plains|island|swamp|mountain|forest) card(?: or [^,]*)?, (?:reveal it, )?put (?:it|that card) onto the battlefield( tapped)?")
-_JUNK_RE = re.compile(r"\bcreates? (a|an|one|two|three|four|five) (?:tapped )?(?:food|blood|lander|shard|vibranium|gold) tokens?")
+_JUNK_RE = re.compile(r"\bcreates? (a|an|one|two|three|four|five) (?:tapped )?(?:food|blood|lander|shard|vibranium|gold|map) tokens?")
 _TREASURE_RE = re.compile(r"(?<!they )(?<!player )(?<!opponent )(?<!controller )\bcreates? (a|an|one|two|three|four|five|\d+) (?:tapped )?treasure tokens?")
 _TEMPT_RE = re.compile(r"(?<!when )(?<!whenever )the ring tempts you")
 _ON_TEMPT_RE = re.compile(r"^whenever the ring tempts you, (.*)")
@@ -578,6 +578,7 @@ def _tokens_in(ln: str) -> tuple[int, int, frozenset, bool, int, frozenset] | No
     """(count, power, creature types, decayed, toughness, keywords) of the creature tokens a line makes for ITS controller, or None."""
     if _OPPONENT_TOKEN_RE.search(ln):
         return None
+    ln = re.sub(r"\bcreates? (?!an? |one |two |three |four |five |six |x )[a-z'\u2019 ]+, an? (?:legendary )?(?=\d+/\d+)", "create a ", ln)  # Mowu, Darkstar: a named token is still a token
     tok = _TOKEN_RE.search(ln)
     if tok and int(tok.group(2)) <= 0:  # a 0/0 token that gets its counters at once is a creature of that size (Additive Evolution's Fractal)
         grown = re.match(r"[^.]*?(?:\. )?(?:put|with) " + _N + r" \+1/\+1 counters? on (?:it|that token)", ln[tok.end():].lstrip(" ,"))
@@ -1063,7 +1064,7 @@ _TARGETS_CREATURE_RE = re.compile(r"target (?:attacking |blocking |nonland |tapp
 _ART_ARRIVAL_RE = re.compile(r"^whenever another artifact you control enters(?: the battlefield)?, (?:you may )?(.*?)(?: this ability triggers only once each turn\.?)?$")
 _ON_SCRY_RE = re.compile(r"^whenever you scry(?: or surveil)?, (?:you may )?(.*?)(?: this ability triggers only once each turn\.?)?$")
 _ENCHANT_ARRIVAL_RE = re.compile(r"^(?:eerie \u2014 )?whenever an enchantment you control enters(?: the battlefield)?(?: under your control)?(?: and whenever you fully unlock a room)?, (?:you may )?(.*)")
-_ARRIVAL_RE = re.compile(r"^whenever (another|a) (nontoken )?(legendary )?(?:(creature)|(?!artifact|land|permanent|nonland|colorless|plains|island|swamp|mountain|forest|gate|town|desert|cave|treasure|food|clue|blood)([a-z]+)) you control(?: with power (\d+) or (greater|less))? enters(?: the battlefield)?(?: under your control)?, (?:you may )?(.*)")
+_ARRIVAL_RE = re.compile(r"^whenever (?:~ or )?(another|a) (nontoken )?(legendary )?(?:(creature)(?: you control)?|(?!artifact|land|permanent|nonland|colorless|plains|island|swamp|mountain|forest|gate|town|desert|cave|treasure|food|clue|blood)([a-z]+) you control)(?: with power (\d+) or (greater|less))? enters(?: the battlefield)?(?: under your control)?, (?:you may )?(.*)")
 _ALWAYS_RE = re.compile(r"^at the beginning of (?:your |each )?(end step|upkeep|second main phase|combat)(?: on your turn)?, (?!if )(?:you may )?(.*)")
 _SAFE_BREAK_RE = re.compile(r"\bthen\b|\bif\b|\bsacrifice\b|\bpay\b")
 _POST_COND_RE = re.compile(r"^(at the beginning of [^,]+), (.+?) if ((?:you've|you) (?:gained|drawn|cast)[^,.]*this turn)\.?$")

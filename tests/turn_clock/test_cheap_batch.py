@@ -294,4 +294,12 @@ def goyf_power(seeds=8):
         best += sum(c[0] for c in r['creatures'])
     return best
 check('Tarmogoyf grows from the graveyard', goyf_power() > 0, goyf_power())
+
+# "Whenever another creature enters" without "you control", and "~ or another creature you control"
+check("Soul's Attendant gains life per creature", getc("Soul's Attendant")['profile']['creature_gain'] == 1, getc("Soul's Attendant")['profile']['creature_gain'])
+check('Proctor of Potential surveils on arrival', any(t_.get('surveil') for t_ in getc('Proctor of Potential')['profile']['creature_arrivals']), getc('Proctor of Potential')['profile']['creature_arrivals'])
+check('Mabel counters a newcomer', bool(getc('Mabel, Valley Hero')['profile']['creature_arrivals']), getc('Mabel, Valley Hero')['profile']['creature_arrivals'])
+
+# a named token (Mowu, Darkstar) is still a token
+check('Jiang Yanggu makes Mowu', any(tk[1] == 3 for tk in getc('Jiang Yanggu, Never Alone')['profile']['tokens']), getc('Jiang Yanggu, Never Alone')['profile']['tokens'])
 print('FAILURES:', fails or 'none')
