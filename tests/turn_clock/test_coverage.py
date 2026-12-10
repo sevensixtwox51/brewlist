@@ -134,6 +134,11 @@ check('a line read differently is not covered by the earlier review',
       cov.final_status('B', {'base': 'read', 'reading': 'r9', 'lines': [{'mark': 'read', 'text': 'Draw 2 cards.', 'gives': 'profile.draw: 0 -> 2'}]}, False,
                        {'lines': {cov.line_key(one['lines'][0]): 1}, 'cards': {}}) == 'read', '')
 check('gaps cannot be reviewed away', cov.final_status('A', {'base': 'gaps', 'lines': [{'mark': 'unread', 'text': 'x'}]}, True, rd) == 'gaps', '')
+judged = {'base': 'gaps', 'lines': [{'mark': 'unread', 'text': 'Draw 2 cards.', 'why': ''}]}
+cov.apply_skipped(judged, {cov.line_key(judged['lines'][0]): 'a reason'})
+check('a skipped line stops being a gap', judged['base'] == 'read' and judged['lines'][0]['mark'] == 'ignored', judged)
+cov.lift_skipped(judged)
+check('withdrawing the skip puts the gap back on a kept result', judged['base'] == 'gaps' and judged['lines'][0]['mark'] == 'unread', judged)
 check('what a line adds is the fields it changes', cov._diff({'a': {'b': 2}, 'c': 1}, {'a': {'b': 1}, 'c': 1}) == 'a.b: 1 -> 2', cov._diff({'a': {'b': 2}, 'c': 1}, {'a': {'b': 1}, 'c': 1}))
 check('summary: to do adds up what is left', cov.summary({'cards': {'a': {'status': 'read'}, 'b': {'status': 'gaps'}, 'c': {'status': 'na'}, 'd': {'status': 'verified'}}})['todo'] == 2, '')
 box2 = tempfile.mkdtemp()

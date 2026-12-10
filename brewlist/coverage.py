@@ -765,6 +765,18 @@ def load_skipped(data_dir: str) -> dict:
     return _load(os.path.join(data_dir, SKIPPED_FILE))
 
 
+def lift_skipped(result: dict) -> None:
+    """Puts back the marks an earlier apply_skipped changed on a kept result, so a judgement that was withdrawn stops counting."""
+    lifted = False
+    for x in result["lines"]:
+        if (x.get("why") or "").startswith("judged in review: "):
+            x["mark"] = "unread" if x["mark"] == "ignored" else "partial"
+            x["why"] = ""
+            lifted = True
+    if lifted and result["base"] == "read":
+        result["base"] = "gaps"
+
+
 def apply_skipped(result: dict, skipped: dict) -> int:
     """Marks the unread lines review judged irrelevant "ignored" (with the reason) and the partly read ones "read"; returns how many changed."""
     changed = 0
@@ -830,6 +842,7 @@ def run(data_dir: str, rebuild: bool = False, only: list[str] | None = None, pro
             fresh.append(name)
         short = name.split(" // ")[0].lower()
         result["tested"] = short in tested
+        lift_skipped(result)
         apply_skipped(result, skipped_lines)
         result["status"] = final_status(name, result, result["tested"], reviewed, flagged)
         audited[name] = result
