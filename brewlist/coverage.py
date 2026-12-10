@@ -212,7 +212,10 @@ class Reader:
                 deck, commander, *_ = clock._prepare([entry], None)
             except Exception:  # a reading that fails is itself worth knowing about
                 return "error"
-        return _plain((deck or [commander] or [None])[0])
+        view = _plain((deck or [commander] or [None])[0])
+        if isinstance(view, dict):  # fields that follow from the card's text, not from how a line was read
+            view = {k: v for k, v in view.items() if k not in _HIDDEN_FIELDS}
+        return view
 
 
 def _entry(name: str, info: dict):
@@ -545,6 +548,8 @@ def _diff(whole, less, limit: int = 5) -> str:
     def walk(x, y, path):
         if isinstance(x, dict) and isinstance(y, dict):
             for k in sorted(set(x) | set(y), key=str):
+                if k in _HIDDEN_FIELDS:
+                    continue
                 if x.get(k) != y.get(k):
                     walk(x.get(k), y.get(k), f"{path}.{k}" if path else str(k))
         elif x != y:
@@ -553,8 +558,24 @@ def _diff(whole, less, limit: int = 5) -> str:
     return "; ".join(found[:limit]) + (f"; +{len(found) - limit} more" if len(found) > limit else "")
 
 
+# card fields the game reads off the card text itself: they follow from a line, they are not what the line was read as
+_HIDDEN_FIELDS = {"targets_creature"}
+
+
+# profile keys added later: left out of a reading while empty, so a card that doesn't use one keeps the digest it was checked under
+_NEW_WHEN_EMPTY = {"enchant_arrivals", "on_scry", "art_arrivals"}
+
+
+def _strip_for_digest(x):
+    if isinstance(x, dict):
+        return {k: _strip_for_digest(v) for k, v in x.items() if k not in _HIDDEN_FIELDS and not (k in _NEW_WHEN_EMPTY and not v)}
+    if isinstance(x, (list, tuple)):
+        return [_strip_for_digest(v) for v in x]
+    return x
+
+
 def _reading_digest(whole) -> str:
-    return hashlib.sha1(json.dumps(whole, sort_keys=True, default=str).encode()).hexdigest()[:12]
+    return hashlib.sha1(json.dumps(_strip_for_digest(whole), sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
 def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict | None:

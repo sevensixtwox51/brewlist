@@ -465,7 +465,7 @@ _WALKER_PROLIFERATE_RE = re.compile(r"proliferate x times, where x is the number
 _RAISE_RE = re.compile(r"^exile target creature card from a graveyard\. create a token that's a copy of it, except it's a (\d+)/\d+ [a-z]+ ([a-z]+)")
 # life: gaining it, losing it, and losing it on the opponents' turns
 _CREATURE_GAIN_RE = re.compile(r"^whenever (?:~ or )?(?:a|an|another) (?:other )?creature(?: or (?:artifact|planeswalker))?(?: you control)? enters[^,]*, you gain (\d+) life")
-_ON_GAIN_RE = re.compile(r"^whenever you gain life, (.*)")
+_ON_GAIN_RE = re.compile(r"^whenever you gain life(?: for the first time (?:each|during each of your) turns?)?, (.*)")
 _LOTUS_RE = re.compile(r"create a [^.]*token named lotus")
 _END_STEP_LIFE_RE = re.compile(r"^at the beginning of your end step, put a number of \+1/\+1 counters on up to one other target creature you control "
                                r"equal to the amount of life you gained this turn")
@@ -1047,6 +1047,10 @@ _PAST_DEFENDER_WHO = (("each creature you control with defender", "all"), ("crea
                       ("wall creatures", "wall"), ("modified creatures you control", "modified"))
 _ALONE_RE = re.compile(r"^whenever a creature you control attacks(?: a player)? alone, (.*)")  # Yuriko, Squall, Agents of S.H.I.E.L.D.
 # Eerie, and every "enchantress" ("whenever an enchantment you control enters"): a room unlocking is not modelled, the enchantment arriving is
+_REPARTEE_RE = re.compile(r"^(?:repartee \u2014 )?whenever you cast an instant or sorcery spell that targets a creature, (?:you may )?(.*)")
+_TARGETS_CREATURE_RE = re.compile(r"target (?:attacking |blocking |nonland |tapped |untapped )?creature(?! an opponent controls| you don't control| your opponents control| or planeswalker an opponent)")
+_ART_ARRIVAL_RE = re.compile(r"^whenever another artifact you control enters(?: the battlefield)?, (?:you may )?(.*?)(?: this ability triggers only once each turn\.?)?$")
+_ON_SCRY_RE = re.compile(r"^whenever you scry(?: or surveil)?, (?:you may )?(.*?)(?: this ability triggers only once each turn\.?)?$")
 _ENCHANT_ARRIVAL_RE = re.compile(r"^(?:eerie \u2014 )?whenever an enchantment you control enters(?: the battlefield)?(?: under your control)?(?: and whenever you fully unlock a room)?, (?:you may )?(.*)")
 _ARRIVAL_RE = re.compile(r"^whenever (another|a) (nontoken )?(legendary )?(?:(creature)|(?!artifact|land|permanent|nonland|colorless|plains|island|swamp|mountain|forest|gate|town|desert|cave|treasure|food|clue|blood)([a-z]+)) you control(?: with power (\d+) or (greater|less))? enters(?: the battlefield)?(?: under your control)?, (?:you may )?(.*)")
 _ALWAYS_RE = re.compile(r"^at the beginning of (?:your |each )?(end step|upkeep|second main phase|combat)(?: on your turn)?, (?!if )(?:you may )?(.*)")
@@ -1275,6 +1279,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                     r"|[^.]*\bwhen (?:its|~'s) power becomes [^.]*\."
                     r"|\bcreate [^.]*? token[^.]*? if there (?:are|is) [^.]*\.", "", ln).strip()
              for ln in lines]
+    # Survival's choices and land animation, read as the best of them: a +1/+1 counter, a 3/3 body (Reluctant Role Model, Rootwise Survivor)
+    lines = [re.sub(r"put a flying, lifelink, or \+1/\+1 counter on it", "put a +1/+1 counter on ~", ln) for ln in lines]
+    lines = [re.sub(r"put three \+1/\+1 counters on up to one target land you control\. that land becomes a 0/0 elemental creature in addition to its other types[^.]*\.", "create a 3/3 green elemental creature token.", ln) for ln in lines]
     # a modal ability that waits for something to happen isn't a list of things you get when the permanent arrives
     waiting, kept = False, []
     for ln in lines:
@@ -1321,7 +1328,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "toughness": 0, "keywords": frozenset(), "team_kw": frozenset(),
                      "storm": False, "extort": 0, "toxic": 0, "mobilize": 0, "annihilator": 0,
                      "grants": [], "empower": 0, "devotion_gate": None, "fleeting": None, "shrunk": 0, "walls_attack": None, "flash": False,
-                     "own_attack": None, "unwall": None, "toughness_hits": None, "anthem_gap": 0, "wall_enters": [], "creature_arrivals": [], "enchant_arrivals": [], "you_attack": [],
+                     "own_attack": None, "unwall": None, "toughness_hits": None, "anthem_gap": 0, "wall_enters": [], "creature_arrivals": [], "enchant_arrivals": [], "on_scry": [], "art_arrivals": [], "you_attack": [],
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
@@ -1740,8 +1747,11 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             effects = _effects_in(effect)
             equal = "target opponent loses that much life" in effect
             lotus = bool(_LOTUS_RE.search(effect))
-            if (_has_effect(effects) or equal or lotus) and not effect.startswith(("if ", "you may pay")):
-                profile["on_gain"].append({"equal": equal, "lotus": lotus, "once": "only once each turn" in ln, **_boosted(effects, red)})
+            each_many = bool(re.match(r"(?:you may )?put that many \+1/\+1 counters on each creature you control", effect))  # Nykthos Paragon
+            some_many = bool(re.match(r"choose up to that many target creatures you control\. put a \+1/\+1 counter on each of them", effect))  # Heroic Feast
+            if (_has_effect(effects) or equal or lotus or each_many or some_many) and not effect.startswith(("if ", "you may pay")):
+                profile["on_gain"].append({"equal": equal, "lotus": lotus, "once": "only once each turn" in ln or "for the first time" in ln.split(",")[0],
+                                           "each_many": each_many, "some_many": some_many, **_boosted(effects, red)})
             continue
         if _END_STEP_LIFE_RE.match(ln) and is_permanent:
             profile["end_step_life"] = True
@@ -1835,6 +1845,30 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["you_attack"].append({"team": int(team.group(1)) if team else 0, "one": (0 if one.group(1) == "x" else int(one.group(1))) if one else 0,
                                               "one_x": bool(one and one.group(1) == "x"), "effects": _boosted(effects, red)})
                 continue
+        repartee = _REPARTEE_RE.match(ln)
+        if repartee and is_permanent:
+            said = repartee.group(1).split(". ")[0].rstrip(".")
+            effects = _effects_in(said)
+            if _has_effect(effects) and not said.startswith(("if ", "pay ")):
+                profile["on_cast"].append({"spell": "a targeted instant or sorcery spell", **_boosted(effects, red)})
+            continue
+        art_arrived = _ART_ARRIVAL_RE.match(ln)
+        if art_arrived and is_permanent and not _ETB_PING_RE.match(ln) and not _ART_GROW_RE.match(ln):
+            said = art_arrived.group(1).split(". ")[0].rstrip(".")
+            effects = _effects_in(said)
+            if _has_effect(effects) and not said.startswith(("if ", "pay ")):
+                profile["art_arrivals"].append({**_boosted(effects, red), "once": "only once each turn" in ln})
+                continue
+        scried = _ON_SCRY_RE.match(ln)
+        if scried and is_permanent:
+            said = scried.group(1).split(". ")[0].rstrip(".")
+            effects = _effects_in(said)
+            team = _TEAM_TEMP_RE.search(said)
+            if team:
+                effects["team_temp"] = int(team.group(1))  # Prudent Fateseer: the team gets +1/+0 until end of turn
+            if (_has_effect(effects) or effects.get("team_temp")) and not said.startswith(("if ", "pay ")):
+                profile["on_scry"].append({**_boosted(effects, red), "once": "only once each turn" in ln})
+                continue
         enchant_arrived = _ENCHANT_ARRIVAL_RE.match(ln)
         if enchant_arrived and is_permanent:
             said = enchant_arrived.group(1).split(". ")[0]
@@ -1846,8 +1880,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if arrived and is_permanent and not _ETB_PING_RE.match(ln):  # Garruk, Temur Ascendancy: a big creature of yours comes in
             said = arrived.group(8).split(". ")[0]
             effects = _effects_in(said)
-            if _has_effect(effects) and not said.startswith(("if ", "pay ")):
-                profile["creature_arrivals"].append({"other": arrived.group(1) == "another", "min_power": int(arrived.group(6)) if arrived.group(6) and arrived.group(7) == "greater" else None,
+            copy_power = bool(re.match(r"~ gets \+x/\+0 until end of turn, where x is that creature's power", said))
+            if (_has_effect(effects) or copy_power) and not said.startswith(("if ", "pay ")):
+                profile["creature_arrivals"].append({"copy_power": copy_power, "other": arrived.group(1) == "another", "min_power": int(arrived.group(6)) if arrived.group(6) and arrived.group(7) == "greater" else None,
                                                      "max_power": int(arrived.group(6)) if arrived.group(6) and arrived.group(7) == "less" else None,
                                                      "kind": (arrived.group(5) or "").capitalize() or None, "nontoken": bool(arrived.group(2)),
                                                      "legend": bool(arrived.group(3)), **_boosted(effects, red)})
@@ -2635,7 +2670,7 @@ def _useful(profile: dict) -> bool:
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
             "extra_draws", "extra_drops", "hand_size", "land_tax", "behind_fetch", "discounts", "enters_counters", "enters_scaled", "increment", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
             "discount", "life_pips", "mana", "dies_to", "revive", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
-            "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters", "creature_arrivals", "enchant_arrivals", "you_attack",
+            "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters", "creature_arrivals", "enchant_arrivals", "on_scry", "art_arrivals", "you_attack",
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "team_hits", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
@@ -3139,7 +3174,16 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     if isinstance(t["pump"], int) and t["pump"] and perm["creature"] is not None:
                         perm["creature"]["temp"] = perm["creature"].get("temp", 0) + t["pump"]
 
-    def artifact_entered(turn: int, creature: bool = False) -> None:
+    def artifact_entered(turn: int, creature: bool = False, arriving: dict | None = None) -> None:
+        for perm in list(permanents):  # Mechan Assembler, Rook Turret: "whenever another artifact you control enters"
+            if perm is arriving:
+                continue
+            for t in perm["profile"]["art_arrivals"]:
+                key = (id(perm), id(t))
+                if t["once"] and key in used_this_turn:
+                    continue
+                used_this_turn.add(key) if t["once"] else None
+                apply_effects(t, turn, perm["creature"])
         for perm in permanents:  # Machinesmith Automaton: a counter for each artifact that comes in
             if perm["profile"]["art_grow"] and perm["creature"] is not None:
                 add_counters(perm["creature"], perm["profile"]["art_grow"])
@@ -3418,6 +3462,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if t["lotus"]:
                     treasure(turn_now, LOTUS_MANA)
                 apply_effects(t, turn_now, perm["creature"])
+                if t.get("each_many"):  # Nykthos Paragon: that many counters on each creature
+                    for c in list(creatures):
+                        add_counters(c, amount)
+                if t.get("some_many"):  # Heroic Feast: a counter on each of up to that many creatures
+                    for c in sorted(creatures, key=power_of, reverse=True)[:amount]:
+                        add_counters(c, 1)
         gain_depth -= 1
 
     def new_creature(power: int, subtypes: set, ds: bool, ready: int, token: bool = True, decayed: bool = False,
@@ -3471,6 +3521,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         apply_effects(t, turn_now, perm["creature"])
                         if isinstance(t["pump"], int) and t["pump"] and perm["creature"] is not None:  # "~ gets +2/+0 until end of turn"
                             perm["creature"]["temp"] = perm["creature"].get("temp", 0) + t["pump"]
+                        if t.get("copy_power") and perm["creature"] is not None:  # Arni: +X/+0, X the newcomer's power
+                            perm["creature"]["temp"] = perm["creature"].get("temp", 0) + size
         for perm in list(permanents):  # Cathars' Crusade
             for counters in perm["profile"]["creature_enters"]:
                 for _ in range(1 + extra_triggers("etb", kinds)):
@@ -3518,6 +3570,23 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return int(sum(p["card"]["devo"].get(col, 0) for p in permanents for col in colors))
 
     table.devotion = lambda color: devotion_to([color])
+
+    plain_scry = table.scry
+
+    def scry_and_watch(n: int, to_yard: list | None = None) -> None:
+        """Whenever you scry or surveil (the land, the spell and the permanent that did it alike)."""
+        plain_scry(n, to_yard=to_yard)
+        for perm in list(permanents):
+            for t in perm["profile"]["on_scry"]:
+                key = (id(perm), id(t))
+                if t["once"] and key in used_this_turn:
+                    continue
+                used_this_turn.add(key) if t["once"] else None
+                apply_effects(t, turn_now, perm["creature"])
+                if isinstance(t["pump"], int) and t["pump"] and perm["creature"] is not None:
+                    perm["creature"]["temp"] = perm["creature"].get("temp", 0) + t["pump"]
+
+    table.scry = scry_and_watch
     table.legend_colors = lambda: {col for perm in permanents if perm["card"].get("type_line") and "Legendary" in perm["card"]["type_line"]
                                    and ("Creature" in perm["card"]["type_line"] or "Planeswalker" in perm["card"]["type_line"]) for col in perm["card"].get("pips", {})}
 
@@ -4089,7 +4158,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 for c in creatures:
                     wake(c, turn)
             if "Artifact" in (card.get("type_line") or "") and not card.get("is_token"):
-                artifact_entered(turn, creature=bool(profile["creature"]))
+                artifact_entered(turn, creature=bool(profile["creature"]), arriving=permanents[-1])
             if "Enchantment" in (card.get("type_line") or "") and not card.get("is_token"):
                 enchantment_entered(turn)
         # what a permanent does on entering is a triggered ability, which Yarok-style doublers repeat
@@ -4519,6 +4588,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             if t["spell"] == "an instant or sorcery spell" and not ("Instant" in type_line or "Sorcery" in type_line):
                 continue
+            if t["spell"] == "a targeted instant or sorcery spell" and not (("Instant" in type_line or "Sorcery" in type_line) and card.get("targets_creature")):
+                continue  # Repartee
             if t["spell"] == "a creature or planeswalker spell" and not (card.get("creature") or "Planeswalker" in type_line):
                 continue
             if t["spell"] == "a creature spell" and not card.get("creature"):
@@ -7572,6 +7643,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         if card["kind"] == "landramp" or card.get("paid_mv"):  # a card whose cost is what it takes to cast it (Chalice, kicked once)
             card["mv"] = max(price, card["mv"])
         card["type_line"] = type_line
+        card["targets_creature"] = bool(_TARGETS_CREATURE_RE.search((info.get("oracle_text") or "").lower()))
         card["profile"] = profile if card["kind"] == "spell" else None
         card["body_profile"] = profile if card["kind"] in ("dork", "landramp") and "Creature" in type_line else None  # the creature that taps for mana or fetches a land
         if card["kind"] == "rock" and profile and not card.get("cash"):  # an artifact that taps for mana and does something else (the table cashes in a Mind Stone itself)

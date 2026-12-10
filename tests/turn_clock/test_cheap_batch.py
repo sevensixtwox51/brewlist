@@ -184,4 +184,41 @@ def spirits(extra, seeds=6):
         out += len(r['creatures'])  # its Spirit tokens count as creatures
     return out
 check('Ghostly Dancers makes Spirits when enchantments arrive', spirits([('Angelic Destiny', 4), ('Spectral Flight', 4)]) > 2 * spirits([]), (spirits([('Angelic Destiny', 4), ('Spectral Flight', 4)]), spirits([])))
+
+# whenever you scry or surveil
+for name, key in (('Chance-Met Elves', 'counters'), ('Denzilore Fatehold', 'counters'), ('Diviner of Victory // Unwind History', 'pump'), ('Saheeli, Consul of Oversight', 'tokens'), ('Nimrodel Watcher', 'pump'), ('Prudent Fateseer // Peer Review', None)):
+    os_ = getc(name)['profile']['on_scry']
+    check(f'{name}: scry trigger is read', bool(os_) and (key is None or bool(os_[0][key])), os_)
+
+def elf_counters(extra, seeds=6):
+    out = 0
+    for sd in range(seeds):
+        r = peek([('Forest', 14), ('Island', 8), ('Chance-Met Elves', 1), *extra], 'Chance-Met Elves', 10, sd)
+        out += max([x[2] for x in r['perms'] if x[0] == 'Chance-Met Elves'] + [0])  # (name, power, counters)
+    return out
+check('Chance-Met Elves grows when the deck scries', elf_counters([('Opt', 6), ('Preordain', 4)]) > elf_counters([]), (elf_counters([('Opt', 6), ('Preordain', 4)]), elf_counters([])))
+
+# Repartee: an instant or sorcery that targets a creature
+for name in ('Graduation Day', 'Stirring Hopesinger', 'Inkshape Demonstrator'):
+    oc = [t for t in getc(name)['profile']['on_cast'] if t['spell'] == 'a targeted instant or sorcery spell']
+    check(f'{name}: repartee is read as a cast trigger on spells that target a creature', len(oc) == 1, oc)
+def hope_counters(extra, seeds=6):
+    out = 0
+    for sd in range(seeds):
+        r = peek([('Plains', 14), ('Forest', 8), ('Stirring Hopesinger', 1), *extra], 'Stirring Hopesinger', 10, sd)
+        out += max([x[2] for x in r['perms'] if x[0] == 'Stirring Hopesinger'] + [0])
+    return out
+check('Stirring Hopesinger grows only when targeting spells are cast', hope_counters([('Giant Growth', 6), ('Gods Willing', 4)]) > hope_counters([]), (hope_counters([('Giant Growth', 6), ('Gods Willing', 4)]), hope_counters([])))
+
+# Survival: the best counter, and the land that becomes a body
+check('Reluctant Role Model: Survival puts a counter on itself', getc('Reluctant Role Model')['profile']['end_if'][0]['counters']['self'] == 1, getc('Reluctant Role Model')['profile']['end_if'])
+check('Rootwise Survivor: Survival makes a 3/3', getc('Rootwise Survivor')['profile']['end_if'][0]['tokens'][0][1] == 3, getc('Rootwise Survivor')['profile']['end_if'])
+
+# gain-life payoffs, an arrival that copies power, and another artifact entering
+check('Nykthos Paragon: that many counters on each creature, once a turn', getc('Nykthos Paragon')['profile']['on_gain'][0]['each_many'] and getc('Nykthos Paragon')['profile']['on_gain'][0]['once'], getc('Nykthos Paragon')['profile']['on_gain'])
+check('Heroic Feast: counters on up to that many creatures', getc('Heroic Feast')['profile']['on_gain'][0]['some_many'], getc('Heroic Feast')['profile']['on_gain'])
+check('Cat Collector: the first gain each turn makes a Cat', getc('Cat Collector')['profile']['on_gain'][0]['once'] and bool(getc('Cat Collector')['profile']['on_gain'][0]['tokens']), getc('Cat Collector')['profile']['on_gain'])
+check('Arni, Renowned Champion: +X/+0 for the newcomer\'s power', getc('Arni, Renowned Champion')['profile']['creature_arrivals'][0]['copy_power'], getc('Arni, Renowned Champion')['profile']['creature_arrivals'])
+for name in ('Mechan Assembler', 'Rook Turret'):
+    check(f'{name}: another artifact entering is read', bool(getc(name)['profile']['art_arrivals']), getc(name)['profile']['art_arrivals'])
 print('FAILURES:', fails or 'none')
