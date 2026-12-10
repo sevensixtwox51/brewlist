@@ -154,6 +154,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | A 0/0 Construct each end step that gets +1/+1 for each artifact you control (the token carries a `cda:artifacts` marker the game turns into a size) | `each_turn_tokens` | Urza, Chief Artificer | construct_tokens |
 | A boost for all your creatures | `anthem`, `anthem_other` | Glorious Anthem; It That Heralds the End | card_readings |
 | A boost for a named color, type or kind | `type_anthem` | Tempered Steel; Goblin Chieftain | card_readings |
+| A second kind boosted by the same card (green and white) | `type_anthem_more` | Wilt-Leaf Liege | card_readings |
 | "Other Vampires you control get" | `tribe_anthem` | Imperious Perfect | none yet |
 | Comes in tapped: no attack the turn it arrives, haste or not, and team haste doesn't wake it | `enters_tapped` | Gutterbones; Crooked Custodian | enters_tapped |
 | Each stun counter costs one more untap step; "doesn't untap" means tapped again after each attack until it is paid for | `stun` | Tonberry; Baloth Prime; Leviathan | enters_tapped |

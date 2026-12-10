@@ -42,8 +42,9 @@ check('Static Snare: counting attackers is ignored, the goldfish never meets it'
 # the blind spot: a line that is read, but whose condition, count or later sentence changes nothing
 check('Archway Angel: "for each Gate" is ignored, so the line is partial',
       any((x['mark'], x.get('why')) == ('partial', 'its count') for x in audit('Archway Angel')['lines']), audit('Archway Angel')['lines'])
-check('Frantic Search: untapping lands is a sentence nobody reads',
-      any(x['mark'] == 'partial' and x['why'] == 'a sentence' for x in audit('Frantic Search')['lines']), marks('Frantic Search'))
+check('Extract from Darkness: a later sentence nobody reads',
+      any(x['mark'] == 'partial' and x['why'] == 'a sentence' for x in audit('Extract from Darkness')['lines']), marks('Extract from Darkness'))
+check('Frantic Search: untapping lands is read as mana now', all(x['mark'] != 'partial' for x in audit('Frantic Search')['lines']), marks('Frantic Search'))
 check('Growth Spiral: the extra land from hand is read now', all(x['mark'] == 'read' for x in audit('Growth Spiral')['lines']), marks('Growth Spiral'))
 check('Tempest Hawk: searching for a second copy is nothing to a one-copy deck',
       any(x['mark'] == 'ignored' and 'second copy' in x.get('why', '') for x in audit('Tempest Hawk')['lines']), audit('Tempest Hawk')['lines'])

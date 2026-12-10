@@ -353,4 +353,13 @@ check('Danitha draws once a turn on equipment or a targeting spell', bool(_dan) 
 check('The Endstone draws for a land and for a spell', getc('The Endstone')['profile']['landfall'][0]['draw'] == 1 and getc('The Endstone')['profile']['on_cast'][0]['draw'] == 1, getc('The Endstone')['profile']['on_cast'])
 check('Seasoned Consultant needs three attackers', getc('Seasoned Consultant')['profile']['self_boost'][0]['cond'] == {'kind': 'swarm', 'n': 3}, getc('Seasoned Consultant')['profile']['self_boost'])
 check('Orcish Siegemaster takes the greatest power', getc('Orcish Siegemaster')['profile']['self_boost'][0]['cond']['kind'] == 'greatest', getc('Orcish Siegemaster')['profile']['self_boost'])
+
+# two-colour anthems, flying anthem, enters-with counts, untap-lands mana, Ponder's look
+_lg = getc('Wilt-Leaf Liege')['profile']
+check('Wilt-Leaf Liege boosts green and white', {_lg['type_anthem'][0][1]} | {w[0][1] for w in _lg['type_anthem_more']} == {'G', 'W'}, _lg['type_anthem_more'])
+check('Empyrean Eagle boosts the fliers', getc('Empyrean Eagle')['profile']['type_anthem'][0] == ('flying',), getc('Empyrean Eagle')['profile']['type_anthem'])
+check('Centaur Vinecrasher enters with the land cards in graveyards', getc('Centaur Vinecrasher')['profile']['enters_scaled'][0]['term']['yard'], getc('Centaur Vinecrasher')['profile']['enters_scaled'])
+check('Dyadrine enters with the mana spent', getc('Dyadrine, Synthesis Amalgam')['profile']['enters_scaled'][0]['spent'], getc('Dyadrine, Synthesis Amalgam')['profile']['enters_scaled'])
+check('Frantic Search untaps three lands as mana', len(getc('Frantic Search')['ritual']['makes']) == 3, getc('Frantic Search').get('ritual'))
+check('Ponder looks at three', getc('Ponder')['look']['scry'] == 3, getc('Ponder').get('look'))
 print('FAILURES:', fails or 'none')

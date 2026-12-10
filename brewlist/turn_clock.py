@@ -147,7 +147,7 @@ _NUMBER_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "fi
 _COUNT = r"(a|an|one|two|three|four|five|six|seven|eight|\d+)"
 _TOKEN_RE = re.compile(_COUNT + r" (?:tapped )?(?:and attacking )?(\d+)/(\d+) ([^.\n]*?)creature tokens?", re.I)
 _DRAIN_RE = re.compile(r"each (?:opponent|player) loses (\d+) life|deals (\d+) damage to each (?:opponent|player)\b|deals (\d+) damage to each of your opponents", re.I)
-_ANTHEM_RE = re.compile(r"creatures you control get \+(\d+)/\+(\d+)", re.I)
+_ANTHEM_RE = re.compile(r"creatures you control(?: with flying)? get \+(\d+)/\+(\d+)", re.I)
 _TOKEN_ANTHEM_RE = re.compile(r"^creature tokens you control get \+(\d+)/\+(\d+)", re.I)  # Gideon's Memorial: only the tokens
 _TRIBE_ANTHEM_RE = re.compile(r"(?:each )?other ([a-z]+?)s? you control gets? \+(\d+)/\+(\d+)", re.I)
 _CHEAT_RE = re.compile(r"put (?:an? )?([a-z, ]+?) (?:creature )?cards? from your hand onto the battlefield tapped and attacking", re.I)
@@ -819,6 +819,8 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     out["connive_type"] = aimed.group(1).capitalize() if out["connive"] and aimed else None  # Villainous Hideout: only a Villain can connive
     for word, amount in _SCRY_RE.findall(plain) if not re.search(r"\bif |\bunless |\bwhenever |\bthat many\b", plain) else ():
         out[word] += int(amount)
+    if re.search(r"^look at the top three cards of your library, then put them back in any order\.(?: you may shuffle\.)?$", plain.strip()):  # Ponder
+        out["scry"] += 3
     out["explore"] = 1 if _EXPLORE_RE.search(plain) and not re.search(r"\bif |\bunless ", plain) else 0
     looked = _INVESTIGATE_RE.search(plain)
     out["investigate"] = (2 if looked.group("twice") else 1) if looked and not re.search(r"\bif |\bunless ", plain) else 0
@@ -1344,7 +1346,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     profile: dict = {"on_cast": [], "landfall": [], "burn": 0, "floor": False, "red": red,
                      "drain_red": False, "each_turn_red": False, "etb_red": False, "ping_red": False, "burn_red": False, "scaling_red": False,
                      "creature": is_creature, "tokens": [], "etb_gate": None, "drain": 0, "each_turn_tokens": [], "each_turn_drain": 0,
-                     "anthem": 0, "chosen_anthem": 0, "is_chosen_type": False, "tribe_anthem": None, "pump": 0, "pump_one": 0, "evolve": False, "global_haste": False, "all_haste": False, "haste": False, "enters_tapped": False, "stun": 0, "clamp": None, "untap_by": None, "attack_lands": 0, "attack_counter": 0, "double_strike": False,
+                     "anthem": 0, "type_anthem_more": [], "chosen_anthem": 0, "is_chosen_type": False, "tribe_anthem": None, "pump": 0, "pump_one": 0, "evolve": False, "global_haste": False, "all_haste": False, "haste": False, "enters_tapped": False, "stun": 0, "clamp": None, "untap_by": None, "attack_lands": 0, "attack_counter": 0, "double_strike": False,
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
                      "each_turn_scaling": None, "each_turn_mill": 0, "self_scaling": None, "cast_milled": False, "return_lands": False, "estimated": False, "subtypes": set(), "power": 0,
@@ -1617,6 +1619,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             term = None if what.startswith("color") else _boost_term(what.replace("and/or", "or"))
             if what.startswith("color") or term:
                 profile["enters_scaled"].append({"per": _num(scaled_in.group(1)), "term": term})
+                continue
+        equal = re.match(r"^~ enters(?: the battlefield)? with a number of \+1/\+1 counters on it equal to (?:the number of (.+?)|(the amount of mana spent to cast it))\.?$", ln) if is_creature else None
+        if equal:  # Centaur Vinecrasher: the land cards in graveyards; Dyadrine: the mana paid
+            term = None if equal.group(2) else _boost_term(equal.group(1))
+            if equal.group(2) or term:
+                profile["enters_scaled"].append({"per": 1, "term": term, "spent": bool(equal.group(2))})
                 continue
         enters = _ENTERS_COUNTERS_RE.match(ln)
         if enters and is_creature:
@@ -2459,10 +2467,14 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             profile["anthem"] -= int(shrink.group(1))
         who, other = (("token",), False) if token_anthem else _which_creatures(ln[:anthem.start()]) if anthem else (None, False)
         if anthem and not triggered and lasting:
+            if who is None and "with flying get" in anthem.group(0).lower():
+                who = ("flying",)  # Empyrean Eagle: the others that fly
             if who is None:
                 profile["anthem"] += int(anthem.group(1))
-            else:  # only some creatures (colorless, legendary, one color or type ...)
+            elif profile["type_anthem"] is None:  # only some creatures (colorless, legendary, one color or type ...)
                 profile["type_anthem"] = (who, int(anthem.group(1)))
+            else:  # a second kind (Wilt-Leaf Liege: green and white)
+                profile["type_anthem_more"].append((who, int(anthem.group(1))))
             profile["anthem_other"] = profile["anthem_other"] or other
             profile["anthem_gap"] = int(anthem.group(2)) - int(anthem.group(1))
         elif anthem and "until end of turn" in ln and not is_permanent and (who is None or who[0].startswith("not_")):
@@ -3620,6 +3632,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 boosts.append((p["anthem"], None, skip))
             if p["type_anthem"]:
                 boosts.append((p["type_anthem"][1], p["type_anthem"][0], skip))
+            for who_more, n_more in p["type_anthem_more"]:
+                boosts.append((n_more, who_more, skip))
             if p["tribe_anthem"]:
                 boosts.append((p["tribe_anthem"][1], ("subtype", frozenset({p["tribe_anthem"][0]})), perm))
             if p["color_anthem"]:
@@ -4290,7 +4304,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 permanents[-1]["creature"] = made
             add_counters(made, profile["enters_counters"])
             for scaled_in in profile["enters_scaled"]:
-                if scaled_in["term"] is None:  # Converge: a color for each kind of mana the lands make, at most one per mana paid
+                if scaled_in.get("spent"):
+                    add_counters(made, card["mv"])
+                elif scaled_in["term"] is None:  # Converge: a color for each kind of mana the lands make, at most one per mana paid
                     hues = {col for p in table.battlefield for col in p["makes"] if col in "WUBRG"}
                     add_counters(made, scaled_in["per"] * min(len(hues), card["mv"]))
                 else:
@@ -7540,6 +7556,9 @@ def _ritual_of(type_line: str, text: str) -> dict | None:
     for line in re.sub(r"\([^)]*\)", "", text).lower().split("\n"):
         plain = _RITUAL_RE.match(line.strip())
         hand = _HAND_RITUAL_RE.match(line.strip())
+        untap = re.search(r"\buntap up to (one|two|three|four|five) lands\b", line)
+        if untap and not plain and not hand:  # Frantic Search: the lands that paid for it come back, as much mana as it cost to untap
+            return {"makes": [set() for _ in range(_NUMBER_WORD_N[untap.group(1)])], "sacrifice": False}
         if not plain and not hand:
             continue
         makes = ([set("WUBRG") & {sym.upper()} for sym in re.findall(r"\{([wubrgc])\}", plain.group(1))] if plain
