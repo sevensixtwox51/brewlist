@@ -272,6 +272,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Copying arriving Dragons | `copies` | Miirym, Sentinel Wyrm | commander_returns |
 | Picking up an Equipment | `attach_equipment` | Cloud, Ex-SOLDIER | commander_returns |
 | A card in the graveyard exiled for its effect ("{4}{B}{B}, Exile this card from your graveyard: ...") | `yard_use` | Suspicious Shambler; Seasoned Cryomancer | triggers |
+| Page counters: Mazemind Tome leaves after four, Tome of Legends gains them from the commander | `pages` | Mazemind Tome; Tome of Legends | triggers |
 | Tokens that come with entering only if another creature of a type is already out | `etb_gate` | Dwynen's Elite | triggers |
 | Amassing when opponents cast, the Ring's wheel | `opp_cast`, `army_tempts`, `tempt_wheel` | Sauron, the Dark Lord | more_commanders |
 | Drawing for life opponents lost | `draw_on_loss` | Kefka, Ruler of Ruin | none yet |

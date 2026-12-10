@@ -377,4 +377,23 @@ check('Llanowar Scout gets lands out faster', len(peek([('Forest', 30)], 'Llanow
 # a card in the graveyard used for its effect (Suspicious Shambler's two Zombies, Seasoned Cryomancer's two cards)
 check('Suspicious Shambler gives two Zombies from the graveyard', getc('Suspicious Shambler')['profile']['yard_use']['tokens'][0][0] == 2, getc('Suspicious Shambler')['profile']['yard_use'])
 check('Seasoned Cryomancer draws two from the graveyard', getc('Seasoned Cryomancer')['profile']['yard_use']['draw'] == 2, getc('Seasoned Cryomancer')['profile']['yard_use'])
+
+# attack pumps sized by the board
+check('Tyvar pumps by the greatest power', getc('Tyvar, the Pummeler')['profile']['team_pump'][0]['amount'] == 'greatest', getc('Tyvar, the Pummeler')['profile']['team_pump'])
+check('The Wandering Minstrel pumps by Towns', any(r['amount'] == 'towns' for r in getc('The Wandering Minstrel')['profile']['team_pump']), getc('The Wandering Minstrel')['profile']['team_pump'])
+
+# unusual ability costs: graveyard cards, tapping two creatures, a land given up, discounts, page counters
+def _ab(name):
+    c = getc(name)
+    return (c.get('profile') or c.get('body_profile') or c.get('land_profile'))['activated']
+check('Varina exiles two cards for a Zombie', _ab('Varina, Lich Queen')[0]['yard_cost'] == (2, False), _ab('Varina, Lich Queen'))
+check('Great Arashin City exiles a creature card', _ab('Great Arashin City')[0]['yard_cost'] == (1, True), _ab('Great Arashin City'))
+check('Arnim Zola needs two creature cards in the graveyard', _ab('Arnim Zola, Bio-Fanatic')[0]['min_dead'] == 2, _ab('Arnim Zola, Bio-Fanatic'))
+check('Grove of the Guardian taps two creatures', _ab('Grove of the Guardian')[0]['tap_two'], _ab('Grove of the Guardian'))
+check('The Lonely Mountain is cheaper with Equipment', _ab('The Lonely Mountain')[0]['less_per'] == 'equipment', _ab('The Lonely Mountain'))
+check('Marwyn gives up a land to draw', _ab('Marwyn, the Clearcutter')[0]['land_sac'], _ab('Marwyn, the Clearcutter'))
+check('Mazemind Tome fills with page counters', all(a['page_cost'] for a in _ab('Mazemind Tome')), _ab('Mazemind Tome'))
+check('Tome of Legends spends page counters', _ab('Tome of Legends')[0]['story_cost'], _ab('Tome of Legends'))
+_city = [peek([('Forest', 15), ('Swamp', 15), ('Great Arashin City', 10), ("Stitcher's Supplier", 20)], "Stitcher's Supplier", 9, s) for s in range(6)]
+check('Great Arashin City makes Spirits from a stocked graveyard', any('Spirit' in c[1] for r in _city for c in r['creatures']), [r['creatures'][:3] for r in _city[:2]])
 print('FAILURES:', fails or 'none')

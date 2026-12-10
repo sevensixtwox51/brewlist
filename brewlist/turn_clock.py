@@ -1371,7 +1371,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
+                     "scaling_one": False, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -2063,11 +2063,16 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             life_cost = sum(int(m.group(1)) for c in cost_part.split(",") if (m := re.fullmatch(r"\s*pay (\d+) life\s*", c)))
             self_sac = any(re.fullmatch(r"\s*sacrifice ~\s*", c) for c in cost_part.split(","))  # "{2}, Sacrifice ~: Draw a card" (a land or rock gives up its mana too)
             rummage = any(re.fullmatch(r"\s*discard a card\s*", c) for c in cost_part.split(","))  # "{T}, Discard a card: Draw a card"
-            land_sac = any(re.fullmatch(r"\s*sacrifice a land\s*", c) for c in cost_part.split(","))  # Aggressive Mining, Hammer of Purphoros
-            story_cost = any(re.fullmatch(r"\s*remove a story counter from ~\s*", c) for c in cost_part.split(","))  # Staff of the Storyteller
+            land_sac = any(re.fullmatch(r"\s*sacrifice (?:a land|(?:an|another) artifact or land)\s*", c) for c in cost_part.split(","))  # Aggressive Mining; Marwyn gives up a land
+            yard_cost = next(((_NUMBER_WORDS.get(m.group(1), 1), bool(m.group(2))) for c in cost_part.split(",")
+                              if (m := re.fullmatch(r"\s*exile (a|two|three) (creature )?cards? from your graveyard\s*", c))), None)  # Varina, Great Arashin City
+            tap_two = any(re.fullmatch(r"\s*tap two untapped creatures you control\s*", c) for c in cost_part.split(","))  # Grove of the Guardian
+            story_cost = any(re.fullmatch(r"\s*remove a (?:story|page) counter from ~\s*", c) for c in cost_part.split(","))  # Staff of the Storyteller, Tome of Legends
+            page_cost = any(re.fullmatch(r"\s*put a page counter on ~\s*", c) for c in cost_part.split(","))  # Mazemind Tome
             life_colors = any(re.fullmatch(r"\s*pay life equal to the number of colors in your commanders' color identity\s*", c) for c in cost_part.split(","))  # War Room
             payable = all(_MANA_COST_RE.fullmatch(c.strip()) or re.fullmatch(r"\s*pay \d+ life\s*", c) or (self_sac and re.fullmatch(r"\s*sacrifice ~\s*", c))
-                          or re.fullmatch(r"\s*discard a card\s*", c) or re.fullmatch(r"\s*sacrifice a land\s*", c) or re.fullmatch(r"\s*pay life equal to the number of colors in your commanders' color identity\s*", c) or re.fullmatch(r"\s*remove a story counter from ~\s*", c) for c in cost_part.split(",")) and "{x}" not in cost_part and "{e}" not in cost_part
+                          or re.fullmatch(r"\s*discard a card\s*", c) or re.fullmatch(r"\s*sacrifice (?:a land|(?:an|another) artifact or land)\s*", c)
+                          or re.fullmatch(r"\s*(?:exile (?:a|two|three) (?:creature )?cards? from your graveyard|tap two untapped creatures you control)\s*", c) or re.fullmatch(r"\s*pay life equal to the number of colors in your commanders' color identity\s*", c) or re.fullmatch(r"\s*(?:remove a page counter from|put a page counter on) ~\s*", c) or re.fullmatch(r"\s*remove a story counter from ~\s*", c) for c in cost_part.split(",")) and "{x}" not in cost_part and "{e}" not in cost_part
             if re.fullmatch(r"(?:\{[^}]+\})+, exile this card from your graveyard", cost_part.strip()):  # Suspicious Shambler, Seasoned Cryomancer
                 effects = _effects_in(re.sub(r" activate only as a sorcery\.?$", "", effect_part.strip()))
                 if _has_effect(effects) and "activate only if" not in effect_part:
@@ -2083,6 +2088,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 continue
             lands_gate = re.search(r"activate only if you control (\w+) or more lands", effect_part)  # Cryptic Caves
             tough_gate = re.search(r"activate only if you control a creature with toughness (\d+) or greater", effect_part)  # Baxter Building
+            dead_gate = re.search(r"activate only if there are (\w+) or more creature cards in your graveyard", effect_part)  # Arnim Zola
+            cheaper = re.search(r"this ability costs \{1\} less to activate for each (equipment|town) you control", effect_part)  # The Lonely Mountain
+            effect_part = re.sub(r" ?(?:activate only if there are \w+ or more creature cards in your graveyard|this ability costs \{1\} less to activate for each (?:equipment|town) you control)\.?", "", effect_part)
             if (payable and not effect_part.strip().startswith("add ") and "exiled with" not in effect_part
                     and not _UNMET_RE.search(re.sub(r"activate only if you control (?:\w+ or more lands|a creature with toughness \d+ or greater)\.?", "", effect_part))):
                 symbols = re.findall(r"\{([^}]+)\}", cost_part)
@@ -2093,6 +2101,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 team = re.match(r"^(?:other )?creatures you control get \+(\d+)/\+\d+ until end of turn", effect_part.strip())
                 if team and is_permanent and "{t}" not in cost_part:  # a mana sink for the attack: each payment is +N for every attacker
                     profile["team_pump"].append({"mana": mana, "pips": pips, "amount": int(team.group(1))})
+                sized = re.match(r"^(?:other )?creatures you control get \+x/\+x until end of turn, where x is the (greatest power among creatures|number of towns) you control", effect_part.strip())
+                if sized and is_permanent and "{t}" not in cost_part:  # Tyvar, the Pummeler; The Wandering Minstrel
+                    profile["team_pump"].append({"mana": mana, "pips": pips, "amount": "towns" if "towns" in sized.group(1) else "greatest"})
                 effects = _effects_in(effect_part)
                 adapting = re.fullmatch(r"adapt (\d+)\.?", effect_part.strip())
                 if adapting and is_creature:  # counters, once: only while it has none
@@ -2119,7 +2130,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 if _has_effect(effects) and (known_x or not re.search(r"\bx\b", effect_part)):
                     # Exhaust and Power-up abilities work once a game; others may say once, or once each turn
                     once = "turn" if "only once each turn" in raw_line or raw_line.startswith("boast") else "game" if "only once" in raw_line or raw_line.startswith(("exhaust", "power-up")) else None
-                    profile["activated"].append({"mana": mana, "pips": pips, "tap": "{t}" in cost_part, "once": once, "life": life_cost, "self_sac": self_sac, "rummage": rummage, "land_sac": land_sac, "life_colors": life_colors, "story_cost": story_cost,
+                    profile["activated"].append({"mana": mana, "pips": pips, "tap": "{t}" in cost_part, "once": once, "life": life_cost, "self_sac": self_sac, "rummage": rummage, "land_sac": land_sac, "life_colors": life_colors, "story_cost": story_cost, "page_cost": page_cost, "yard_cost": yard_cost, "tap_two": tap_two,
+                                                 "min_dead": _num(dead_gate.group(1)) if dead_gate else 0, "less_per": cheaper.group(1) if cheaper else None,
                                                  "min_lands": _num(lands_gate.group(1)) if lands_gate else 0, "min_toughness": int(tough_gate.group(1)) if tough_gate else 0, **_boosted(effects, red)})
         triggered = ln.startswith(("when", "whenever", "at the beginning"))
         activated = ":" in ln.split(".")[0] and not triggered
@@ -2363,6 +2375,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                     profile["global_haste"] = profile["global_haste"] or not leveled
                 else:
                     profile["haste_who"] = who
+        if re.match(r"^(?:this artifact|~) enters with a page counter on it\.?$|^whenever your commander enters or attacks, put a page counter on ~\.?$", ln):  # Tome of Legends
+            profile["pages"] = "commander"
+            continue
+        if re.match(r"^when there are four or more page counters on ~, exile it\. if you do, you gain 4 life\.?$", ln):  # Mazemind Tome
+            profile["pages"] = "tome"
+            continue
         if is_creature and _GEAR_DRAIN_RE.match(ln):  # Whiplash
             profile["gear_drain"] = True
             continue
@@ -2772,7 +2790,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "team_hits", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -4273,6 +4291,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if card["permanent"]:
             permanents.append({"card": card, "profile": profile, "creature": creature, "commander": card is commander,
                                "drew_at": (turn, table.drawn), "prepared": bool(profile["prepare"]) and "enters" in profile["prepare_when"]})
+            if profile["pages"] == "commander":
+                permanents[-1]["story"] = 1
+            if card is commander:
+                turn_page()
             refresh()  # before anything enters, so a haste or anthem permanent already counts for its own tokens
             if profile["global_haste"]:  # what came in earlier this turn can attack now
                 for c in creatures:
@@ -4471,6 +4493,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if perm["profile"]["token_draw"]:
                     table.draw(perm["profile"]["token_draw"] * (1 + extra_triggers("etb", {"token"})))
             made_tokens(sum(min(count * doubled, 12) for count, *_ in tokens), creature=True)
+
+    def turn_page() -> None:
+        """Whenever your commander enters or attacks: Tome of Legends gets a page counter."""
+        for perm in permanents:
+            if perm["profile"]["pages"] == "commander":
+                perm["story"] = perm.get("story", 0) + 1
 
     def made_tokens(n: int, creature: bool = False) -> None:
         """Whenever you create a token: Mirkwood Bats drains for each, Staff of the Storyteller counts the batch of creature tokens."""
@@ -5168,6 +5196,18 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             riders(card, turn)
         elif not card.get("permanent", True):
             yard.append(card)
+
+    def yard_fodder(cost: tuple) -> list:
+        """The graveyard cards an ability may exile as its price: the cheapest first."""
+        return sorted((c for c in yard if (not cost[1] or c.get("creature")) and not (c.get("profile") or {}).get("yard_use")), key=lambda c: c.get("mv", 0))
+
+    def untapped_bodies(besides, turn: int) -> list:
+        return [c for c in creatures if c is not besides and c.get("tapped") != turn]
+
+    def discount_for(kind: str) -> int:
+        if kind == "town":
+            return sum(1 for x in table.battlefield if x["land"] and "town" in x.get("types", ()))
+        return sum(1 for q in permanents if kind.capitalize() in (q["card"].get("type_line") or ""))
 
     def land_to_give_up():
         """A land of the table that can be given up (Aggressive Mining, Hammer of Purphoros) while the rest still cast the dearest card in hand."""
@@ -6830,6 +6870,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             if a.get("story_cost") and not perm.get("story"):
                 continue
+            if a.get("yard_cost") and len(yard_fodder(a["yard_cost"])) < a["yard_cost"][0]:
+                continue
+            if a.get("min_dead") and sum(1 for c in yard if c.get("creature")) < a["min_dead"]:
+                continue
+            if a.get("tap_two") and len(untapped_bodies(body, turn)) < 2:
+                continue
             if a.get("adapt") and body is not None and body["counters"] > 0:
                 continue
             if a.get("put_land") and not any(c["kind"] == "land" for c in table.hand):
@@ -6863,7 +6909,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 free = unused_for_tapping(perm, sources, turn) if a["tap"] else sources
                 if free is None:
                     break  # it was tapped for the mana that has been spent
-                paid = _pay(free, a.get("pips", {}), a["mana"]) if a["mana"] else free
+                if a.get("yard_cost") and len(yard_fodder(a["yard_cost"])) < a["yard_cost"][0] or a.get("tap_two") and len(untapped_bodies(body, turn)) < 2:
+                    break
+                due = max(0, a["mana"] - discount_for(a["less_per"])) if a.get("less_per") else a["mana"]
+                paid = _pay(free, a.get("pips", {}), due) if due else free
                 if paid is None:
                     break
                 sources = paid
@@ -6880,6 +6929,17 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     table.battlefield.remove(land_to_give_up())  # the price: a land
                 if a.get("story_cost"):
                     perm["story"] -= 1
+                if a.get("page_cost"):
+                    perm["pages"] = perm.get("pages", 0) + 1
+                    if perm["pages"] >= 4 and perm["profile"]["pages"] == "tome" and perm in permanents:
+                        permanents.remove(perm)
+                        gain_life(4)
+                if a.get("yard_cost"):
+                    for spent_card in yard_fodder(a["yard_cost"])[:a["yard_cost"][0]]:
+                        yard.remove(spent_card)
+                if a.get("tap_two"):  # the two that would hit least
+                    for helper in sorted(untapped_bodies(body, turn), key=strike_of)[:2]:
+                        helper["tapped"] = turn
                 if a["pump"]:
                     if body is None or body["ready"] > turn or body.get("tapped") == turn:
                         break
@@ -7005,12 +7065,19 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     if paid is None:
                         break
                     sources = paid
-                    pump += sink["amount"]
+                    if sink["amount"] == "greatest":  # each payment reads the power the earlier ones made
+                        pump += max((power_of(c) for c in creatures), default=0) + pump
+                    elif sink["amount"] == "towns":
+                        pump += sum(1 for x in table.battlefield if x["land"] and "town" in x.get("types", ()))
+                    else:
+                        pump += sink["amount"]
         for bonus in pump_ones:  # a trick goes on the attacker that hits hardest
             ready_now = [c for c in attackers if any(c is x for x in creatures)]
             if ready_now:
                 best = max(ready_now, key=lambda c: power_of(c) + pumped.get(id(c), 0))
                 pumped[id(best)] = pumped.get(id(best), 0) + bonus * (2 if best["ds"] else 1)
+        if any(p["commander"] and p["creature"] is not None and any(p["creature"] is c for c in attackers) for p in permanents):
+            turn_page()
         for c in attackers:
             c["swung"] = turn  # "whenever ~ attacks, it gets +1/+1 for each ...": counted from here on
         for perm in list(permanents):  # "Whenever you draw a card ...": the cards drawn so far this turn, from when it came in
