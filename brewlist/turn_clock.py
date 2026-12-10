@@ -275,7 +275,7 @@ _THAT_PLAYER_LOSES_RE = re.compile(r"^that player loses (\d+) life\.$")  # Massa
 # (Grakmaw), "a 1/1 Thopter token with flying for each +1/+1 counter on ~" (Hangarback Walker), "where X is the number of creature cards in your graveyard" (Hallowed Spiritkeeper)
 _DEATH_SCALED_RE = re.compile(r"^create (?:(?P<n>x|an?|\d+) )?(?P<pt>x/x|\d+/\d+) (?P<kind>[^.,]*?)creature tokens?(?: with (?P<kw>[a-z, ]+?))?"
                               r"(?:,? (?:where x is|for each) (?P<what>the number of \+1/\+1 counters on ~|\+1/\+1 counter on ~|~'s power|the number of creature cards in your graveyard))\.?$")
-_OWN_DEATH_RE = re.compile(r"^when(?:ever)? ~ (?:dies|is put into a graveyard from the battlefield)(?: or is (?:put into exile|exiled)[^,]*)?, (.*)")
+_OWN_DEATH_RE = re.compile(r"^when(?:ever)? ~ (?:dies|leaves the battlefield|is put into a graveyard from the battlefield)(?: or is (?:put into exile|exiled)[^,]*)?, (.*)")
 # a repeatable sacrifice outlet: "Sacrifice a creature: ...", "{1}{B}, Sacrifice a creature: ...", "Pay 1 life, Sacrifice another creature: ..."
 _OUTLET_COST_RE = re.compile(r"sacrifice (?:an?|another) (?:artifact or |enchantment or )?([a-z]+)(?: or [a-z]+)?$")
 OUTLET_ATTACKS = 3  # attacks a creature is assumed to still have in it when deciding whether to sacrifice it
@@ -372,6 +372,8 @@ def _self_boosts(lines: list[str]) -> list[dict]:
     rules = []
     for line in lines:
         line = re.sub(r"^(?:threshold|delirium|metalcraft|hellbent|ferocious|formidable|descend \d+) \u2014 ", "", line)  # an ability word names the condition
+        if _GRAVE_COUNT_RE.match(line):
+            continue  # "+1/+1 for each creature card in your graveyard" is the profile's self_scaling: counting it here too would double it (Jarad)
         line = line.replace(" and its toughness is equal to that number plus 1", " and toughness are each")  # Tarmogoyf's wording
         both_sizes = " and toughness are each" in line
         line = line.replace(" and toughness are each", "") if both_sizes and "power is equal to" in line else line
@@ -963,7 +965,7 @@ def _emblem_of(theirs: bool, quoted: list[str]) -> dict | None:
     if "cast_fetch" in rules:
         watching.append({**nothing, "spell": "a creature spell", "fetch": rules.pop("cast_fetch")})
     profile["on_cast"] = profile["on_cast"] + watching
-    if profile["outlet"] and not _has_effect(profile["outlet"]):
+    if profile["outlet"] and not _has_effect(profile["outlet"]) and not profile["outlet"].get("drain_power"):
         profile["outlet"] = None  # a sacrifice for X cards, which the clock can't count: nothing to feed it for
     if not (rules or _useful(profile) or profile["team_kw"]):
         return None
@@ -1327,7 +1329,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     red = "R" in (entry.mana_cost or info.get("mana_cost") or "")
     profile: dict = {"on_cast": [], "landfall": [], "burn": 0, "floor": False, "red": red,
                      "drain_red": False, "each_turn_red": False, "etb_red": False, "ping_red": False, "burn_red": False, "scaling_red": False,
-                     "creature": is_creature, "tokens": [], "drain": 0, "each_turn_tokens": [], "each_turn_drain": 0,
+                     "creature": is_creature, "tokens": [], "etb_gate": None, "drain": 0, "each_turn_tokens": [], "each_turn_drain": 0,
                      "anthem": 0, "chosen_anthem": 0, "is_chosen_type": False, "tribe_anthem": None, "pump": 0, "pump_one": 0, "evolve": False, "global_haste": False, "all_haste": False, "haste": False, "enters_tapped": False, "stun": 0, "clamp": None, "untap_by": None, "attack_lands": 0, "attack_counter": 0, "double_strike": False,
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
@@ -2023,10 +2025,11 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if not is_planeswalker and is_permanent and ":" in ln and not ln.startswith(("when", "whenever", "at the beginning")):
             costs = [c.strip() for c in ln.split(":", 1)[0].split(",")]
             victim = next((m for c in costs if (m := _OUTLET_COST_RE.match(c))), None)
-            if victim and victim.group(1) not in _NOT_VICTIMS and "activate only if" not in ln and all(_OUTLET_COST_RE.match(c) or re.fullmatch(r"(?:\{[^}]+\})+|pay \d+ life", c) for c in costs):
+            if victim and victim.group(1) not in _NOT_VICTIMS and "activate only if" not in ln and not re.match(r"(?:return|put) (?:this|~|it)\b[^.]*\bfrom your graveyard", ln.split(":", 1)[1].strip()) and all(_OUTLET_COST_RE.match(c) or re.fullmatch(r"(?:\{[^}]+\})+|pay \d+ life", c) for c in costs):
                 effect = ln.split(":", 1)[1]
                 mana = sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", ln.split(":")[0]) if x not in ("t", "q"))
                 profile["outlet"] = profile["outlet"] or {"type": victim.group(1), "mana": mana, "tap": "{t}" in ln.split(":")[0],
+                                                          "drain_power": bool(re.search(r"loses? life equal to the sacrificed creature's power", effect)),  # Jarad, Golgari Lich Lord
                                                           **_boosted(_effects_in(effect), red)}
                 continue
         if (not is_planeswalker and ":" in _QUOTED_OR_REMINDER_RE.sub("", ln) and not ln.startswith(("when", "whenever", "at the beginning"))
@@ -2403,6 +2406,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         tok = _tokens_in(" ".join(x for x in re.split(r"(?<=\.) ", ln) if "until end of turn" not in x))  # Heroic Reinforcements: the pump is another sentence
         if tok:
             profile["tokens"].append(tok)
+            gated = re.match(r"when ~ enters, if you control another ([a-z]+), ", ln)
+            if gated and is_creature:
+                profile["etb_gate"] = gated.group(1).capitalize()  # Dwynen's Elite: only with another Elf already out
         drain = _DRAIN_RE.search(ln)
         if drain and (not triggered or re.match(r"when(?:ever)? ~ enters", ln)):
             profile["drain"] += int(next(g for g in drain.groups() if g))
@@ -4264,7 +4270,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if profile["attach_equipment"]:
                 attach_best(made, turn)
             turn_card_red[0] = mono_red
-        make_tokens(profile["tokens"] * times, turn)
+        own_body = permanents[-1]["creature"] if card["permanent"] and permanents else creature
+        if profile.get("etb_gate") and not any(profile["etb_gate"] in c["subtypes"] for c in creatures if c is not own_body):
+            make_tokens([], turn)
+        else:
+            make_tokens(profile["tokens"] * times, turn)
         ec = profile["extra_combat"]
         if ec and ec["when"] == "now":
             extra_combat_once += ec["count"]
@@ -4768,6 +4778,16 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 return spare, True
             if damage < LIFE <= damage + (each + one) * len(spare):
                 return spare[:-(-(LIFE - damage) // (each + one))], True
+        if outlet.get("drain_power"):  # each opponent loses life equal to the power fed in: worth it only as the finishing blow
+            ordered = sorted(spare, key=power_of, reverse=True)
+            if damage < LIFE <= damage + sum(power_of(c) for c in ordered):
+                take, total = [], damage
+                for c in ordered:
+                    take.append(c)
+                    total += power_of(c)
+                    if total >= LIFE:
+                        break
+                return take, True
         gives = swap_value(outlet) - 0.5 * outlet["mana"]
         worth = []
         for c in sorted(spare, key=lambda c: (not c["token"], power_of(c))):
@@ -4794,8 +4814,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     break
                 sources = paid
                 sacrificed += 1
+                fed = power_of(c)
                 remove_creature(c, turn)
                 apply_effects(outlet, turn, perm["creature"])
+                if outlet.get("drain_power"):
+                    deal_each(hit(fed, False))
                 if outlet["tap"]:
                     break
         return sources

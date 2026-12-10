@@ -311,4 +311,18 @@ for _nm, _kind in (('Elenda, the Dusk Rose', 'power'), ('Grakmaw, Skyclave Ravag
 # Dictate of Kruphix is a draw engine for you; Verdant Kraken makes a token at every player's upkeep
 check('Dictate of Kruphix draws every turn', (getc('Dictate of Kruphix').get('draw') or {}).get('engine') is True, getc('Dictate of Kruphix').get('draw'))
 check('Verdant Kraken makes two tokens a turn', len(getc('Verdant Kraken')['profile']['each_turn_tokens']) == 2, getc('Verdant Kraken')['profile']['each_turn_tokens'])
+
+# Dwynen's Elite makes its Elf only when another Elf is already out; a leaving trigger (Spider-Girl) is read like a death
+_alone = peek([('Forest', 30)], "Dwynen's Elite", 8, 1)
+check("Dwynen's Elite alone makes no token", len(_alone['creatures']) == 1, _alone['creatures'])
+_two = peek([('Forest', 30), ("Dwynen's Elite", 1)], "Dwynen's Elite", 8, 1)
+check("a second Dwynen's Elite finds an Elf and makes a token", len(_two['creatures']) >= 3, _two['creatures'])
+check('Spider-Girl leaves a token', any(e_['tokens'] for e_ in getc('Spider-Girl, Legacy Hero')['profile']['death']), getc('Spider-Girl, Legacy Hero')['profile']['death'])
+
+# the graveyard creature count is counted once (Jarad: self_scaling), not twice (self_boost as well)
+check('Jarad counts the graveyard once', not getc('Jarad, Golgari Lich Lord')['profile']['self_boost'] and getc('Jarad, Golgari Lich Lord')['profile']['self_scaling'] == 'count', getc('Jarad, Golgari Lich Lord')['profile']['self_boost'])
+
+# Jarad: sacrificing a creature drains each opponent for its power, and the gollum-style "return from graveyard" line is no outlet
+check('Jarad drains for the power fed in', getc('Jarad, Golgari Lich Lord')['profile']['outlet']['drain_power'], getc('Jarad, Golgari Lich Lord')['profile']['outlet'])
+check('Gollum has no sacrifice outlet on the battlefield', not getc('Gollum, Patient Plotter')['profile']['outlet'], getc('Gollum, Patient Plotter')['profile']['outlet'])
 print('FAILURES:', fails or 'none')

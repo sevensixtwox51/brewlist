@@ -270,6 +270,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Returning dead creatures at end step | `returns_dead` | Avacyn, Angel of Horror | commander_returns |
 | Copying arriving Dragons | `copies` | Miirym, Sentinel Wyrm | commander_returns |
 | Picking up an Equipment | `attach_equipment` | Cloud, Ex-SOLDIER | commander_returns |
+| Tokens that come with entering only if another creature of a type is already out | `etb_gate` | Dwynen's Elite | triggers |
 | Amassing when opponents cast, the Ring's wheel | `opp_cast`, `army_tempts`, `tempt_wheel` | Sauron, the Dark Lord | more_commanders |
 | Drawing for life opponents lost | `draw_on_loss` | Kefka, Ruler of Ruin | none yet |
 | An emblem given on turning over | `emblem` | Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel | more_commanders, emblems |
