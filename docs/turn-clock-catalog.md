@@ -277,6 +277,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Gain what opponents lose; endless with Sanguine Bond or Vito | `blood` | Exquisite Blood; Bloodthirsty Conqueror | triggers |
 | A "Plan" enchantment's count and payoff | `plan` | Death to Our Enemies; Robot Domination | triggers |
 | Creature cards put into your graveyard from anywhere | `yard_arrive` | Robot Domination | triggers |
+| Pay 4 life at the end step for a Vampire for each card drawn | `drawn_army` | Elenda and Azor | triggers |
 | Tokens that come with entering only if another creature of a type is already out | `etb_gate` | Dwynen's Elite | triggers |
 | Amassing when opponents cast, the Ring's wheel | `opp_cast`, `army_tempts`, `tempt_wheel` | Sauron, the Dark Lord | more_commanders |
 | Drawing for life opponents lost | `draw_on_loss` | Kefka, Ruler of Ruin | none yet |
@@ -328,6 +329,9 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | A connive aimed at a creature of a type (only works while one is out) | `connive_type` | Villainous Hideout | keywords |
 | Adapt: +1/+1 counters, only while it has none | `adapt` | Basking Broodscale | keywords |
 | A land from the hand onto the battlefield, outside the land drop | `put_land` | Llanowar Scout | keywords |
+| Returns itself to hand when a Dragon enters, to be cast again | `bounce_self` | Breaching Dragonstorm; Corroding Dragonstorm | keywords |
+| The others of a type get +X/+X, X the attacker's toughness | `tribe_temp` | Captain America, Wings of Freedom | keywords |
+| Attacking: spare mana becomes cards | `x_draw` | Elenda and Azor | keywords |
 | Sacrifice a spare artifact or small token to draw | `trade` | Swarm Culler; Benthic Criminologists | keywords |
 | Life for each other creature or attacking Elf | `gain_per` | Aragorn and Arwen, Wed; Dwynen, Gilt-Leaf Daen | keywords |
 | Damage equal to the equipped creatures | `equipped_hit` | Barret Wallace | keywords |

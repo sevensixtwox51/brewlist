@@ -1408,7 +1408,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "plan": None, "yard_arrive": [], "blood": False, "copy_self": 0, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
+                     "scaling_one": False, "drawn_army": False, "plan": None, "yard_arrive": [], "blood": False, "copy_self": 0, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -1686,6 +1686,24 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             if _has_effect(effects) and not said.startswith("if "):
                 profile["on_self_counters"].append(_boosted(effects, red))
                 continue
+        if is_creature and re.match(r"^whenever one or more \+1/\+1 counters are put on another non-hydra creature you control, put a \+1/\+1 counter on ~\.?$", ln):  # Wildwood Scourge
+            profile["on_counters"].append({"types": {"Creature"}, "not": "Hydra", **_boosted(_effects_in("put a +1/+1 counter on ~."), red)})
+            continue
+        if is_permanent and re.match(r"^when a dragon you control enters, return ~ to its owner's hand\.?$", ln):  # the Dragonstorm enchantments: cast again later
+            profile["creature_arrivals"].append({"copy_power": False, "other": False, "min_power": None, "max_power": None, "kind": "Dragon", "nontoken": False,
+                                                 "legend": False, **_boosted(_effects_in(""), red), "bounce_self": True})
+            continue
+        led = re.match(r"^whenever ~ attacks, each other ([a-z]+) you control gets \+x/\+x until end of turn, where x is ~'s toughness\.?$", ln) if is_creature else None
+        if led:  # Captain America
+            profile["on_attack"].append({**_boosted(_effects_in(""), red), "tribe_temp": led.group(1).capitalize(), "scaling": None, "cost": 0, "needs": None})
+            continue
+        paid_draw = re.match(r"^whenever ~ attacks, you may pay \{x\}((?:\{[wubrg]\})+)\. if you do, draw x cards\.?$", ln) if is_creature else None
+        if paid_draw:  # Elenda and Azor: what mana is left becomes cards
+            profile["on_attack"].append({**_boosted(_effects_in(""), red), "x_draw": paid_draw.group(1).count("{"), "scaling": None, "cost": 0, "needs": None})
+            continue
+        if is_permanent and re.match(r"^at the beginning of each end step, you may pay 4 life\. if you do, create a number of 1/1 black vampire knight creature tokens with lifelink equal to the number of cards you've drawn this turn\.?$", ln):
+            profile["drawn_army"] = True
+            continue
         counted = _ON_COUNTERS_RE.match(ln)
         if counted and is_permanent:
             effects = _effects_in(counted.group(2))
@@ -2854,7 +2872,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "team_hits", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "plan", "yard_arrive", "blood", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "drawn_army", "plan", "yard_arrive", "blood", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -3289,6 +3307,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     for t in perm["profile"]["on_self_counters"]:
                         apply_effects(t, turn_now, creature)
                 for t in perm["profile"]["on_counters"]:
+                    if t.get("not") and (t["not"] in creature["subtypes"] or perm["creature"] is creature):
+                        continue
                     if "Creature" in t["types"] or t["types"] & creature["subtypes"]:
                         apply_effects(t, turn_now, perm["creature"])
             counter_depth -= 1
@@ -5425,6 +5445,17 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         nonlocal lost, junk_artifacts
         if a.get("plan"):
             plan_counter(a)
+        if a.get("bounce_self"):
+            gone = next((p for p in permanents if any(a is t for t in p["profile"]["creature_arrivals"])), None)
+            if gone is not None:
+                permanents.remove(gone)
+                refresh()
+                table.hand.append(gone["card"].get("base") or gone["card"])
+        if a.get("tribe_temp") and source is not None:
+            boost = toughness_of(source)
+            for c in creatures:
+                if c is not source and (a["tribe_temp"] in c["subtypes"] or "Changeling" in c["subtypes"]):
+                    c["temp"] = c.get("temp", 0) + boost
         if a.get("blink"):
             blink(turn)
         lost += a.get("lose", 0)
@@ -7381,6 +7412,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                             if paid is None:
                                 continue
                             sources = paid
+                        if trigger.get("x_draw"):
+                            spare = len(sources) - trigger["x_draw"]
+                            paid = _pay(sources, {}, len(sources)) if spare > 0 else None
+                            if paid is not None:
+                                sources = paid
+                                table.draw(spare)
                         if trigger.get("passing"):  # in attacking, gone after combat
                             doubled = 2 ** sum(1 for p in permanents if p["profile"]["token_boost"])
                             for count, power, types, _decayed, tough, kw in trigger["tokens"]:
@@ -7699,6 +7736,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             table.draw(1)
         for perm in [p for p in permanents if p["profile"]["end_double"]]:  # Archfiend of Despair: what they lost this turn, lost again
             deal_each(damage - damage_before[0])
+        for perm in [p for p in permanents if p["profile"]["drawn_army"]]:  # Elenda and Azor: 4 life for a Vampire for each card drawn this turn
+            if table.drawn >= 2 and life_paid + 4 <= LIFE_PIPS_BUDGET:
+                life_paid += 4
+                lost += 4
+                make_tokens([(table.drawn, 1, frozenset({"Vampire", "Knight"}), False, 1, frozenset({"lifelink"}))], turn)
         for perm in [p for p in permanents if p["profile"]["end_step_life"]]:  # Betor
             others = [c for c in creatures if c is not perm["creature"]]
             if gained and others:

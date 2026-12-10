@@ -432,4 +432,12 @@ check('Death to Our Enemies pays off with damage', getc('Death to Our Enemies')[
 check('Robot Domination pays off with three Robots', getc('Robot Domination')['profile']['plan']['tokens'][0][0] == 3, getc('Robot Domination')['profile']['plan'])
 _kingdom = peek([('Forest', 30), ('Claim the Kingdom', 4)], 'Grizzly Bears', 12, 1)
 check('Claim the Kingdom leaves after its fourth counter', 'Claim the Kingdom' in str(_kingdom['yard']), (_kingdom['perms'], _kingdom['yard'][:3]))
+
+# counters echoed, Dragonstorms returning, a tribe boost by toughness, spare mana turned into cards and Vampires
+check('Wildwood Scourge grows when another non-Hydra gets counters', getc('Wildwood Scourge')['profile']['on_counters'][0]['not'] == 'Hydra')
+for _nm in ('Breaching Dragonstorm', 'Corroding Dragonstorm'):
+    check(_nm + ' returns to hand when a Dragon enters', getc(_nm)['profile']['creature_arrivals'][0]['bounce_self'])
+check('Captain America boosts the other Heroes by its toughness', getc('Captain America, Wings of Freedom')['profile']['on_attack'][0]['tribe_temp'] == 'Hero')
+_elenda = peek([('Plains', 10), ('Island', 10), ('Swamp', 10)], 'Elenda and Azor', 12, 1)
+check('Elenda and Azor draw with spare mana and raise Vampire Knights', sum('Vampire' in c[1] and 'Sphinx' not in c[1] for c in _elenda['creatures']) >= 2, _elenda['creatures'])
 print('FAILURES:', fails or 'none')
