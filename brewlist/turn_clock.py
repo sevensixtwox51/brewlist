@@ -1390,7 +1390,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "copy_self": 0, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
+                     "scaling_one": False, "blood": False, "copy_self": 0, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -1816,6 +1816,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             if (_has_effect(effects) or equal or lotus or each_many or some_many) and not effect.startswith(("if ", "you may pay")):
                 profile["on_gain"].append({"equal": equal, "lotus": lotus, "once": "only once each turn" in ln or "for the first time" in ln.split(",")[0],
                                            "each_many": each_many, "some_many": some_many, **_boosted(effects, red)})
+            continue
+        if is_permanent and re.match(r"^whenever an opponent loses life, you gain that much life\.?$", ln):  # Exquisite Blood, Bloodthirsty Conqueror
+            profile["blood"] = True
             continue
         if _END_STEP_LIFE_RE.match(ln) and is_permanent:
             profile["end_step_life"] = True
@@ -2819,7 +2822,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "team_hits", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "blood", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -4694,6 +4697,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                                     tough=back["toughness"], kw=back["keywords"])
         refresh()
 
+    def bled(amount: int) -> None:
+        """An opponent lost that much life: Exquisite Blood gains it, and with Vito or Sanguine Bond out that never stops."""
+        if amount <= 0 or not any(p["profile"]["blood"] for p in permanents):
+            return
+        if any(t["equal"] for p in permanents for t in p["profile"]["on_gain"]):
+            combo_goes_off(turn_now, False)
+            return
+        gain_life(amount)
+
     def deal_each(amount: int) -> None:
         """Damage or life loss to each opponent: it counts once against one opponent and three times across the table."""
         nonlocal damage, table_damage
@@ -4701,6 +4713,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         table_damage += amount * opponents
         for foe in standing():
             foe["life"] -= amount
+        bled(amount * opponents)
 
     def deal_one(amount: int) -> None:
         """Damage aimed at a single player."""
@@ -4708,6 +4721,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         damage += amount
         table_damage += amount
         spread("life", amount, reversed(standing()))
+        bled(amount)
 
     def combo_goes_off(turn: int, one: bool) -> None:
         nonlocal kill_turn, table_turn, combo_won
@@ -7540,6 +7554,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         combat_life += attack_damage
         for foe in standing():
             foe["life"] -= each_turn_drain
+        bled(attack_damage + each_turn_drain * opponents)
         by_commander = 0  # life the commander's hits took
         for c in [] if link else [c for c in attackers if c.get("cmd")]:
             words, hit_for = keywords_of(c), swing(c)

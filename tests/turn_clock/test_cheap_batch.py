@@ -420,4 +420,8 @@ for _nm in ('Dockworker Drone', 'Graft Surgeon'):
     check(_nm + ' passes its counters on', getc(_nm)['profile']['death'][0]['move_counters'])
 _dog = peek([('Plains', 15), ('Swamp', 15)], 'Rufus Shinra', 10, 1)
 check('Rufus Shinra keeps one Darkstar', sum('Dog' in c[1] for c in _dog['creatures']) == 1, _dog['creatures'])
+
+# Exquisite Blood gains what opponents lose; with Sanguine Bond that is the game
+for _nm in ('Exquisite Blood', 'Bloodthirsty Conqueror'):
+    check(_nm + ' gains the life opponents lose', getc(_nm)['profile']['blood'])
 print('FAILURES:', fails or 'none')
