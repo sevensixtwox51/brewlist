@@ -253,7 +253,7 @@ def _x_draw(entry: CardEntry, cost: str, low: str) -> dict | None:
     return {"x": symbols, "less": {"two": 2, "three": 3}.get(back.group(1), 1) if back else 0}
 
 
-_FETCH_LINE_RE = re.compile(r"(?:^|\n)(?:when [^,\n]{1,60} enters(?: the battlefield)?, (?:you may )?)?search your library for (?:a|an|up to one) (basic )?land card(?: with [^,.]*)?,? (?:and )?(?:reveal (?:it|that card),? )?(?:and |then )?put (?:it|that card) into your hand")
+_FETCH_LINE_RE = re.compile(r"(?:^|\n)(?:when [^,\n]{1,60} enters(?: the battlefield)?, (?:you may )?)?search your library for (?:a|an|up to one) (basic )?(?:snow )?(?:land|plains) card(?: with [^,.]*)?(?: or (?:a |an )?[a-z]+ card(?: with mana value \d+ or less)?)?,? (?:and )?(?:reveal (?:it|that card),? )?(?:and |then )?put (?:it|that card) into your hand")
 _REGROW_LINE_RE = re.compile(r"(?:^|\n)(?:when [^,\n]{1,60} enters(?: the battlefield)?, (?:you may )?)?(?:you may )?return (?:up to (one|two|three) )?(?:another )?target (creature|nonland permanent|permanent|artifact|land|nonland|instant or sorcery|instant|sorcery|enchantment|planeswalker)? ?cards?(?: with mana value (\d+) or less)? from your graveyard to your hand")
 _LOOT_COUNT = {"a": 1, "one": 1, "two": 2, "three": 3}
 # "discard a card, then draw a card" / "discard up to two cards, then draw that many cards" (Fear of Missing Out, Joshua): the same trade the other way round, with no

@@ -524,7 +524,7 @@ RECRUIT_TOKEN = [1, 1, ["Human", "Soldier"], False, 1, []]
 # Call of the Ring: a card for 2 life each time you choose a Ring-bearer, which takes a creature
 _RING_DRAW_RE = re.compile(r"^whenever you choose a creature as your ring-bearer, you may pay (\d+) life\. if you do, draw a card")
 # a creature that draws when it connects (Gateway Sneak; Illvoi Infiltrator), with a discard after it if it loots
-_TARGET_PUMP_RE = re.compile(r"^(?:until end of turn, )?(?:when ~ enters, )?(?:untap target creature you control\. it gets?|(?:another )?target creature(?: you control)? gets?|up to (two|three) target creatures(?: you control)? each gets?) "
+_TARGET_PUMP_RE = re.compile(r"^(?:until end of turn, )?(?:when ~ enters, )?(?:untap target creature you control\. it gets?|(?:another )?target creature(?: you control)? gets?|another target (?!creature)[a-z]+ you control gets?|up to (two|three) target creatures(?: you control)? each gets?) "
                              r"\+(\d+)/\+\d+(?: and gains? [a-z, ]+?)?(?: and (?:gains? )?\"[^\"]*\")?(?:, gains? [a-z]+, and becomes [^.]*)?(?: until end of turn)?(?: and must be blocked this turn if able)?"
                              r"(?:\.? (?:untap it|it must be blocked this turn if able|when it dies this turn, [^.]*|put a flying counter on it|scry \d|if it's a dwarf, you may attach an equipment you control to it))*\.?$")  # Gladiolus Amicitia, Rampart Hunter, Karfell Kennel-Master
 _ON_SELF_COUNTERS_RE = re.compile(r"^whenever one or more \+1/\+1 counters are put on ~, (?:you may )?(.*)")  # Basking Broodscale

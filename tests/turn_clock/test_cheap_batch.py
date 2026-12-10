@@ -276,4 +276,9 @@ check('Ophiomancer makes a Snake only while you have none', getc('Ophiomancer')[
 check('Doctor Octopus refills to eight', any(e.get('fill_hand') == 8 for e in getc('Doctor Octopus, Master Planner')['profile']['end_if']), getc('Doctor Octopus, Master Planner')['profile']['end_if'])
 check('Ravenous Giant hurts you each upkeep', getc('Ravenous Giant')['profile']['each_turn_lose'] == 1, getc('Ravenous Giant')['profile']['each_turn_lose'])
 check('Forced Adaptation grows the enchanted creature', bool(getc('Forced Adaptation')['profile']['each_turn_counters']), getc('Forced Adaptation')['profile']['each_turn_counters'])
+
+# land fetches into the hand with a second kind named, and a pump aimed at a creature type
+check('Spirit of the Aldergard fetches a land', getc('Spirit of the Aldergard')['draw'].get('fetch') == 'land', getc('Spirit of the Aldergard')['draw'])
+check('Warp Speed fetches a basic land', getc('Warp Speed')['draw'].get('fetch') == 'basic', getc('Warp Speed')['draw'])
+check('pump aimed at a Human is read', t._effects_in('another target human you control gets +2/+2 until end of turn.').get('target_pump') == 2)
 print('FAILURES:', fails or 'none')
