@@ -524,4 +524,10 @@ both = peek([('Swamp', 25), ('Island', 25), ('Death Is Irrelevant', 20)], 'Ultro
 check('each assimilated arrival lets Ultron make a copy', any(c[2] and not c[1] and c[0] >= 3 for c in both['creatures']), both['creatures'])
 check('Grasping Tentacles takes an artifact', _trigs('Grasping Tentacles', 'etb_special')[0]['take_rock'])
 check('Quicksilver can start on the battlefield', getc('Quicksilver, Brash Blur').get('opening_free'))
+
+# The Borg Queen (the +2/+2 one): assimilates as she enters and attacks, and Ultron sees each arrival
+royal = peek([('Island', 20), ('Swamp', 15), ('Plains', 15)], 'The Borg Queen', 16, 1)
+check('what The Borg Queen assimilates is a 3 with a counter under +2/+2', any(c[0] == 6 and 'Borg' in c[1] and not c[2] for c in royal['creatures']), royal['creatures'])
+hive = peek([('Island', 20), ('Swamp', 15), ('Plains', 15), ('Ultron, Artificial Malevolence', 12)], 'The Borg Queen', 20, 3)
+check('Ultron copies what The Borg Queen assimilates', any(c[2] and not c[1] for c in hive['creatures']), hive['creatures'])
 print('FAILURES:', fails or 'none')

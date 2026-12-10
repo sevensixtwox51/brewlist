@@ -705,11 +705,22 @@ def _tested_names() -> str:
     return "\n".join(parts).lower()
 
 
+EXTRA_FILE = "coverage_extra.txt"  # cards owned but not in the collection file (unscanned precons): audited too
+
+
+def extra_names(data_dir: str) -> list[str]:
+    path = os.path.join(data_dir, EXTRA_FILE)
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return [core.normalize_name(line.strip()) for line in f if line.strip() and not line.startswith("#")]
+
+
 def owned_cards(data_dir: str) -> dict[str, dict]:
-    """{name: card info} for every distinct card in the collection that the card index knows."""
+    """{name: card info} for every distinct card you own that the card index knows: the collection file's, and EXTRA_FILE's."""
     index = core.gameplay_data_in_index()
     out = {}
-    for key in core.load_collection(os.path.join(data_dir, "collection.csv")):
+    for key in [*core.load_collection(os.path.join(data_dir, "collection.csv")), *extra_names(data_dir)]:
         info = index.get(key)
         if info and info.get("name"):
             out[info["name"]] = info
