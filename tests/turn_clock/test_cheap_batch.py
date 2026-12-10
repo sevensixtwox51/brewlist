@@ -508,4 +508,20 @@ check('Captain Kirk, called "Captain Kirk" in his text, makes Officers', _trigs(
 check('Mister Hyde takes turns growing and drawing', _trigs('Mister Hyde, Monster Within', 'end_if')[0]['special'] == 'grow_or_draw')
 check('Sylvan Scavenging chooses by what you control', _trigs('Sylvan Scavenging', 'end_if')[0]['special'] == 'raccoon', _trigs('Sylvan Scavenging', 'end_if'))
 check('Wardens of the Cycle draws when something died', _trigs('Wardens of the Cycle', 'end_if')[0]['cond'][0] == 'died' and _trigs('Wardens of the Cycle', 'end_if')[0]['draw'] == 1)
+
+# Ultron copies the artifacts that come in, paying {2} from what the turn left
+check('Ultron is read', getc('Ultron, Artificial Malevolence')['profile']['art_copy'] == 2)
+ultron = peek([('Island', 30), ('Sol Ring', 20), ('Icy Manipulator', 20)], 'Ultron, Artificial Malevolence', 14, 1)
+check('Ultron makes 2/2 Robot Villain copies of artifacts', any('Robot' in c[1] and c[2] for c in ultron['creatures']), ultron['creatures'])
+
+# assimilate: a Borg artifact creature with a counter enters, which Ultron sees
+check('Borg Queen assimilates on entering', _trigs('Borg Queen, Perfection Manifest', 'etb_special')[0]['assimilate'] == 1)
+check('Death Is Irrelevant assimilates each end step', _trigs('Death Is Irrelevant', 'end_if')[0]['assimilate_own'], _trigs('Death Is Irrelevant', 'end_if'))
+check('Borg Cube holds a creature and assimilates it', _trigs('Borg Cube', 'on_attack')[0]['cube'])
+queen = peek([('Island', 25), ('Swamp', 25)], 'Borg Queen, Perfection Manifest', 14, 1)
+check('the assimilated creature is a Borg artifact with a counter', any('Borg' in c[1] and 'Artifact' in c[1] and not c[2] for c in queen['creatures']), queen['creatures'])
+both = peek([('Swamp', 25), ('Island', 25), ('Death Is Irrelevant', 20)], 'Ultron, Artificial Malevolence', 14, 1)
+check('each assimilated arrival lets Ultron make a copy', any(c[2] and not c[1] and c[0] >= 3 for c in both['creatures']), both['creatures'])
+check('Grasping Tentacles takes an artifact', _trigs('Grasping Tentacles', 'etb_special')[0]['take_rock'])
+check('Quicksilver can start on the battlefield', getc('Quicksilver, Brash Blur').get('opening_free'))
 print('FAILURES:', fails or 'none')

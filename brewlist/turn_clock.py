@@ -957,8 +957,10 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     poly = _POLYMORPH_RE.search(effect)
     if poly and "opponent" not in effect:
         out["polymorph"] = poly.group(1)
-    if "assimilate" in effect and "opponent exiles cards" in effect:
+    if ("assimilate" in effect and "opponent exiles cards" in effect) or "assimilate target creature card from an opponent's graveyard" in effect:
         out["assimilate"] = 1
+    if "assimilate target creature card from a graveyard" in effect:  # Death Is Irrelevant: yours or theirs
+        out["assimilate"], out["assimilate_own"] = 1, True
     pump = _PUMP_SELF_RE.search(effect)
     if pump:
         out["pump"] = int(pump.group(1))
@@ -1469,7 +1471,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "free_spells": False, "any_creature_mana": False, "enter_counter": None, "tribe_drop": None, "winged_return": False, "ability_draw": False, "discard_land": False, "discard_other": None, "attack_ds": None, "drawn_army": False, "plan": None, "yard_arrive": [], "blood": False, "copy_self": 0, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
+                     "scaling_one": False, "art_copy": 0, "free_spells": False, "any_creature_mana": False, "enter_counter": None, "tribe_drop": None, "winged_return": False, "ability_draw": False, "discard_land": False, "discard_other": None, "attack_ds": None, "drawn_army": False, "plan": None, "yard_arrive": [], "blood": False, "copy_self": 0, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -2664,6 +2666,19 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if is_permanent and re.match(r"^at the beginning of combat on your turn, if creatures you control have total power 8 or greater, target creature you control gains haste until end of turn\.?$", ln):  # Surrak
             profile["end_if"].append({"cond": ("total", 8), "when": "combat", "boost": 0, **_boosted(_effects_in(""), red), "haste_one": True})
             continue
+        if re.match(r"^target opponent mills eight cards\. you may put an artifact card from that player's graveyard onto the battlefield under your control\.?$", ln):  # Grasping Tentacles
+            profile["etb_special"].append({**_boosted(_effects_in(""), red), "take_rock": True})
+            continue
+        if is_permanent and re.match(r"^at the beginning of your end step, assimilate target creature card from a graveyard\.?$", ln):  # Death Is Irrelevant
+            profile["end_if"].append({"cond": ("always", 0), "when": "end", "boost": 0, **_boosted(_effects_in(ln.split(", ", 1)[1]), red)})
+            continue
+        if is_permanent and re.match(r"^whenever ~ enters or attacks, assimilate a creature card exiled with it\. if you can't, exile up to one target creature\.?$", ln):  # Borg Cube
+            profile["etb_special"].append({**_boosted(_effects_in(""), red), "cube": True})
+            profile["on_attack"].append({**_boosted(_effects_in(""), red), "cube": True, "scaling": None, "cost": 0, "needs": None})
+            continue
+        if is_permanent and re.match(r"^whenever another nontoken artifact you control enters, you may pay \{2\}\. if you do, create a token that's a copy of it\. if the token isn't a creature, it becomes a 2/2 robot villain creature in addition to its other types\.?$", ln):  # Ultron
+            profile["art_copy"] = 2
+            continue
         if is_creature and _GEAR_DRAIN_RE.match(ln):  # Whiplash
             profile["gear_drain"] = True
             continue
@@ -2755,7 +2770,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         extras = {k: here[k] for k in ("heartwood", "treasure", "junk", "land_fetch", "tutor_hand", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
                                        "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "blink", "dig", "sac_draw", "mirror", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n", "token_scale", "dig", "sac_draw")}
         if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(v for k, v in extras.items() if k != "target_pump_n")) and not profile["mass_polymorph"]:
-            profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"],
+            profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"], "assimilate_own": here.get("assimilate_own"),
                                                     "group_draw": here["group_draw"], "counters": here["counters"], **extras}, red))
         tok = _tokens_in(" ".join(x for x in re.split(r"(?<=\.) ", ln) if "until end of turn" not in x))  # Heroic Reinforcements: the pump is another sentence
         if tok:
@@ -3077,7 +3092,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "team_hits", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "free_spells", "any_creature_mana", "enter_counter", "tribe_drop", "winged_return", "ability_draw", "discard_land", "discard_other", "attack_ds", "drawn_army", "plan", "yard_arrive", "blood", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "art_copy", "free_spells", "any_creature_mana", "enter_counter", "tribe_drop", "winged_return", "ability_draw", "discard_land", "discard_other", "attack_ds", "drawn_army", "plan", "yard_arrive", "blood", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -3329,6 +3344,8 @@ class _Yard(list):
     arrive = None
 
     def append(self, card) -> None:
+        if isinstance(card, dict):
+            card = card.get("printed", card)  # an assimilated creature is its own card again
         super().append(card)
         if self.arrive is not None:
             self.arrive([card])
@@ -3593,7 +3610,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     if isinstance(t["pump"], int) and t["pump"] and perm["creature"] is not None:
                         perm["creature"]["temp"] = perm["creature"].get("temp", 0) + t["pump"]
 
-    def artifact_entered(turn: int, creature: bool = False, arriving: dict | None = None) -> None:
+    def artifact_entered(turn: int, creature: bool = False, arriving: dict | None = None, card: dict | None = None) -> None:
+        # Ultron: "whenever another nontoken artifact you control enters, you may pay {2}": a second legend would only be put away again
+        if card is not None and not card.get("is_token") and "Legendary" not in (card.get("type_line") or ""):
+            for perm in permanents:
+                if perm is not arriving and perm["profile"]["art_copy"]:
+                    owed.append((perm["profile"]["art_copy"], {"copy_artifact": card}, None))
         for perm in list(permanents):  # Mechan Assembler, Rook Turret: "whenever another artifact you control enters"
             if perm is arriving:
                 continue
@@ -4050,12 +4072,64 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if paid is None:
                 continue
             sources = paid
-            if effect.get("shrines"):
+            if effect.get("copy_artifact"):
+                copy_artifact(effect["copy_artifact"], turn)
+            elif effect.get("shrines"):
                 make_tokens([(effect["shrines"], 1, frozenset({"Spirit"}), False, 1, frozenset())], turn)
             else:
                 apply_effects({**effect, "price": 0}, turn, source)
         owed.clear()
         return sources
+
+    def copy_artifact(card: dict, turn: int) -> None:
+        """A token copy of an artifact; one that isn't a creature becomes a 2/2 Robot Villain too (Ultron)."""
+        if card.get("kind") == "land":  # an artifact land: the copy taps for mana and is a 2/2 as well
+            table.battlefield.append(table.land_entry(card, turn, False))
+            make_tokens([(1, 2, frozenset({"Robot", "Villain", "Artifact"}), False, 2, frozenset())], turn)
+            return
+        if card.get("unknown"):  # an assimilated card: the copy is of the printed creature, which is no artifact
+            make_tokens([(1, ASSIMILATED_POWER, frozenset(), False, ASSIMILATED_POWER, frozenset())], turn)
+            return
+        if card.get("printed"):
+            deal_each(resolve({**card["printed"], "is_token": True}, turn))
+            if "Artifact" in (card["printed"].get("type_line") or ""):
+                artifact_entered(turn)
+            return
+        if card.get("kind") in ("rock", "dork"):
+            table.battlefield.append({"makes": card["makes"], "amount": card["amount"], "ready_turn": turn + 1, "land": False,
+                                      "artifact": True, "only": card.get("only"), "upgrade": card.get("upgrade")})
+        profile = card.get("profile") or card.get("body_profile")
+        if profile and not profile["creature"]:
+            profile = {**profile, "creature": True, "power": 2, "toughness": 2, "subtypes": set(profile["subtypes"]) | {"Robot", "Villain"}}
+        if profile:
+            deal_each(resolve({**card, "profile": profile, "is_token": True, "permanent": True, "draw": None}, turn))
+        else:
+            make_tokens([(1, 2, frozenset({"Robot", "Villain", "Artifact"}), False, 2, frozenset())], turn)
+        artifact_entered(turn)
+
+    cube_hold: list = []  # the creature card Borg Cube has exiled
+
+    def assimilate(turn: int, own: bool, held: dict | None = None) -> None:
+        """A creature card enters as a Borg artifact creature with a +1/+1 counter: one of yours worth having back, or one from an
+        opponent that we know nothing about (ASSIMILATED_POWER). Either way an artifact has entered."""
+        card = held
+        if card is None and own:
+            card = max((c for c in yard if c.get("creature") and c.get("profile") and (c["profile"]["power"] >= ASSIMILATED_POWER
+                        or c["profile"]["etb_special"] or c["profile"]["tokens"])), key=castable_value, default=None)
+            if card is not None:
+                yard.remove(card)
+        if card is None or not card.get("profile"):
+            body = new_creature(ASSIMILATED_POWER, {"Artifact", "Borg"}, False, token_ready(turn), token=False)
+            add_counters(body, 1)
+            artifact_entered(turn, creature=True, card={"type_line": "Artifact Creature \u2014 Borg", "unknown": True})
+            return
+        legend = "Legendary " if "Legendary" in (card.get("type_line") or "") else ""
+        borg = {**card, "type_line": legend + "Artifact Creature \u2014 Borg", "profile": {**card["profile"], "subtypes": {"Artifact", "Borg"}},
+                "printed": card, "permanent": True}
+        deal_each(resolve(borg, turn))
+        body = next((p["creature"] for p in reversed(permanents) if p["card"] is borg), None)
+        if body is not None:
+            add_counters(body, 1)
 
     def drops_allowed() -> int:
         """How many lands may be played this turn."""
@@ -4798,7 +4872,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 for c in creatures:
                     wake(c, turn)
             if "Artifact" in (card.get("type_line") or "") and not card.get("is_token"):
-                artifact_entered(turn, creature=bool(profile["creature"]), arriving=permanents[-1])
+                artifact_entered(turn, creature=bool(profile["creature"]), arriving=permanents[-1], card=card)
             if "Enchantment" in (card.get("type_line") or "") and not card.get("is_token"):
                 enchantment_entered(turn)
         # what a permanent does on entering is a triggered ability, which Yarok-style doublers repeat
@@ -5071,7 +5145,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         gain_life(land.get("gain_life", 0))
         lost += land.get("lose_life", 0)
         if is_artifact_card(land):
-            artifact_entered(turn)
+            artifact_entered(turn, card=land)
         mountain_entered(land, turn)
         if land.get("land_profile"):
             kept = land["land_profile"]
@@ -5362,6 +5436,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for card in table.cast_log:
             on_spell_cast(card, turn, paid_here=False)
             riders(card, turn)
+            if card.get("body_profile") is None and (card.get("kind") == "rock" or "Artifact" in (card.get("type_line") or "")):  # one with a body is counted when it resolves
+                artifact_entered(turn, card=card)
             if card.get("body_profile") is not None:  # a mana creature the table cast: its mana is the table's, the creature is the game's
                 bp = {**card["body_profile"], "etb_special": [{**x, "land_fetch": 0} for x in card["body_profile"]["etb_special"]]}  # the table already fetched
                 deal_each(resolve({**card, "profile": bp, "draw": None}, turn))
@@ -5731,6 +5807,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         elif card.get("kind") in ("rock", "dork"):
             table.battlefield.append({"makes": card["makes"], "amount": card["amount"], "ready_turn": turn + 1, "land": False,
                                       "artifact": card["kind"] == "rock", "only": card.get("only"), "upgrade": card.get("upgrade")})
+            if card["kind"] == "rock":
+                artifact_entered(turn, card=card)
         elif card.get("draw"):
             table.start(card["draw"])
             riders(card, turn)
@@ -5917,7 +5995,21 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for c in creatures if boost_all else ():  # "creatures you control get +1/+0 until end of turn"
             c["temp"] = c.get("temp", 0) + boost_all
         for _ in range(a["assimilate"]):
-            add_counters(new_creature(ASSIMILATED_POWER, {"Artifact", "Borg"}, False, token_ready(turn), token=False), 1)
+            assimilate(turn, bool(a.get("assimilate_own")))
+        if a.get("take_rock"):  # Grasping Tentacles: an artifact from the eight they milled, counted as a plain mana rock
+            rock = {"type_line": "Artifact", "kind": "rock", "makes": set(deck_colors), "amount": 1}
+            table.battlefield.append({"makes": set(deck_colors), "amount": 1, "ready_turn": turn + 1, "land": False, "artifact": True})
+            artifact_entered(turn, card=rock)
+        if a.get("cube"):  # Borg Cube: assimilate what it holds, else take a creature to hold (yours, for its entering again)
+            if cube_hold:
+                assimilate(turn, False, cube_hold.pop())
+            else:
+                again = [p for p in permanents if p["creature"] is not None and p["card"] is not commander and not p["card"].get("is_token")
+                         and p["card"].get("creature") and (p["profile"]["etb_special"] or p["profile"]["tokens"])]
+                if again:
+                    taken = max(again, key=lambda p: castable_value(p["card"]))
+                    cube_hold.append(taken["card"].get("printed", taken["card"]))
+                    remove_creature(taken["creature"], turn, exiled=True)
         if a["polymorph"] and weak_creatures():
             remove_creature(weak_creatures()[0], turn, exiled=True)
             reveal_into_play(a["polymorph"], turn)
@@ -6957,16 +7049,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     table.library.remove(found)
                     table.battlefield.append({"makes": found["makes"], "amount": found["amount"], "ready_turn": turn + (1 if found.get("tapped") else 0), "land": False,
                                               "artifact": True, "only": found.get("only"), "upgrade": found.get("upgrade")})
-                    artifact_entered(turn)
+                    artifact_entered(turn, card=found)
         for due in [c for t, c in rebounds if t < turn]:  # Rebound: cast it again for free at the upkeep, then it goes to the graveyard
             rebounds[:] = [(t, c) for t, c in rebounds if c is not due]
             free_cast({**due, "is_copy": True, "rebound": False}, turn)
             yard.append(due)
         for card in list(paradigms):  # "at the beginning of each of your first main phases, you may cast a copy of this spell without paying its mana cost"
             free_cast({**card, "is_copy": True, "paradigm": False}, turn)
-        for card in table.cast_log:
-            if card.get("kind") == "rock":
-                artifact_entered(turn)
         extra_mana = commander_and_permanent_mana(turn) + (emblem_mana(turn) if held_emblems else [])
         sources = table.mana_sources(turn) + extra_mana
         mana_at_start = len(sources)
@@ -8624,7 +8713,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         card["rebound"] = bool(re.search(r"^rebound\b", low_printed, re.M)) and card["kind"] in ("spell", "draw", "landramp")
         if re.search(r"^retrace\b", low_printed, re.M) and card["kind"] == "spell" and not back_again:  # cast again from the graveyard by discarding a land card
             card["again"] = {"pips": None, "mv": None, "exiles": 0, "retrace": True}
-        card["opening_free"] = bool(re.search(r"^if this card is in your opening hand, you may begin the game with it on the battlefield\.", low_printed, re.M)) and bool(card.get("profile"))  # Leyline of Hope
+        card["opening_free"] = bool(re.search(r"^if (?:this card|[^,\n]+(?:, [^,\n]+)?) is in your opening hand, you may begin the game with (?:it|him|her|them) on the battlefield\.", low_printed, re.M)) and bool(card.get("profile"))  # Leyline of Hope
         card["toll"], card["needs_yard"] = None, 0
         if card["profile"]:
             card["toll"] = _toll_of(low_printed)

@@ -280,6 +280,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Pay 4 life at the end step for a Vampire for each card drawn | `drawn_army` | Elenda and Azor | triggers |
 | Attacking creatures of a type get double strike | `attack_ds` | Atarka, World Render | triggers |
 | A dead creature without flying returns with flying | `winged_return` | Luminous Broodmoth | triggers |
+| Pay to copy each nontoken artifact that enters | `art_copy` | Ultron, Artificial Malevolence | triggers |
 | Spells from hand cost nothing | `free_spells` | Omniscience | triggers |
 | Any mana casts creature spells | `any_creature_mana` | Vizier of the Menagerie | triggers |
 | Creatures of a type enter with a counter | `enter_counter` | Dragonstorm Globe | triggers |
