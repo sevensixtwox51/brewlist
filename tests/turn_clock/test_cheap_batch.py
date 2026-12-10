@@ -239,4 +239,15 @@ def lands_out(name, seeds=8):
         out += len(r['lands'])
     return out
 check('Growth Spiral ramps more than a plain cantrip', lands_out('Growth Spiral') > lands_out('Opt'), (lands_out('Growth Spiral'), lands_out('Opt')))
+
+# Saga chapters: a land fetch into the hand, an extra land drop this turn
+_dv = getc('Down in the Valley')['profile']['chapters']
+check('Down in the Valley I fetches a basic land', _dv[0] and (_dv[0]['draw'] or {}).get('fetch') == 'basic', _dv[:1])
+_az = getc("Azusa's Many Journeys // Likeness of the Seeker")['profile']['chapters']
+check("Azusa's Many Journeys I plays an extra land", _az[0] and _az[0].get('extra_now') == 1, _az[:1])
+
+# pump spells with more riders
+for _s, _n in (("untap target creature you control. it gets +2/+2 until end of turn. if it's a dwarf, you may attach an equipment you control to it.", 2),
+               ("target creature gets +2/+2 until end of turn. put a flying counter on it. scry 1.", 2)):
+    check('pump read: ' + _s[:40], t._effects_in(_s).get('target_pump') == _n, t._effects_in(_s))
 print('FAILURES:', fails or 'none')

@@ -523,9 +523,9 @@ RECRUIT_TOKEN = [1, 1, ["Human", "Soldier"], False, 1, []]
 # Call of the Ring: a card for 2 life each time you choose a Ring-bearer, which takes a creature
 _RING_DRAW_RE = re.compile(r"^whenever you choose a creature as your ring-bearer, you may pay (\d+) life\. if you do, draw a card")
 # a creature that draws when it connects (Gateway Sneak; Illvoi Infiltrator), with a discard after it if it loots
-_TARGET_PUMP_RE = re.compile(r"^(?:until end of turn, )?(?:when ~ enters, )?(?:(?:another )?target creature(?: you control)? gets?|up to (two|three) target creatures(?: you control)? each gets?) "
+_TARGET_PUMP_RE = re.compile(r"^(?:until end of turn, )?(?:when ~ enters, )?(?:untap target creature you control\. it gets?|(?:another )?target creature(?: you control)? gets?|up to (two|three) target creatures(?: you control)? each gets?) "
                              r"\+(\d+)/\+\d+(?: and gains? [a-z, ]+?)?(?: and (?:gains? )?\"[^\"]*\")?(?:, gains? [a-z]+, and becomes [^.]*)?(?: until end of turn)?(?: and must be blocked this turn if able)?"
-                             r"(?:\.? (?:untap it|it must be blocked this turn if able|when it dies this turn, [^.]*))?\.?$")  # Gladiolus Amicitia, Rampart Hunter, Karfell Kennel-Master
+                             r"(?:\.? (?:untap it|it must be blocked this turn if able|when it dies this turn, [^.]*|put a flying counter on it|scry \d|if it's a dwarf, you may attach an equipment you control to it))*\.?$")  # Gladiolus Amicitia, Rampart Hunter, Karfell Kennel-Master
 _ON_SELF_COUNTERS_RE = re.compile(r"^whenever one or more \+1/\+1 counters are put on ~, (?:you may )?(.*)")  # Basking Broodscale
 _FILL_HAND_RE = re.compile(r"if you have fewer than (\w+) cards in hand, draw cards equal to the difference")  # Kozilek, the Great Distortion
 _SELF_CAST_RE = re.compile(r"^when you cast ~, (.*)")
@@ -2466,10 +2466,12 @@ def _chapters(entry: CardEntry, info: dict, stats: dict) -> tuple[list, tuple | 
         if text.lower().startswith("you may sacrifice"):
             text = ""
         text = re.sub(r"\b[Tt]his Saga\b", entry.name, text)
+        text = re.sub(r"^[A-Z][\w'\u2019]*(?: [\w'\u2019!]+){0,4} \u2014 ", "", text)  # a chapter's name (Wark, Judgment Bolt) is not rules text
         spell = replace(entry, type_line="Sorcery")
         profile = _profile(spell, {**info, "oracle_text": text, "type_line": "Sorcery", "layout": None}, stats, keep=True)
-        draws = _draw_info(spell, text) if re.search(r"\bdraws?\b", text.lower()) else None
-        out.append({"profile": profile, "draw": draws} if draws or _useful(profile) else None)
+        draws = _draw_info(spell, text) if re.search(r"\bdraws?\b|search your library for (?:a|an|up to one) (?:basic )?land card", text.lower()) else None
+        extra = _extra_drops_of(text)[1]  # Azusa's Many Journeys: "You may play an additional land this turn"
+        out.append({"profile": profile, "draw": draws, "extra_now": extra} if draws or extra or _useful(profile) else None)
     return (out if any(out) or hoard else []), hoard
 
 
@@ -4318,6 +4320,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     "kind": "spell", "profile": chapter["profile"], "draw": chapter["draw"], "is_copy": True}
             gain = resolve(page, turn)
             chapter_pump.append(chapter["profile"]["pump"])
+            table.extra_now += chapter.get("extra_now", 0)
         if saga in permanents:
             if hoard and sum(1 for x in table.battlefield if x.get("once") and not x.get("spawn")) >= hoard[0]:
                 kill_permanent(saga, turn)
