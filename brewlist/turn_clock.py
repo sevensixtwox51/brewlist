@@ -220,7 +220,7 @@ _PUMP_ONE_RE = re.compile(r"^(?:untap target creature\. it|target creature(?: yo
 _PUMP_SELF_RE = re.compile(r"~ gets? \+(\d+)/[+-]\d+(?: and (?:gains?|has) [a-z, ]+?)? until end of turn")
 _WIN_FEATURES = ("win the game", "loses the game", "infinite damage", "infinite lifeloss", "infinite combat")
 _CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell|a (?:white|blue|black|red|green) spell|your second spell each turn|your first noncreature spell each turn"
-                              r"|a spell that targets a creature you control|a spell with mana value \d+ or greater|a creature spell(?=, [^.]*where x is (?:that spell's mana value|the amount of mana spent))), (.*)")
+                              r"|a spell that targets a creature you control|an equipment spell or a spell that targets a creature you control|a spell with mana value \d+ or greater|a creature spell(?=, [^.]*where x is (?:that spell's mana value|the amount of mana spent))), (.*)")
 _NONCREATURE_MV_RE = re.compile(r"^whenever you cast a noncreature spell with mana value (\d+) or greater, ")  # Y'shtola
 _MV_X_RE = re.compile(r"where x is (?:that spell's mana value|the amount of mana spent to cast that spell)")
 _MV_COUNTERS_RE = re.compile(r"^put x \+1/\+1 counters on (~|target creature you control)")
@@ -349,9 +349,19 @@ _ATTACK_BOOST_RE = re.compile(r"^whenever ~ attacks(?: while you control a creat
                               r"(?: and gains? [a-z, ]+?)?(?:,? where x is the number of (.+?)| for each (.+?))?\.?$")
 
 
+_SWARM_BOOST_RE = re.compile(r"^whenever you attack with (\w+) or more creatures, ~ gets \+(\d+)/\+(\d+) until end of turn\.?$")  # Seasoned Consultant
+
+
 def _attack_boosts(lines: list[str]) -> list[dict]:
     rules = []
     for line in lines:
+        swarm = _SWARM_BOOST_RE.match(line)
+        if swarm and swarm.group(1) in _NUMBER_WORD_N:
+            rules.append({"a": int(swarm.group(2)), "b": int(swarm.group(3)), "cond": {"kind": "swarm", "n": _NUMBER_WORD_N[swarm.group(1)]}, "attack": True})
+            continue
+        if re.match(r"^whenever ~ attacks, (?:it|~) gets \+x/\+0 until end of turn, where x is the greatest power among creatures you control\.?$", line):
+            rules.append({"a": 1, "b": 0, "cond": {"kind": "greatest"}, "attack": True})  # Orcish Siegemaster
+            continue
         found = _ATTACK_BOOST_RE.match(line)
         if not found:
             continue
@@ -584,6 +594,8 @@ def _tokens_in(ln: str) -> tuple[int, int, frozenset, bool, int, frozenset] | No
     """(count, power, creature types, decayed, toughness, keywords) of the creature tokens a line makes for ITS controller, or None."""
     if _OPPONENT_TOKEN_RE.search(ln):
         return None
+    if re.search(r"\bmanifest dread\b", ln) and not re.search(r"\bmanifest dread\b.*\bmanifest dread\b", ln):
+        return (1, 2, frozenset({"Manifest"}), False, 2, frozenset())  # a face-down 2/2 (the other card of the top two goes to the graveyard)
     ln = re.sub(r"\bcreates? (?!an? |one |two |three |four |five |six |x )[a-z'\u2019 ]+, an? (?:legendary )?(?=\d+/\d+)", "create a ", ln)  # Mowu, Darkstar: a named token is still a token
     tok = _TOKEN_RE.search(ln)
     if tok and int(tok.group(2)) <= 0:  # a 0/0 token that gets its counters at once is a creature of that size (Additive Evolution's Fractal)
@@ -2124,6 +2136,11 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             if _has_effect(effects) or _tokens_in(distinct.group(2)):
                 profile["landfall"].append({"distinct": _NUMBER_WORDS.get(distinct.group(1), 7), **_boosted(effects, red)})
                 continue
+        if is_permanent and re.match(r"^whenever you play a land or cast a spell, draw a card\.?$", ln):  # The Endstone: a card for each land and each spell
+            both = _boosted(_effects_in("draw a card"), red)
+            profile["landfall"].append(both)
+            profile["on_cast"].append({"spell": "a spell", "once": False, **both})
+            continue
         cast = _CAST_TRIGGER_RE.match(ln)
         land = _LANDFALL_RE.match(ln)
         kind = None if cast else _KIND_CAST_RE.match(ln)
@@ -2182,7 +2199,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 if big and big.group(1) in _NUMBER_WORDS:
                     trigger["min_mv"] = _NUMBER_WORDS[big.group(1)]
                 if cast:
-                    profile["on_cast"].append({"spell": cast.group(1), **trigger})
+                    profile["on_cast"].append({"spell": cast.group(1), "once": "only once each turn" in ln, **trigger})
                 else:
                     profile["landfall"].append(trigger)
             continue
@@ -2283,6 +2300,11 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             trigger_double = True
         if is_equipment and re.match(r"^when (?:this equipment|~) enters, (?:you may )?attach it to (?:up to one )?target creature you control\.?(?: (?:that creature gains [a-z ]+ until end of turn|untap that creature)\.?)?$", ln):
             attach_free = True
+        if is_equipment and re.match(r"^when (?:this equipment|~) enters, manifest dread, then attach (?:this equipment|~|it) to that creature\.?$", ln):
+            attach_free = True  # Conductive Machete, Killer's Mask: the face-down creature it makes carries it
+        typed = re.match(r"^when (?:this equipment|~) enters, attach it to target ([a-z]+) you control\.?$", ln) if is_equipment else None
+        if typed and typed.group(1) != "creature":
+            attach_free = typed.group(1).capitalize()  # Dwarven Mattock: only a Dwarf will do
         tapped_in = _ENTERS_TAPPED_RE.match(ln) if is_creature else None
         if tapped_in:
             profile["enters_tapped"] = True
@@ -3979,6 +4001,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             cond = rule.get("cond")
             if cond is not None and cond["kind"] == "always":
                 times = 1
+            elif cond is not None and cond["kind"] == "greatest":
+                times = max((x["power"] + x["counters"] + x["bonus"] for x in creatures), default=0)
+            elif cond is not None and cond["kind"] == "swarm":
+                times = int(sum(1 for x in creatures if x.get("swung") == turn_now) >= cond["n"])
             elif cond is not None and cond["kind"] == "big":
                 times = int(any(x["power"] + x["counters"] + x["bonus"] >= cond["n"] for x in creatures if x is not c))
             elif cond is None:
@@ -4288,7 +4314,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 germ = new_creature(0, set(), False, token_ready(turn))
                 attach(item, germ, turn)
             elif eq.get("attach_free") and creatures:  # "When this Equipment enters, attach it to target creature you control"
-                attach(item, gear_carrier(turn), turn)
+                if eq["attach_free"] is True:
+                    attach(item, gear_carrier(turn), turn)
+                elif any(eq["attach_free"] in c["subtypes"] for c in creatures):
+                    attach(item, max((c for c in creatures if eq["attach_free"] in c["subtypes"]), key=power_of), turn)
         aura = profile["aura"]
         if aura:
             carrier = best_carrier(turn)
@@ -4655,6 +4684,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue  # Repartee
             if t["spell"] == "a spell that targets a creature you control" and not card.get("targets_own_creature"):
                 continue  # Colleen Wing, Mockingbird, Danitha: a pump, a counter or an Aura of your own
+            if t["spell"] == "an equipment spell or a spell that targets a creature you control" and not ("Equipment" in type_line or card.get("targets_own_creature")):
+                continue  # Danitha
             if t["spell"] == "a creature or planeswalker spell" and not (card.get("creature") or "Planeswalker" in type_line):
                 continue
             if t["spell"] == "a creature spell" and not card.get("creature"):
@@ -4667,6 +4698,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             if card.get("mv", 0) < t.get("min_mv", 0):
                 continue
+            if t.get("once"):
+                once_key = (id(source), id(t))
+                if once_key in used_this_turn:
+                    continue
+                used_this_turn.add(once_key)
             instant = "Instant" in type_line or "Sorcery" in type_line
             repeats = 1 + extra_triggers("cast") if instant and not source.get("emblem") else 1
             for _ in range(repeats):

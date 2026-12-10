@@ -342,4 +342,15 @@ check('Blazemire Verge with a Swamp makes red too', ['B', 'R'] in _colors('Blaze
 check('Maelstrom makes colorless, any color only for Dragons', _colors('Maelstrom of the Spirit Dragon') == [['C']] and _by_l['Maelstrom of the Spirit Dragon']['upgrade']['only'] == frozenset({'dragon', 'omen'}), _by_l['Maelstrom of the Spirit Dragon']['upgrade'])
 
 check('Villainous Hideout connives only a Villain', _by_l.get('Villainous Hideout') is None and getc('Villainous Hideout')['land_profile']['activated'][0]['connive_type'] == 'Villain', getc('Villainous Hideout')['land_profile']['activated'])
+
+# manifest dread is a face-down 2/2; Danitha's once-a-turn card; The Endstone draws for lands and spells; swarm / greatest-power attack pumps
+check('Conductive Machete manifests a 2/2', getc('Conductive Machete')['profile']['tokens'][0][1] == 2, getc('Conductive Machete')['profile']['tokens'])
+check('Conductive Machete attaches to what it made', getc('Conductive Machete')['profile']['equipment']['attach_free'] is True, getc('Conductive Machete')['profile']['equipment'])
+check('Innocuous Rat leaves a manifest', any(e_['tokens'] for e_ in getc('Innocuous Rat')['profile']['death']), getc('Innocuous Rat')['profile']['death'])
+check('Dwarven Mattock goes onto a Dwarf', getc('Dwarven Mattock')['profile']['equipment']['attach_free'] == 'Dwarf', getc('Dwarven Mattock')['profile']['equipment'])
+_dan = [t_ for t_ in getc('Danitha, Sword of Hope')['profile']['on_cast'] if t_['draw']]
+check('Danitha draws once a turn on equipment or a targeting spell', bool(_dan) and _dan[0]['once'] and 'equipment spell' in _dan[0]['spell'], _dan)
+check('The Endstone draws for a land and for a spell', getc('The Endstone')['profile']['landfall'][0]['draw'] == 1 and getc('The Endstone')['profile']['on_cast'][0]['draw'] == 1, getc('The Endstone')['profile']['on_cast'])
+check('Seasoned Consultant needs three attackers', getc('Seasoned Consultant')['profile']['self_boost'][0]['cond'] == {'kind': 'swarm', 'n': 3}, getc('Seasoned Consultant')['profile']['self_boost'])
+check('Orcish Siegemaster takes the greatest power', getc('Orcish Siegemaster')['profile']['self_boost'][0]['cond']['kind'] == 'greatest', getc('Orcish Siegemaster')['profile']['self_boost'])
 print('FAILURES:', fails or 'none')
