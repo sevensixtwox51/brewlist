@@ -52,6 +52,33 @@ check('Prophesied End: its controller draws, not you', getc('Prophesied End')['d
 check('Desculpting Blast: no Drone for an attacker that never comes', not getc('Desculpting Blast')['profile'], '')
 check('Lightning Helix is still cast: it burns a player', bool(getc('Lightning Helix')['profile']), '')
 
+# attack triggers with a gate in the middle of the sentence: pack tactics, and an artifact that entered this turn
+def gnoll_power(extra, seeds=6):
+    out = 0
+    for sd in range(seeds):
+        r = peek([('Forest', 22), ('Gnoll Hunter', 1), *extra], 'Gnoll Hunter', 9, sd)
+        out += max([x[2] for x in r['perms'] if x[0] == 'Gnoll Hunter'] + [0])  # (name, power, counters)
+    return out / seeds
+check('Gnoll Hunter: pack tactics reads its total-power gate', getc('Gnoll Hunter')['profile']['on_attack'][0]['needs'] == ('pack', 6), getc('Gnoll Hunter')['profile']['on_attack'])
+check('Gnoll Hunter alone never reaches 6 attacking power: no counters', gnoll_power([]) == 0, gnoll_power([]))
+grown = gnoll_power([('Craw Wurm', 6)])
+check('Gnoll Hunter attacking with big creatures grows', grown > 0, grown)
+check('Iron Man: the artifact gate is read, not "never"', getc('Iron Man, Master of Machines')['profile']['on_attack'][0]['needs'] == ('artifact',), getc('Iron Man, Master of Machines')['profile']['on_attack'][0]['needs'])
+
+# a tribe named in the plural: Elves are Elf, not "Elve"
+check('Thranduil: other Elves get +1/+1 names the Elf type', getc('Thranduil, Sindarin Liege // Silvan Rally')['profile']['tribe_anthem'] == ('Elf', 1), getc('Thranduil, Sindarin Liege // Silvan Rally')['profile']['tribe_anthem'])
+check('Imperious Perfect names the Elf type', getc('Imperious Perfect')['profile']['tribe_anthem'][0] == 'Elf', getc('Imperious Perfect')['profile']['tribe_anthem'])
+
+# land-fetching ramp: how many lands reach the battlefield
+for name, lands in (('Migration Path', 2), ('Circuitous Route', 2), ('Rampant Growth', 1), ('Cultivate', 1), ('Kodama\'s Reach', 1)):
+    ramp = getc(name) if name in ('Migration Path', 'Circuitous Route', 'Rampant Growth', 'Cultivate') else None
+    if ramp is not None:
+        check(f'{name}: {lands} land(s) onto the battlefield', ramp.get('kind') == 'landramp' and ramp.get('ramp_lands') == lands, (ramp.get('kind'), ramp.get('ramp_lands')))
+check('the table adds every fetched land', all(ms._ramp_lands(t) == n for t, n in (
+    ('Search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.', 2),
+    ('Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.', 1),
+    ('Search your library for up to two basic land cards, reveal those cards, put one onto the battlefield tapped and the other into your hand, then shuffle.', 1))), '')
+
 # the table: doubled draws leave the first card of the draw step alone, and lands come in untapped
 deck, cmd, colors, *_ = prep([('Plains', 30), ('Savannah Lions', 20)])
 table = ms.Table(deck, colors, random.Random(1))

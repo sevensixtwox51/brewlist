@@ -545,9 +545,29 @@ def _classify(entry: CardEntry, info: dict) -> dict:
     extra = (_land_ramp(text, not re.search(r"Instant|Sorcery", front), (short, short.split(",")[0]))
              if mv <= 4 and "Land" not in entry.type_line else None)
     if extra is not None:
-        return {**base, "kind": "landramp", "mv": mv + extra, "amount": 1, "extra_land_to_hand": bool(_LANDS_IN_HAND_RE.search(text)),
+        return {**base, "kind": "landramp", "mv": mv + extra, "amount": 1, "ramp_lands": _ramp_lands(text), "extra_land_to_hand": bool(_LANDS_IN_HAND_RE.search(text)),
                 "rebound": bool(re.search(r"^rebound\b", text, re.I | re.M))}
     return base
+
+
+_RAMP_COUNT_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4}
+
+
+def _ramp_lands(text: str) -> int:
+    """How many lands a land-fetching card puts onto the battlefield: "up to two basic land cards ... put them onto the battlefield" is two,
+    "put one onto the battlefield and the other into your hand" (Cultivate) is one."""
+    for line in text.lower().split("\n"):
+        plain = re.sub(r'\([^)]*\)|"[^"]*"', "", line)
+        if not _LAND_RAMP_RE.search(plain):
+            continue
+        found = re.search(r"search your library for (?:up to )?(a|an|one|two|three|four|\d+)\b", plain)
+        count = (_RAMP_COUNT_WORDS.get(found.group(1)) or int(found.group(1))) if found and (found.group(1) in _RAMP_COUNT_WORDS or found.group(1).isdigit()) else 1
+        if re.search(r"put (?:one|a|that card)[^.]*onto the battlefield[^.]*(?:the other|another|the rest|a second)[^.]*(?:hand|library|graveyard)", plain):
+            return max(1, count - 1)
+        if re.search(r"put (?:it|that card) onto the battlefield[^.]*(?:hand)", plain):
+            return 1
+        return count
+    return 1
 
 
 _LANDER_RE = re.compile(r"\bcreate a lander token\b")
@@ -1047,7 +1067,8 @@ class Table:
             self.cast_log.append(c)
             self._mark_played(c)
             if c["kind"] == "landramp":
-                battlefield.append({"makes": self._basic_makes(), "amount": 1, "ready_turn": turn + (0 if self.untapped_lands else 1), "land": True, "basic": True, "types": set()})
+                for _ in range(c.get("ramp_lands", 1)):
+                    battlefield.append({"makes": self._basic_makes(), "amount": 1, "ready_turn": turn + (0 if self.untapped_lands else 1), "land": True, "basic": True, "types": set()})
                 if c.get("rebound"):
                     self.rebounding.append(c)
                 if c.get("extra_land_to_hand") and self.library:

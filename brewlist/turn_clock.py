@@ -141,7 +141,7 @@ SPOT_CHANCE = 0.4
 _UNTAP_SAC_RE = re.compile(r"^sacrifice (?:another|a) creature: untap ~(?: and put (?:a|one|\d+) \+1/\+1 counters? on it)?\.?$")
 _UNTAP_LANDS_RE = re.compile(r"^at the beginning of your upkeep, you may sacrifice (\w+) (\w+?)s?\. if you do, untap ~\.?$")
 _ATTACK_LANDS_RE = re.compile(r"^~ can't attack unless you sacrifice (\w+) (\w+?)s?\.?$")
-_ATTACK_COUNTER_RE = re.compile(r"^whenever ~ attacks, [^.]*?(?:then )?put (?:a|one) \+1/\+1 counter on (?:~|it)\.?$")
+_ATTACK_COUNTER_RE = re.compile(r"^whenever ~ attacks, (?!if )[^.]*?(?:then )?put (?:a|one) \+1/\+1 counter on (?:~|it)\.?$")
 _STAYS_TAPPED_RE = re.compile(r"^(?:this creature|~) doesn't untap during your untap step(?: if you control a reflection)?\.?(?: \(|$)")
 _NUMBER_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 _COUNT = r"(a|an|one|two|three|four|five|six|seven|eight|\d+)"
@@ -1002,6 +1002,11 @@ def _attack_needs(ln: str) -> tuple | None:
         return ("own_power", int(own.group(1)))
     gate = re.search(r"attacks, if ([^,]*),", ln)
     if gate and "first combat phase" not in gate.group(1):
+        pack = re.match(r"you attacked with creatures with total power (\d+) or greater this combat$", gate.group(1))
+        if pack:  # pack tactics
+            return ("pack", int(pack.group(1)))
+        if re.match(r"an artifact entered the battlefield under your control this turn$", gate.group(1)):
+            return ("artifact",)  # approximated by an artifact spell cast this turn
         return ("counter",) if "creature with a counter on it" in gate.group(1) else ("never",)
     return None
 
@@ -2225,6 +2230,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             if cheat:
                 profile["cheat"] = {w.strip() for w in re.split(r",| or | and ", cheat.group(1)) if w.strip()}
             body = ln.split(", ", 1)[1] if ln.startswith(("whenever ~ enters or attacks, ", "whenever ~ becomes tapped, ", "whenever ~ attacks, ")) else ln  # its own "whenever" is no condition
+            if _attack_needs(ln) is not None and body.startswith("if ") and ", " in body:
+                body = body.split(", ", 1)[1]  # the gate is `needs`: what is left is the effect
             effects = _effects_in(body, condition_checked=_attack_needs(ln) is not None)
             team = _TEAM_TEMP_RE.search(ln)
             if team:
@@ -2344,7 +2351,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         tribe = _TRIBE_ANTHEM_RE.search(ln)
         if tribe and not triggered and lasting:
-            profile["tribe_anthem"] = (tribe.group(1).capitalize(), int(tribe.group(2)))
+            kind = tribe.group(1)
+            if kind.endswith("ve") and ln[tribe.end(1):tribe.end(1) + 1] == "s":
+                kind = kind[:-2] + "f"  # Elves, Wolves, Dwarves are Elf, Wolf, Dwarf
+            profile["tribe_anthem"] = (kind.capitalize(), int(tribe.group(2)))
     if any(_has_effect(a) for a in loyalty_abilities):  # at least one ability the clock understands
         raw = (stats.get(normalize_name(name)) or {}).get("l")
         profile["loyalty"] = {"start": int(raw) if raw is not None and str(raw).isdigit() else 4, "abilities": loyalty_abilities}
@@ -3880,6 +3890,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return power_of(body) // (2 if body["ds"] else 1) >= needs[1]
         if kind == "counter":
             return any(c["counters"] for c in creatures)
+        if kind == "pack":
+            return sum(power_of(c) // (2 if c["ds"] else 1) for c in attackers) >= needs[1]
+        if kind == "artifact":
+            return any("Artifact" in (c.get("type_line") or "") for c in cast_this_turn)
         return False
 
     def quicken(c: dict) -> None:

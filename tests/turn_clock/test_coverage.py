@@ -115,4 +115,34 @@ try:
     check('changed rules code is reported', cov.status(box)['code_changed'], '')
 finally:
     cov.owned_cards = orig
+# the two end piles: doesn't apply, and fully read and checked (by a test, by the card's reading, or by each line's reading)
+rd = {'lines': {}, 'cards': {}}
+only_ignored = {'base': 'read', 'lines': [{'mark': 'ignored', 'text': 'Ward {2}', 'why': 'x'}]}
+check('every line skipped on purpose: the card does not apply to a goldfish game', cov.final_status('A', only_ignored, False, rd) == 'na', '')
+check('no rules text: does not apply', cov.final_status('A', {'base': 'nothing', 'lines': []}, False, rd) == 'na', '')
+one = {'base': 'read', 'reading': 'r1', 'lines': [{'mark': 'read', 'text': 'Draw 2 cards.', 'gives': 'draw: 0 -> 2'}, {'mark': 'ignored', 'text': 'Ward', 'why': 'x'}]}
+check('read but never checked stays to do', cov.final_status('A', one, False, rd) == 'read', '')
+check('named by a test: verified', cov.final_status('A', one, True, rd) == 'verified', '')
+check('the card was reviewed with this reading: verified', cov.final_status('A', one, False, {'lines': {}, 'cards': {'A': 'r1'}}) == 'verified', '')
+check('the card was reviewed, but the reading changed: changed', cov.final_status('A', one, False, {'lines': {}, 'cards': {'A': 'old'}}) == 'changed', '')
+check('each line reviewed on other cards: verified, numbers do not matter',
+      cov.final_status('B', {'base': 'read', 'reading': 'r9', 'lines': [{'mark': 'read', 'text': 'Draw 3 cards.', 'gives': 'draw: 0 -> 3'}]}, False,
+                       {'lines': {cov.line_key(one['lines'][0]): 1}, 'cards': {}}) == 'verified', '')
+check('a line read differently is not covered by the earlier review',
+      cov.final_status('B', {'base': 'read', 'reading': 'r9', 'lines': [{'mark': 'read', 'text': 'Draw 2 cards.', 'gives': 'profile.draw: 0 -> 2'}]}, False,
+                       {'lines': {cov.line_key(one['lines'][0]): 1}, 'cards': {}}) == 'read', '')
+check('gaps cannot be reviewed away', cov.final_status('A', {'base': 'gaps', 'lines': [{'mark': 'unread', 'text': 'x'}]}, True, rd) == 'gaps', '')
+check('what a line adds is the fields it changes', cov._diff({'a': {'b': 2}, 'c': 1}, {'a': {'b': 1}, 'c': 1}) == 'a.b: 1 -> 2', cov._diff({'a': {'b': 2}, 'c': 1}, {'a': {'b': 1}, 'c': 1}))
+check('summary: to do adds up what is left', cov.summary({'cards': {'a': {'status': 'read'}, 'b': {'status': 'gaps'}, 'c': {'status': 'na'}, 'd': {'status': 'verified'}}})['todo'] == 2, '')
+box2 = tempfile.mkdtemp()
+rep = {'cards': {'A': {**one, 'status': 'read', 'tested': False}}}
+orig_owned = cov.owned_cards
+cov.owned_cards = lambda d: {}
+try:
+    moved = cov.accept(box2, rep, ['A'])
+    check('accepting a card moves it and saves what was reviewed', moved == 1 and rep['cards']['A']['status'] == 'verified' and cov.load_reviewed(box2)['cards'] == {'A': 'r1'}, rep)
+    check('the saved review is read back from disk', cov.line_key(one['lines'][0]) in cov.load_reviewed(box2)['lines'], '')
+finally:
+    cov.owned_cards = orig_owned
+check('a real card shows what a line gives', any(x.get('gives') for x in audit('Serra Angel')['lines']) and bool(audit('Serra Angel')['reading']), '')
 print('FAILURES:', fails or 'none')

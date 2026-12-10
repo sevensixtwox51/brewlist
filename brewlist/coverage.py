@@ -31,6 +31,10 @@ repository: they list your collection.
   python3 -m brewlist.coverage --new       just the cards added or changed since the last audit
   python3 -m brewlist.coverage --card "Cloud Key" "Land Tax"   one card, line by line
   python3 -m brewlist.coverage --measure   play every read card against a plain one and list the extremes (data/coverage_play.json)
+  python3 -m brewlist.coverage --review [N]  the next N cards to check, with what the simulation does for each line
+  python3 -m brewlist.coverage --flag NAME "what is wrong" | --flag-file FILE | --unflag NAME...  record a misreading found in review
+  python3 -m brewlist.coverage --accept NAME... | @FILE  record that these cards' readings were checked against their text
+  python3 -m brewlist.coverage --odd       the read cards whose play stands out from a plain card, with their text, to check by hand
   python3 -m brewlist.coverage --skipped   the lines skipped on purpose, grouped by reason
   python3 -m brewlist.coverage --gaps      the unread lines grouped into families, biggest first
   python3 -m brewlist.coverage --all       rebuild everything
@@ -85,6 +89,15 @@ def code_version() -> str:
     """A hash of the code that does the reading, so a change to it re-audits every card."""
     sha = hashlib.sha1()
     for name in ("turn_clock.py", "mana_sim.py", "coverage.py", "deck_builder.py"):
+        with open(os.path.join(HERE, name), "rb") as f:
+            sha.update(f.read())
+    return sha.hexdigest()[:12]
+
+
+def sim_version() -> str:
+    """A hash of the simulation code alone (not this module's audit and panel code): a play measurement stays good until the game changes."""
+    sha = hashlib.sha1()
+    for name in ("turn_clock.py", "mana_sim.py", "deck_builder.py"):
         with open(os.path.join(HERE, name), "rb") as f:
             sha.update(f.read())
     return sha.hexdigest()[:12]
@@ -442,6 +455,8 @@ def _kind_of_line(plain: str) -> str | None:
 _CLAUSES = [
     ("its condition", re.compile(r"^(?P<cut>(?:if|as long as) [^,.:]+, )", re.I)),
     ("its condition", re.compile(r"(?P<cut>,? (?:but )?only if [^.]+?)(?=\.|$)", re.I)),
+    ("its condition", re.compile(r"(?P<cut>, if [^,.:]+?)(?=[,.]|$)", re.I)),  # "Whenever ~ attacks, if you attacked with creatures with total power 6 or greater, ..."
+    ("its condition", re.compile(r"(?P<cut>(?<!for) as long as [^,.:]+?)(?=[,.]|$)", re.I)),  # "for as long as you control ~" is a duration
     ("its unless clause", re.compile(r"(?P<cut> unless [^.]+?)(?=\.|$)", re.I)),
     ("its count", re.compile(r"(?P<cut> for each [^.,;]+?)(?=[.,;]|$)", re.I)),
     ("its timing", re.compile(r"(?P<cut> ?Activate (?:only|no more than)[^.]*\.)", re.I)),
@@ -451,6 +466,10 @@ _CLAUSES = [
 
 # sentences the goldfish has nothing to do with: sorcery-speed timing, a shock land's other branch (it pays the life), a removal spell's exile
 _NOTHING_TO_ADD_RE = re.compile(r"^when ~ leaves the battlefield, that creature's controller sacrifices it\.?$|^if you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning of the next cleanup step\.?$|^activate only during your turn and only once each turn\.?$|^that creature is a black zombie in addition to its other colors and types\.?$|^if the sacrificed creature was legendary, draw three cards instead\.?$|^if there is an instant card and a sorcery card in your graveyard, instead put two of them into your hand and the rest on the bottom of your library in any order\.?$|^it gains lifelink and haste until end of turn\.?$|^it's still a land\.?$|^the \"legend rule\" doesn't apply to permanents you control this turn\.?$|^they're zombies in addition to their other types\.?$|^then each creature you control becomes a phyrexian in addition to its other types\.?$|^round up each time\.?$|^if ~ was cast from exile, you gain twice x life\.?$|^when that mana is spent to cast a creature spell that shares a creature type with your commander, scry 1\.?$|^you draw a card at the beginning of the next turn's upkeep\.?$|^activate only (?:as an? (?:sorcery|instant)|during your turn)\.?$|^if you don't, it enters tapped\.?$|would die this turn, exile it instead|^exile (?:~|this spell)\.?$|^until end of turn, you may cast that card\.?$|^if you do, exile a card from your hand\.?$|^when this aura leaves the battlefield, that creature's controller sacrifices it\.?$|^untap that creature\.?$|^you lose \d+ life\.?$|^as it enters, choose a color\.?$|^put the rest on the bottom of your library in (?:a random|any) order\.?$|^it has \"sacrifice this token: add \{c\}\.\"$", re.I)  # a spell that exiles itself only matters to recursion, which skips it
+
+
+# conditions a goldfish game always meets: the first combat phase, the one opponent being the player with the most life, an Aura that is on the battlefield
+_ALWAYS_MET_RE = re.compile(r"if it's the first combat phase of the turn|attacking the player with the most life|if it's on the battlefield|if you cast it$", re.I)
 
 
 def _ignored_clause(reader: Reader, entry, info: dict, lines: list[str], i: int, whole) -> tuple[str, str] | None:
@@ -463,6 +482,8 @@ def _ignored_clause(reader: Reader, entry, info: dict, lines: list[str], i: int,
         cut = m.group("cut")
         if line.count("(", 0, m.start("cut")) > line.count(")", 0, m.start("cut")):
             continue  # inside reminder text: the card's own words don't say it
+        if _ALWAYS_MET_RE.search(cut):
+            continue  # true in every goldfish game
         if _PAID_IF_RE.search(cut):
             continue  # the kicked and teamwork versions of the card read these
         if label == "its timing" and re.search(r"only (?:as an? (?:sorcery|instant)|during your (?:turn|main phase))", cut, re.I):
@@ -488,6 +509,31 @@ def _ignored_clause(reader: Reader, entry, info: dict, lines: list[str], i: int,
     return None
 
 
+def _diff(whole, less, limit: int = 5) -> str:
+    """What a line adds to the card: the fields that differ between the card as printed and without the line, as "path: before -> after"."""
+    if not isinstance(whole, dict) or not isinstance(less, dict):
+        return "" if whole == less else "(the reading fails without it)" if less == "error" else "(whole card)"
+    found = []
+
+    def short(v):
+        t = json.dumps(v, ensure_ascii=False, sort_keys=True, default=str)
+        return t if len(t) <= 60 else t[:57] + "..."
+
+    def walk(x, y, path):
+        if isinstance(x, dict) and isinstance(y, dict):
+            for k in sorted(set(x) | set(y), key=str):
+                if x.get(k) != y.get(k):
+                    walk(x.get(k), y.get(k), f"{path}.{k}" if path else str(k))
+        elif x != y:
+            found.append(f"{path}: {short(y)} -> {short(x)}")
+    walk(whole, less, "")
+    return "; ".join(found[:limit]) + (f"; +{len(found) - limit} more" if len(found) > limit else "")
+
+
+def _reading_digest(whole) -> str:
+    return hashlib.sha1(json.dumps(whole, sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+
 def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict | None:
     """{"lines": [{"text", "mark", "why"}], "status": "read" | "gaps"} for one card; None for cards with nothing to read."""
     text = info.get("oracle_text") or ""
@@ -500,7 +546,9 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
     lines = [ln.strip() for ln in text.split("\n") if ln.strip()]
     whole = reader.card(entry, info, text)
     out = []
+    starts, withs = {}, {}  # where each text line's entries begin in `out`, and the card read without that line
     for i, line in enumerate(lines):
+        starts[i] = len(out)
         shown = re.sub(r"\s*\([^)]*\)", "", line).strip()
         if not shown:  # reminder text only
             continue
@@ -509,12 +557,14 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
         if ignored in _CHECKED_REASONS:  # said to change nothing, but the combat rules read flying, trample, menace, deathtouch and more: take it away and see
             less = reader.card(entry, info, "\n".join(lines[:i] + lines[i + 1:]))
             if less != "error" and less != whole:
+                withs[i] = less
                 out.append({"text": plain, "mark": "read", "why": ""})  # no play check: a plain blocker table rarely tests one keyword on a small creature
                 continue
         if ignored:
             out.append({"text": plain, "mark": "ignored", "why": ignored})
             continue
         without = reader.card(entry, info, "\n".join(lines[:i] + lines[i + 1:]))
+        withs[i] = without
         gear = isinstance(whole, dict) and (whole.get("profile") or {})
         if re.match(r"^when ~ enters, attach it to target (?:legendary )?creature you control\.?$", plain.lower()) and "Equipment" in type_line and not (gear and (gear.get("equipment") or gear.get("clamp"))):
             out.append({"text": plain, "mark": "ignored", "why": "attaches an Equipment whose bonus the goldfish doesn't use"})
@@ -545,17 +595,25 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
         elif plain.lower().startswith("as an additional cost to cast") and "extra_cost" in (duel.read_answer(name, type_line, info.get("oracle_text") or "", info.get("mana_cost") or "") or {}):
             out.append({"text": plain, "mark": "read", "why": "the price of an answer: the Duel referee pays it (a creature, life, or the mana instead)"})
         elif duel.read_answer(name, type_line, plain, info.get("mana_cost") or ""):
-            out.append({"text": plain, "mark": "read", "why": "answers the other side's creatures: the Duel referee casts it"})
+            out.append({"text": plain, "mark": "read", "why": "answers the other side's creatures: the Duel referee casts it",
+                        "gives": "duel: " + json.dumps(duel.read_answer(name, type_line, plain, info.get("mana_cost") or ""), sort_keys=True, default=str)[:140]})
         elif whole == "error" or without == "error":
             out.append({"text": plain, "mark": "unread", "why": "reading the card failed"})
         elif without != whole:
             ignored_part = _ignored_clause(reader, entry, info, lines, i, whole)
             if ignored_part:
                 out.append({"text": plain, "mark": "partial", "why": ignored_part[0], "clause": ignored_part[1]})
+            elif '"never"' in _diff(whole, without):
+                out.append({"text": plain, "mark": "partial", "why": "its condition", "clause": "read as never met (the simulation has no way to meet it)"})
             else:
                 out.append({"text": plain, "mark": "read", "why": "", "i": i})
         else:
             out.append({"text": plain, "mark": "unread", "why": ""})
+    starts[len(lines)] = len(out)
+    for i in range(len(lines)):
+        for x in out[starts[i]:starts[i + 1]]:
+            if x["mark"] == "read" and i in withs:
+                x["gives"] = _diff(whole, withs[i])
     priced = [x for x in out if x["mark"] == "unread" and x["text"].lower().startswith("as an additional cost to cast")]
     if priced and all(x["mark"] == "ignored" for x in out if x not in priced):  # a counterspell's price: nothing the goldfish pays
         for x in priced:
@@ -586,7 +644,7 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
         x.pop("i", None)
     if base == "read" and any(x.get("seen") is False for x in out):
         base = "unseen"
-    return {"base": base, "lines": out}
+    return {"base": base, "lines": out, "reading": _reading_digest(whole)}
 
 
 def _tested_names() -> str:
@@ -621,6 +679,48 @@ def _load(path: str) -> dict:
     return {}
 
 
+REVIEWED_FILE = "coverage_reviewed.json"
+
+
+def line_key(line: dict) -> str:
+    """The wording of a rules line and the shape of what the simulation does with it (numbers as N): a review of one card's line
+    covers every card with the same wording and the same reading."""
+    wording = re.sub(r"\{[^}]+\}", "{M}", re.sub(r"\d+", "N", line["text"]))
+    return wording + "\t" + re.sub(r"\d+(?:\.\d+)?", "N", line.get("gives", ""))
+
+
+FLAGGED_FILE = "coverage_flagged.json"
+
+
+def load_flagged(data_dir: str) -> dict:
+    """{card name: what review found wrong}: cards whose reading drops something that matters, until it is fixed (or shown not to matter)."""
+    return _load(os.path.join(data_dir, FLAGGED_FILE))
+
+
+def load_reviewed(data_dir: str) -> dict:
+    saved = _load(os.path.join(data_dir, REVIEWED_FILE))
+    return {"lines": saved.get("lines", {}), "cards": saved.get("cards", {})}
+
+
+def final_status(name: str, result: dict, tested: bool, reviewed: dict, flagged: dict | None = None) -> str:
+    """The pile a card is in. "na": nothing on it applies to a goldfish game. "verified": every line is read (or skipped on purpose) and
+    the reading was checked: a test or the catalog names the card, the card's whole reading was reviewed, or each line's wording and
+    reading were reviewed on some card. "changed": it was reviewed, but the simulation reads it differently now. Anything else is still to do."""
+    base, lines = result["base"], result["lines"]
+    if flagged and name in flagged:
+        return "gaps"  # review found the reading drops something that matters
+    if base == "nothing" or (base in ("read", "unseen") and lines and all(x["mark"] == "ignored" for x in lines)):
+        return "na"
+    if base not in ("read", "unseen"):
+        return base
+    kept = reviewed["cards"].get(name)
+    if tested or (kept and kept == result.get("reading")):
+        return "verified"
+    if all(line_key(x) in reviewed["lines"] for x in lines if x["mark"] == "read"):
+        return "verified"
+    return "changed" if kept else base
+
+
 def run(data_dir: str, rebuild: bool = False, only: list[str] | None = None, progress=None) -> dict:
     """Audits the collection (or `only` these names), reusing earlier results for cards whose text hasn't changed."""
     path = os.path.join(data_dir, DATA_FILE)
@@ -636,6 +736,8 @@ def run(data_dir: str, rebuild: bool = False, only: list[str] | None = None, pro
     stats = clock.ensure_card_stats(creatures)
     reader = Reader(stats)
     tested = _tested_names()
+    reviewed = load_reviewed(data_dir)
+    flagged = load_flagged(data_dir)
     audited, fresh = {}, []
     for done, (name, info) in enumerate(sorted(cards.items()), 1):
         digest = hashlib.sha1((info.get("oracle_text") or "").encode()).hexdigest()[:10]
@@ -648,7 +750,7 @@ def run(data_dir: str, rebuild: bool = False, only: list[str] | None = None, pro
             fresh.append(name)
         short = name.split(" // ")[0].lower()
         result["tested"] = short in tested
-        result["status"] = "verified" if result["base"] == "read" and result["tested"] else result["base"]
+        result["status"] = final_status(name, result, result["tested"], reviewed, flagged)
         audited[name] = result
         if progress and done % 200 == 0:
             progress(done, len(cards))
@@ -710,7 +812,7 @@ def measure(data_dir: str, games: int = 60, progress=None) -> dict:
     finally:
         globals()["PROBE_GAMES"], clock.BLOCKS = saved
     with open(os.path.join(data_dir, PLAY_FILE), "w", encoding="utf-8") as f:
-        json.dump({"code": code_version(), "games": games, "cards": out}, f, ensure_ascii=False)
+        json.dump({"code": code_version(), "sim": sim_version(), "games": games, "cards": out}, f, ensure_ascii=False)
     return out
 
 
@@ -718,6 +820,26 @@ def play_gain(row: dict, mode: str) -> float | None:
     """How much more damage the probe deck deals with the card as printed than with a plain one."""
     a, b = row[mode]["card"], row[mode]["plain"]
     return None if not a or not b else round(a["damage"] - b["damage"], 1)
+
+
+# How much more damage than a plain card of its type a card may be worth before it "stands out" (the middle 90% of 1,753 measured cards):
+# with the opponents blocking, between -1.5 and +7; with the table open, between -8 and +15.
+PLAY_BAND = {"blocked": (-1.5, 7.0), "open": (-8.0, 15.0)}
+
+
+def play_state(row: dict) -> str:
+    """"ok" when the card plays out within the usual spread of both modes, "odd" when either is outside it (a misreading hides there)."""
+    for mode, (low, high) in PLAY_BAND.items():
+        gain = play_gain(row, mode)
+        if gain is None or not low <= gain <= high:
+            return "odd"
+    return "ok"
+
+
+def load_play(data_dir: str) -> dict:
+    """The play measurements that match the current simulation code ({} when there are none, or the game changed since)."""
+    saved = _load(os.path.join(data_dir, PLAY_FILE))
+    return saved.get("cards", {}) if saved.get("sim") == sim_version() else {}
 
 
 def play_extremes(measured: dict, mode: str, count: int = 25) -> tuple[list, list]:
@@ -741,20 +863,34 @@ def skipped(report: dict) -> list[dict]:
 
 
 def summary(report: dict) -> dict:
+    """Counts by pile: verified (read and checked), na (doesn't apply to goldfishing), and what is left: read (nothing checked yet),
+    changed (checked, but the simulation reads it differently now), unseen (a line no probe game uses), gaps (a line not read)."""
     counts = Counter(card["status"] for card in report["cards"].values())
-    return {"cards": len(report["cards"]), **{k: counts.get(k, 0) for k in ("verified", "read", "unseen", "gaps", "nothing")}}
+    out = {"cards": len(report["cards"]), **{k: counts.get(k, 0) for k in ("verified", "na", "read", "changed", "unseen", "gaps")}}
+    out["todo"] = out["read"] + out["changed"] + out["unseen"] + out["gaps"]
+    return out
+
+
+def odd_cards(report: dict, measured: dict) -> list[tuple[str, float, float]]:
+    """The read cards whose play stands out: [(name, blocked gain, open gain)], the biggest swing first."""
+    out = [(n, play_gain(measured[n], "blocked"), play_gain(measured[n], "open")) for n, c in report["cards"].items()
+           if c["status"] in ("read", "changed", "unseen") and n in measured and play_state(measured[n]) == "odd"]
+    return sorted(out, key=lambda x: -max(abs(x[1] or 0) / 5, abs(x[2] or 0) / 12))
 
 
 def write_report(report: dict, data_dir: str) -> str:
     """data/coverage.md: counts, the cards with gaps, and the families of unread lines."""
     s = summary(report)
     lines = ["# Goldfish coverage of your collection", "",
-             f"{s['cards']} cards: **{s['verified']}** verified (read and named by a test), **{s['read']}** read but never "
-             f"checked, **{s['unseen']}** read, but a line never changed any of the probe games (a condition the probe deck can't meet, or a field the game doesn't use), "
-             f"**{s['gaps']}** with a line the simulation doesn't read or reads only in part, {s['nothing']} with no rules text.", "",
+             f"{s['cards']} cards: **{s['verified']}** fully read and checked, **{s['na']}** that don't apply to a goldfish game, "
+             f"**{s['todo']}** still to do ({s['read']} read but not yet checked, {s['changed']} checked but read differently now, "
+             f"{s['unseen']} with a line no probe game uses, {s['gaps']} with a line the simulation doesn't read or reads only in part).", "",
              "## Lines skipped on purpose", ""]
     for g in skipped(report):
         lines.append(f"- **{len(g['cards'])}** cards ({g['lines']} lines): {g['reason']}  ({', '.join(g['cards'][:4])}{', ...' if len(g['cards']) > 4 else ''})")
+    flagged = load_flagged(data_dir)
+    if flagged:
+        lines += ["", "## Misreadings found in review", ""] + [f"- **{n}**: {note}" for n, note in sorted(flagged.items())]
     lines += ["", "## Families of unread lines (most cards first)", ""]
     for wording, names in families(report)[:150]:
         lines.append(f"- **{len(names)}**  `{wording}`  ({', '.join(sorted(names)[:4])}{', ...' if len(names) > 4 else ''})")
@@ -781,7 +917,7 @@ def status(data_dir: str, wordings: int = 60, sample: int = 12) -> dict:
     fams = families(report)
     skips = skipped(report)
     return {"audited": True, "skipped": [{"reason": g["reason"], "lines": g["lines"], "count": len(g["cards"]), "cards": g["cards"][:sample]} for g in skips],
-            "skipped_cards": len({n for g in skips for n in g["cards"]}), "skipped_lines": sum(g["lines"] for g in skips), "summary": summary(report), "pending": len(pending), "pending_names": sorted(pending)[:8],
+            "skipped_cards": len({n for g in skips for n in g["cards"]}), "skipped_lines": sum(g["lines"] for g in skips), "summary": summary(report), "flagged": [{"name": n, "note": note} for n, note in sorted(load_flagged(data_dir).items())], "pending": len(pending), "pending_names": sorted(pending)[:8],
             "code_changed": report.get("code") != code_version(), "wordings": len(fams),
             "families": [{"text": w, "count": len(names), "cards": sorted(names)[:sample]} for w, names in fams[:wordings]]}
 
@@ -796,6 +932,51 @@ def show_card(report: dict, name: str) -> None:
     for x in card["lines"]:
         note = x["why"] + (f": {x['clause']}" if x.get("clause") else "") + ("; never changed a probe game" if x.get("seen") is False else "")
         print(f"   {x['mark']:8} {x['text']}" + (f"   ({note.strip('; ')})" if note.strip('; ') else ""))
+        if x.get("gives"):
+            print(f"            -> {x['gives']}")
+
+
+def accept(data_dir: str, report: dict, names: list[str]) -> int:
+    """Records that these cards' readings were checked against their text: every read line's wording and reading (so the same line on
+    another card counts as checked) and the card's whole reading (so any change to it asks for a new look). Returns how many cards moved."""
+    reviewed = load_reviewed(data_dir)
+    moved = 0
+    for name in names:
+        card = report["cards"].get(name)
+        if not card or card["base"] not in ("read", "unseen"):
+            continue
+        for x in card["lines"]:
+            if x["mark"] == "read":
+                reviewed["lines"][line_key(x)] = 1
+        reviewed["cards"][name] = card.get("reading")
+        before = card["status"]
+        card["status"] = final_status(name, card, card.get("tested", False), reviewed, load_flagged(data_dir))
+        moved += card["status"] != before
+    with open(os.path.join(data_dir, REVIEWED_FILE), "w", encoding="utf-8") as f:
+        json.dump(reviewed, f, ensure_ascii=False, sort_keys=True)
+    with open(os.path.join(data_dir, DATA_FILE), "w", encoding="utf-8") as f:
+        json.dump(report, f, ensure_ascii=False)
+    return moved
+
+
+def review_batch(data_dir: str, report: dict, limit: int = 40, start: int = 0) -> list[str]:
+    """Prints the next cards to check, each with its lines and what the simulation does with each: the cards whose play stood out
+    first (marked !), then those whose lines are least often seen elsewhere. Returns the names printed."""
+    cards = owned_cards(data_dir)
+    measured = load_play(data_dir)
+    odd = {n for n, _, _ in odd_cards(report, measured)}
+    todo = [n for n, c in report["cards"].items() if c["status"] in ("read", "changed", "unseen")]
+    todo.sort(key=lambda n: (n not in odd, n))
+    shown = todo[start:start + limit]
+    for name in shown:
+        info, card = cards.get(name, {}), report["cards"][name]
+        print(f"\n## {name}  {info.get('mana_cost') or ''}  {info.get('type_line') or ''}  [{card['status']}]" + ("  ! stands out in play" if name in odd else ""))
+        for x in card["lines"]:
+            print(f"   {x['mark'][:3]} {x['text'][:200]}")
+            if x["mark"] == "read":
+                print(f"       -> {x.get('gives') or '(no field changes: the line is read through other cards)'}")
+    print(f"\n{len(shown)} shown of {len(todo)} to check")
+    return shown
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -816,9 +997,10 @@ def main(argv: list[str] | None = None) -> int:
         for name in names:
             show_card(report, name)
         return 0
+    measured = load_play(data_dir)
     s = summary(report)
-    print(f"{s['cards']} cards: {s['verified']} verified, {s['read']} read but never checked, {s['unseen']} read but unseen in play, {s['gaps']} with gaps, "
-          f"{s['nothing']} without text")
+    print(f"{s['cards']} cards: {s['verified']} fully read and checked, {s['na']} don't apply to a goldfish game, {s['todo']} still to do "
+          f"({s['read']} to check, {s['changed']} read differently since checked, {s['unseen']} with a line no probe game uses, {s['gaps']} with gaps)")
     if "--new" in args:
         print(f"\n{len(report['new'])} cards audited this run (new or changed):")
         for name in report["new"]:
@@ -833,6 +1015,60 @@ def main(argv: list[str] | None = None) -> int:
             print("  " + "\n  ".join(f"{g:6.1f}  {n}" for g, n in best[:15]))
             print("  ...")
             print("  " + "\n  ".join(f"{g:6.1f}  {n}" for g, n in worst[-10:]))
+        return 0
+    if "--review" in args:
+        i = args.index("--review")
+        count = int(args[i + 1]) if len(args) > i + 1 and args[i + 1].isdigit() else 40
+        review_batch(data_dir, report, count)
+        return 0
+    if "--flag" in args:  # --flag "Card Name" "what is wrong"
+        i = args.index("--flag")
+        name, note = args[i + 1], args[i + 2]
+        flagged = load_flagged(data_dir)
+        flagged[name] = note
+        with open(os.path.join(data_dir, FLAGGED_FILE), "w", encoding="utf-8") as f:
+            json.dump(flagged, f, ensure_ascii=False, indent=1, sort_keys=True)
+        if name in report["cards"]:
+            report["cards"][name]["status"] = "gaps"
+            with open(os.path.join(data_dir, DATA_FILE), "w", encoding="utf-8") as f:
+                json.dump(report, f, ensure_ascii=False)
+        print(f"flagged {name}: {note}")
+        return 0
+    if "--flag-file" in args:  # a file of "Card Name | what is wrong" lines
+        path = args[args.index("--flag-file") + 1]
+        flagged = load_flagged(data_dir)
+        for ln in open(path, encoding="utf-8"):
+            if "|" in ln:
+                name, note = (x.strip() for x in ln.split("|", 1))
+                flagged[name] = note
+                if name in report["cards"]:
+                    report["cards"][name]["status"] = "gaps"
+        with open(os.path.join(data_dir, FLAGGED_FILE), "w", encoding="utf-8") as f:
+            json.dump(flagged, f, ensure_ascii=False, indent=1, sort_keys=True)
+        with open(os.path.join(data_dir, DATA_FILE), "w", encoding="utf-8") as f:
+            json.dump(report, f, ensure_ascii=False)
+        print(f"{len(flagged)} cards flagged in all")
+        return 0
+    if "--unflag" in args:
+        flagged = load_flagged(data_dir)
+        for name in args[args.index("--unflag") + 1:]:
+            flagged.pop(name, None)
+        with open(os.path.join(data_dir, FLAGGED_FILE), "w", encoding="utf-8") as f:
+            json.dump(flagged, f, ensure_ascii=False, indent=1, sort_keys=True)
+        return 0
+    if "--accept" in args:
+        i = args.index("--accept")
+        wanted = [a for a in args[i + 1:] if not a.startswith("--")]
+        if wanted and wanted[0].startswith("@"):  # a file with one card name per line
+            wanted = [ln.strip() for ln in open(wanted[0][1:], encoding="utf-8") if ln.strip()]
+        names = [n for n in report["cards"] if n in wanted or n.split(" // ")[0] in wanted]
+        print(f"{accept(data_dir, report, names)} of {len(names)} cards moved to fully read and checked")
+        return 0
+    if "--odd" in args:
+        cards = owned_cards(data_dir)
+        for name, blocked, open_ in odd_cards(report, measured):
+            print(f"\n{blocked:6.1f} blocked {open_:6.1f} open  {name}  {cards[name].get('mana_cost') or ''}  {cards[name].get('type_line')}")
+            print("    " + (cards[name].get("oracle_text") or "").replace("\n", " / ")[:600])
         return 0
     if "--skipped" in args:
         for g in skipped(report):
