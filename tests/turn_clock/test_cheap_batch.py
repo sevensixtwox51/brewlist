@@ -675,4 +675,23 @@ for _seed in (1, 2, 3, 4):
                    ['Golgari Rot Farm', 'Dakmor Salvage', 'Evolving Wilds', 'Kishla Skimmer', "Teval's Judgment", 'Life from the Loam']):
         _p = peek([('Forest', 12), ('Swamp', 12), ('Island', 10), ('Evolving Wilds', 4)] + [(n, 6) for n in _extra], 'Meren of Clan Nel Toth', 13, _seed)
         check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
+for _nm, _key in (("Eshki, Temur's Roar", 'eshki'), ('Parapet Thrasher', 'parapet'), ('Thundermane Dragon', 'thundermane'), ('Gadrak, the Crown-Scourge', 'needs_artifacts'),
+                  ('Gadrak, the Crown-Scourge', 'gadrak_end'), ('Leyline Tyrant', 'red_bank'), ('Leyline Tyrant', 'red_burst'), ('Skarrgan Hellkite', 'riot'),
+                  ('Skarrgan Hellkite', 'dragon_ping'), ('Stormbreath Dragon', 'monstrous'), ('Territorial Hellkite', 'territorial'), ('Thunderbreak Regent', 'regent'),
+                  ('Sarkhan, Soul Aflame', 'sarkhan_copy'), ('Reflections of Littjara', 'reflections'), ('Frontier Siege', 'siege'),
+                  ("Dragon's Hoard", 'hoard_gold'), ("Dragon's Hoard", 'hoard_draw')):
+    check(_nm + ' is read (' + _key + ')', _hive(_nm).get(_key), _hive(_nm))
+for _nm, _key in (('Haven of the Spirit Dragon', 'haven'), ('Kessig Wolf Run', 'wolf_run'), ('Mosswort Bridge', 'hideaway'), ('Mosswort Bridge', 'hideaway_play')):
+    check(_nm + ' is read (' + _key + ')', ((getc(_nm).get('land_profile') or {}).get('hive') or {}).get(_key), getc(_nm).get('land_profile'))
+check('Spit Flame comes back for a Dragon', getc('Spit Flame')['dragon_back'], 0)
+check('Encroaching Dragonstorm returns for a Dragon', getc('Encroaching Dragonstorm')['storm_return'], 0)
+check('Temple of the Dragon Queen asks for a Dragon', (getc('Temple of the Dragon Queen').get('tapped_rule') or {}).get('kind') == 'reveal_creature', getc('Temple of the Dragon Queen').get('tapped_rule'))
+for _seed in (1, 2, 3, 4):
+    for _extra in (["Eshki, Temur's Roar", 'Ureni of the Unwritten', 'Parapet Thrasher', 'Thundermane Dragon', 'Broodcaller Scourge', 'Gadrak, the Crown-Scourge'],
+                   ['Hellkite Courser', 'Lathliss, Dragon Queen', 'Leyline Tyrant', 'Nogi, Draco-Zealot', 'Skarrgan Hellkite', 'Stormbreath Dragon'],
+                   ['Territorial Hellkite', 'Thunderbreak Regent', 'Sarkhan, Soul Aflame', 'Become the Avalanche', "Selvala's Stampede", 'Reflections of Littjara'],
+                   ['Frontier Siege', 'Breaching Dragonstorm', 'Encroaching Dragonstorm', 'Spit Flame', "Dragon's Hoard", 'Shivan Dragon'],
+                   ['Haven of the Spirit Dragon', 'Kessig Wolf Run', 'Mosswort Bridge', 'Temple of the Dragon Queen', 'Shivan Dragon', 'Broodcaller Scourge']):
+        _p = peek([('Forest', 12), ('Mountain', 14), ('Island', 8), ('Sol Ring', 3)] + [(n, 6) for n in _extra], "Eshki, Temur's Roar", 13, _seed)
+        check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
 print('FAILURES:', fails or 'none')

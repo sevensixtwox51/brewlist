@@ -56,6 +56,9 @@ def tapped_rule(text: str, type_line: str = "") -> tuple[bool, dict | None]:
     reveal = re.search(r"you may reveal an? ([a-z ]+?) card from your hand", low)
     if reveal and "if you don't" in low:
         return False, {"kind": "reveal", "types": [w for w in re.findall(r"[a-z]+", reveal.group(1)) if w not in ("or", "and")]}
+    shown = re.search(r"tapped unless you revealed an? ([a-z]+) card this way or you control an? ", low)
+    if shown:
+        return False, {"kind": "reveal_creature", "type": shown.group(1)}
     if "you may pay" in low and "if you don't" in low:
         return False, None  # a shock land: pay the life
     found = re.search(r"enters(?: the battlefield)? tapped unless (.*?)\.?$", sentence)
@@ -822,6 +825,7 @@ class Table:
         self.alive = None      # set by the Turn Clock: whether a creature is still on the battlefield (an Eldrazi Spawn's mana goes with it)
         self.sacrificed = None  # set by the Turn Clock: gives up the creature a spent one-shot mana source was
         self.on_sacrifice = None  # set by the Turn Clock: a land (the card) or a token (no card) was sacrificed
+        self.creature_types = None  # set by the Turn Clock: the creature types on the battlefield, lower case
         self.black_yard = None    # set by the Turn Clock: black creature cards in the graveyard (Crypt of Agadeem)
         self.turn = 0
         self.lands_any = False  # Chromatic Lantern is out: every land makes any color
@@ -881,6 +885,9 @@ class Table:
             return not (self.most_opponent_lands and self.most_opponent_lands() >= rule["n"])
         if kind == "life_max":
             return not (self.lowest_life and self.lowest_life() <= rule["n"])
+        if kind == "reveal_creature":  # Temple of the Dragon Queen
+            held = any(rule["type"] in (c.get("type_line") or "").lower() for c in self.hand if c is not land)
+            return not (held or rule["type"] in (self.creature_types() if self.creature_types else ()))
         if kind == "reveal":
             return not any(c is not land and c["kind"] == "land" and set(rule["types"]) & c.get("types", set()) for c in self.hand)
         if kind == "fetch_min_lands":
