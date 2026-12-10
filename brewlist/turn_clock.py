@@ -1000,12 +1000,31 @@ def _emblem_value(emblem: dict | None, duel: bool = False) -> float:
     return 8.0 * anthem if anthem and not emblem["rules"] else 16.0
 
 
+def _board_reading(effects: dict, line: str) -> None:
+    """What an attack trigger counts or trades on the board, written into its effects."""
+    traded = re.search(r"you may sacrifice (an artifact|another creature or artifact|another creature)\. if you do, draw a card", line)
+    if traded:  # Benthic Criminologists, Swarm Culler, Vampire Gourmand
+        effects["trade"], effects["draw"] = "artifact" if traded.group(1) == "an artifact" else "creature" if traded.group(1) == "another creature" else "either", 0
+    counted = re.search(r"you gain 1 life for each (other creature|attacking elf) you control", line)
+    if counted:  # Aragorn and Arwen, Dwynen
+        effects["gain"], effects["gain_per"] = 0, "others" if counted.group(1) == "other creature" else "elves"
+    if re.search(r"deals damage equal to the number of equipped creatures you control to defending player", line):  # Barret Wallace
+        effects["equipped_hit"] = True
+    if re.search(r"if you don't control a creature named (\w+), create \1,", line):  # Rufus Shinra
+        named = re.search(r"create \w+, a legendary (\d+)/(\d+) [a-z ]*?(\w+) creature token", line)
+        if named:
+            effects["tokens"], effects["only_without"] = [(1, int(named.group(1)), frozenset({named.group(3).capitalize()}), False, int(named.group(2)), frozenset())], named.group(3).capitalize()
+    if re.search(r"empower jace x, where x is the number of creatures you control", line):  # Repurposed Enforcer
+        effects["empower_jace"] = "creatures"
+
+
 def _has_effect(e: dict) -> bool:
     return bool(e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all") or e.get("prepare_one") or e.get("empower_jace")
                 or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("dig") or e.get("sac_draw") or e.get("mirror") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
-                or e["scry"] or e["surveil"] or e["gain"] or e.get("draw_per") or e.get("put_land"))
+                or e["scry"] or e["surveil"] or e["gain"] or e.get("draw_per") or e.get("put_land")
+                or e.get("trade") or e.get("gain_per") or e.get("equipped_hit") or e.get("empower_jace"))
 
 
 def _scaling(descriptor: str):
@@ -1977,6 +1996,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                                          "dead_tokens": {"count": kind, "one_big": one_big, "power": None if one_big else int(size[0]), "tough": None if one_big else int(size[1]),
                                                          "types": types, "kw": frozenset(k for k in _COMBAT_KEYWORDS if scaled_death.group("kw") and k in scaled_death.group("kw"))}})
                 continue
+            if re.match(r"^put its counters on (?:up to one )?target creature you control", said):  # Dockworker Drone, Graft Surgeon
+                profile["death"].append({"only": True, "self": True, "nontoken": False, "type": "creature", "nondecayed": False, "min_power": 0, "hit_power": False,
+                                         **_boosted(_effects_in(""), red), "move_counters": True})
+                continue
             big = _POWER_WAS_RE.match(said)
             if big:
                 said = big.group(2)
@@ -2408,19 +2431,22 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             equipped = bool(_EQUIPPED_DRAW_RE.search(ln))
             if equipped:
                 effects["draw"] = 0
+            _board_reading(effects, ln)
             hoard = _POWER_TREASURE_RE.search(ln)
             if hoard:
                 effects["treasure"] = 0
             price = re.search(r"you may pay ((?:\{[^}]+\})+)\. (?:if|when) you do", ln)
             cost = sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", price.group(1))) if price else 0
-            if (_has_effect(effects) or scaled or equipped or team) and (price or ("if you do" not in ln and "you may pay" not in ln)
-                                                                          or _LOOT_AWAY_RE.search(ln)):
+            if (_has_effect(effects) or scaled or equipped or team) and (price or (not re.search(r"\bif you do\b", ln) and "you may pay" not in ln)
+                                                                          or _LOOT_AWAY_RE.search(ln) or effects.get("trade")):
                 profile["on_attack"].append({**_boosted(effects, red), "scaling": scaled, "cost": cost, "equipped_draw": equipped,
-                                             "needs": _attack_needs(ln),
+                                             "needs": None if effects.get("only_without") else _attack_needs(ln),
                                              "passing": bool(effects["tokens"] and "attacking" in ln and _PASSING_RE.search(ln)),
                                              "treasures": (int(hoard.group(1)), _num(hoard.group(2))) if hoard else None})
             if not ln.startswith("whenever ~ enters or attacks"):
                 continue
+            if effects.get("trade") or effects.get("gain_per"):  # the same on entering
+                profile["etb_special"].append(_boosted({**_effects_in(""), **{k: effects[k] for k in ("trade", "gain_per") if effects.get(k)}}, red))
             # "target opponent ... loses 3 life" happens on entering too (damage worded as burn is picked up below)
             if effects["one"] and not _BURN_RE.search(ln):
                 profile["etb_special"].append(_boosted({**_effects_in(""), "one": effects["one"], "one_damage": effects["one_damage"],
@@ -3804,6 +3830,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     make_tokens([(1, amount, rule["types"], False, amount, rule["kw"])] if amount > 0 else [], turn)
                 else:
                     make_tokens([(amount, rule["power"], rule["types"], False, rule["tough"], rule["kw"])] if amount > 0 else [], turn)
+            if d.get("move_counters") and not theirs and dead["counters"] > 0:
+                heirs = [c for c in creatures if c is not dead]
+                if heirs:
+                    add_counters(max(heirs, key=lambda c: (may_attack(c), strike_of(c))), dead["counters"])
             if d.get("hit_power") and not theirs:
                 deal_one(power_of(dead))
             flip = perm.get("profile", {}).get("transform")
@@ -5308,7 +5338,21 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             blink(turn)
         lost += a.get("lose", 0)
         gain_life(a.get("gain", 0))
-        make_tokens(a["tokens"], turn)
+        if a.get("gain_per") == "others":
+            gain_life(sum(1 for c in creatures if c is not source))
+        elif a.get("gain_per") == "elves":
+            gain_life(sum(1 for c in creatures if "Elf" in c["subtypes"] and may_attack(c)))
+        if a.get("equipped_hit"):
+            deal_one(sum(1 for c in creatures if any(item["on"] is c for item in equipment)))
+        if a.get("trade"):  # a spare Food, Clue or token goes for a card
+            small = [c for c in creatures if c["token"] and power_of(c) <= 1 and c is not source]
+            if junk_artifacts and a["trade"] != "creature":
+                junk_artifacts -= 1
+                table.draw(1)
+            elif small and a["trade"] != "artifact":
+                remove_creature(small[0], turn)
+                table.draw(1)
+        make_tokens(a["tokens"] if not a.get("only_without") or not any(a["only_without"] in c["subtypes"] for c in creatures) else [], turn)
         if a.get("put_land"):  # a land from the hand onto the battlefield, outside the land drop
             before = len(table.battlefield)
             table.take({"net": 0, "engine": False, "put_land": "untapped"})
@@ -5511,7 +5555,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for perm in unprepared():
                 perm["prepared"] = True
         if a.get("empower_jace"):
-            empower_jace(sum(1 for e in table.battlefield if e["land"] and "U" in e["makes"]) if a["empower_jace"] == "islands" else a["empower_jace"])
+            empower_jace(sum(1 for e in table.battlefield if e["land"] and "U" in e["makes"]) if a["empower_jace"] == "islands"
+                         else len(creatures) if a["empower_jace"] == "creatures" else a["empower_jace"])
         if a.get("prepare_one"):  # the one whose spell is worth most
             best = max(unprepared(), key=lambda q: q["profile"]["prepare"]["mv"], default=None)
             if best is not None:

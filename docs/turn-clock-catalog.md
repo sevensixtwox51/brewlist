@@ -325,6 +325,11 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | A connive aimed at a creature of a type (only works while one is out) | `connive_type` | Villainous Hideout | keywords |
 | Adapt: +1/+1 counters, only while it has none | `adapt` | Basking Broodscale | keywords |
 | A land from the hand onto the battlefield, outside the land drop | `put_land` | Llanowar Scout | keywords |
+| Sacrifice a spare artifact or small token to draw | `trade` | Swarm Culler; Benthic Criminologists | keywords |
+| Life for each other creature or attacking Elf | `gain_per` | Aragorn and Arwen, Wed; Dwynen, Gilt-Leaf Daen | keywords |
+| Damage equal to the equipped creatures | `equipped_hit` | Barret Wallace | keywords |
+| A token only while you have none of that name | `only_without` | Rufus Shinra | keywords |
+| A dying creature's counters move to another | `move_counters` | Dockworker Drone; Graft Surgeon | keywords |
 | Scry and surveil on entering or as a spell resolves (a land stays only while the deck wants one, a spell too dear for the lands out goes to the bottom or the graveyard) | `scry`, `surveil` | Cloudreader Sphinx; A.I.M. Synthoids | scry |
 | Heartwood tokens | `heartwood` | Aerid Konstrari | more_commanders |
 | Cards that go straight back | `discard` | Dreadwing Scavenger; Relic of Sauron | free_things |

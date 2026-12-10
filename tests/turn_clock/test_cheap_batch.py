@@ -406,4 +406,18 @@ _with = sum(any(p[0] == 'Wind Drake' for p in peek([('Wastes', 30), ('Three Tree
 check('a color changer casts a blue spell off Wastes', _with >= 3, _with)
 check('The Notary Hobbits bring two copies', getc('The Notary Hobbits')['body_profile']['copy_self'] == 2, getc('The Notary Hobbits')['body_profile']['copy_self'])
 check('Prismatic Lens and Stonework Packbeast trade two mana for a missing color', getc('Prismatic Lens').get('lossy_fixer') and getc('Stonework Packbeast').get('lossy_fixer'))
+
+# attack and death triggers that count or trade what is on the board
+_aa = getc('Aragorn and Arwen, Wed')['profile']
+check('Aragorn and Arwen gain 1 for each other creature, entering and attacking', any(e.get('gain_per') == 'others' for e in _aa['etb_special']) and _aa['on_attack'][0]['gain_per'] == 'others', _aa['etb_special'])
+check('Barret Wallace hits for the equipped creatures', getc('Barret Wallace')['profile']['on_attack'][0]['equipped_hit'])
+for _nm, _kind in (('Benthic Criminologists', 'artifact'), ('Vampire Gourmand', 'creature'), ('Swarm Culler', 'either')):
+    check(_nm + ' trades a spare for a card', getc(_nm)['profile']['on_attack'][0]['trade'] == _kind, getc(_nm)['profile']['on_attack'])
+check('Dwynen gains for attacking Elves', getc('Dwynen, Gilt-Leaf Daen')['profile']['on_attack'][0]['gain_per'] == 'elves')
+check('Rufus Shinra makes the Dog only without one', getc('Rufus Shinra')['profile']['on_attack'][0]['only_without'] == 'Dog')
+check('Repurposed Enforcer empowers by creature count', getc('Repurposed Enforcer')['profile']['on_attack'][0]['empower_jace'] == 'creatures')
+for _nm in ('Dockworker Drone', 'Graft Surgeon'):
+    check(_nm + ' passes its counters on', getc(_nm)['profile']['death'][0]['move_counters'])
+_dog = peek([('Plains', 15), ('Swamp', 15)], 'Rufus Shinra', 10, 1)
+check('Rufus Shinra keeps one Darkstar', sum('Dog' in c[1] for c in _dog['creatures']) == 1, _dog['creatures'])
 print('FAILURES:', fails or 'none')
