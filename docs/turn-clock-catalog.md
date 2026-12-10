@@ -300,7 +300,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | Treasure, the Ring, discover | `treasure`, `tempt`, `discover` | Big Score; Nazgûl; Trumpeting Carnosaur | treasure_ring_cascade |
 | A creature (mana value 5 and up, so not table ramp) that fetches a land onto the battlefield tapped | `land_fetch` | Spider-Man, Brooklyn Visionary; Gladiolus Amicitia | treasure_ring_cascade |
 | A creature that tutors a card of a kind (creature of mana value 6+, a Goblin, an Equipment, an instant or sorcery of exactly mana value 1, any card) into the hand when it enters | `tutor_hand` | Fierce Empath; Goblin Matron | treasure_ring_cascade |
-| Basic lands searched into the hand (a land drop or two ahead), on entering or as a spell | `land_hand` | Sultai Monument; Seek the Horizon; Oberth-Class Starship | triggers |
+| Basic lands searched into the hand (a land drop or two ahead), on entering or as a spell | `land_hand` | Sultai Monument; Seek the Horizon | triggers |
 | "Reveal the top card of your library. If it's a land card, put it onto the battlefield. Otherwise, put that card into your hand": a land played for free (landfall included) or a card drawn | `reveal_top` | Coiling Oracle | triggers |
 | A tutor that then discards a card at random (the card it fetched can be the one that goes) | `discard_random` | Curse-Marred Demon | triggers |
 | "Roll a d20. You create a number of Treasure tokens equal to the result" counts as ten Treasures (the average is 10.5) | `treasure` | Ancient Copper Dragon | triggers |
