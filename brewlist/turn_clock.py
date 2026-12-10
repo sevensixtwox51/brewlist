@@ -382,6 +382,13 @@ def _self_boosts(lines: list[str]) -> list[dict]:
     rules = []
     for line in lines:
         line = re.sub(r"^(?:threshold|delirium|metalcraft|hellbent|ferocious|formidable|descend \d+) \u2014 ", "", line)  # an ability word names the condition
+        if re.match(r"^as long as your life total is greater than your starting life total, ~ gets \+1/\+1 and has menace\. ~ gets an additional \+5/\+5 as long as your life total is at least 10 greater than your starting life total\.?$", line):  # Elenda, Saint of Dusk
+            rules.append({"a": 1, "b": 1, "cond": {"kind": "life", "n": 1}})
+            rules.append({"a": 5, "b": 5, "cond": {"kind": "life", "n": 10}})
+            continue
+        if re.match(r"^~ gets \+2/\+0 for each graveyard with seven or more cards in it\.?$", line):  # Master's Councillors: only yours is ever that full
+            rules.append({"a": 2, "b": 0, "cond": {"kind": "yard", "n": 7}})
+            continue
         if re.match(r"^~ gets \+x/\+0, where x is the greatest mana value among other artifacts you control\.?$", line):  # Emissary Escort
             rules.append({"a": 1, "b": 0, "cond": {"kind": "artifact_mv"}})
             continue
@@ -1427,7 +1434,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
-                     "scaling_one": False, "winged_return": False, "ability_draw": False, "discard_land": False, "discard_other": None, "attack_ds": None, "drawn_army": False, "plan": None, "yard_arrive": [], "blood": False, "copy_self": 0, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
+                     "scaling_one": False, "free_spells": False, "any_creature_mana": False, "enter_counter": None, "tribe_drop": None, "winged_return": False, "ability_draw": False, "discard_land": False, "discard_other": None, "attack_ds": None, "drawn_army": False, "plan": None, "yard_arrive": [], "blood": False, "copy_self": 0, "pages": None, "yard_use": None, "chapters": [], "hoard_saga": None, "each_turn_discard": 0, "extra_drops": 0, "hand_size": None, "land_tax": 0, "behind_fetch": 0, "discounts": [], "crew": 0, "station": 0, "x_use": None, "end_double": False, "cda": None, "self_boost": [], "combat_pump": [], "combat_counters": False, "regenerate": None, "yard_return": None, "end_if": [], "team_pump": [], "draw_trigger": [], "their_draw_step": 0, "cast_self": [], "on_self_counters": []}
     if paid_tap and is_creature:
         profile["tap_hits"].append({"amount": int(paid_tap.group(1)), "each": False, "cost": 1})
     is_equipment, is_aura = "Equipment" in type_line, "Aura" in type_line
@@ -2603,6 +2610,25 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if is_creature and re.match(r"^when ~ enters?, if (?:they're|it's) not a token, create two tokens that are copies of (?:them|it), except the tokens aren't legendary\.?$", ln):  # The Notary Hobbits
             profile["copy_self"] = 2
             continue
+        if is_permanent and re.match(r"^you may cast spells from your hand without paying their mana costs\.?$", ln):  # Omniscience
+            profile["free_spells"] = True
+            continue
+        if is_permanent and re.match(r"^you can spend mana of any type to cast creature spells\.?$", ln):  # Vizier of the Menagerie
+            profile["any_creature_mana"] = True
+            continue
+        arrives_bigger = re.match(r"^each ([a-z]+) you control enters with an additional \+1/\+1 counter on it\.?$", ln) if is_permanent else None
+        if arrives_bigger:  # Dragonstorm Globe
+            profile["enter_counter"] = arrives_bigger.group(1).capitalize()
+            continue
+        if is_permanent and re.match(r"^as long as you control another elf, you may play an additional land on each of your turns\.?$", ln):  # Thranduil's Company
+            profile["tribe_drop"] = "Elf"
+            continue
+        if is_permanent and re.match(r"^whenever you attack while you control a creature with power 4 or greater, you draw a card and lose 1 life\.?$", ln):  # The Chief Warg
+            profile["you_attack"].append({**_boosted({**_effects_in(""), "draw": 1, "lose": 1}, red), "big_needed": 4})
+            continue
+        if is_permanent and re.match(r"^at the beginning of combat on your turn, if creatures you control have total power 8 or greater, target creature you control gains haste until end of turn\.?$", ln):  # Surrak
+            profile["end_if"].append({"cond": ("total", 8), "when": "combat", "boost": 0, **_boosted(_effects_in(""), red), "haste_one": True})
+            continue
         if is_creature and _GEAR_DRAIN_RE.match(ln):  # Whiplash
             profile["gear_drain"] = True
             continue
@@ -3016,7 +3042,7 @@ def _useful(profile: dict) -> bool:
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "team_hits", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
-            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "winged_return", "ability_draw", "discard_land", "discard_other", "attack_ds", "drawn_army", "plan", "yard_arrive", "blood", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
+            "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "free_spells", "any_creature_mana", "enter_counter", "tribe_drop", "winged_return", "ability_draw", "discard_land", "discard_other", "attack_ds", "drawn_army", "plan", "yard_arrive", "blood", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
     return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
 
 
@@ -3853,6 +3879,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             red = (turn_card_red[0] if bite["by_entering"] else perm["profile"]["red"])
             for _ in range(1 if perm.get("emblem") else 1 + extra_triggers("etb", kinds)):
                 aim(sum(1 for x in creatures if bite["count"] in x["subtypes"]) if bite.get("count") else power, red, turn_now)
+        for perm in permanents:  # Dragonstorm Globe: each of the kind comes in one bigger
+            if perm["profile"]["enter_counter"] and (perm["profile"]["enter_counter"] in subtypes or "Changeling" in subtypes) and perm["creature"] is not c:
+                add_counters(c, 1)
         for perm in list(permanents):  # Evolve: a creature with more power or more toughness comes in
             watcher = perm["creature"]
             if perm["profile"]["evolve"] and watcher is not None and watcher is not c and (power_of(c) > power_of(watcher) or toughness_of(c) > toughness_of(watcher)):
@@ -3992,6 +4021,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 apply_effects({**effect, "price": 0}, turn, source)
         owed.clear()
         return sources
+
+    def drops_allowed() -> int:
+        """How many lands may be played this turn."""
+        if any(p["profile"]["no_lands"] for p in permanents):
+            return 0
+        extra = sum(p["profile"]["extra_drops"] for p in permanents)
+        extra += sum(1 for p in permanents if p["profile"]["tribe_drop"] and any(p["profile"]["tribe_drop"] in c["subtypes"] for c in creatures if c is not p["creature"]))  # Thranduil's Company
+        return 1 + extra
 
     arrived_land: list = []  # the land that came in last, for "whenever a Forest you control enters"
 
@@ -5744,6 +5781,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 make_tokens([(1, 2, frozenset({"Robot", "Artifact"}), False, 2, frozenset())], turn)
         if a.get("creatures_min") and len(creatures) < a["creatures_min"]:
             return
+        if a.get("big_needed") and not any(power_of(c) >= a["big_needed"] for c in creatures):
+            return
+        if a.get("haste_one"):  # Surrak: the biggest creature still waiting can attack now
+            waiting_ones = [c for c in creatures if c["ready"] > turn]
+            if waiting_ones:
+                max(waiting_ones, key=power_of)["ready"] = turn
         if a.get("hit_dig") and source is not None:  # Barrowgoyf: mill what it hit for, keep a creature
             top = table.library[:max(0, power_of(source))]
             mill(len(top))
@@ -6254,11 +6297,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for color, n in life_pips(pips).items():
             pips[color] -= n
             mv -= n
+        if card.get("creature") and any(p["profile"]["any_creature_mana"] for p in permanents):  # Vizier: any mana pays for a creature
+            pips = {}
         return pips, max(0, mv)
 
     def pay_for(card: dict, sources: list, tax: int = 0) -> list | None:
         nonlocal life_paid, lost
         if held_emblems and "all" in emblem_rules("free_spells") and any(card is c for c in table.hand):  # Tamiyo
+            return sources
+        if any(p["profile"]["free_spells"] for p in permanents) and any(card is c for c in table.hand):  # Omniscience
             return sources
         pips, mv = cost_of(card, tax)
         paid = _pay(sources, pips, mv, types=_types_of(card))
@@ -6837,7 +6884,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                             break
                         table.library.remove(found)
                         table.hand.append(found)
-        table.land_drops = 0 if any(p["profile"]["no_lands"] for p in permanents) else 1 + sum(p["profile"]["extra_drops"] for p in permanents)
+        table.land_drops = drops_allowed()
         table.skip_draw = any(p["profile"]["skip_draw"] for p in permanents)
         if turn == 1:
             for leyline in [c for c in table.hand if c.get("opening_free")]:  # a Leyline in the opening hand starts on the battlefield
@@ -8007,7 +8054,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if flexible:
             sources = sources[table.cast_draw_spells(free_mana(sources)):]
             table_casts(turn)
-        table.land_drops = 0 if any(p["profile"]["no_lands"] for p in permanents) else 1 + sum(p["profile"]["extra_drops"] for p in permanents)
+        table.land_drops = drops_allowed()
         for land in table.play_extra(turn):  # Exploration came down this turn, or an "additional land" spell was cast
             land_arrived(land, turn)
             land_entered(turn)

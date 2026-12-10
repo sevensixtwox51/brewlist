@@ -280,6 +280,10 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Pay 4 life at the end step for a Vampire for each card drawn | `drawn_army` | Elenda and Azor | triggers |
 | Attacking creatures of a type get double strike | `attack_ds` | Atarka, World Render | triggers |
 | A dead creature without flying returns with flying | `winged_return` | Luminous Broodmoth | triggers |
+| Spells from hand cost nothing | `free_spells` | Omniscience | triggers |
+| Any mana casts creature spells | `any_creature_mana` | Vizier of the Menagerie | triggers |
+| Creatures of a type enter with a counter | `enter_counter` | Dragonstorm Globe | triggers |
+| An extra land drop while another of a type is out | `tribe_drop` | Thranduil's Company | triggers |
 | A card the first time each turn a creature's ability is used | `ability_draw` | Elrond, Moon-Reader | triggers |
 | Discarding a land makes a Treasure | `discard_land` | Green Goblin, Nemesis | triggers |
 | Discarding another card grows a creature of a type | `discard_other` | Green Goblin, Nemesis | triggers |

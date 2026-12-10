@@ -489,4 +489,14 @@ for _nm, _key, _what in (('Barrowgoyf', 'hit_effects', 'hit_dig'), ('Dragon Mage
 for _nm in ('Mines of Moria', 'Barad-dûr'):
     check(_nm + ' enters tapped without a legend', getc(_nm)['tapped_rule'] == {'kind': 'legend'}, getc(_nm)['tapped_rule'])
 check('Faerie Impostor is sacrificed with nothing to return', not peek([('Island', 30), ('Faerie Impostor', 10)], 'Grizzly Bears', 9, 1)['creatures'])
+
+# static abilities: free spells, any mana for creatures, entry counters, extra land drops, life and graveyard sizes
+check('Omniscience casts for free', any(p[0] == 'Shivan Dragon' for p in peek([('Island', 30), ('Omniscience', 20), ('Shivan Dragon', 10)], 'Grizzly Bears', 16, 1)['perms']))
+check('Vizier of the Menagerie casts a red creature off Forests', any(p[0] == 'Shivan Dragon' for p in peek([('Forest', 30), ('Shivan Dragon', 10)], 'Vizier of the Menagerie', 12, 1)['perms']))
+check('Dragonstorm Globe is read', getc('Dragonstorm Globe')['body_profile']['enter_counter'] == 'Dragon')
+check("Thranduil's Company gives a land drop with another Elf", getc("Thranduil's Company")['profile']['tribe_drop'] == 'Elf')
+check('Elenda grows with life gained', [r['a'] for r in getc('Elenda, Saint of Dusk')['profile']['self_boost']] == [1, 5])
+check("Master's Councillors grows with a full graveyard", getc("Master's Councillors")['profile']['self_boost'][0]['cond']['kind'] == 'yard')
+check('The Chief Warg draws when something big attacks', _trigs('The Chief Warg', 'you_attack')[0]['big_needed'] == 4)
+check('Surrak hastes a creature with total power 8', _trigs('Surrak, the Hunt Caller', 'end_if')[0]['haste_one'])
 print('FAILURES:', fails or 'none')
