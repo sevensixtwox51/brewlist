@@ -1590,6 +1590,46 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if hit_draw and is_permanent:
             profile["connect_draw"] = _num(hit_draw.group(1))
             continue
+        if is_creature and re.match(r"^whenever ~ deals combat damage to a player, you may mill that many cards\. if you do, you may put a creature card from among them into your hand\.?$", ln):  # Barrowgoyf
+            profile["hit_effects"].append({**_boosted(_effects_in(""), red), "hit_dig": True})
+            continue
+        if is_creature and re.match(r"^whenever ~ deals combat damage to a player, each player discards their hand, then draws seven cards\.?$", ln):  # Dragon Mage
+            profile["hit_effects"].append({**_boosted(_effects_in(""), red), "wheel": 7})
+            continue
+        if is_permanent and re.match(r"^when ~ dies, you lose (\d+) life\.?$", ln):  # Haakon
+            profile["death"].append({"only": True, "self": True, "nontoken": False, "type": "creature", "nondecayed": False, "min_power": 0, "hit_power": False,
+                                     **_boosted({**_effects_in(""), "lose": int(re.search(r"\d+", ln).group())}, red)})
+            continue
+        if is_permanent and re.match(r"^whenever ~ or another creature you control dies, if it had counters on it, put (?:its|those) counters on up to one target creature(?: you control)?\.?$", ln):  # Host of the Hereafter
+            profile["death"].append({"whose": "mine", "self": True, "nontoken": False, "type": "creature", "nondecayed": False, "min_power": 0, "hit_power": False,
+                                     "cond": "counter", **_boosted(_effects_in(""), red), "move_counters": True})
+            continue
+        if is_permanent and re.match(r"^when ~ dies, return another target non-bear creature card with mana value less than or equal to ~'s power from your graveyard to the battlefield\.?$", ln):  # Fiendish Panda
+            profile["death"].append({"only": True, "self": True, "nontoken": False, "type": "creature", "nondecayed": False, "min_power": 0, "hit_power": False,
+                                     **_boosted(_effects_in(""), red), "raise_by_power": "Bear"})
+            continue
+        if is_permanent and re.match(r"^when ~ dies, if it isn't a token, create a token that's a copy of it\.?$", ln):  # Sphinx of False Conclusions
+            profile["death"].append({"only": True, "self": True, "nontoken": True, "type": "creature", "nondecayed": False, "min_power": 0, "hit_power": False,
+                                     **_boosted(_effects_in(""), red), "copy_back": True})
+            continue
+        if is_permanent and re.match(r"^whenever ~ or another vampire you control dies, you may pay \{b\}\. if you do, target player loses 2 life and you gain 2 life\.?$", ln):  # Kalastria Highborn
+            profile["death"].append({"whose": "mine", "self": True, "nontoken": False, "type": "vampire", "nondecayed": False, "min_power": 0, "hit_power": False,
+                                     **_boosted({**_effects_in(""), "one": 2, "gain": 2}, red), "price": 1})
+            continue
+        if is_permanent and re.match(r"^when ~ enters, if you control three or more creatures, return target permanent card from your graveyard to your hand\.?$", ln):  # Dundoolin Weaver
+            profile["etb_special"].append({**_boosted(_effects_in(""), red), "regrow": "permanent", "creatures_min": 3})
+            continue
+        toll = re.match(r"^when ~ enters, sacrifice it unless you (discard a card at random|return another creature you control to its owner's hand)\.?$", ln) if is_creature else None
+        if toll:  # Balduvian Horde, Faerie Impostor
+            profile["etb_special"].append({**_boosted(_effects_in(""), red), "etb_toll": "random" if "random" in toll.group(1) else "bounce"})
+            continue
+        if is_creature and re.match(r"^when ~ enters, you may discard your hand and draw cards equal to the damage dealt to target opponent this turn\.?$", ln):  # Knollspine Dragon
+            profile["etb_special"].append({**_boosted(_effects_in(""), red), "knoll": True})
+            continue
+        if is_permanent and re.match(r"^when ~ enters and whenever you gain life, surveil 1\. this ability triggers only once each turn\.?$", ln):  # MACH-1
+            profile["etb_special"].append(_boosted({**_effects_in(""), "surveil": 1}, red))
+            profile["on_gain"].append({"equal": False, "lotus": False, "once": True, "each_many": False, "some_many": False, **_boosted({**_effects_in(""), "surveil": 1}, red)})
+            continue
         own_hit = _HIT_DRAW_RE.match(ln)
         if own_hit and is_creature:
             profile["hit_draw"] = (_num(own_hit.group(1)), _num(own_hit.group(3)) if own_hit.group(2) else 0)
@@ -4131,6 +4171,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     make_tokens([(1, amount, rule["types"], False, amount, rule["kw"])] if amount > 0 else [], turn)
                 else:
                     make_tokens([(amount, rule["power"], rule["types"], False, rule["tough"], rule["kw"])] if amount > 0 else [], turn)
+            if d.get("raise_by_power") and not theirs:  # Fiendish Panda
+                able = [c for c in yard if c.get("creature") and c.get("mv", 0) <= power_of(dead) and d["raise_by_power"] not in (c.get("type_line") or "")]
+                if able:
+                    back_up = max(able, key=lambda c: c.get("mv", 0))
+                    yard.remove(back_up)
+                    deal_each(resolve(back_up, turn))
+            if d.get("copy_back") and not theirs and perm.get("card"):  # Sphinx of False Conclusions
+                deal_each(resolve({**perm["card"], "is_token": True}, turn))
             if d.get("move_counters") and not theirs and dead["counters"] > 0:
                 heirs = [c for c in creatures if c is not dead]
                 if heirs:
@@ -5694,6 +5742,40 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     c["counters"] -= 1
                 table.draw(1)
                 make_tokens([(1, 2, frozenset({"Robot", "Artifact"}), False, 2, frozenset())], turn)
+        if a.get("creatures_min") and len(creatures) < a["creatures_min"]:
+            return
+        if a.get("hit_dig") and source is not None:  # Barrowgoyf: mill what it hit for, keep a creature
+            top = table.library[:max(0, power_of(source))]
+            mill(len(top))
+            kept = max((c for c in top if c.get("creature")), key=lambda c: c.get("mv", 0), default=None)
+            if kept is not None and kept in yard:
+                yard.remove(kept)
+                table.hand.append(kept)
+        if a.get("wheel"):
+            discard(len(table.hand))
+            table.draw(a["wheel"])
+        if a.get("knoll") and damage - damage_turn_start > len(table.hand):
+            discard(len(table.hand))
+            table.draw(damage - damage_turn_start)
+        if a.get("etb_toll"):  # Balduvian Horde, Faerie Impostor: pay it or the creature goes
+            mine = next((p for p in permanents if p["creature"] is source), None) if source is not None else None
+            if a["etb_toll"] == "random":
+                paid_toll = bool(table.hand)
+                if paid_toll:
+                    gone_card = table.hand.pop(rng.randrange(len(table.hand)))
+                    yard.append(gone_card)
+            else:
+                others = [p for p in permanents if p["creature"] is not None and p["creature"] is not source and not p["commander"]]
+                paid_toll = bool(others)
+                if paid_toll:
+                    home = min(others, key=lambda p: (power_of(p["creature"]), -p["card"].get("mv", 0)))
+                    permanents.remove(home)
+                    creatures[:] = [c for c in creatures if c is not home["creature"]]
+                    refresh()
+                    if not home["card"].get("is_token"):
+                        table.hand.append(home["card"].get("base") or home["card"])
+            if not paid_toll and mine is not None:
+                kill_permanent(mine, turn)
         if a.get("plan"):
             plan_counter(a)
         if a.get("special"):

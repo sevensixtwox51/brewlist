@@ -70,6 +70,8 @@ def tapped_rule(text: str, type_line: str = "") -> tuple[bool, dict | None]:
         return False, {"kind": "basics_min", "n": _NUMBER.get(m.group(1), 2)}
     if m := re.match(r"you control (\w+) or more other ([a-z]+)s\b", cond):
         return False, {"kind": "type_min", "n": _NUMBER.get(m.group(1), 3), "type": m.group(2)}
+    if cond.startswith("you control a legendary creature"):  # Mines of Moria
+        return False, {"kind": "legend"}
     if m := re.match(r"you control an? ([a-z]+(?: or an? [a-z]+)*)$", cond):
         words = [w for w in re.findall(r"[a-z]+", m.group(1)) if w not in ("or", "an", "a")]
         return False, ({"kind": "board", "type": words[0]} if words[0] in ("planeswalker", "creature", "artifact", "enchantment")
@@ -834,6 +836,8 @@ class Table:
             return False
         lands = [p for p in self.battlefield if p["land"]]
         kind = rule["kind"]
+        if kind == "legend":
+            return not (self.legend_colors and self.legend_colors())
         if kind == "other_lands_max":
             return len(lands) > rule["n"]
         if kind == "other_lands_min":

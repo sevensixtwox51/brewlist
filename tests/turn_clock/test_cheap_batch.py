@@ -478,4 +478,15 @@ check('Luminous Broodmoth brings the flightless back', getc('Luminous Broodmoth'
 check('Elrond draws on a creature ability', getc('Elrond, Moon-Reader')['profile']['ability_draw'])
 check('Dyadrine trades counters when you attack', _trigs('Dyadrine, Synthesis Amalgam', 'you_attack')[0]['counter_trade'])
 check('Green Goblin pays for discards', getc('Green Goblin, Nemesis')['profile']['discard_land'] and getc('Green Goblin, Nemesis')['profile']['discard_other'] == 'Goblin')
+
+# combat-damage, death and entry lines: Barrowgoyf, Dragon Mage, counters passed on, copies and reanimation, entry tolls
+for _nm, _key, _what in (('Barrowgoyf', 'hit_effects', 'hit_dig'), ('Dragon Mage', 'hit_effects', 'wheel'), ('Haakon, Stromgald Scourge', 'death', 'lose'),
+                         ('Host of the Hereafter', 'death', 'move_counters'), ('Reluctant Role Model', 'death', 'move_counters'), ('Fiendish Panda', 'death', 'raise_by_power'),
+                         ('Sphinx of False Conclusions', 'death', 'copy_back'), ('Kalastria Highborn', 'death', 'price'), ('Dundoolin Weaver', 'etb_special', 'creatures_min'),
+                         ('Balduvian Horde', 'etb_special', 'etb_toll'), ('Faerie Impostor', 'etb_special', 'etb_toll'), ('Knollspine Dragon', 'etb_special', 'knoll'),
+                         ('MACH-1, Swooping Scoundrel', 'etb_special', 'surveil')):
+    check(_nm + ' is read', any(t.get(_what) for t in _trigs(_nm, _key)), _trigs(_nm, _key))
+for _nm in ('Mines of Moria', 'Barad-dûr'):
+    check(_nm + ' enters tapped without a legend', getc(_nm)['tapped_rule'] == {'kind': 'legend'}, getc(_nm)['tapped_rule'])
+check('Faerie Impostor is sacrificed with nothing to return', not peek([('Island', 30), ('Faerie Impostor', 10)], 'Grizzly Bears', 9, 1)['creatures'])
 print('FAILURES:', fails or 'none')
