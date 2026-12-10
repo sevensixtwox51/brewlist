@@ -152,4 +152,36 @@ nsx['MAX_TURN'] = 10
 nsx['_play'](deck, cmd, colors, combos, random.Random(2), None)
 pk = nsx['PEEK']
 check('each charge counter is one {B} at the first main phase', sum(pk['charge']) > 0 and sorted(map(tuple, pk['mana'])) == [('B',)] * sum(pk['charge']), (pk['charge'], pk['mana']))
+
+# a creature whose size is a count: Crusader of Odric is as big as the creatures you control
+check('Crusader of Odric counts the creatures you control', getc('Crusader of Odric')['profile']['self_boost'] and getc('Crusader of Odric')['profile']['self_boost'][0]['b'] == 1, getc('Crusader of Odric')['profile']['self_boost'])
+check('Zurgo\'s Vanguard has a power that is a count, no toughness', getc("Zurgo's Vanguard")['profile']['self_boost'][0]['b'] == 0, getc("Zurgo's Vanguard")['profile']['self_boost'])
+# a trigger that names a type: Lathliss wants another nontoken Dragon
+arr = getc('Lathliss, Dragon Queen')['profile']['creature_arrivals']
+check('Lathliss: another nontoken Dragon enters', arr and arr[0]['kind'] == 'Dragon' and arr[0]['nontoken'], arr)
+check('Scourge of the Throne attacks with a counter (dethrone)', getc('Scourge of the Throne')['profile']['attack_counter'] == 1, getc('Scourge of the Throne')['profile']['attack_counter'])
+
+check('a Plains entering is a land arriving, not a creature trigger', not getc('Koth of the Homestead')['profile']['creature_arrivals'], getc('Koth of the Homestead')['profile']['creature_arrivals'])
+check('Mirkwood Pathmaker counts its lands once', not getc('Mirkwood Pathmaker')['profile']['self_boost'] and getc('Mirkwood Pathmaker')['profile']['cda'] == 'lands', (getc('Mirkwood Pathmaker')['profile']['self_boost'], getc('Mirkwood Pathmaker')['profile']['cda']))
+
+# a d20 table of life gains is the table's average on each attack, not its rows added together
+sh = getc('Sylvan Shepherd')['profile']
+check('Sylvan Shepherd: d20 table is an on-attack gain of its average', sh['gain'] == 0 and any(e.get('gain') == 2 for e in sh['on_attack']), (sh['gain'], sh['on_attack']))
+
+gm = getc("Gideon's Memorial")['body_profile']
+check("Gideon's Memorial: creature tokens get +1/+0 (a token-only anthem)", gm['type_anthem'] == (('token',), 1), gm['type_anthem'])
+
+
+# Eerie: an enchantment arriving sets it off
+for name, key in (('Ghostly Dancers', 'tokens'), ('Gremlin Tamer', 'tokens'), ('Erratic Apparition', 'pump'), ('Infernal Phantom', 'pump'), ('Optimistic Scavenger', 'counters')):
+    ea = getc(name)['profile']['enchant_arrivals']
+    check(f'{name}: eerie is read as an enchantment arriving', bool(ea) and bool(ea[0][key]), ea)
+
+def spirits(extra, seeds=6):
+    out = 0
+    for sd in range(seeds):
+        r = peek([('Plains', 22), ('Island', 6), ('Ghostly Dancers', 1), *extra], 'Ghostly Dancers', 12, sd)
+        out += len(r['creatures'])  # its Spirit tokens count as creatures
+    return out
+check('Ghostly Dancers makes Spirits when enchantments arrive', spirits([('Angelic Destiny', 4), ('Spectral Flight', 4)]) > 2 * spirits([]), (spirits([('Angelic Destiny', 4), ('Spectral Flight', 4)]), spirits([])))
 print('FAILURES:', fails or 'none')

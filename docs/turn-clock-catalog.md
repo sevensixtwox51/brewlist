@@ -197,6 +197,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | "When you cast ~, ..." (a drain, a token, a card for each one the hand is short of): goes off as the card is cast, before it resolves | `cast_self` | Abundant Maw; Desolation Twin; Kozilek, the Great Distortion | profile |
 | A creature that does something when it gets a +1/+1 counter ("whenever one or more +1/+1 counters are put on ~, create a Spawn") | `on_self_counters` | Basking Broodscale | profile |
 | Something happens when a creature of yours enters (draw a card when one with power 4 or greater arrives) (power 2 or less too) | `creature_arrivals` | Temur Ascendancy; Garruk's Uprising; Wispdrinker Vampire; Vicious Clown | basics, damage_routes, counters |
+| Something happens when an enchantment of yours enters (Eerie: a token, a counter, +1/+1 until end of turn, lifelink; the room unlocking is not modelled) | `enchant_arrivals` | Ghostly Dancers; Gremlin Tamer; Optimistic Scavenger; Erratic Apparition | cheap_batch |
 | "Whenever you attack": a team pump, a pump or counter on one attacker (+X for the attackers), tokens, amass (or a lone attacker: +1/+1, double strike) | `you_attack` | Lionheart Glimmer; Marshal of the Lost; Misty Mountains Raider; Araña, Heart of the Spider; Agents of S.H.I.E.L.D.; Squall, SeeD Mercenary | basics, damage_routes, counters |
 | Landfall | `landfall` | Spitfire Lagac | basics |
 | Enter-the-battlefield and spell effects | `etb_special` | The Borg Queen | commander_rules |

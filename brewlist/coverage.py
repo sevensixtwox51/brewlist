@@ -82,7 +82,18 @@ _INTERACTION = [
     re.compile(r"^target creature gets -\d+/-\d+"),
     re.compile(r"^tap target (?:creature|artifact|permanent)\b"),
     re.compile(r"^(?:target|each) (?:player|opponent) sacrifices\b"),
+    re.compile(r"^(?:return|put) (?:one or two |up to \w+ |two )?target (?:nonland )?(?:creatures?|permanents?|nontoken creature)(?! you (?:control|own))(?: and/or enchantments?)? [^.]*(?:to (?:its|their) owners?'? ?s?'? hands?|on (?:top|the bottom) of)"),
+    re.compile(r"^target creature's owner (?:shuffles it into their library|puts it on their choice of the top or bottom of their library)\.?$"),
+    re.compile(r"^destroy target (?:blocked creature|creature with a [+-]\d/[+-]\d counter on it|permanent that's one or more colors)\.?$"),
+    re.compile(r"^tap (?:one or two |up to \w+ |x )?target (?:untapped )?(?:creatures?|nonland permanents?|artifact|permanent|artifact, creature, or land)(?! you control)\.?$"),
+    re.compile(r"^target player can't cast spells this turn\.(?: if ~ was kicked, creatures can't attack this turn\.)?$"),
+    re.compile(r"^~ deals (?:\d+|x|damage)[^.]*?(?: damage)?(?: equal to [^.]*?)? to (?:target|each) (?:attacking or blocking |blocked |black or green |non-\w+ )?creatures?(?: or planeswalker)?\b(?:(?! any target)[^.])*\.?(?: if (?:that|it)[^.]*\.)?$"),
 ]
+# a mode or sentence about something other than the player's own game that a goldfish deck never picks
+_NEVER_PICKED_RE = re.compile(r"^(?:destroy|exile) all (?:battles|planeswalkers|artifacts|enchantments|graveyards)\.?$|^each opponent loses all counters\.?$|^exile (?:target card from a graveyard|target player's graveyard|up to two target cards from a single graveyard)\.?$|^(?:\{[^}]+\})+: put target card from (?:a|your) graveyard on the bottom of (?:its owner's|your) library\.(?: activate only as a sorcery\.)?$")
+_PLAIN_KEYWORD_RE = re.compile(r"^(?:changeling|split second|wither|(?:flying; trample; )?rampage \d+)\.?$")
+_NAME_CHOICE_RE = re.compile(r"^as ~ enters, (?:look at an opponent's hand, then )?choose (?:a nonland card name|any card name)\.?$")
+_FORCED_RE = re.compile(r"^~ (?:attacks each combat if able|must be blocked if able|can block an additional creature each combat(?: as long as you're the monarch)?)\.?$")
 
 
 def code_version() -> str:
@@ -307,7 +318,7 @@ _COPIES_RE = re.compile(r"search your library for (?:any number of |a )?cards? n
 _SMALL_SACRIFICE_RE = re.compile(r"^whenever ~ attacks, you may sacrifice another (?:creature or artifact|creature)\. if you do, (?:surveil \d|~ gets \+\d/\+\d until end of turn)\.?$")
 
 
-_TOUGHNESS_ONLY_RE = re.compile(r"^whenever ~ attacks, another target attacking creature gets \+0/\+\d until end of turn\.(?: untap that creature\.)?$")
+_TOUGHNESS_ONLY_RE = re.compile(r"^(?:whenever ~ attacks, another target attacking creature|(?:(?:\{[^}]+\})+: )?~) gets \+0/\+\d until end of turn\.(?: untap that creature\.)?$")
 
 
 _TRIGGER_HEAD_RE = re.compile(r"^(?:[a-z' ]{1,28} \u2014 )?(?:(?:when|whenever|at) [^,]+(?:, [^,]+)*?, |(?:\{[^}]+\}|[a-z]+ ?[a-z]*)(?:, (?:\{[^}]+\}|[^:,]+))*: )")
@@ -438,13 +449,25 @@ def _kind_of_line(plain: str) -> str | None:
         return "a free cast of a protection or counter spell, which the goldfish never needs"
     if re.match(r"^when ~ enters, if you cast it, you gain protection from everything until your next turn\.?$", low):
         return "protection for you for a turn: nothing attacks a goldfish player"
+    bare = re.sub(r"^(?:(?:\{[^}]+\})+|\[[^\]]+\]): ", "", plain)
+    if bare != plain and _grants_nothing(bare):
+        return "hands out keywords the goldfish can't use"
+    if _FORCED_RE.match(low):
+        return "a rule the goldfish already follows (it attacks every turn and nothing blocks it)"
+    if _PLAIN_KEYWORD_RE.match(low):
+        return "a keyword the goldfish can't use"
+    if _NAME_CHOICE_RE.match(low):
+        return "names a card the opponents might play: a goldfish table plays none"
+    if _NEVER_PICKED_RE.match(low):
+        return "a mode or ability aimed at graveyards, artifacts or planeswalkers the opponents have: a goldfish table has none"
     if _grants_nothing(plain):
         return "hands out keywords the goldfish can't use"
     if _STRUCTURE_RE.match(low):
         return "a heading: the effects are on the other lines"
     if clock._DEFENCE_RE.search(plain) or all(clock._NO_EFFECT_RE.match(part.strip()) for part in re.split(r"[,;] ", plain)):
         return "a keyword the goldfish can't use"
-    if any(rx.match(low) for rx in _INTERACTION):
+    lowbare = re.sub(r"^(?:(?:\{[^}]+\})+|\[[^\]]+\]): ", "", low)
+    if any(rx.match(low) or rx.match(lowbare) for rx in _INTERACTION):
         return "interaction with the opponents' cards"
     return None
 
@@ -702,6 +725,30 @@ def load_reviewed(data_dir: str) -> dict:
     return {"lines": saved.get("lines", {}), "cards": saved.get("cards", {})}
 
 
+SKIPPED_FILE = "coverage_skipped.json"
+
+
+def load_skipped(data_dir: str) -> dict:
+    """{line_key: reason}: lines the simulation doesn't model (or models partly) that review judged to change nothing in a goldfish game."""
+    return _load(os.path.join(data_dir, SKIPPED_FILE))
+
+
+def apply_skipped(result: dict, skipped: dict) -> int:
+    """Marks the unread lines review judged irrelevant "ignored" (with the reason) and the partly read ones "read"; returns how many changed."""
+    changed = 0
+    for x in result["lines"]:
+        if x["mark"] in ("unread", "partial") and line_key(x) in skipped:
+            reason = skipped[line_key(x)]
+            if x["mark"] == "unread":
+                x["mark"], x["why"] = "ignored", "judged in review: " + reason
+            else:
+                x["mark"], x["why"] = "read", "judged in review: " + reason
+            changed += 1
+    if changed and result["base"] == "gaps" and not any(x["mark"] in ("unread", "partial") for x in result["lines"]):
+        result["base"] = "read"
+    return changed
+
+
 def final_status(name: str, result: dict, tested: bool, reviewed: dict, flagged: dict | None = None) -> str:
     """The pile a card is in. "na": nothing on it applies to a goldfish game. "verified": every line is read (or skipped on purpose) and
     the reading was checked: a test or the catalog names the card, the card's whole reading was reviewed, or each line's wording and
@@ -738,6 +785,7 @@ def run(data_dir: str, rebuild: bool = False, only: list[str] | None = None, pro
     tested = _tested_names()
     reviewed = load_reviewed(data_dir)
     flagged = load_flagged(data_dir)
+    skipped_lines = load_skipped(data_dir)
     audited, fresh = {}, []
     for done, (name, info) in enumerate(sorted(cards.items()), 1):
         digest = hashlib.sha1((info.get("oracle_text") or "").encode()).hexdigest()[:10]
@@ -750,6 +798,7 @@ def run(data_dir: str, rebuild: bool = False, only: list[str] | None = None, pro
             fresh.append(name)
         short = name.split(" // ")[0].lower()
         result["tested"] = short in tested
+        apply_skipped(result, skipped_lines)
         result["status"] = final_status(name, result, result["tested"], reviewed, flagged)
         audited[name] = result
         if progress and done % 200 == 0:
@@ -1033,6 +1082,44 @@ def main(argv: list[str] | None = None) -> int:
             with open(os.path.join(data_dir, DATA_FILE), "w", encoding="utf-8") as f:
                 json.dump(report, f, ensure_ascii=False)
         print(f"flagged {name}: {note}")
+        return 0
+    if "--find" in args:  # which unread or partly read lines match a pattern
+        rx = re.compile(args[args.index("--find") + 1], re.I)
+        hits = [(n, x["text"]) for n, c in report["cards"].items() for x in c["lines"] if x["mark"] in ("unread", "partial") and rx.search(x["text"])]
+        for n, t in sorted(hits):
+            print(f"{n[:30].ljust(30)} | {t[:150]}")
+        print(f"{len(hits)} lines on {len({n for n, _ in hits})} cards")
+        return 0
+    if "--skip-file" in args:  # lines of "[Card Name ::] pattern || why it changes nothing in a goldfish game"
+        path = args[args.index("--skip-file") + 1]
+        skipped_lines = load_skipped(data_dir)
+        for ln in open(path, encoding="utf-8"):
+            if "||" not in ln:
+                continue
+            spec, reason = (x.strip() for x in ln.rsplit("||", 1))
+            only_card, _, pattern = spec.rpartition(" :: ")
+            rx = re.compile(pattern.strip(), re.I)
+            hit = 0
+            for n, c in report["cards"].items():
+                if only_card and n != only_card:
+                    continue
+                for x in c["lines"]:
+                    if x["mark"] in ("unread", "partial") and rx.search(x["text"]):
+                        skipped_lines[line_key(x)] = reason
+                        hit += 1
+            print(f"{hit:4} lines  {spec[:70]}")
+        with open(os.path.join(data_dir, SKIPPED_FILE), "w", encoding="utf-8") as f:
+            json.dump(skipped_lines, f, ensure_ascii=False, indent=1, sort_keys=True)
+        reviewed, flagged = load_reviewed(data_dir), load_flagged(data_dir)
+        moved = 0
+        for n, c in report["cards"].items():
+            apply_skipped(c, skipped_lines)
+            before = c["status"]
+            c["status"] = final_status(n, c, c.get("tested", False), reviewed, flagged)
+            moved += c["status"] != before
+        with open(os.path.join(data_dir, DATA_FILE), "w", encoding="utf-8") as f:
+            json.dump(report, f, ensure_ascii=False)
+        print(f"{moved} cards changed pile; {len(skipped_lines)} line wordings judged in all")
         return 0
     if "--flag-file" in args:  # a file of "Card Name | what is wrong" lines
         path = args[args.index("--flag-file") + 1]

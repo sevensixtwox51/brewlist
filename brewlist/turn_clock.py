@@ -148,6 +148,7 @@ _COUNT = r"(a|an|one|two|three|four|five|six|seven|eight|\d+)"
 _TOKEN_RE = re.compile(_COUNT + r" (?:tapped )?(?:and attacking )?(\d+)/(\d+) ([^.\n]*?)creature tokens?", re.I)
 _DRAIN_RE = re.compile(r"each (?:opponent|player) loses (\d+) life|deals (\d+) damage to each (?:opponent|player)\b|deals (\d+) damage to each of your opponents", re.I)
 _ANTHEM_RE = re.compile(r"creatures you control get \+(\d+)/\+(\d+)", re.I)
+_TOKEN_ANTHEM_RE = re.compile(r"^creature tokens you control get \+(\d+)/\+(\d+)", re.I)  # Gideon's Memorial: only the tokens
 _TRIBE_ANTHEM_RE = re.compile(r"(?:each )?other ([a-z]+?)s? you control gets? \+(\d+)/\+(\d+)", re.I)
 _CHEAT_RE = re.compile(r"put (?:an? )?([a-z, ]+?) (?:creature )?cards? from your hand onto the battlefield tapped and attacking", re.I)
 _KEYWORDS = {"flying", "first strike", "double strike", "haste", "trample", "vigilance", "menace", "lifelink", "deathtouch",
@@ -216,7 +217,7 @@ _DRAW_N_RE = re.compile(r"\bdraw (a|an|one|two|three|four|\d+) cards?")
 # a planeswalker that charges itself: Ajani Resolute (life), Tezzeret, Cruel Captain (artifacts)
 _LOYALTY_GAIN_RE = re.compile(r"^whenever (you gain life|an artifact you control enters), put a loyalty counter on ~\.")
 _PUMP_ONE_RE = re.compile(r"^(?:untap target creature\. it|target creature(?: you control)?|up to one target creature(?: you control)?) gets? \+(\d+)/[+-]\d+(?: and gains? [a-z, ]+?)? until end of turn(?: and gains? [a-z, ]+)?(?:\.? if .*)?\.?$")
-_PUMP_SELF_RE = re.compile(r"~ gets? \+(\d+)/\+\d+ until end of turn")
+_PUMP_SELF_RE = re.compile(r"~ gets? \+(\d+)/[+-]\d+(?: and (?:gains?|has) [a-z, ]+?)? until end of turn")
 _WIN_FEATURES = ("win the game", "loses the game", "infinite damage", "infinite lifeloss", "infinite combat")
 _CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell|a (?:white|blue|black|red|green) spell|your second spell each turn|your first noncreature spell each turn"
                               r"|a spell with mana value \d+ or greater|a creature spell(?=, [^.]*where x is (?:that spell's mana value|the amount of mana spent))), (.*)")
@@ -282,6 +283,7 @@ _COUNTER_FLIP_RE = re.compile(r"whenever you cast a noncreature spell, if at lea
 _MANA_FLIP_RE = re.compile(r"^((?:\{[^}]+\})+): .*\btransform ~")
 _GRAVE_GREATEST_RE = re.compile(r"~ gets \+x/\+(?:0|x), where x is the greatest power among creature cards in (?:all graveyards|your graveyard)")
 _NUMBER_WORD_N = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8}
+_BOOST_CDA_RE = re.compile(r"^~'s power(?P<both> and toughness are each| is) equal to the number of (.+?)\.?$")  # Crusader of Odric, Pack Rat, Bronze Guardian
 _BOOST_EACH_RE = re.compile(r"^~ gets ([+-]\d+)/([+-]\d+) for each (.+?)\.?$")
 _BOOST_WHEN_RE = re.compile(r"^as long as (.+?), ~ gets ([+-]\d+)/([+-]\d+)(?: and (?:has|is) [a-z ]+)?\.?$")
 _BOOST_TAIL_RE = re.compile(r"^~ gets ([+-]\d+)/([+-]\d+) as long as (.+?)\.?$")
@@ -364,6 +366,12 @@ def _self_boosts(lines: list[str]) -> list[dict]:
     rules = []
     for line in lines:
         line = re.sub(r"^(?:threshold|delirium|metalcraft|hellbent|ferocious|formidable) \u2014 ", "", line)  # an ability word names the condition
+        cda = _BOOST_CDA_RE.match(line)
+        if cda:
+            term = _boost_term(cda.group(2))
+            if term and term["words"] != ["land"]:  # the lands count has its own key (cda "lands")
+                rules.append({"a": 1, "b": 1 if "toughness" in cda.group("both") else 0, "each": [term]})
+            continue
         each = _BOOST_EACH_RE.match(line)
         if each:
             terms = [_boost_term(part) for part in re.split(r" and each ", each.group(3))]
@@ -1038,7 +1046,9 @@ _TOUGHNESS_HIT_RE = re.compile(r"assigns? combat damage equal to (?:its|their) t
 _PAST_DEFENDER_WHO = (("each creature you control with defender", "all"), ("creatures you control", "all"),
                       ("wall creatures", "wall"), ("modified creatures you control", "modified"))
 _ALONE_RE = re.compile(r"^whenever a creature you control attacks(?: a player)? alone, (.*)")  # Yuriko, Squall, Agents of S.H.I.E.L.D.
-_ARRIVAL_RE = re.compile(r"^whenever (another|a) creature you control(?: with power (\d+) or (greater|less))? enters(?: the battlefield)?(?: under your control)?, (?:you may )?(.*)")
+# Eerie, and every "enchantress" ("whenever an enchantment you control enters"): a room unlocking is not modelled, the enchantment arriving is
+_ENCHANT_ARRIVAL_RE = re.compile(r"^(?:eerie \u2014 )?whenever an enchantment you control enters(?: the battlefield)?(?: under your control)?(?: and whenever you fully unlock a room)?, (?:you may )?(.*)")
+_ARRIVAL_RE = re.compile(r"^whenever (another|a) (nontoken )?(legendary )?(?:(creature)|(?!artifact|land|permanent|nonland|colorless|plains|island|swamp|mountain|forest|gate|town|desert|cave|treasure|food|clue|blood)([a-z]+)) you control(?: with power (\d+) or (greater|less))? enters(?: the battlefield)?(?: under your control)?, (?:you may )?(.*)")
 _ALWAYS_RE = re.compile(r"^at the beginning of (?:your |each )?(end step|upkeep|second main phase|combat)(?: on your turn)?, (?!if )(?:you may )?(.*)")
 _SAFE_BREAK_RE = re.compile(r"\bthen\b|\bif\b|\bsacrifice\b|\bpay\b")
 _POST_COND_RE = re.compile(r"^(at the beginning of [^,]+), (.+?) if ((?:you've|you) (?:gained|drawn|cast)[^,.]*this turn)\.?$")
@@ -1311,7 +1321,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                      "toughness": 0, "keywords": frozenset(), "team_kw": frozenset(),
                      "storm": False, "extort": 0, "toxic": 0, "mobilize": 0, "annihilator": 0,
                      "grants": [], "empower": 0, "devotion_gate": None, "fleeting": None, "shrunk": 0, "walls_attack": None, "flash": False,
-                     "own_attack": None, "unwall": None, "toughness_hits": None, "anthem_gap": 0, "wall_enters": [], "creature_arrivals": [], "you_attack": [],
+                     "own_attack": None, "unwall": None, "toughness_hits": None, "anthem_gap": 0, "wall_enters": [], "creature_arrivals": [], "enchant_arrivals": [], "you_attack": [],
                      "attack_hits": [], "tap_hits": [], "enter_bite": None, "aura_bite": False,
                      "reflect": None, "creature_burn": 0, "sweep": None, "fling": None, "gear_drain": False,
                      "per_creature_less": False, "burn_any": False, "anthem_other": False, "haste_who": None, "punisher": 0,
@@ -1339,6 +1349,13 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         # what the "N+" lines give only counts once it is charged: not read, rather than counted from the start
         lines = [ln for ln in lines if not re.match(r"^\d+\+ \|", ln.lower())]
         low = "\n".join(ln for ln in low.split("\n") if not re.match(r"^\d+\+ \|", ln))
+    rows = [re.match(r"^(\d+)(?:—(\d+))? \| you gain (\d+) life\.?$", ln) for ln in low.split("\n")]
+    if any(rows) and any(ln.startswith("whenever ~ attacks, roll a d20") for ln in low.split("\n")):
+        # a d20 table of life gains: the average of the table on each attack, not the rows added together
+        mean = sum((int(m.group(2) or m.group(1)) - int(m.group(1)) + 1) * int(m.group(3)) for m in rows if m) / 20
+        lines = [ln for ln in lines if not re.match(r"^\d+(?:—\d+)? \| ", ln.lower()) and not ln.lower().startswith("whenever ~ attacks, roll a d20")]
+        lines.append("whenever ~ attacks, you gain %d life." % round(mean))
+        low = "\n".join(ln.lower() for ln in lines)
     if is_creature or ((is_vehicle and profile["crew"]) or profile["station"]):
         raw = (stats.get(normalize_name(name)) or {}).get("p")
         profile["power"], profile["estimated"] = _power(raw, mv)
@@ -1818,14 +1835,22 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["you_attack"].append({"team": int(team.group(1)) if team else 0, "one": (0 if one.group(1) == "x" else int(one.group(1))) if one else 0,
                                               "one_x": bool(one and one.group(1) == "x"), "effects": _boosted(effects, red)})
                 continue
-        arrived = _ARRIVAL_RE.match(ln)
-        if arrived and is_permanent and not _ETB_PING_RE.match(ln):  # Garruk, Temur Ascendancy: a big creature of yours comes in
-            said = arrived.group(4).split(". ")[0]
+        enchant_arrived = _ENCHANT_ARRIVAL_RE.match(ln)
+        if enchant_arrived and is_permanent:
+            said = enchant_arrived.group(1).split(". ")[0]
             effects = _effects_in(said)
             if _has_effect(effects) and not said.startswith(("if ", "pay ")):
-                profile["creature_arrivals"].append({"other": arrived.group(1) == "another", "min_power": int(arrived.group(2)) if arrived.group(2) and arrived.group(3) == "greater" else None,
-                                                     "max_power": int(arrived.group(2)) if arrived.group(2) and arrived.group(3) == "less" else None,
-                                                     **_boosted(effects, red)})
+                profile["enchant_arrivals"].append(_boosted(effects, red))
+                continue
+        arrived = _ARRIVAL_RE.match(ln)
+        if arrived and is_permanent and not _ETB_PING_RE.match(ln):  # Garruk, Temur Ascendancy: a big creature of yours comes in
+            said = arrived.group(8).split(". ")[0]
+            effects = _effects_in(said)
+            if _has_effect(effects) and not said.startswith(("if ", "pay ")):
+                profile["creature_arrivals"].append({"other": arrived.group(1) == "another", "min_power": int(arrived.group(6)) if arrived.group(6) and arrived.group(7) == "greater" else None,
+                                                     "max_power": int(arrived.group(6)) if arrived.group(6) and arrived.group(7) == "less" else None,
+                                                     "kind": (arrived.group(5) or "").capitalize() or None, "nontoken": bool(arrived.group(2)),
+                                                     "legend": bool(arrived.group(3)), **_boosted(effects, red)})
                 continue
         cascade = _CASCADE_RE.match(ln)
         if cascade and is_permanent:
@@ -1917,7 +1942,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if attack_lands:
             profile["attack_lands"] = _num(attack_lands.group(1))
             continue
-        if is_creature and _ATTACK_COUNTER_RE.match(ln):
+        if is_creature and (_ATTACK_COUNTER_RE.match(ln) or ln == "dethrone"):  # dethrone: the one opponent is the player with the most life
             profile["attack_counter"] += 1
             continue
         if is_permanent and _TOKEN_DRAW_RE.match(ln):  # Mister Fantastic: a card whenever tokens arrive
@@ -2324,13 +2349,14 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["scaling_one"] = _one_target(scaled.group(0))
                 profile["scaling_gain"] = bool(re.search(r"you gain (?:life equal to the life lost|that much life)", ln))  # Gray Merchant
                 break
-        anthem = _ANTHEM_RE.search(ln)
+        token_anthem = _TOKEN_ANTHEM_RE.search(ln)
+        anthem = token_anthem or _ANTHEM_RE.search(ln)
         # "as long as you have 7 life more than you started with" (Leyline of Hope) isn't a bonus you simply have
         lasting = is_permanent and "until end of turn" not in ln and "as long as" not in ln
         shrink = re.match(r"(?:other )?creatures you control get -(\d)/-\d", ln) if is_permanent else None
         if shrink:
             profile["anthem"] -= int(shrink.group(1))
-        who, other = _which_creatures(ln[:anthem.start()]) if anthem else (None, False)
+        who, other = (("token",), False) if token_anthem else _which_creatures(ln[:anthem.start()]) if anthem else (None, False)
         if anthem and not triggered and lasting:
             if who is None:
                 profile["anthem"] += int(anthem.group(1))
@@ -2609,7 +2635,7 @@ def _useful(profile: dict) -> bool:
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
             "extra_draws", "extra_drops", "hand_size", "land_tax", "behind_fetch", "discounts", "enters_counters", "enters_scaled", "increment", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
             "discount", "life_pips", "mana", "dies_to", "revive", "returns_dead", "copies", "attach_equipment", "global_lifelink", "creature_gain",
-            "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters", "creature_arrivals", "you_attack",
+            "grants", "empower", "devotion_gate", "walls_attack", "toughness_hits", "unwall", "wall_enters", "creature_arrivals", "enchant_arrivals", "you_attack",
             "on_gain", "end_step_life", "opp_upkeep", "opp_lost", "attack_sacrifice", "emblem", "pact", "draw_on_loss", "tribe_mill_cast",
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "team_hits", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
@@ -3104,6 +3130,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for c in creatures:
                 c["ds"] = True
 
+    def enchantment_entered(turn: int) -> None:
+        """Eerie and the other enchantment-entering triggers on what is already out (the arriving enchantment's own too)."""
+        for perm in list(permanents):
+            for t in perm["profile"]["enchant_arrivals"]:
+                for _ in range(1 + extra_triggers("etb", {"enchantment"})):
+                    apply_effects(t, turn, perm["creature"])
+                    if isinstance(t["pump"], int) and t["pump"] and perm["creature"] is not None:
+                        perm["creature"]["temp"] = perm["creature"].get("temp", 0) + t["pump"]
+
     def artifact_entered(turn: int, creature: bool = False) -> None:
         for perm in permanents:  # Machinesmith Automaton: a counter for each artifact that comes in
             if perm["profile"]["art_grow"] and perm["creature"] is not None:
@@ -3425,6 +3460,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if (t["other"] and perm["creature"] is c) or (perm["profile"]["creature"] and perm["creature"] is None):
                     continue
                 size = power_of(c) // (2 if c["ds"] else 1)
+                if t.get("kind") and t["kind"] not in c["subtypes"] and "Changeling" not in c["subtypes"]:
+                    continue
+                if t.get("nontoken") and c.get("token"):
+                    continue
+                if t.get("legend") and "Legendary" not in ((c.get("card") or {}).get("type_line") or ""):
+                    continue
                 if (t["min_power"] is None or size >= t["min_power"]) and (t.get("max_power") is None or size <= t["max_power"]):
                     for _ in range(1 + extra_triggers("etb", kinds)):
                         apply_effects(t, turn_now, perm["creature"])
@@ -3859,6 +3900,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return who[1] not in c["subtypes"]
         if kind == "nontoken":
             return not c["token"]
+        if kind == "token":
+            return bool(c["token"])
         if kind == "commander":
             return bool(c.get("cmd"))
         if kind == "equipped":
@@ -4047,6 +4090,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     wake(c, turn)
             if "Artifact" in (card.get("type_line") or "") and not card.get("is_token"):
                 artifact_entered(turn, creature=bool(profile["creature"]))
+            if "Enchantment" in (card.get("type_line") or "") and not card.get("is_token"):
+                enchantment_entered(turn)
         # what a permanent does on entering is a triggered ability, which Yarok-style doublers repeat
         kinds = {w.lower() for w in (card.get("type_line") or "").split("—")[0].split()}
         times = 1 + extra_triggers("etb", kinds) if card["permanent"] else 1
