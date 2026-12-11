@@ -131,6 +131,9 @@ function stat(value, label) { return '<div class="fk-stat"><b>' + esc(value) + '
 function deckHtml(r, i) {
   const c = r.clock, b = r.base, lookup = r.lookup;
   const tags = ['<span class="fk-tag">' + (r.bracket ? 'Estimated bracket ' + esc(r.bracket) : 'Bracket not checked (Commander Spellbook unreachable)') + '</span>'];
+  const pop = r.popularity, ranks = pop ? pop.rank || {} : {}, rank = ranks['2years'] || ranks.month || ranks.week;
+  if (rank) tags.push('<a class="fk-tag" style="text-decoration:none;color:inherit;" target="_blank" rel="noopener" href="' + esc(pop.url || '#') + '" title="' + esc('EDHREC commander ranking, over two years' + (ranks.month ? '; #' + ranks.month + ' this month' : '') + (ranks.week ? ', #' + ranks.week + ' this week' : '') + (pop.num_decks ? '; ' + pop.num_decks.toLocaleString() + ' decks. Click to open it on EDHREC.' : '. Click to open it on EDHREC.')) + '">EDHREC commander #' + rank.toLocaleString() + '</a>');
+  else tags.push('<span class="fk-tag" title="Not in the EDHREC commander rankings, or the rankings have not been downloaded yet.">No EDHREC commander ranking</span>');
   if (r.game_changers.length) tags.push('<span class="fk-tag" title="' + esc(r.game_changers.join(', ')) + '">' + r.game_changers.length + ' Game Changer' + (r.game_changers.length > 1 ? 's' : '') + '</span>');
   if (!r.combos_checked) tags.push('<span class="fk-tag">Combos not checked</span>');
   else if (r.combos.length) tags.push('<span class="fk-tag" title="' + esc(r.combos.map((u) => u.join(' + ')).join('\n')) + '">' + r.combos.length + ' combo' + (r.combos.length > 1 ? 's' : '') + ' in the deck</span>');

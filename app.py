@@ -6709,7 +6709,12 @@ def fastest_data():
         def with_layout(card: dict) -> dict:
             return {**card, "layout": (gameplay.get(normalize_name(card["name"])) or {}).get("layout")}
 
+        try:     # how popular each commander is on EDHREC (the saved rankings; nothing is fetched for this)
+            popular = bulk_commander_popularity([r["commander"]["name"] for r in result["results"]])
+        except Exception:  # noqa: BLE001 -- a nicety on the page; never fail it
+            popular = {}
         for r in result["results"]:
+            r["popularity"] = popular.get(r["commander"]["name"])
             r["commander"] = with_layout(r["commander"])
             r["cards"] = [with_layout(c) for c in r["cards"]]
             r["lookup"] = {c["name"]: c for c in r["cards"]}
