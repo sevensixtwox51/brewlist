@@ -755,4 +755,25 @@ for _seed in (1, 2, 3, 4):
                    ['West Coast Expansion', 'Plaza of Heroes', 'Gift of Immortality', 'Captain America, Team Leader', 'Captain Marvel, Apex Avenger', 'Heroic Sacrifice']):
         _p = peek([('Plains', 14), ('Island', 8), ('Mountain', 8), ('Sol Ring', 3), ('Mind Stone', 3)] + [(n, 6) for n in _extra], 'Captain America, Team Leader', 13, _seed)
         check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
+for _nm, _key in (('Doctor Doom, King of Latveria', 'doom_lands'), ('Doctor Doom, King of Latveria', 'doom_connive'), ('Currency Converter', 'converter_keep'),
+                  ('Currency Converter', 'converter_make'), ('Damocles Base, Sword of Kang', 'damocles'), ("Doom's Time Platform", 'time_platform'),
+                  ('Baron Strucker, HYDRA Overlord', 'strucker'), ('Containment Construct', 'discard_play'), ('Moonstone, Harsh Mistress', 'discard_play'),
+                  ('Helmut Zemo, Mastermind', 'zemo'), ('Iron Monger, Sadistic Tycoon', 'monger'), ('Ultron, Unlimited', 'connive_bot'), ('Lady Loki, Agent of Chaos', 'lady_loki'),
+                  ('Living Laser', 'laser'), ('Loki, the Deceiver', 'loki_copy'), ('Molecule Man', 'molecule'), ('Puppet Master, String Puller', 'puppet'),
+                  ('Superior Foes of Spider-Man', 'superior'), ('Titan of Littjara', 'titan'), ('Titania, Proud Pummeler', 'self_melee'), ('Titania, Proud Pummeler', 'team_melee'),
+                  ('Archnemesis', 'archnemesis'), ('Black Market Connections', 'market'), ('Glorious Purpose', 'purpose'), ('Glorious Purpose', 'purpose_six'),
+                  ('Endless Ranks of HYDRA', 'endless'), ('Kang Prime', 'kang_prime'), ('Batroc the Leaper', 'kick_counters'), ('Batroc the Leaper', 'kick_ping')):
+    check(_nm + ' is read (' + _key + ')', _hive(_nm).get(_key), _hive(_nm))
+check('Mayhem is read', getc("Abomination, World Ravager")['mayhem'] == {'pips': {'R': 1}, 'mana': 5}, getc("Abomination, World Ravager")['mayhem'])
+check('Batroc can be kicked', getc('Batroc the Leaper')['multikick'] == 2, 0)
+for _seed in (1, 2, 3, 4):
+    for _extra in (['Doctor Doom, King of Latveria', 'Currency Converter', 'Damocles Base, Sword of Kang', "Doom's Time Platform", "Loki's Scepter", 'Baron Strucker, HYDRA Overlord'],
+                   ['Containment Construct', 'Moonstone, Harsh Mistress', 'Helmut Zemo, Mastermind', 'Iron Monger, Sadistic Tycoon', 'Ultron, Unlimited', 'Lady Loki, Agent of Chaos'],
+                   ['Living Laser', 'Loki, the Deceiver', 'Molecule Man', 'Puppet Master, String Puller', 'Superior Foes of Spider-Man', 'Titan of Littjara'],
+                   ['Titania, Proud Pummeler', 'Tombstone, Career Criminal', 'Archnemesis', 'Black Market Connections', 'Glorious Purpose', 'Endless Ranks of HYDRA'],
+                   ['Kang Prime', 'Batroc the Leaper', 'Spark Double', 'Chameleon, Master of Disguise', 'Extract Power', 'Age of Ultron'],
+                   ['Abomination, World Ravager', 'The Squadron Sinister', 'Spark Double', 'Chameleon, Master of Disguise', 'Doctor Doom, King of Latveria', 'Glorious Purpose']):
+        _p = peek([('Swamp', 13), ('Island', 9), ('Mountain', 9), ('Sol Ring', 3), ('Mind Stone', 3)] + [(n, 6) for n in _extra], 'Doctor Doom, King of Latveria', 13, _seed)
+        check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
+check('Kang Dynasty draws nothing off creatures the opponents lack', getc('Kang Dynasty')['profile']['chapters'][:2] == [None, None], getc('Kang Dynasty')['profile']['chapters'][:2])
 print('FAILURES:', fails or 'none')
