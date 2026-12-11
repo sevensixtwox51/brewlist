@@ -9,9 +9,12 @@ def marks(name):
     return [x['mark'] for x in audit(name)['lines']]
 
 # the gaps found by hand are found by the audit
-for name, unread in (('Rain of Filth', 1), ('Eye of Ugin', 1)):
-    a = audit(name)
-    check(f'{name}: gaps, {unread} unread', a['base'] == 'gaps' and marks(name).count('unread') == unread, marks(name))
+def made_up(base, text):  # a card whose text nobody will ever model
+    return cov.audit_card(reader, base, {**gp[c.normalize_name(base)], 'oracle_text': text})
+a = audit('Rain of Filth')
+check('Rain of Filth: gaps, 1 unread', a['base'] == 'gaps' and marks('Rain of Filth').count('unread') == 1, marks('Rain of Filth'))
+a = made_up('Eye of Ugin', 'Colorless Eldrazi spells you cast cost {2} less to cast.\n{7}, {T}: Fold your library into a paper hat.')
+check('a land with one ability nobody reads: gaps, 1 unread', a['base'] == 'gaps' and [x['mark'] for x in a['lines']].count('unread') == 1, a['lines'])
 a = audit('Icetill Explorer')
 check('Icetill: the extra land drop, the graveyard lands and the mill are all read',
       [x['mark'] for x in a['lines']] == ['read', 'read', 'read'], [x['mark'] for x in a['lines']])
@@ -44,8 +47,8 @@ check('Static Snare: counting attackers is ignored, the goldfish never meets it'
 hats = cov.audit_card(reader, 'Archway Angel', {**gp[c.normalize_name('Archway Angel')], 'oracle_text': 'Flying\nWhen this creature enters, you gain 2 life for each Hat you control.'})
 check('"for each Hat" is ignored, so the line is partial',
       any((x['mark'], x.get('why')) == ('partial', 'its count') for x in hats['lines']), hats['lines'])
-check('Extract from Darkness: a later sentence nobody reads',
-      any(x['mark'] == 'partial' and x['why'] == 'a sentence' for x in audit('Extract from Darkness')['lines']), marks('Extract from Darkness'))
+later = made_up('Extract from Darkness', 'Each player mills two cards. Then you fold the top card of your library into a paper hat.')
+check('a later sentence nobody reads', any(x['mark'] == 'partial' and x['why'] == 'a sentence' for x in later['lines']), later['lines'])
 check('Frantic Search: untapping lands is read as mana now', all(x['mark'] != 'partial' for x in audit('Frantic Search')['lines']), marks('Frantic Search'))
 check('Growth Spiral: the extra land from hand is read now', all(x['mark'] == 'read' for x in audit('Growth Spiral')['lines']), marks('Growth Spiral'))
 check('Tempest Hawk: searching for a second copy is nothing to a one-copy deck',
