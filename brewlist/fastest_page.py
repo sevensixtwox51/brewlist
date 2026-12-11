@@ -42,6 +42,8 @@ FASTEST_STYLE = LANDSCAPE_CSS + """
 .fk-deck { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:12px; padding:16px; margin-bottom:14px; display:flex; gap:18px; flex-wrap:wrap; }
 .fk-deck:first-of-type { border-color:var(--accent); }
 .fk-art { position:relative; width:170px; flex:0 0 170px; align-self:flex-start; }
+.fk-pop { display:block; margin-top:8px; text-align:center; font-size:0.78rem; color:var(--text-dim); text-decoration:none; }
+a.fk-pop:hover { color:var(--accent); }
 .fk-art img { width:100%; aspect-ratio:5/7; display:block; border-radius:6.5%; background:var(--bg); box-shadow:0 4px 14px rgba(0,0,0,0.55); }
 .fk-body { flex:1 1 360px; min-width:0; }
 .fk-body h3 { font-family:var(--serif); font-size:1.35rem; margin:0 0 4px; }
@@ -132,8 +134,9 @@ function deckHtml(r, i) {
   const c = r.clock, b = r.base, lookup = r.lookup;
   const tags = ['<span class="fk-tag">' + (r.bracket ? 'Estimated bracket ' + esc(r.bracket) : 'Bracket not checked (Commander Spellbook unreachable)') + '</span>'];
   const pop = r.popularity, ranks = pop ? pop.rank || {} : {}, rank = ranks['2years'] || ranks.month || ranks.week;
-  if (rank) tags.push('<a class="fk-tag" style="text-decoration:none;color:inherit;" target="_blank" rel="noopener" href="' + esc(pop.url || '#') + '" title="' + esc('EDHREC commander ranking, over two years' + (ranks.month ? '; #' + ranks.month + ' this month' : '') + (ranks.week ? ', #' + ranks.week + ' this week' : '') + (pop.num_decks ? '; ' + pop.num_decks.toLocaleString() + ' decks. Click to open it on EDHREC.' : '. Click to open it on EDHREC.')) + '">EDHREC commander #' + rank.toLocaleString() + '</a>');
-  else tags.push('<span class="fk-tag" title="Not in the EDHREC commander rankings, or the rankings have not been downloaded yet.">No EDHREC commander ranking</span>');
+  const under = rank
+    ? '<a class="fk-pop" target="_blank" rel="noopener" href="' + esc(pop.url || '#') + '" title="' + esc('EDHREC commander ranking, over two years' + (ranks.month ? '; #' + ranks.month + ' this month' : '') + (ranks.week ? ', #' + ranks.week + ' this week' : '') + (pop.num_decks ? '; ' + pop.num_decks.toLocaleString() + ' decks. Click to open it on EDHREC.' : '. Click to open it on EDHREC.')) + '">EDHREC commander #' + rank.toLocaleString() + '</a>'
+    : '<span class="fk-pop" title="Not in the EDHREC commander rankings, or the rankings have not been downloaded yet.">No EDHREC commander ranking</span>';
   if (r.game_changers.length) tags.push('<span class="fk-tag" title="' + esc(r.game_changers.join(', ')) + '">' + r.game_changers.length + ' Game Changer' + (r.game_changers.length > 1 ? 's' : '') + '</span>');
   if (!r.combos_checked) tags.push('<span class="fk-tag">Combos not checked</span>');
   else if (r.combos.length) tags.push('<span class="fk-tag" title="' + esc(r.combos.map((u) => u.join(' + ')).join('\n')) + '">' + r.combos.length + ' combo' + (r.combos.length > 1 ? 's' : '') + ' in the deck</span>');
@@ -151,7 +154,7 @@ function deckHtml(r, i) {
   const done = r.stuck && r.added.length ? '<p class="fk-line fk-sub">The last round found no faster swap.</p>' : '';
   const isOpen = open.has(r.key);
   const list = isOpen ? '<div class="fk-cards">' + r.cards.map((card) => pic(card, 'fk-card', card.quantity > 1 ? '<span class="qty">&times;' + card.quantity + '</span>' : '')).join('') + '</div>' : '';
-  return '<div class="fk-deck" data-key="' + esc(r.key) + '">' + pic(r.commander, 'fk-art')
+  return '<div class="fk-deck" data-key="' + esc(r.key) + '">' + pic(r.commander, 'fk-art', under)
     + '<div class="fk-body"><h3><span class="fk-rank">#' + (i + 1) + '</span>' + esc(r.commander.name) + '</h3><div class="fk-tags">' + tags.join('') + '</div>'
     + '<div class="fk-stats">' + stat(c.table_by_8 + '%', 'whole table dead by turn 8') + stat(c.table_by_10 + '%', 'whole table dead by turn 10')
     + stat(turn(c.table_median), 'typical game: table dead') + stat(turn(c.first_median), 'typical game: first opponent dead') + '</div>'
