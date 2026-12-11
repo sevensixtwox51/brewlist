@@ -559,7 +559,7 @@ def _diff(whole, less, limit: int = 5) -> str:
 
 
 # card fields the game reads off the card text itself: they follow from a line, they are not what the line was read as
-_HIDDEN_FIELDS = {"targets_creature", "targets_own_creature"}
+_HIDDEN_FIELDS = {"targets_creature", "targets_own_creature", "modal_spell"}
 
 
 # profile keys added later: left out of a reading while empty, so a card that doesn't use one keeps the digest it was checked under

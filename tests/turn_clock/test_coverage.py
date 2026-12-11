@@ -11,8 +11,8 @@ def marks(name):
 # the gaps found by hand are found by the audit
 def made_up(base, text):  # a card whose text nobody will ever model
     return cov.audit_card(reader, base, {**gp[c.normalize_name(base)], 'oracle_text': text})
-a = audit('Rain of Filth')
-check('Rain of Filth: gaps, 1 unread', a['base'] == 'gaps' and marks('Rain of Filth').count('unread') == 1, marks('Rain of Filth'))
+a = made_up('Rain of Filth', 'Until end of turn, your lands sing sea shanties.')
+check('a spell nobody reads: gaps, 1 unread', a['base'] == 'gaps' and [x['mark'] for x in a['lines']].count('unread') == 1, a['lines'])
 a = made_up('Eye of Ugin', 'Colorless Eldrazi spells you cast cost {2} less to cast.\n{7}, {T}: Fold your library into a paper hat.')
 check('a land with one ability nobody reads: gaps, 1 unread', a['base'] == 'gaps' and [x['mark'] for x in a['lines']].count('unread') == 1, a['lines'])
 a = audit('Icetill Explorer')
