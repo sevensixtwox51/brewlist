@@ -49,6 +49,7 @@ from . import turn_clock as clock
 
 BRACKETS = ("1-2", "3", "4+")
 _RANK = {"1-2": 0, "3": 1, "4+": 2}
+PAIRS = os.environ.get("BREWLIST_PAIRS") != "0"    # False: no deck with a two-card combo (main's --no-pairs)
 SCREEN_GAMES = 300
 SECOND_LOOK = 40
 SECOND_GAMES = 600
@@ -67,16 +68,26 @@ SPELLBOOK_RETRIES = (15, 30, 60)  # ...and the waits when it still says too many
 _CARD_FIELDS = ("name", "scryfall_id", "type_line", "color_identity", "cmc", "mana_cost", "category", "set_code", "collector_number")
 
 
-def results_path(data_dir: str, bracket: str, blocks: bool = True) -> str:
+def pairs_allowed(bracket: str) -> bool:
+    """Whether the decks searched for may hold a two-card combo."""
+    return PAIRS and bracket != "1-2"
+
+
+def results_path(data_dir: str, bracket: str, blocks: bool = True, pairs: bool = True) -> str:
     """Where a bracket's results are kept: the search with opponents who block, and the older one where nothing does, each have a file."""
-    return os.path.join(data_dir, f"fastest_{bracket.replace('+', 'plus').replace('-', '')}{'' if blocks else '_open'}.json")
+    return os.path.join(data_dir, f"fastest_{bracket.replace('+', 'plus').replace('-', '')}{'' if blocks else '_open'}{'' if pairs or bracket == '1-2' else '_nopairs'}.json")
 
 
 def workers() -> int:
-    wanted = os.environ.get("BREWLIST_WORKERS")     # more when the computer has nothing else to do; each one holds the card database
+    wanted = os.environ.get("BREWLIST_WORKERS")     # set it to use more or fewer; each one holds the card database
     if wanted and wanted.isdigit():
         return max(1, int(wanted))
-    return max(1, min(4, (os.cpu_count() or 2) - 1))     # (several hundred MB)
+    try:
+        gigabytes = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2 ** 30
+    except (AttributeError, ValueError, OSError):       # Windows can't be asked this way
+        gigabytes = 0
+    most = 8 if gigabytes >= 15 else 4                  # (several hundred MB each)
+    return max(1, min(most, (os.cpu_count() or 2) - 1))
 
 
 # --------------------------------------------------------------------------
@@ -172,9 +183,9 @@ def _within_game_changers(key: str, cards: list[dict], bracket: str) -> list[dic
     return kept
 
 
-def _combos_in(entries: list[CardEntry]) -> list[dict] | None:
+def _combos_in(entries: list[CardEntry], bracket: str) -> list[dict] | None:
     found = find_deck_combos(entries)
-    return None if found is None else found.get("included") or []
+    return None if found is None else clock.hold_early_combos(found.get("included") or [], bracket)
 
 
 REMOVAL = {"spot": clock.SPOT_CHANCE}    # the second half of what a deck is scored on: opponents who remove a creature now and then
@@ -220,8 +231,8 @@ def _first_clock(key: str, bracket: str) -> dict | None:
     if not built:
         return None
     entries = _entries(*built)
-    combos = _combos_in(entries)
-    usable = [c for c in combos or [] if bracket != "1-2" or len(c.get("uses") or []) > 2]
+    combos = _combos_in(entries, bracket)
+    usable = [c for c in combos or [] if pairs_allowed(bracket) or len(c.get("uses") or []) > 2]
     result = clock.simulate_turn_clock(entries, games=SECOND_GAMES, combos_included=usable)
     return {"key": key, "commander": built[0], "cards": built[1], "score": _score(result), "unchecked": combos is None}
 
@@ -249,13 +260,24 @@ def _fitness(deck: list[dict], commander: dict, colors: set, combos: list, seed:
     """Turns saved against the horizon, averaged over fixed shuffles: mostly for the whole table, a little for the first
     opponent so that decks which rarely finish the table still have something to climb. Each shuffle is played twice,
     once with no interaction and once against removal, and the two count the same."""
+    pool = _STATE.get("games_pool")
+    if pool is None:
+        return _played((deck, commander, colors, combos, seed, 0, games)) / (2 * games)
+    size = max(1, -(-games // (2 * workers())))     # two shares each: some cores are slower than others
+    shares = [(deck, commander, colors, combos, seed, at, min(at + size, games)) for at in range(0, games, size)]
+    return sum(pool.map(_played, shares)) / (2 * games)    # whole quarters, so the sum is the same in any order
+
+
+def _played(share: tuple) -> float:
+    """The turns saved over shuffles `first` up to `end`, each played with and without removal."""
+    deck, commander, colors, combos, seed, first, end = share
     horizon = clock.MAX_TURN + 1
     total = 0.0
-    for i in range(games):
+    for i in range(first, end):
         for scenario in (None, REMOVAL):
             r = clock._play(deck, commander, colors, combos, random.Random(seed * 1_000_003 + i), scenario)
             total += horizon - (r["table_turn"] or horizon) + 0.25 * (horizon - (r["kill_turn"] or horizon))
-    return total / (2 * games)
+    return total
 
 
 def _role(name: str, type_line: str) -> str:
@@ -409,7 +431,7 @@ def _swap_until_stuck(commander: dict, cards: list[dict], bracket: str, banned: 
         if not moved:
             break
         changed, cards = changed + moved, better
-        found = _combos_in(_entries(commander, cards))
+        found = _combos_in(_entries(commander, cards), bracket)
         combos = combos if found is None else found
     return cards
 
@@ -426,18 +448,18 @@ def _bracket_problems(commander: dict, entries: list[CardEntry], combos: list[di
     turns = [n for n, f in flags.items() if f.get("extraTurn")]
     pairs = [c["uses"] for c in combos if len(c.get("uses") or []) <= 2]
     found = estimate_wotc_bracket(len(changers), bool(pairs), bool(denial), len(turns))
-    if found is None or _RANK[found[0]] <= _RANK[bracket]:
-        return found[0] if found else None, set()
-    bad = set(denial)
-    bad |= set(turns if bracket == "1-2" else turns[EXTRA_TURN_LOW_QUANTITY_MAX:])
-    cap = WOTC_BRACKET_GAME_CHANGER_MAX[2 if bracket == "1-2" else 3]
-    bad |= set(changers[cap:])
-    if bracket == "1-2":
+    bad: set[str] = set()
+    if found is not None and _RANK[found[0]] > _RANK[bracket]:
+        bad = set(denial)
+        bad |= set(turns if bracket == "1-2" else turns[EXTRA_TURN_LOW_QUANTITY_MAX:])
+        cap = WOTC_BRACKET_GAME_CHANGER_MAX[2 if bracket == "1-2" else 3]
+        bad |= set(changers[cap:])
+    if not pairs_allowed(bracket):
         cmd = normalize_name(commander["name"])
         for uses in pairs:
             names = [normalize_name(n) for n in uses]
             bad.add(next((n for n in reversed(names) if n != cmd), names[0]))
-    return found[0], bad
+    return found[0] if found else None, bad
 
 
 def _tune(job: tuple) -> tuple[dict, dict] | None:
@@ -450,12 +472,85 @@ def _tune(job: tuple) -> tuple[dict, dict] | None:
         _tell(slot, "Done" if found else "Left out: could not be finished inside this bracket", 1.0)
 
 
+def _list_deck(job: tuple) -> dict | None:
+    """One finalist as Suggest builds it, brought inside the bracket and measured: no swapping (see improve)."""
+    candidate, bracket, slot = job
+    key, found = candidate["key"], None
+    try:
+        _tell(slot, "Checking the bracket", 0.1)
+        choices = [_inside(key, candidate["commander"], candidate["cards"], bracket)]
+        if candidate.get("within"):     # 4+: its bracket 3 build is allowed too, and is sometimes the faster one
+            choices.append(_inside(key, *candidate["within"], "3"))
+        _tell(slot, "Measuring on fresh games", 0.4)
+        measured = [(_measure(deck), deck) for deck in choices if deck]
+        if measured:
+            final, best = max(measured, key=lambda m: _score(m[0]))
+            _tell(slot, "Testing against a board wipe and removal", 0.8)
+            found = {**_result(key, best, best, final, final), "swapped": 0}
+            if candidate.get("within"):
+                found["within"] = candidate["within"]
+        return found
+    except Exception as e:  # noqa: BLE001 -- one odd commander never stops the rest
+        print(f"list {key}: {e!r}", file=sys.stderr)
+        return None
+    finally:
+        _tell(slot, "Done" if found else "Left out: could not be built inside this bracket", 1.0)
+
+
+def _swapped(old: dict, new: dict) -> dict:
+    """What a listed deck becomes after a round of swapping: `new` if it is faster, counted from the deck first listed."""
+    rounds = (old.get("swapped") or 0) + 1
+    kept = {k: old[k] for k in ("within",) if k in old}
+    if new["score"] <= old["score"]:
+        return {**old, "swapped": rounds, "stuck": True}
+    first = ({c["name"] for c in old["cards"]} - set(old["added"])) | set(old["removed"])
+    now = {c["name"] for c in new["cards"]}
+    return {**new, **kept, "added": sorted(now - first), "removed": sorted(first - now), "base": old["base"], "swapped": rounds, "stuck": False}
+
+
+class _Straight:
+    """Takes the place of the pool's report queue when the deck is being swapped in this process."""
+
+    def __init__(self, name: str, emit):
+        self.name, self.emit = name, emit
+
+    def put(self, report: tuple) -> None:
+        _, step, share = report
+        self.emit(0, 1, "Swapping cards in one deck", [{"name": self.name, "step": step, "share": round(share, 3)}])
+
+
+def improve(bracket: str, data_dir: str, key: str, emit) -> dict:
+    """One round of card swapping for one deck of a saved search, with every core playing its games."""
+    path = results_path(data_dir, bracket, clock.BLOCKS, PAIRS)
+    with open(path, encoding="utf-8") as f:
+        saved = json.load(f)
+    old = next((r for r in saved["results"] if r["key"] == key), None)
+    if old is None:
+        raise ValueError("That deck isn't in the results any more. Reload the page.")
+    _load(data_dir, None, _Straight(old["commander"]["name"], emit))
+    candidate = {"key": key, "commander": old["commander"], "cards": old["cards"], "within": old.get("within")}
+    emit(0, 1, "Swapping cards in one deck", [{"name": old["commander"]["name"], "step": "Reading your cards", "share": 0.0}])
+    with get_context("spawn").Pool(workers()) as pool:
+        _STATE["games_pool"] = pool
+        try:
+            tuned = _tune_deck(candidate, bracket, 0)
+        finally:
+            _STATE.pop("games_pool", None)
+    if not tuned:
+        raise ValueError("The swapping could not be finished for this deck.")
+    with open(path, encoding="utf-8") as f:     # read again: the swapping takes a while
+        saved = json.load(f)
+    saved["results"] = sorted((_swapped(r, tuned[0]) if r["key"] == key else r for r in saved["results"]), key=lambda r: -r["score"])
+    _save(path, saved)
+    return saved
+
+
 def _inside(key: str, commander: dict, cards: list[dict], bracket: str) -> dict | None:
     """A starting deck brought inside the bracket, with what had to be left out; None if it can't be."""
     banned: set[str] = set()
-    for _ in range(4):
+    for _ in range(4 if pairs_allowed(bracket) else 8):    # leaving out combos takes more rebuilds: the next pair moves up
         entries = _entries(commander, cards)
-        combos = _combos_in(entries)
+        combos = _combos_in(entries, bracket)
         estimate, bad = _bracket_problems(commander, entries, combos or [], bracket)
         if not bad:
             return {"commander": commander, "cards": cards, "entries": entries, "combos": combos, "estimate": estimate, "banned": banned}
@@ -486,7 +581,7 @@ def _climb(start: dict, bracket: str, slot: int, doing: str, part: int, parts: i
 
         cards = _swap_until_stuck(commander, start["cards"], bracket, banned, start["combos"] or [], beat, passes)
         entries = _entries(commander, cards)
-        combos = _combos_in(entries)
+        combos = _combos_in(entries, bracket)
         estimate, bad = _bracket_problems(commander, entries, combos or [], bracket)
         if not bad:
             return {"commander": commander, "cards": cards, "entries": entries, "combos": combos, "estimate": estimate, "banned": banned}
@@ -598,7 +693,7 @@ def _deepen(job: tuple) -> dict:
         cards = sorted((dict(c) for c in result["cards"]), key=lambda c: c["name"])
         random.Random(_OTHER_ORDER).shuffle(cards)
         entries = _entries(result["commander"], cards)
-        again = {"commander": result["commander"], "cards": cards, "entries": entries, "combos": _combos_in(entries),
+        again = {"commander": result["commander"], "cards": cards, "entries": entries, "combos": _combos_in(entries, bracket),
                  "estimate": result["bracket"], "banned": set(begun["banned"])}
         reached = _climb(again, bracket, slot, "Trying another card order", parts - 1, parts, TUNE_PASSES, DEEPEN_TYPICAL)
         result, begun = _faster(result, begun, begun, reached, slot)
@@ -637,7 +732,7 @@ def _save(path: str, data: dict) -> None:
     os.replace(tmp, path)
 
 
-def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) -> dict:
+def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None, swap: bool = False) -> dict:
     started = time.time()
     _load(data_dir)
     keys = list(_STATE["commanders"])
@@ -645,7 +740,7 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) 
         keys = [k for k in keys if k not in _STATE["game_changers"]]
     keys = sorted(keys)[:commanders_limit]
     out = {"bracket": bracket, "started": datetime.now(timezone.utc).isoformat(), "commanders": len(keys), "finished": False, "results": [],
-           "blocks": clock.BLOCKS}
+           "blocks": clock.BLOCKS, "two_card": PAIRS}
 
     # card powers and loyalties not in the app's cache yet are fetched once here, not by every process at once
     wanted = [r["name"] for r in _STATE["view"] if any(t in r["type_line"] for t in ("Creature", "Planeswalker", "Vehicle", "Spacecraft"))]
@@ -701,7 +796,7 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) 
         def show(result: dict) -> None:
             out["results"] = [r for r in out["results"] if r["key"] != result["key"]] + [result]
             out["results"].sort(key=lambda r: -r["score"])
-            _save(results_path(data_dir, bracket, clock.BLOCKS), out)
+            _save(results_path(data_dir, bracket, clock.BLOCKS, PAIRS), out)
 
         tuned: list[tuple[dict, dict]] = []
 
@@ -711,8 +806,12 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) 
                 show(found[0])
 
         finalists = second[:TUNE_COUNT]
-        swapping(_tune, [(c, bracket) for c in finalists], [c["commander"]["name"] for c in finalists],
-                 "Swapping cards to make the best decks faster, the long part", first_pass)
+        if swap:
+            swapping(_tune, [(c, bracket) for c in finalists], [c["commander"]["name"] for c in finalists],
+                     "Swapping cards to make the best decks faster, the long part", first_pass)
+        else:    # the usual search: rank the builds as they are, and swap only the deck asked for (see improve)
+            swapping(_list_deck, [(c, bracket) for c in finalists], [c["commander"]["name"] for c in finalists],
+                     "Measuring the best decks", lambda found: show(found) if found else None)
         leaders = _leaders(tuned)
         if leaders:
             swapping(_deepen, [(result, further, bracket) for result, further in leaders],
@@ -720,7 +819,7 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None) 
                      "Looking harder for swaps in the fastest decks", show)
 
     out.update(finished=True, seconds=round(time.time() - started), when=datetime.now(timezone.utc).isoformat())
-    _save(results_path(data_dir, bracket, clock.BLOCKS), out)
+    _save(results_path(data_dir, bracket, clock.BLOCKS, PAIRS), out)
     return out
 
 
@@ -729,7 +828,7 @@ def add_how_won(bracket: str, data_dir: str) -> int:
     again (a result saved by an older simulator keeps its decks but gets new numbers; "before swapping" stays as it was).
     Returns how many decks it measured."""
     _load(data_dir)
-    path = results_path(data_dir, bracket, clock.BLOCKS)
+    path = results_path(data_dir, bracket, clock.BLOCKS, PAIRS)
     with open(path, encoding="utf-8") as f:
         saved = json.load(f)
     done = 0
@@ -737,7 +836,7 @@ def add_how_won(bracket: str, data_dir: str) -> int:
         if "combo_one" in r["clock"].get("how_won", {}) and r["clock"].get("removal_by_10") is not None:
             continue
         entries = _listed({"commander": r["commander"], "cards": r["cards"]})
-        measured = _measured(entries, FINAL_GAMES, _combos_in(entries) or [])
+        measured = _measured(entries, FINAL_GAMES, _combos_in(entries, bracket) or [])
         before = r["clock"]["table_by_10"]
         r["clock"] = {**_summary(measured), "combo_wins": _combo_wins(measured, r["commander"], r["cards"])}
         r["score"] = _score(measured)
@@ -749,7 +848,11 @@ def add_how_won(bracket: str, data_dir: str) -> int:
 
 
 def main() -> int:
+    global PAIRS
     bracket, data_dir = sys.argv[1], sys.argv[2]
+    if "--no-pairs" in sys.argv[3:]:    # the pool's processes read the variable
+        os.environ["BREWLIST_PAIRS"] = "0"
+        PAIRS = False
     if "--open" in sys.argv[3:]:    # the older search, where every attacker gets through; the pool's processes read the variable
         os.environ["BREWLIST_BLOCKS"] = "0"
         clock.BLOCKS = False
@@ -760,6 +863,7 @@ def main() -> int:
         print(add_how_won(bracket, data_dir), "decks filled in")
         return 0
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))     # Stop: let the pool close its processes
+    one = next((a.split("=", 1)[1] for a in sys.argv[3:] if a.startswith("--improve=")), None)
     channel = sys.stdout
     sys.stdout = sys.stderr     # nothing else may write on the progress channel
 
@@ -767,7 +871,10 @@ def main() -> int:
         print(json.dumps({"p": [done, total, stage], "decks": decks or []}), file=channel, flush=True)
 
     try:
-        run(bracket, data_dir, emit)
+        if one:
+            improve(bracket, data_dir, one, emit)
+        else:
+            run(bracket, data_dir, emit, swap="--full" in sys.argv[3:])    # --full: swap the top ten as well (hours)
     except Exception as e:  # noqa: BLE001 -- whatever went wrong is the page's error message
         import traceback
         traceback.print_exc()

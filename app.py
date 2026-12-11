@@ -78,7 +78,7 @@ from brewlist.brewlist_core import (
 )
 from brewlist.mana_sim import land_count_curve, simulate_mana
 from brewlist.synergy import deck_synergy_packages
-from brewlist.turn_clock import simulate_resilience, simulate_turn_clock
+from brewlist.turn_clock import hold_early_combos, simulate_resilience, simulate_turn_clock
 from brewlist import fastest
 from brewlist.fastest_page import render_fastest_page
 from brewlist.sitenav import site_nav
@@ -5925,7 +5925,7 @@ analyzeBtn.addEventListener('click', () => {{
   loadTokens(requestSeq);
   fetch('/builder/stats', {{
     method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
-    body: JSON.stringify({{ cards: brew.cards, commander: brew.commander, format: brew.format, mix_targets: brew.mix_targets, deck_id: deckId }}),
+    body: JSON.stringify({{ cards: brew.cards, commander: brew.commander, format: brew.format, mix_targets: brew.mix_targets, deck_id: deckId, intended_bracket: brew.intended_bracket }}),
   }})
     .then(r => r.json())
     .then(data => {{
@@ -6090,11 +6090,27 @@ function renderSynergy(data) {{
       : `<p class="hint" style="margin:0 0 8px;">No package has both enablers and payoffs in this deck yet.</p>`) + thin + off;
 }}
 
+// Two-card combos can be left out of the Turn Clock and the panels after it. They start left out for a bracket 3 (or lower)
+// deck, and each bracket's tick is remembered in this browser.
+function comboBracket() {{ return brew.intended_bracket || ((lastAnalyzeData && lastAnalyzeData.wotc_bracket) || [])[0] || ''; }}
+function pairsCounted() {{
+  const said = localStorage.getItem('brewlist-two-card-combos-' + comboBracket());
+  return said === null ? !['1-2', '3'].includes(comboBracket()) : said === '1';
+}}
+function clockCombos() {{
+  const all = (lastAnalyzeData && lastAnalyzeData.combos_included_list) || [];
+  return pairsCounted() ? all : all.filter(c => (c.uses || []).length > 2);
+}}
+function pairsToggleHtml() {{
+  const all = (lastAnalyzeData && lastAnalyzeData.combos_included_list) || [];
+  if (!all.some(c => (c.uses || []).length <= 2)) return '';
+  return `<label class="hint" style="display:block;margin:0 0 8px;cursor:pointer;"><input type="checkbox" id="clock-pairs" ${{pairsCounted() ? 'checked' : ''}}> Count two-card combos</label>`;
+}}
 // Turn Clock (turn_clock.simulate_turn_clock): how soon the deck kills one opponent who does nothing.
 function runTurnClock(requestSeq) {{
   fetch('/builder/turn-clock', {{
     method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
-    body: JSON.stringify({{ cards: brew.cards, commander: brew.commander, combos: (lastAnalyzeData && lastAnalyzeData.combos_included_list) || [] }}),
+    body: JSON.stringify({{ cards: brew.cards, commander: brew.commander, combos: clockCombos() }}),
   }})
     .then(r => r.json())
     .then(clock => {{
@@ -6178,7 +6194,7 @@ function prefetchMatchupImages() {{
 function loadResilience(requestSeq) {{
   fetch('/builder/resilience', {{
     method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
-    body: JSON.stringify({{ cards: brew.cards, commander: brew.commander, combos: (lastAnalyzeData && lastAnalyzeData.combos_included_list) || [] }}),
+    body: JSON.stringify({{ cards: brew.cards, commander: brew.commander, combos: clockCombos() }}),
   }})
     .then(r => r.json())
     .then(res => {{
@@ -6246,7 +6262,7 @@ document.getElementById('duel-run').addEventListener('click', () => {{
   box.innerHTML = '<p class="hint">Playing the games&hellip;</p>';
   fetch('/builder/duel', {{
     method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
-    body: JSON.stringify(Object.assign({{ cards: brew.cards, commander: brew.commander, combos: (lastAnalyzeData && lastAnalyzeData.combos_included_list) || [] }},
+    body: JSON.stringify(Object.assign({{ cards: brew.cards, commander: brew.commander, combos: clockCombos() }},
       choice === DUEL_TYPICAL ? {{ opponent_commander: commanderName }} : {{ opponent_id: choice }})),
   }})
     .then(r => r.json())
@@ -6348,13 +6364,20 @@ function renderTurnClock(clock) {{
     clock.combos ? statTile(clock.combo_kill_rate + '%', 'End by combo', clock.combos + ' assembled game-ending combo' + (clock.combos === 1 ? '' : 's'), '', 'Share of games that end with an assembled combo.') : '',
   ]);
   document.getElementById('turn-clock-heading').style.display = '';
-  document.getElementById('turn-clock').innerHTML =
+  document.getElementById('turn-clock').innerHTML = pairsToggleHtml() +
     `<p class="hint" style="margin:0 0 10px;">${{clock.games.toLocaleString()}} simulated games. Opponents start at ${{clock.life}} life and remove nothing${{clock.blocks ? '; from turn 4 the one you attack blocks with a few plain creatures' : ' and never block'}}. 21 commander damage, 10 poison or a winning combo also kills.</p>`
     + tiles
     + bars
     + missedBox
     + (never ? `<p class="hint" style="margin:8px 0 0;"><b>Most games never kill.</b> The clock reads combat, tokens, equipment and auras, team boosts, extra combats, damage that scales with the board, direct life loss, burn aimed at a player, cast, landfall, attack and death triggers, sacrifice outlets, +1/+1 counters, damage when opponents draw, your graveyard and the combos you've already assembled, so a deck that wins another way looks slower than it is.</p>` : '')
     + `<p class="hint" style="margin:6px 0 0;">A ruler for comparing builds, not a prediction: it can't read choices and targeting, or abilities that cost cards or counters (discard, exile).</p>`;
+  const pairs = document.getElementById('clock-pairs');
+  if (pairs) pairs.onchange = () => {{
+    localStorage.setItem('brewlist-two-card-combos-' + comboBracket(), pairs.checked ? '1' : '0');
+    pairs.disabled = true;
+    pairs.parentElement.append(' (playing the games again…)');
+    runTurnClock(analyzeRequestSeq);
+  }};
 }}
 
 // Per-color mana sources against Karsten's requirement (deck_builder.deck_color_sources):
@@ -6593,7 +6616,7 @@ def commander_research_page():
 # --------------------------------------------------------------------------
 
 _FAST_LOCK = threading.Lock()
-_FAST_JOB: dict = {"running": False, "bracket": None, "blocks": True, "done": 0, "total": 0, "stage": "", "error": None, "decks": [], "started": 0}
+_FAST_JOB: dict = {"running": False, "bracket": None, "blocks": True, "two_card": True, "improving": None, "done": 0, "total": 0, "stage": "", "error": None, "decks": [], "started": 0}
 _FAST_PROC: subprocess.Popen | None = None
 
 
@@ -6609,14 +6632,14 @@ def _fast_keys() -> dict:
         return {}
 
 
-def _fast_mode(bracket: str, blocks: bool) -> str:
-    """What the saved search key and the running job are filed under: the search with blocking opponents, or the open-board one."""
-    return bracket if blocks else bracket + "-open"
+def _fast_mode(bracket: str, blocks: bool, two_card: bool = True) -> str:
+    """What the saved search key and the running job are filed under: each pair of settings keeps its own results."""
+    return bracket + ("" if blocks else "-open") + ("" if two_card else "-nopairs")
 
 
-def _fast_result(bracket: str, blocks: bool = True) -> dict | None:
+def _fast_result(bracket: str, blocks: bool = True, two_card: bool = True) -> dict | None:
     try:
-        with open(fastest.results_path(DATA_DIR, bracket, blocks), encoding="utf-8") as f:
+        with open(fastest.results_path(DATA_DIR, bracket, blocks, two_card), encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return None
@@ -6673,12 +6696,13 @@ def fastest_page():
 def fastest_data():
     bracket = request.args.get("bracket", "3")
     blocks = request.args.get("blocks", "1") != "0"
+    two_card = request.args.get("two_card", "1") != "0" or bracket == "1-2"
     if bracket not in fastest.BRACKETS:
         abort(400)
     with _FAST_LOCK:
         job = dict(_FAST_JOB)
     job["elapsed"] = round(time.time() - job["started"]) if job["running"] else 0
-    result = _fast_result(bracket, blocks)
+    result = _fast_result(bracket, blocks, two_card)
     if result:
         gameplay = gameplay_data_in_index()
 
@@ -6693,15 +6717,45 @@ def fastest_data():
             for name in r["removed"]:     # cut cards aren't in the list any more
                 info = gameplay.get(normalize_name(name)) or {}
                 r["lookup"][name] = {"name": name, "scryfall_id": info.get("scryfall_id")}
-    stale = bool(result) and _fast_keys().get(_fast_mode(bracket, blocks)) != _packing_key()
+    stale = bool(result) and _fast_keys().get(_fast_mode(bracket, blocks, two_card)) != _packing_key()
     return jsonify(job=job, result=result, stale=stale, has_collection=os.path.isfile(COLLECTION_PATH))
+
+
+def _fast_launch(bracket: str, blocks: bool, two_card: bool, improving: str | None = None) -> None:
+    """Starts the search, or with `improving` the swapping of one of its decks. Call with _FAST_LOCK held."""
+    global _FAST_PROC
+    args = [sys.executable, "-m", "brewlist.fastest", bracket, DATA_DIR] + ([] if blocks else ["--open"]) + ([] if two_card else ["--no-pairs"])
+    _FAST_PROC = subprocess.Popen(
+        args + ([f"--improve={improving}"] if improving else []), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, encoding="utf-8", errors="replace", cwd=APP_DIR,
+    )
+    _FAST_JOB.update(running=True, bracket=bracket, blocks=blocks, two_card=two_card, improving=improving, done=0, total=0, stage="Starting",
+                     error=None, decks=[], started=time.time())
+    threading.Thread(target=_fast_watch, args=(_FAST_PROC,), daemon=True).start()
+
+
+@app.route("/fastest/improve", methods=["POST"])
+def fastest_improve():
+    body = request.get_json(silent=True) or {}
+    bracket, key, blocks = body.get("bracket"), body.get("key"), body.get("blocks", True) is not False
+    two_card = body.get("two_card", True) is not False or bracket == "1-2"
+    if bracket not in fastest.BRACKETS:
+        abort(400)
+    if not any(r["key"] == key for r in (_fast_result(bracket, blocks, two_card) or {}).get("results", [])):
+        return jsonify(error="That deck isn't in the results any more. Reload the page."), 404
+    with _FAST_LOCK:
+        if _FAST_JOB["running"]:
+            return jsonify(error="Wait for the search that is running, or stop it first."), 409
+        _fast_launch(bracket, blocks, two_card, improving=key)
+    logging.getLogger("brewlist").info("FASTEST swapping one deck, bracket %s", bracket)
+    return jsonify(started=True)
 
 
 @app.route("/fastest/start", methods=["POST"])
 def fastest_start():
-    global _FAST_PROC
     body = request.get_json(silent=True) or {}
     bracket, blocks = body.get("bracket"), body.get("blocks", True) is not False
+    two_card = body.get("two_card", True) is not False or bracket == "1-2"
     if bracket not in fastest.BRACKETS:
         abort(400)
     if not os.path.isfile(COLLECTION_PATH):
@@ -6711,16 +6765,12 @@ def fastest_start():
     with _FAST_LOCK:
         if _FAST_JOB["running"]:
             return jsonify(started=False)
-        keys = {**_fast_keys(), _fast_mode(bracket, blocks): _packing_key()}
+        keys = {**_fast_keys(), _fast_mode(bracket, blocks, two_card): _packing_key()}
         with open(_fast_key_path(), "w", encoding="utf-8") as f:
             json.dump(keys, f)
-        _FAST_PROC = subprocess.Popen(
-            [sys.executable, "-m", "brewlist.fastest", bracket, DATA_DIR] + ([] if blocks else ["--open"]), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding="utf-8", errors="replace", cwd=APP_DIR,
-        )
-        _FAST_JOB.update(running=True, bracket=bracket, blocks=blocks, done=0, total=0, stage="Starting", error=None, decks=[], started=time.time())
-        threading.Thread(target=_fast_watch, args=(_FAST_PROC,), daemon=True).start()
-    logging.getLogger("brewlist").info("FASTEST started, bracket %s, opponents %s", bracket, "block" if blocks else "never block")
+        _fast_launch(bracket, blocks, two_card)
+    logging.getLogger("brewlist").info("FASTEST started, bracket %s, opponents %s%s", bracket, "block" if blocks else "never block",
+                                       "" if two_card else ", no two-card combos")
     return jsonify(started=True)
 
 
@@ -6735,9 +6785,10 @@ def fastest_save():
     """Saves one of the search's decks as a brew and says where to open it."""
     body = request.get_json(silent=True) or {}
     bracket, key, blocks = body.get("bracket"), body.get("key"), body.get("blocks", True) is not False
+    two_card = body.get("two_card", True) is not False or bracket == "1-2"
     if bracket not in fastest.BRACKETS:
         abort(400)
-    found = next((r for r in (_fast_result(bracket, blocks) or {}).get("results", []) if r["key"] == key), None)
+    found = next((r for r in (_fast_result(bracket, blocks, two_card) or {}).get("results", []) if r["key"] == key), None)
     if not found:
         return jsonify(error="That deck isn't in the results any more. Reload the page."), 404
     deck_id = f"brew-{uuid.uuid4().hex[:12]}"
@@ -7847,6 +7898,12 @@ def builder_suggest_pools():
     return jsonify(pools)
 
 
+def _playable_combos(body: dict, totals: dict) -> list[dict]:
+    """The deck's assembled combos, timed by the bracket it is meant for (or reads as): see turn_clock.hold_early_combos."""
+    bracket = body.get("intended_bracket") or (totals.get("wotc_bracket") or [None])[0]
+    return hold_early_combos((totals.get("combos") or {}).get("included") or [], bracket)
+
+
 def _pitch_draft_for(body: dict, entries, totals: dict):
     """The Rule 0 pitch draft for /builder/stats (see deck_builder.deck_pitch_draft)."""
     commander = body.get("commander") or {}
@@ -7858,7 +7915,7 @@ def _pitch_draft_for(body: dict, entries, totals: dict):
             deck_label = None
     combos = totals.get("combos") or {}
     try:
-        clock = simulate_turn_clock(entries, games=600, combos_included=combos.get("included") or [])
+        clock = simulate_turn_clock(entries, games=600, combos_included=_playable_combos(body, totals))
     except Exception:  # noqa: BLE001
         clock = None
     facts = {
@@ -8118,7 +8175,7 @@ def builder_stats():
         # bracket rules key off of -- all for the Analyze modal's combo
         # reference section and rule-0 summary, not just the badge counts
         # the old Bracket & Value panel showed.
-        combos_included_list=combos.get("included") or [],
+        combos_included_list=_playable_combos(body, totals),    # the Turn Clock panels send these back
         combos_almost_list=combos.get("almost_included") or [],
         mass_land_denial=totals.get("mass_land_denial") or False,
         mass_land_denial_names=totals.get("mass_land_denial_names") or [],

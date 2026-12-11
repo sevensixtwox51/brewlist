@@ -410,6 +410,13 @@ Turn Clock:
    goldfish;
 2. the best 40 are rebuilt with the combos you own the pieces for and played
    again;
+3. the best ten are listed as Suggest builds them, which takes minutes.
+
+**Make this one faster** on a deck then swaps cards in that one deck, using
+every core; press **Try for more swaps** for another round. (From a terminal,
+`python3 -m brewlist.fastest 3 data --full` still swaps all ten, which takes
+hours.) In that full search:
+
 3. in the best ten, cards are swapped for others you own for as long as the
    kill keeps coming sooner (a card only takes the place of one with the same
    role, so each deck keeps Suggest's shape of lands, ramp, card draw and

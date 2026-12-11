@@ -19,7 +19,7 @@ def deck(*names):
 asked = []  # (the deck, the combos) each pass was given
 memos = []  # ...and what it was given to remember games in
 fastest._entries = lambda commander, cards: cards
-fastest._combos_in = lambda entries: [{"uses": [c["name"] for c in entries]}]
+fastest._combos_in = lambda entries, bracket: [{"uses": [c["name"] for c in entries]}]
 
 
 def run(passes, found=None):
@@ -51,7 +51,7 @@ check("progress counts the swaps of every pass", told == [(1, 1), (2, 3), (3, 3)
 out, told = run([deck("a", "b", "c")])
 check("a deck nothing improves gets one pass", len(asked) == 1, len(asked))
 
-fastest._combos_in = lambda entries: None
+fastest._combos_in = lambda entries, bracket: None
 out, _ = run([deck("a", "b", "d"), deck("a", "b", "d")])
 check("combos that can't be looked up are kept as they were", asked[1][1] == [], asked[1][1])
 

@@ -99,7 +99,7 @@ fastest._tune_deck = tune_deck
 fastest._deepen = deepen
 told = []
 with tempfile.TemporaryDirectory() as folder:
-    out = fastest.run("3", folder, lambda done, total, stage, decks=None: told.append((done, total, stage, [dict(d) for d in decks or []])))
+    out = fastest.run("3", folder, lambda done, total, stage, decks=None: told.append((done, total, stage, [dict(d) for d in decks or []])), swap=True)
     with open(fastest.results_path(folder, "3")) as f:
         saved = json.load(f)
 
@@ -117,5 +117,25 @@ check("then for the second: four, starting again from nothing",
       second[0][:2] == (0, 4) and second[-1][:2] == (4, 4) and [d["name"] for d in second[0][3]] == ["c11", "c10", "c09", "c08"]
       and all(d["share"] == 0 for d in second[0][3]), (second[:1], second[-1:]))
 check("a finished deck says so", all(d["step"] == "Done" and d["share"] == 1.0 for d in second[-1][3]), second[-1][3])
+
+# the usual search lists the best ten without swapping; swapping one is a separate request
+tuned.clear()
+fastest._list_deck = lambda job: {"key": job[0]["key"], "commander": job[0]["commander"], "score": job[0]["score"], "swapped": 0}
+with tempfile.TemporaryDirectory() as folder:
+    listed = fastest.run("3", folder, lambda *a, **k: None)
+check("the usual search swaps nothing", not tuned and [r["key"] for r in listed["results"]] == names[2:][::-1] and listed["finished"], (tuned, listed["results"][:2]))
+
+
+def row(score, cards, added=(), removed=(), **more):
+    return {"key": "k", "score": score, "cards": [{"name": n} for n in cards], "added": list(added), "removed": list(removed), "base": "first", **more}
+
+
+once = fastest._swapped(row(1, "ab", swapped=0), row(2, "ac", base="other"))
+check("a faster round is kept, with its swaps counted from the deck first listed",
+      (once["score"], once["added"], once["removed"], once["base"], once["swapped"], once["stuck"]) == (2, ["c"], ["b"], "first", 1, False), once)
+twice = fastest._swapped(once, row(3, "dc"))
+check("and so is a second one", (twice["added"], twice["removed"], twice["swapped"]) == (["c", "d"], ["a", "b"], 2), twice)
+same = fastest._swapped(twice, row(3, "zz"))
+check("a round that is no faster changes nothing and says so", same["stuck"] and same["cards"] == twice["cards"] and same["swapped"] == 3, same)
 
 print("FAILURES:", failures or "none")

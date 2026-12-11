@@ -103,7 +103,7 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
   const row = (label, cls, pct, count, tip, labelW, countW) => '<div class="shape-row" title="' + escapeHtml(tip || '') + '"><span class="shape-label"' + (labelW ? ' style="min-width:' + labelW + 'px"' : '') + '>' + label + '</span><div class="shape-bar-track"><div class="shape-bar ' + cls + '" style="width:' + pct + '%"></div></div><span class="shape-count"' + (countW ? ' style="white-space:nowrap;min-width:' + countW + 'px"' : '') + '>' + count + '</span></div>';
   const fill = (id, html) => { const s = $(id); if (!s) return; s.hidden = false; s.querySelector('.fa-content').innerHTML = html; };
   const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
-  const base = { cards: deck.cards, commander: deck.commander, format: 'commander' };
+  const base = { cards: deck.cards, commander: deck.commander, format: 'commander', intended_bracket: deck.intended_bracket };
 
   function colorsLabel() {
     const set = new Set(deck.commander ? deck.commander.color_identity || [] : []);
@@ -307,14 +307,30 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
       fill('fa-rule0', badgesHtml(d) + rule0Html(d));
       fill('fa-shape', shapeHtml(d));
       const syn = synergyHtml(d); if (syn) fill('fa-synergy', syn);
-      const combos = d.combos_included_list || [];
+      const all = d.combos_included_list || [];
+      const hasPairs = all.some((c) => (c.uses || []).length <= 2);
+      // left out to start for a bracket 3 (or lower) deck; each bracket's tick is remembered
+      const aim = deck.intended_bracket || (d.wotc_bracket || [])[0] || '';
+      const runClock = () => {
+      const said = localStorage.getItem('brewlist-two-card-combos-' + aim);
+      const counted = said === null ? !['1-2', '3'].includes(aim) : said === '1';
+      const combos = counted ? all : all.filter((c) => (c.uses || []).length > 2);
       post('/builder/turn-clock', { cards: deck.cards, commander: deck.commander, combos }).then((clock) => {
         if (clock && !clock.error) {
-          fill('fa-clock', turnClockHtml(clock));
+          const toggle = hasPairs ? '<label class="hint" style="display:block;margin:0 0 8px;cursor:pointer;"><input type="checkbox" id="fa-pairs"' + (counted ? ' checked' : '') + '> Count two-card combos</label>' : '';
+          fill('fa-clock', toggle + turnClockHtml(clock));
+          const box = document.getElementById('fa-pairs');
+          if (box) box.onchange = () => {
+            localStorage.setItem('brewlist-two-card-combos-' + aim, box.checked ? '1' : '0');
+            box.disabled = true; box.parentElement.append(' (playing the games again\u2026)');
+            runClock();
+          };
           post('/builder/resilience', { cards: deck.cards, commander: deck.commander, combos }).then((res) => { if (res && !res.error) fill('fa-resilience', resilienceHtml(res)); done('resilience'); }).catch(() => done('resilience'));
         } else done('resilience');
         done('clock');
       }).catch(() => { done('clock'); done('resilience'); });
+      };
+      runClock();
     }).catch(() => fail('Could not reach the Brewlist app, so the deeper checks were skipped.'));
   };
   const details = document.querySelector('.deck-analysis-body').closest('details');

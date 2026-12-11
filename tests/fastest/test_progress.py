@@ -13,7 +13,7 @@ def check(what, ok, detail=""):
 told = []
 fastest._tell = lambda slot, step, share: told.append((step, share))
 fastest._entries = lambda commander, cards: cards
-fastest._combos_in = lambda entries: []
+fastest._combos_in = lambda entries, bracket: []
 fastest._bracket_problems = lambda commander, entries, combos, bracket: (bracket, set())
 
 

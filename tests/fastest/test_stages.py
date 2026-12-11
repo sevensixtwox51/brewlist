@@ -42,7 +42,7 @@ fastest._measure = speed
 fastest._result = lambda key, begun, best, base, final: {"key": key, "score": fastest._score(final), "cards": best["cards"],
                                                          "from": names(begun), "commander": best["commander"], "bracket": "3"}
 fastest._entries = lambda commander, cards: [c["name"] for c in cards]
-fastest._combos_in = lambda entries: []
+fastest._combos_in = lambda entries, bracket: []
 fastest._tell = lambda *a: None
 climbs = []     # (what it was given, bracket, what it was told to do, passes)
 answers = {}    # (cards given, in name order, bracket, what it was told) -> deck reached

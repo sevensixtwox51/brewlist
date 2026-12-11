@@ -4458,6 +4458,39 @@ def _name_keys(name: str) -> set[str]:
     return {normalize_name(name), normalize_name(name.split(" // ")[0])}
 
 
+class _Board(list):
+    """The permanents on the battlefield, with `index` (ability -> permanents that have it) thrown away on every change.
+    Giving a permanent a new profile is a change too: set `index` to None there."""
+
+    def __init__(self):
+        super().__init__()
+        self.index = None
+
+    def append(self, perm):
+        self.index = None
+        super().append(perm)
+
+    def insert(self, at, perm):
+        self.index = None
+        super().insert(at, perm)
+
+    def remove(self, perm):
+        self.index = None
+        super().remove(perm)
+
+    def pop(self, at=-1):
+        self.index = None
+        return super().pop(at)
+
+    def extend(self, perms):
+        self.index = None
+        super().extend(perms)
+
+    def clear(self):
+        self.index = None
+        super().clear()
+
+
 def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], combos: list[dict], rng: random.Random,
           scenario: str | dict | None = None) -> dict:
     """One goldfish game, start to finish (see _game)."""
@@ -4510,7 +4543,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     equipment: list[dict] = []     # {"bonus", "haste", "double", "equip", "on"}
     on_battlefield: set[str] = set()
     vehicles: list[dict] = []      # Vehicles on the battlefield, in the same shape as a creature, but only a creature when crewed
-    permanents: list[dict] = []    # {"card", "profile", "creature": its creature dict or None, "commander"}
+    permanents: list[dict] = _Board()    # {"card", "profile", "creature": its creature dict or None, "commander"}
     cast_kinds: set[str] = set()   # "noncreature" / "instant": what has been cast this turn
     gaps: list[tuple] = []         # (toughness minus power, which creatures, source to skip) of the anthems out
     entered = 0                    # lands that came in this turn
@@ -6209,6 +6242,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 sources = paid
                 copy = found["profile"]
                 perm["profile"] = {**copy, "hive": {**copy["hive"], "looter_copy": True}, "activated": copy["activated"] + [a for a in perm["profile"]["activated"] if a not in copy["activated"]]}
+                permanents.index = None
                 body.update(power=copy["power"], tough=copy["toughness"], subtypes=set(copy["subtypes"]), ds=copy["double_strike"], kw=frozenset(copy["keywords"]) | {"flying"})
                 refresh()
         for perm in hive("lluwen"):
@@ -8591,7 +8625,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def hive(key: str) -> list:
         """The permanents whose collective ability `key` is on."""
-        return [p for p in permanents if p["profile"]["hive"].get(key)]
+        index = permanents.index
+        if index is None:   # asked millions of times a search, so the board is read once after each change to it
+            index = permanents.index = {}
+            for p in permanents:
+                for said, value in p["profile"]["hive"].items():
+                    if value:
+                        index.setdefault(said, []).append(p)
+        found = index.get(key)
+        return found[:] if found else []
 
     lent_sunburst: dict = {}  # card -> colors, for a spell Solar Array or Lux Artillery gave sunburst
     incubators: list = []     # the +1/+1 counters on each Incubator token
@@ -8891,6 +8933,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 copied = next((p for p in permanents if p["creature"] is model), None)
                 if copied is not None:
                     perm["profile"] = {**copied["profile"], "end_if": [*(t for t in copied["profile"]["end_if"] if t is not a), a]}
+                    permanents.index = None
             add_counters(body, 1)
         elif name == "raccoon":
             if any(power_of(c) >= 4 for c in creatures):
@@ -9376,6 +9419,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def kill_permanent(perm: dict, turn: int, watchers: list | None = None, exiled: bool = False, back: bool | None = None) -> None:
         nonlocal commander_cast, commander_tax, commander_in_hand
+        if not any(perm is p for p in permanents):  # an earlier death in the same wipe already took it
+            return
         watchers = death_watchers() if watchers is None else watchers
         back = not exiled and (comes_back(perm) if back is None else back)
         permanents.remove(perm)
@@ -9390,6 +9435,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             table.draw(dead["counters"])
         if dead is not None and turn == persisting[0] and "Vampire" in dead["subtypes"] and not perm["card"].get("is_token") and not perm["profile"]["revive"]:
             perm["profile"] = {**perm["profile"], "revive": {"times": 1, "clean": "minus", "delay": False, "counter": -1, "tapped": False, "stun": 0}}
+            permanents.index = None
         for item in equipment:
             if dead is not None and item["on"] is dead:
                 dead.setdefault("gear", []).append(item)
@@ -9467,6 +9513,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     made["kw"] = frozenset(made["kw"]) | {"flying"}
                 if revive.get("bare"):  # Hellcat: no abilities left, but she can swing at once
                     again["profile"] = {**again["profile"], "revive": None}
+                    permanents.index = None
                     made["kw"], made["ready"] = frozenset({"haste"}), turn
                 if revive["counter"] > 0:
                     made["counters"] += revive["counter"]
@@ -9967,7 +10014,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                                 tough=profile["toughness"], kw=profile["keywords"])
             made["card"] = card
             if chosen_kind and profile["is_chosen_type"]:  # "~ is the chosen type in addition to its other types"
-                made["subtypes"].add(chosen_kind)
+                made["subtypes"] = {*made["subtypes"], chosen_kind}
             if profile["self_boost"]:
                 made["self_boost"] = profile["self_boost"]
             if profile["cda"]:
@@ -10496,6 +10543,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if not back:
             return
         perm["profile"] = back
+        permanents.index = None
         if back["emblem"]:
             gain_emblem(back["emblem"])
         if perm["creature"] is not None:
@@ -13580,6 +13628,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             printed = perm.setdefault("printed", perm["profile"])
             lent = [a for c in yard if "Artifact" in (c.get("type_line") or "") for a in ((c.get("profile") or {}).get("activated") or [])]
             perm["profile"] = {**printed, "activated": printed["activated"] + lent}
+            permanents.index = None
         batch_upkeep(turn)
         sixth_upkeep(turn)
         seventh_upkeep(turn)
@@ -14602,6 +14651,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         def try_combos() -> bool:
             nonlocal sources, commander_cast, cast_count, combo_fired, combo_turn, kill_turn, table_turn
             for combo in combos:
+                if turn < combo.get("not_before", 0):
+                    continue
                 found = combo_pieces(combo, turn, sources)
                 if found is None:
                     continue
@@ -15955,6 +16006,16 @@ def _transform_cost(names: list[str], gameplay: dict) -> int | None:
     return total
 
 
+EARLY_COMBO_TURN = 6   # brackets 1 to 3: a two-card combo is not played before this turn
+
+
+def hold_early_combos(combos: list[dict] | None, bracket: str | None) -> list[dict] | None:
+    """The deck's combos as its bracket lets them be played: in bracket 3 and below, two-card ones wait for turn 6."""
+    if not combos or bracket not in ("1-2", "3"):
+        return combos
+    return [{**c, "not_before": EARLY_COMBO_TURN} if len(c.get("uses") or []) <= 2 else c for c in combos]
+
+
 def _combos_for(combos_included: list[dict] | None) -> list[dict]:
     """The deck's already-assembled combos that kill (infinite damage or life loss, an outright win, infinite combat), as
     {"pieces": [normalized names], "one": it takes out a single opponent rather than the table, "equip": mana to put its
@@ -15979,7 +16040,7 @@ def _combos_for(combos_included: list[dict] | None) -> list[dict]:
         # "near-infinite" is as much as one draw of half a library: next to "target opponent loses", it is that opponent only
         aimed = any(_ONE_FOE_RE.search(f) for f in wins)
         one = all(_ONE_FOE_RE.search(f) or (aimed and f.startswith("near-infinite")) for f in wins)
-        out.append({"pieces": pieces, "equip": equip, "one": one})
+        out.append({"pieces": pieces, "equip": equip, "one": one, "not_before": combo.get("not_before", 0)})
     return sorted(out, key=lambda c: (c["one"], len(c["pieces"])))
 
 
