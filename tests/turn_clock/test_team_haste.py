@@ -11,7 +11,8 @@ for name in ('Fervor', 'Mass Hysteria', 'Hammer of Purphoros', 'Concordant Cross
     p = entry(name)['profile']
     check(f'{name} is read', p and p['global_haste'], p)
 check('"all creatures" includes theirs', entry('Mass Hysteria')['profile']['all_haste'] and not entry('Fervor')['profile']['all_haste'])
-check("a Class's upper-level haste is not free", not entry('Barbarian Class')['profile'])
+_class = entry('Barbarian Class')['profile']  # level 1 (roll an extra die) is read now; level 2's haste still has to be paid for
+check("a Class's upper-level haste is not free", not (_class and _class['global_haste']), _class)
 check('an Aura of haste is still an Aura', entry('Emblem of the Warmind')['profile']['aura'])
 
 # the order within a turn: haste lands after the creature, which can then attack

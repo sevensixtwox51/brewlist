@@ -229,7 +229,7 @@ def _normal(line: str, name: str) -> str:
     """A line with the card's name as ~ and numbers as N, to group the same wording on different cards."""
     plain = re.sub(r"\s*\([^)]*\)", "", line).strip()
     for alias in (name.split(" // ")[0], name.split(",")[0]):
-        plain = re.sub(re.escape(alias), "~", plain, flags=re.I)
+        plain = re.sub(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", "~", plain, flags=re.I)  # whole words: "Ori" is not in "Storied"
     plain = re.sub(r"\bthis (?:creature|spell|artifact|enchantment|permanent|land)\b", "~", plain, flags=re.I)
     return plain
 

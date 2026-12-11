@@ -959,4 +959,57 @@ for _seed in (1, 2, 3):
     for _extra in _batch_e:
         _p = peek([('Forest', 8), ('Plains', 6), ('Island', 6), ('Swamp', 6), ('Mountain', 6), ('Sol Ring', 3), ('Mind Stone', 3)] + [(n, 6) for n in _extra], 'Ingris Stingerquill', 13, _seed)
         check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
+# batch F: Kiora of Salt and Sand to Monastery Messenger
+for _nm, _key in (('Kiora of Salt and Sand', 'kiora_swim'), ('Knight of Grace', 'grace'), ('Knight of Malice', 'malice'), ('Korlessa, Scale Singer', 'korlessa'), ('Korozda Guildmage', 'korozda'), ('Koth, the Geomancer', 'koth_land'), ('Krenko, Baron of Tin Street', 'krenko_scrap'), ('Laboratory Maniac', 'labman'), ("Last Light of Durin's Day", 'durin_quest'), ('Lavaleaper', 'lavaleaper'), ('Lazotep Chancellor', 'lazotep'), ('Leader, Super-Genius', 'leader_connive'), ('Leyline Phantom', 'phantom_home'), ('Lightless Evangel', 'evangel'), ('Likeness Looter', 'looter_copy'), ('Liliana the Repentant', 'liliana_mill'), ('Living Phone', 'phone'), ('Loki, God of Mischief', 'loki_draw'), ('Loot, the Anomaly', 'loot_sink'), ('Lord of the Nazgûl', 'nazgul'), ("Lozhan, Dragons' Legacy", 'lozhan'), ('Lt. Cmdr. Geordi La Forge', 'geordi'), ("Lullmage's Familiar", 'lullmage'), ('March from the Black Gate', 'march'), ('Mardu Siegebreaker', 'mardu_copies'), ('Massacre Girl, Most Wanted', 'massacre_grow'), ('Master of Barbs', 'barbs'), ('Mechan Shieldmate', 'shieldmate'), ('Mica, Reader of Ruins', 'mica'), ('Midnight Snack', 'snack'), ('Mind Meanderer', 'meanderer'), ('Mirkwood Meditator', 'meditator'), ('Misty Knight, Hero for Hire', 'misty')):
+    check(_nm + ' is read (' + _key + ')', _hive(_nm).get(_key), _hive(_nm))
+for _nm, _key in (('Maelstrom of the Spirit Dragon', 'maelstrom'), ("Maze's End", 'mazes_end'), ('Mirkwood', 'mirkwood_grow')):
+    check(_nm + ' is read (' + _key + ')', ((getc(_nm).get('land_profile') or {}).get('hive') or {}).get(_key), getc(_nm).get('land_profile'))
+for _nm, _field in (('Moment of Glory', 'glory'), ('Martial Coup', 'coup'), ('Lunarch Veteran // Luminous Phantom', 'disturb'), ("Mizzix's Mastery", 'overload_spells'), ('Massive Raid', 'waits'), ('Mission Briefing', 'waits'), ('Malakir Rebirth // Malakir Mire', 'protect')):
+    check(_nm + ' is read (' + _field + ')', getc(_nm).get(_field), getc(_nm).get(_field))
+check('Manifest Dread manifests', getc('Manifest Dread')['profile'] and getc('Manifest Dread')['profile']['tokens'], getc('Manifest Dread')['profile'])
+check('The Leader does not draw just for being cast', getc('Leader, Super-Genius')['draw'] is None, getc('Leader, Super-Genius')['draw'])
+_batch_f = [['Kiora of Salt and Sand', 'Kishla Trawlers', 'Knight of Grace', 'Knight of Malice', 'Korlessa, Scale Singer', 'Korozda Guildmage'], ['Koth, the Geomancer', "Kraven's Last Hunt", 'Krenko, Baron of Tin Street', 'Laboratory Maniac', 'Larval Scoutlander', "Last Light of Durin's Day"], ['Lavaleaper', 'Lazotep Chancellor', 'Leader, Super-Genius', 'Leyline Phantom', 'Lidless Gaze', 'Lightless Evangel'], ['Likeness Looter', 'Liliana the Repentant', 'Little Bear', 'Living Phone', 'Lluwen, Exchange Student // Pest Friend', 'Loki, God of Mischief'], ['Loot, the Anomaly', 'Lord of the Nazgûl', 'Lotuslight Dancers', "Lozhan, Dragons' Legacy", 'Lt. Cmdr. Geordi La Forge', "Lullmage's Familiar"], ['Maelstrom of the Spirit Dragon', 'Malakir Rebirth // Malakir Mire', 'Manifest Dread', 'Marang River Regent // Coil and Catch', 'March from the Black Gate', 'Mardu Siegebreaker'], ['Martial Coup', 'Masked Vandal', 'Mass Polymorph', 'Massacre Girl, Most Wanted', 'Massive Raid', 'Master of Barbs'], ["Maze's End", 'Mechan Shieldmate', 'Merciless Executioner', 'Mica, Reader of Ruins', "Michiko's Reign of Truth // Portrait of Michiko", 'Midnight Snack'], ['Mind Meanderer', 'Mirkwood', 'Mirkwood Meditator', "Mishra's Factory", 'Mission Briefing', 'Misty Knight, Hero for Hire'], ["Mizzix's Mastery", 'Moldering Gym // Weight Room', 'Moment of Glory', 'Moment of Reckoning', 'Monastery Messenger']]
+for _seed in (1, 2, 3):
+    for _extra in _batch_f:
+        _p = peek([('Forest', 8), ('Plains', 6), ('Island', 6), ('Swamp', 6), ('Mountain', 6), ('Sol Ring', 3), ('Mind Stone', 3)] + [(n, 6) for n in _extra], 'Lord of the Nazgûl', 13, _seed)
+        check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
+_evangel = [peek([('Swamp', 34), ('Merciless Executioner', 16), ('Lightless Evangel', 16)], 'Lightless Evangel', 10, s) for s in (1, 2, 3)]
+check('Lightless Evangel grows when a creature is sacrificed (Merciless Executioner)', any(c[0] > 2 for r in _evangel for c in r['creatures'] if 'Vampire' in c[1]), [r['creatures'] for r in _evangel])
+# batch G: Moria Scavenger to Ponder
+for _nm, _key in (('Moria Scavenger', 'moria'), ('Mushroom Watchdogs', 'watchdogs'), ('Nanoform Sentinel', 'nanoform'), ('Need for Speed', 'need_speed'), ('Nezumi Bladeblesser', 'bless_touch'), ('Niko, Light of Hope', 'niko_shards'),
+                  ('Nissa, Leyline Tamer', 'nissa_land'), ('Ob Nixilis, Captive Kingpin', 'nixilis_ping'), ('Oblivious Bookworm', 'bookworm'), ('Obstinate Gargoyle', 'gargoyle'),
+                  ('Ogre Jailbreaker', 'gate_break'), ('Old-Growth Troll', 'troll'), ('Omnath, Locus of the Void', 'omnath_bank'), ('Omnipresence', 'omnipresence'), ('Orah, Skyclave Hierophant', 'orah'),
+                  ('Orcrist, Goblin-cleaver', 'orcrist'), ('Ordeal of Nylea', 'ordeal_lands'), ('Ori, Keeper of Songs', 'ori'), ('Orvar, the All-Form', 'orvar'), ('Osseous Sticktwister', 'sticktwister'), ('Pack Rat', 'pack_rat'),
+                  ('Papercraft Decoy', 'decoy_leaves'), ('Part in Friendship', 'friendship'), ('Pearl-Ear, Imperial Advisor', 'pearl_cost'), ('Pelargir Survivor', 'pelargir'), ('Perforating Artist', 'perforate'),
+                  ('Phial of Galadriel', 'phial_draw'), ('Phoenix Down', 'phoenix_down'), ('Pia, Determined Rebuilder', 'pia_pump'), ('Pixie Guide', 'pixie'), ('Overlord of the Balemurk', 'balemurk')):
+    check(_nm + ' is read (' + _key + ')', _hive(_nm).get(_key), _hive(_nm))
+for _nm, _field in (('Moss-Pit Skeleton', 'mosspit'), ('Painful Truths', 'truths'), ('Plunder the Trollshaws', 'plunder'), ('Plasma Bolt', 'void_burn'), ('Photon Blast Barrage', 'barrage_copies'), ('Naga Fleshcrafter', 'copy_all'),
+                    ('Overwhelming Stampede', 'waits'), ('Panther Pounce', 'waits'), ("Pippin's Bravery", 'waits'), ('Perfected Theory', 'waits'), ('Occult Epiphany', 'waits'), ('Peer Past the Veil', 'waits'), ('Plumb the Forbidden', 'waits')):
+    check(_nm + ' is read (' + _field + ')', getc(_nm).get(_field), getc(_nm).get(_field))
+for _nm in ('Murasa Sproutling', 'Nullpriest of Oblivion', 'Myriad Construct'):
+    check(_nm + ' has a kicked version that does something', [v.get('variant') for v in getc(_nm).get('variants') or ()] == ['kick'], getc(_nm).get('variants'))
+for _nm in ('Overlord of the Balemurk', 'Overlord of the Mistmoors'):
+    _v = [v for v in getc(_nm).get('variants') or () if v.get('variant') == 'impend']
+    check(_nm + ' can be cast for its impending cost, not yet a creature', _v and not _v[0]['profile']['creature'] and _v[0]['profile']['impending'][0] >= 4, _v and _v[0]['profile'].get('impending'))
+_ring = [[k for x in ch['profile']['etb_special'] for k, v in x.items() if v and str(k).startswith('ring_') and k != 'ring_bearer'] for ch in getc('One Ring to Rule Them All')['profile']['chapters']]
+check('Nine-Lives Familiar comes back eight times', (getc('Nine-Lives Familiar')['profile']['revive'] or {}).get('times') == 8, getc('Nine-Lives Familiar')['profile']['revive'])
+check('One Ring to Rule Them All plays all three chapters', _ring == [['ring_one'], ['ring_two'], ['ring_three']], _ring)
+_mace = getc('Nazgûl Battle-Mace')['profile']['equipment']
+check('Nazgûl Battle-Mace is an Equipment with annihilator', _mace and 'annihilator 1' in _mace['kw'], _mace)
+_arms = [peek([("Paladin's Arms", 20), ('Plains', 40)], 'Isamaru, Hound of Konda', 4, s) for s in (1, 2, 3)]
+check("Paladin's Arms arrives on its Hero (job select)", any(c[0] == 3 for r in _arms for c in r['creatures'] if 'Hero' in c[1]), [r['creatures'] for r in _arms])
+_batch_g = [['Moria Scavenger', 'Moss-Pit Skeleton', 'Murasa Sproutling', 'Mushroom Watchdogs', 'Myriad Construct', 'Mysterio, Master of Illusion'],
+            ['Naga Fleshcrafter', 'Nanoform Sentinel', 'Nazgûl Battle-Mace', 'Need for Speed', 'Nezumi Bladeblesser', 'Night Nurse, Healer of Heroes'],
+            ['Niko, Light of Hope', 'Nine-Lives Familiar', 'Nissa, Leyline Tamer', 'Nullpriest of Oblivion', 'Ob Nixilis, Captive Kingpin', 'Oblivious Bookworm'],
+            ['Obstinate Gargoyle', 'Occult Epiphany', 'Ogre Jailbreaker', 'Old-Growth Educator', 'Old-Growth Troll', 'Omnath, Locus of the Void'],
+            ['Omnipresence', 'One Ring to Rule Them All', 'Orah, Skyclave Hierophant', 'Orcrist, Goblin-cleaver', 'Ordeal of Nylea', 'Ori, Keeper of Songs'],
+            ['Orvar, the All-Form', 'Osseous Sticktwister', 'Overlord of the Balemurk', 'Overlord of the Mistmoors', 'Overwhelming Stampede', 'Pack Rat'],
+            ['Painful Truths', "Paladin's Arms", 'Panther Pounce', 'Papercraft Decoy', 'Part in Friendship', 'Past in Flames'],
+            ['Pearl-Ear, Imperial Advisor', 'Peer Past the Veil', 'Pelargir Survivor', 'Perfected Theory', 'Perforating Artist', 'Phial of Galadriel'],
+            ['Phoenix Down', 'Photon Blast Barrage', 'Pia, Determined Rebuilder', "Pippin's Bravery", 'Pixie Guide', 'Plaguecrafter'],
+            ['Plasma Bolt', 'Plumb the Forbidden', 'Plunder the Trollshaws', 'Ponder']]
+for _seed in (1, 2, 3):
+    for _extra in _batch_g:
+        _p = peek([('Forest', 8), ('Plains', 6), ('Island', 6), ('Swamp', 6), ('Mountain', 6), ('Sol Ring', 3), ('Mind Stone', 3)] + [(n, 6) for n in _extra], 'Lord of the Nazgûl', 13, _seed)
+        check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
 print('FAILURES:', fails or 'none')
