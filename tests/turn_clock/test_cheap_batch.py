@@ -716,4 +716,21 @@ for _seed in (1, 2, 3, 4):
                    ['Wake the Past', 'Resourceful Defense', 'The Mycosynth Gardens', 'Mindless Automaton', 'Darksteel Reactor', 'Coretapper']):
         _p = peek([('Island', 10), ('Plains', 10), ('Mountain', 10), ('Sol Ring', 3), ('Mind Stone', 4)] + [(n, 6) for n in _extra], 'Alibou, Ancient Witness', 13, _seed)
         check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
+for _nm, _key in (('Clavileño, First of the Blessed', 'clavileno'), ('Blade of the Bloodchief', 'bloodchief'), ('Bloodghast', 'ghast_haste'), ('Bloodghast', 'ghast_back'),
+                  ('Bloodtracker', 'leave_draw'), ('Carmen, Cruel Skymarcher', 'carmen_grow'), ('Carmen, Cruel Skymarcher', 'carmen_back'), ('Crossway Troublemakers', 'crossway'),
+                  ('Dusk Legion Sergeant', 'sergeant'), ('Glass-Cast Heart', 'glass_heart'), ('Heirloom Blade', 'heirloom'), ('Kindred Boon', 'divinity'),
+                  ('March of the Canonized', 'canonized'), ('Master of Dark Rites', 'dark_rites'), ('Nighthawk Scavenger', 'foe_types'), ('Oathsworn Vampire', 'oathsworn'),
+                  ('Order of Sacred Dusk', 'vamp_exalted'), ('Promise of Aclazotz', 'aclazotz'), ('Radiant Destiny', 'ascend'), ('Radiant Destiny', 'blessed_vigil'),
+                  ('Twilight Prophet', 'prophet'), ('Timothar, Baron of Bats', 'timothar'), ('Welcoming Vampire', 'welcoming'), ('Redemption Choir', 'choir')):
+    check(_nm + ' is read (' + _key + ')', (_hive(_nm).get(_key)) or ((getc(_nm).get('body_profile') or {}).get('hive') or {}).get(_key), _hive(_nm))
+for _nm, _key in (('Vault of the Archangel', 'vault'), ('Voldaren Estate', 'estate'), ('Windbrisk Heights', 'windbrisk')):
+    check(_nm + ' is read (' + _key + ')', ((getc(_nm).get('land_profile') or {}).get('hive') or {}).get(_key), getc(_nm).get('land_profile'))
+for _seed in (1, 2, 3, 4):
+    for _extra in (['Clavileño, First of the Blessed', 'Blade of the Bloodchief', 'Bloodghast', 'Bloodline Necromancer', 'Bloodtracker', 'Carmen, Cruel Skymarcher'],
+                   ['Champion of Dusk', 'Crossway Troublemakers', 'Dusk Legion Sergeant', 'Etchings of the Chosen', 'Glass-Cast Heart', 'Heirloom Blade'],
+                   ['Kindred Boon', 'March of the Canonized', 'Master of Dark Rites', 'Nighthawk Scavenger', 'Oathsworn Vampire', 'Order of Sacred Dusk'],
+                   ['Pact of the Serpent', 'Promise of Aclazotz', 'Radiant Destiny', 'Redemption Choir', 'Timothar, Baron of Bats', 'Twilight Prophet'],
+                   ['Vault of the Archangel', 'Voldaren Estate', 'Welcoming Vampire', 'Windbrisk Heights', 'Bloodtracker', 'Timothar, Baron of Bats']):
+        _p = peek([('Swamp', 15), ('Plains', 15), ('Sol Ring', 3), ('Vampire Nighthawk', 5)] + [(n, 6) for n in _extra], 'Clavileño, First of the Blessed', 13, _seed)
+        check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
 print('FAILURES:', fails or 'none')

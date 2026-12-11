@@ -827,7 +827,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     out = {"tokens": [], "each": 0, "one": 0, "draw": 0, "draw_per": None, "pump": 0, "emblem": _emblem_of(*given) if given else None, "each_damage": False, "one_damage": False,
            "mill": 0, "polymorph": None, "assimilate": 0, "group_draw": None, "counters": _counters_in(effect),
            "heartwood": 1 if "create a heartwood token" in effect else 0,
-           "treasure": 0, "junk": 0, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
+           "treasure": 0, "junk": 0, "blood_made": 0, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
            "monarch": False, "extra_turn": False, "poison": 0, "hit_poison": 0, "investigate": 0, "connive": 0, "connive_type": None, "explore": 0, "scry": 0, "surveil": 0,
            "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "yard_top": 0, "blink": 0, "dig": None, "sac_draw": 0, "mirror": 0, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
@@ -890,6 +890,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         out["land_fetch"] = 1 if ramp else 0
         junk = _JUNK_RE.search(effect)  # Food, Blood, Lander: artifacts with nothing the goldfish cashes in, but they are artifacts
         out["junk"] = _num(junk.group(1)) if junk else 0
+        out["blood_made"] = out["junk"] if junk and "blood token" in junk.group(0) else 0
         spawned = _SPAWN_RE.search(effect)
         out["spawn"] = _num(spawned.group(1)) if spawned else 0
         out["tempt"] = len(_TEMPT_RE.findall(effect))
@@ -1446,6 +1447,32 @@ _HIVE_FLAGS = (  # lines that only switch something on: (pattern, key in profile
     (r"^\{g\}, discard a land card: you gain 3 life\.?$", "land_life", True),  # Soul of Windgrace
     (r"^\{1\}\{r\}, discard a land card: draw a card\.?$", "land_loot", True),
     (r"^\{2\}\{b\}, discard a land card: ~ gains indestructible until end of turn\. tap it\.?$", "land_shield", True),  # Soul of Windgrace
+    # the Vampire deck
+    (r"^whenever you attack, target attacking vampire that isn't a demon becomes a demon in addition to its other types\. it gains \"when ~ dies, draw a card and create a tapped 4/3 [^\"]+\"\.?$", "clavileno", True),
+    (r"^whenever a creature dies, put a \+1/\+1 counter on equipped creature\. if equipped creature is a vampire, put two \+1/\+1 counters on it instead\.?$", "bloodchief", True),
+    (r"^~ has haste as long as an opponent has 10 or less life\.?$", "ghast_haste", True),
+    (r"^(?:landfall \u2014 )?whenever a land you control enters, you may return (?:this card|~) from your graveyard to the battlefield\.?$", "ghast_back", True),
+    (r"^when ~ leaves the battlefield, draw a card for each \+1/\+1 counter on it\.?$", "leave_draw", True),
+    (r"^whenever a player sacrifices a permanent, put a \+1/\+1 counter on ~ and you gain 1 life\.?$", "carmen_grow", True),
+    (r"^whenever ~ attacks, return up to one target permanent card with mana value less than or equal to ~'s power from your graveyard to the battlefield\.?$", "carmen_back", True),
+    (r"^whenever a vampire you control dies, you may pay 2 life\. if you do, draw a card\.?$", "crossway", True),
+    (r"^\{1\}\{b\}, sacrifice ~: each nontoken vampire creature you control gains persist until end of turn\.?", "sergeant", True),
+    (r"^\{b\}\{b\}, \{t\}, sacrifice ~ and thirteen blood tokens: each opponent loses 13 life and you gain 13 life\.?$", "glass_heart", True),
+    (r"^whenever equipped creature dies, you may reveal cards from the top of your library until you reveal a creature card that shares a creature type with it\. put that card into your hand and the rest on the bottom of your library in a random order\.?$", "heirloom", True),
+    (r"^\{1\}\{w\}: put a divinity counter on target creature you control of the chosen type\.", "divinity", True),
+    (r"^at the beginning of your upkeep, if your devotion to white and black is seven or greater, create a 4/3 [^.]+ creature token with flying\.?$", "canonized", True),
+    (r"^\{t\}, sacrifice another creature: add \{b\}\{b\}\{b\}\. spend this mana only to cast vampire, cleric, and/or demon spells\.?$", "dark_rites", True),
+    (r"^~'s power is equal to 1 plus the number of card types among cards in your opponents' graveyards\.?$", "foe_types", True),
+    (r"^you may cast (?:this card|~) from your graveyard if you gained life this turn\.?$", "oathsworn", True),
+    (r"^other vampires you control have exalted\.", "vamp_exalted", True),
+    (r"^at the beginning of your end step, you may sacrifice a non-demon creature\. if you do, populate\.", "aclazotz", True),
+    (r"^ascend\b", "ascend", True),
+    (r"^at the beginning of your upkeep, if you have the city's blessing, reveal the top card of your library and put it into your hand\. each opponent loses x life and you gain x life, where x is that card's mana value\.?$", "prophet", True),
+    (r"^whenever another nontoken vampire you control dies, you may pay \{1\} and exile it\. if you do, create a 1/1 black bat creature token with flying\. it gains \"when [^\"]+ deals combat damage to a player, sacrifice it and return the exiled card to the battlefield tapped\.\"\.?$", "timothar", True),
+    (r"^\{2\}\{w\}\{b\}, \{t\}: creatures you control gain deathtouch and lifelink until end of turn\.?$", "vault", True),
+    (r"^whenever one or more other creatures you control with power 2 or less enter, draw a card\. this ability triggers only once each turn\.?$", "welcoming", True),
+    (r"^(?:coven \u2014 )?whenever ~ enters or attacks, if you control three or more creatures with different powers, return target permanent card with mana value 3 or less from your graveyard to the battlefield\.?$", "choir", True),
+    (r"^\{w\}, \{t\}: you may play the exiled card without paying its mana cost if you attacked with three or more creatures this turn\.?$", "windbrisk", True),
     # the counters deck
     (r"^\{2\}, \{t\}: put a charge counter on ~, then draw a card for each charge counter on it\.?$", "insight", True),
     (r"^~ gets \+1/\+0 for each artifact you control\.?$", "art_size", True),
@@ -1552,6 +1579,9 @@ _HIVE_ENTERS = (  # whole lines that happen once, as the card comes in or the sp
     (r"^when ~ enters, return target land card from your graveyard to the battlefield\.?$", {"yard_land": True}),  # Titania
     (r"^when ~ enters, you may discard one or more land cards\. when you do, return up to that many target nonland permanent cards from your graveyard to your hand\.?$", {"faun": True}),
     (r"^when ~ enters, search your library for a land card with a basic land type, reveal it, put it into your hand, then shuffle\.?$", {"land_hand": 1}),  # Sprouting Goblin, kicked
+    (r"^when ~ enters, you may return target vampire or wizard creature card from your graveyard to the battlefield\.?$", {"necromancer": True}),
+    (r"^when ~ enters, you draw x cards and you lose x life, where x is the number of vampires you control\.?$", {"dusk_draw": True}),
+    (r"^choose a creature type\. (?:target player draws|draw) x cards(?: and loses x life| and you lose x life| and lose x life)?[^.]*, where x is the number of creatures (?:they|you) control of the chosen type\.?$", {"pact": True}),
     (r"^when ~ enters, any number of target noncreature artifacts you control become 3/3 artifact creatures\. sacrifice them at the beginning of the next end step\.?$", {"awaken": (3, True)}),
     (r"^when ~ enters, each noncreature artifact you control becomes a 4/4 artifact creature until end of turn\.?$", {"awaken": (4, False)}),
     (r"^when ~ enters, double the number of each kind of counter on any number of target permanents\.?$", {"deepglow": True}),
@@ -1933,6 +1963,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["hive"]["aberration_cda"] = True
     if "where x is the number of charge counters on ~" in low and "~ enters tapped." in low.split("\n"):  # Empowered Autogenerator: no mana the turn it comes
         profile["hive"]["autogen_tapped"] = True
+    if "{5}, {t}: create a blood token. this ability costs {1} less to activate for each vampire you control." in low:  # Voldaren Estate
+        profile["hive"]["estate"] = True
+        lines = [x for x in lines if not x.lower().startswith("{5}, {t}: create a blood token.")]
     if "remove x counters from an artifact or creature you control: choose one" in low:  # Moxite Refinery
         profile["hive"]["moxite"] = tuple(kind for kind, words in (("charge", "put x charge counters on target artifact"), ("plus", "put x +1/+1 counters on target creature")) if words in low)
         lines = [x for x in lines if not x.startswith("\u2022") and "remove x counters from" not in x]
@@ -3194,7 +3227,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["mill"] += here["mill"]
         profile["gain"] += here["gain"]
         profile["lose"] += here["lose"]
-        extras = {k: here[k] for k in ("heartwood", "treasure", "junk", "land_fetch", "tutor_hand", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
+        extras = {k: here[k] for k in ("heartwood", "treasure", "junk", "blood_made", "land_fetch", "tutor_hand", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
                                        "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "blink", "dig", "sac_draw", "mirror", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n", "token_scale", "dig", "sac_draw")}
         if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(v for k, v in extras.items() if k != "target_pump_n")) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"], "assimilate_own": here.get("assimilate_own"),
@@ -3248,8 +3281,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if is_creature and re.match(r"~ is the chosen type in addition to its other types\.?$", ln):
             profile["is_chosen_type"] = True
             continue
-        chosen = re.match(r"other creatures you control of the chosen type get \+(\d+)/\+\d+\.?$", ln)
-        if chosen and is_permanent:  # Adaptive Automaton: the type the deck has most of, picked as it enters
+        chosen = re.match(r"(?:other )?creatures you control of the chosen type get \+(\d+)/\+\d+\.?(?P<vigil> as long as you have the city's blessing, they also have vigilance\.?)?$", ln)
+        if chosen and is_permanent:
+            if chosen.group("vigil"):
+                profile["hive"]["blessed_vigil"] = True  # Adaptive Automaton: the type the deck has most of, picked as it enters
             profile["chosen_anthem"] = int(chosen.group(1))
             continue
         tribe = _TRIBE_ANTHEM_RE.search(ln)
@@ -3265,7 +3300,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     if is_equipment and (equip_bonus or equip_tough or equip_haste or equip_double or living_weapon or equip_base or equip_combat or profile["tap_hits"] or equip_hits or equip_swings
                          or any(t.get("special") == "helm" for t in profile["end_if"])
                          or trigger_double or "prowess" in _granted_keywords(lines)
-                         or walls["gear_walls"] or walls["gear_toughness"] or profile["hive"].get("planisphere") or profile["hive"].get("soul_size")):
+                         or walls["gear_walls"] or walls["gear_toughness"] or profile["hive"].get("planisphere") or profile["hive"].get("soul_size")
+                         or profile["hive"].get("bloodchief") or profile["hive"].get("heirloom")):
         plain = equip_cost if equip_cost is not None else equip_legend if equip_legend is not None else 3
         profile["equipment"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double,
                                 "equip": plain, "legend": equip_legend, "less_power": equip_less_power, "base": equip_base,
@@ -4373,6 +4409,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         creatures.append(c)
         quicken(c)
         dragon_in(c)
+        if power <= 2 and "welcoming" not in used_this_turn:
+            for perm in hive("welcoming"):
+                if not (perm["creature"] is None and entering_card[0] is perm["card"]):  # "other creatures"
+                    used_this_turn.add("welcoming")
+                    table.draw(1)
         if emblem_ds:
             c["ds"] = True
         typed_strikes()
@@ -4888,6 +4929,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if own is not None and own["profile"]["hive"].get("red_burst") and red_pool[0]:
                 deal_one(red_pool[0])
                 red_pool[0] = 0
+        vampire_deaths(dead, turn, own, theirs)
         if not theirs and "Hatchling" in dead.get("subtypes", ()):  # Nesting Dragon's Egg: a 2/2 flying Dragon comes out
             make_tokens([(1, 2, frozenset({"Dragon"}), False, 2, frozenset({"flying"}))], turn)
         for perm in permanents:  # Black Market, Gardenize: a charge counter for each death, mana for each at the first main phase
@@ -4995,6 +5037,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """Something of yours was sacrificed: everything that watches for it. `land`: the land card, when a land went;
         `entry`: its battlefield entry; `buried`: the card is in the graveyard already."""
         is_land = was_land or land is not None
+        sacrifice_grows()
         if not token:
             used_this_turn.add("sacrificed")
         if is_land and (land is None or (entry is not None and land.get("fetch_sac"))):  # a ramped basic, or what a fetch land found
@@ -5040,6 +5083,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if held.get("hatches") and hive_of(held).get("hatchery"):  # a counter for each turn it was tapped
                 make_tokens([(max(0, turn - entry.get("came", turn)), 1, frozenset({"Insect"}), False, 1, frozenset({"flying"}))], turn)
             lands_to_yard([land], turn)
+
+    def sacrifice_grows() -> None:
+        for perm in hive("carmen_grow"):
+            if perm["creature"] is not None:
+                add_counters(perm["creature"], 1)
+            gain_life(1)
 
     def give_up(creature: dict, turn: int) -> None:
         """Sacrifice a creature."""
@@ -5097,6 +5146,146 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 give_up(victim, turn)
                 table.draw(1)
 
+    bloods = [0]          # Blood tokens made (they are junk artifacts too)
+    persisting = [0]      # the turn Dusk Legion Sergeant was cashed in
+    bats_owed: list = []  # Vampires that died, for Timothar to bring back as Bats
+
+    def vampire_deaths(dead: dict, turn: int, own: dict | None, theirs: bool) -> None:
+        for item in equipment:  # Blade of the Bloodchief
+            if item.get("bloodchief") and item["on"] is not None and item["on"] is not dead:
+                add_counters(item["on"], 2 if "Vampire" in item["on"]["subtypes"] else 1)
+        if theirs:
+            return
+        if "Vampire" in dead.get("subtypes", ()):
+            if hive("crossway") and lost < 30:
+                nonlocal_lost(2)
+                table.draw(1)
+            if own is not None and not own["card"].get("is_token") and any(p is not own for p in hive("timothar")):
+                bats_owed.append(own["card"])
+        if dead.get("clavileno"):
+            table.draw(1)
+            make_tokens([(1, 4, frozenset({"Vampire", "Demon"}), False, 3, frozenset({"flying"}))], turn)
+            creatures[-1]["tapped"] = turn
+        for item in dead.get("gear", ()):
+            if item.get("heirloom"):
+                kinds = dead.get("subtypes", set())
+                found = next((c for c in table.library if c.get("creature") and kinds & set((c.get("profile") or {}).get("subtypes", ()))), None)
+                if found is not None:
+                    above = table.library[:table.library.index(found)]
+                    del table.library[:len(above) + 1]
+                    table.library.extend(above)
+                    table.hand.append(found)
+
+    def has_blessing() -> bool:
+        """Ascend: ten permanents once, and the blessing is yours for the game."""
+        if not blessing[0] and hive("ascend"):
+            tokens_out = sum(1 for c in creatures if not any(p["creature"] is c for p in permanents))
+            blessing[0] = len(table.battlefield) + len(permanents) + tokens_out + junk_artifacts >= 10
+        return blessing[0]
+
+    blessing = [False]
+
+    def return_to_play(card: dict, turn: int) -> None:
+        """A permanent card from your graveyard back onto the battlefield."""
+        yard.remove(card)
+        left_this_turn.append(card)
+        deal_each(resolve(card, turn))
+
+    def best_in_yard(fits) -> dict | None:
+        found = [c for c in yard if c.get("permanent") and c.get("profile") and c.get("kind") != "land" and fits(c)]
+        return max(found, key=castable_value, default=None)
+
+    def choir_call(turn: int) -> None:
+        if len({power_of(c) for c in creatures}) >= 3 and (card := best_in_yard(lambda c: c.get("mv", 0) <= 3)) is not None:
+            return_to_play(card, turn)
+
+    def vampire_attack(turn: int, attackers: list, sources: list) -> list:
+        """Triggers on attacking, and the mana spent before blocks."""
+        if not attackers:
+            return sources
+        if hive("clavileno"):
+            chosen = max((c for c in attackers if "Vampire" in c["subtypes"] and "Demon" not in c["subtypes"] and not c.get("clavileno")), key=power_of, default=None)
+            if chosen is not None:
+                chosen["subtypes"], chosen["clavileno"] = set(chosen["subtypes"]) | {"Demon"}, True
+        for perm in hive("carmen_back"):
+            body = perm["creature"]
+            if body is not None and any(c is body for c in attackers) and (card := best_in_yard(lambda c: c.get("mv", 0) <= power_of(body))) is not None:
+                return_to_play(card, turn)
+        for perm in hive("choir"):
+            if any(c is perm["creature"] for c in attackers):
+                choir_call(turn)
+        for perm in hive("vault"):
+            if len(attackers) >= 2 and perm.get("used_at") != turn and (paid := _pay(sources, {"W": 1, "B": 1}, 2)) is not None:
+                sources, perm["used_at"] = paid, turn
+                for c in attackers:
+                    c["vaulted"] = turn
+        for perm in hive("sergeant"):  # persist for the others before they run into blockers
+            at_risk = [c for c in attackers if "Vampire" in c["subtypes"] and c is not perm["creature"] and any(p["creature"] is c and not p["card"].get("is_token") for p in permanents)]
+            if len(at_risk) >= 2 and BLOCKS and _blockers_at(turn)[0] and perm in permanents and (paid := _pay(sources, {"B": 1}, 1)) is not None:
+                sources, persisting[0] = paid, turn
+                if perm["creature"] in attackers:
+                    attackers.remove(perm["creature"])
+                give_up_permanent(perm, turn)
+        return sources
+
+    def vampire_end(turn: int, sources: list) -> list:
+        while bats_owed and (paid := _pay(sources, {}, 1)) is not None:
+            card = bats_owed.pop()
+            if card in yard:
+                sources = paid
+                yard.remove(card)
+                make_tokens([(1, 1, frozenset({"Bat"}), False, 1, frozenset({"flying"}))], turn)
+                creatures[-1]["bat_card"] = card
+        bats_owed.clear()
+        swung = sum(1 for c in creatures if c.get("swung") == turn)
+        for perm in hive("windbrisk"):
+            card = perm.get("hidden")
+            if card is not None and swung >= 3 and (paid := _pay(sources, {"W": 1}, 0)) is not None:
+                sources, perm["hidden"] = paid, None
+                if card.get("profile"):
+                    free_cast(card, turn)
+                else:
+                    table.hand.append(card)
+        for _ in hive("aclazotz"):
+            tokens = sorted((c for c in creatures if c["token"]), key=power_of, reverse=True)
+            victim = min((c for c in creatures if "Demon" not in c["subtypes"] and not c.get("cmd")), key=lambda c: (not c.get("clavileno"), power_of(c)), default=None)
+            best = next((c for c in tokens if c is not victim), None)
+            if victim is not None and best is not None and power_of(best) > power_of(victim):
+                give_up(victim, turn)
+                make_tokens([(1, best["power"], frozenset(best["subtypes"]), best["ds"], best["tough"], frozenset(best["kw"]))], turn)
+        return sources
+
+    def vampire_moves(turn: int, sources: list) -> list:
+        for perm in hive("glass_heart"):
+            if bloods[0] >= 13 and junk_artifacts >= 13 and (paid := _pay(sources, {"B": 2}, 0)) is not None:
+                sources = paid
+                spend_junk(13)
+                give_up_permanent(perm, turn)
+                deal_each(13)
+                gain_life(13)
+        for perm in hive("estate"):
+            vamps = sum(1 for c in creatures if "Vampire" in c["subtypes"])
+            if perm.get("used_at") != turn and (paid := _pay(sources, {}, max(0, 5 - vamps))) is not None:
+                sources, perm["used_at"] = paid, turn
+                apply_effects(_boosted({**_effects_in(""), "junk": 1, "blood_made": 1}, False), turn, None)
+        for perm in hive("divinity"):
+            while (target := max((c for c in creatures if popular("creature").capitalize() in c["subtypes"] and "indestructible" not in c["kw"]), key=power_of, default=None)) is not None:
+                paid = _pay(sources, {"W": 1}, 1)
+                if paid is None:
+                    break
+                sources = paid
+                target["kw"] = frozenset(target["kw"]) | {"indestructible"}
+        for card in [c for c in yard if hive_of(c).get("oathsworn")]:
+            if gained > gained_before[0] and (paid := pay_from_yard(card, sources)) is not None:
+                sources = cast_from_yard(card, turn, sources, paid)
+        return sources
+
+    def spend_junk(n: int) -> None:
+        nonlocal junk_artifacts
+        for _ in range(min(n, junk_artifacts)):
+            junk_artifacts -= 1
+            gave_up(turn_now, token=True)
+
     def comes_back(perm: dict) -> bool:
         """Whether a creature card that is dying returns at the next end step (Avacyn), counting herself."""
         return (perm["creature"] is not None and not perm["card"].get("is_token")
@@ -5110,8 +5299,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         dead = perm["creature"]
         if dead is not None and dead in creatures:
             creatures.remove(dead)
+        if perm["profile"]["hive"].get("leave_draw") and dead is not None:  # Bloodtracker
+            table.draw(dead["counters"])
+        if dead is not None and turn == persisting[0] and "Vampire" in dead["subtypes"] and not perm["card"].get("is_token") and not perm["profile"]["revive"]:
+            perm["profile"] = {**perm["profile"], "revive": {"times": 1, "clean": "minus", "delay": False, "counter": -1, "tapped": False, "stun": 0}}
         for item in equipment:
             if dead is not None and item["on"] is dead:
+                dead.setdefault("gear", []).append(item)
                 item["on"] = None
         on_battlefield.difference_update(_name_keys(perm["card"].get("name", "")))
         if hive("defense"):  # Resourceful Defense: its counters go to another of yours
@@ -5187,6 +5381,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         creatures.remove(creature)
         for item in equipment:
             if item["on"] is creature:
+                creature.setdefault("gear", []).append(item)
                 item["on"] = None
         if not exiled:
             creature_died(creature, turn, death_watchers())
@@ -5373,6 +5568,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             base += sum(1 for p in table.battlefield if p["land"])
         if c.get("cda") == "hand":
             base += len(table.hand)
+        if c.get("foe_types"):  # Nighthawk Scavenger: one type for each of the first few cards put there
+            base = 1 + min(foe_yard[0], 4)
         if c.get("art_size"):  # Uthros Research Craft
             base += artifact_count()
         if c.get("cda") == "all_yards":
@@ -5639,6 +5836,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 made["cda"] = profile["cda"]
                 made["power"] = made["tough"] = 0
             made["sick"] = made["ready"]
+            if profile["hive"].get("ghast_haste") and damage >= LIFE - 10:
+                made["ready"] = turn
+            if profile["hive"].get("foe_types"):
+                made["foe_types"] = True
             for key in ("needs_artifacts", "territorial"):
                 if profile["hive"].get(key):
                     made[key] = profile["hive"][key]
@@ -5668,6 +5869,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             made["haste"], made["flash"] = profile["haste"], profile["flash"]
             if card["permanent"]:
                 permanents[-1]["creature"] = made
+                if profile["hive"].get("choir"):
+                    choir_call(turn)
             add_counters(made, profile["enters_counters"])
             for scaled_in in profile["enters_scaled"]:
                 if scaled_in.get("spent"):
@@ -5690,7 +5893,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             extra_combat_once += ec["count"]
         eq = profile["equipment"]
         if eq:
-            item = {**eq, "on": None, "bonus": eq["bonus"], "card": card, "souls": profile["hive"].get("souls") and profile["hive"].get("soul_size"), "planisphere": profile["hive"].get("planisphere")}
+            item = {**eq, "on": None, "bonus": eq["bonus"], "card": card, "souls": profile["hive"].get("souls") and profile["hive"].get("soul_size"), "planisphere": profile["hive"].get("planisphere"),
+                    "bloodchief": profile["hive"].get("bloodchief"), "heirloom": profile["hive"].get("heirloom")}
             if profile["hive"].get("gavel_size"):
                 item["holder"] = next((p for p in reversed(permanents) if p["card"] is card), None)
                 item["gavel_ds"] = profile["hive"].get("gavel_ds")
@@ -5947,6 +6151,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 foe_yard[0] += 3
             elif len(table.library) > 10:
                 mill(3)
+        for card in [c for c in yard if hive_of(c).get("ghast_back")]:  # Bloodghast
+            return_to_play(card, turn)
         for c in [x for x in creatures if x.get("landfall_grow")]:  # Zabu
             add_counters(c, 1)
         become_prepared("landfall")
@@ -6939,6 +7145,19 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if binned[0]:
                 for _ in range(binned[0]):
                     zombie(turn)
+        if a.get("necromancer") and (card := best_in_yard(lambda c: c.get("creature") and {"Vampire", "Wizard"} & set(c["profile"]["subtypes"]))) is not None:
+            return_to_play(card, turn)
+        if a.get("dusk_draw"):
+            vamps = sum(1 for c in creatures if "Vampire" in c["subtypes"])
+            if "Vampire" in (entering_card[0] or {}).get("type_line", "") and not any(c.get("card") is entering_card[0] for c in creatures):
+                vamps += 1  # itself, whose body is not down yet
+            table.draw(vamps)
+            nonlocal_lost(vamps)
+        if a.get("pact"):
+            kind = popular("creature").capitalize()
+            size = sum(1 for c in creatures if kind in c["subtypes"])
+            table.draw(size)
+            nonlocal_lost(size)
         if a.get("awaken"):  # noncreature artifacts fight this turn (Depthshaker's are gone after it)
             size, doomed = a["awaken"]
             for perm in [p for p in permanents if "Artifact" in (p["card"].get("type_line") or "") and p["creature"] is None
@@ -7290,6 +7509,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 junk_artifacts += 1
                 artifact_entered(turn)
             trio_extra("junk", made, turn)
+            if a.get("blood_made"):
+                bloods[0] += made
         spawns(turn, a.get("spawn", 0))
         for _ in range(a.get("tempt", 0)):
             tempt(turn)
@@ -7821,6 +8042,18 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if perm.get("drew_at", (turn,))[0] < turn:
                 put_charge(perm, 1)
                 extra += [set("WUBRG") for _ in range(min(perm["charge"], 20))]
+        for perm in hive("dark_rites"):  # a small token for {B}{B}{B}, when that is what a Vampire in hand is short of
+            body = perm["creature"]
+            have = sum(e["amount"] for e in table.battlefield if e["ready_turn"] <= turn) + len(extra)
+            waiting = any(c.get("kind") != "land" and have < c.get("mv", 0) <= have + 3 and {"vampire", "cleric", "demon"} & set(_types_of(c)) for c in table.hand)
+            victim = min((c for c in creatures if c is not body and not c.get("cmd") and (c["token"] and power_of(c) <= 2 or c.get("clavileno"))), key=power_of, default=None)
+            if body is not None and body["ready"] <= turn and body.get("tapped") != turn and waiting and victim is not None:
+                body["tapped"] = turn
+                give_up(victim, turn)
+                for _ in range(3):
+                    mana = RestrictedMana({"B"})
+                    mana.only = frozenset({"vampire", "cleric", "demon"})
+                    extra.append(mana)
         stored = sum(p.get("charge", 0) for p in hive("prism")) + sum(p["creature"]["counters"] for p in hive("crawler_mana") if p["creature"] is not None)
         if stored:  # counters turned into mana only when a card in hand is that far out of reach
             have = sum(e["amount"] for e in table.battlefield if e["ready_turn"] <= turn) + len(extra)
@@ -7994,6 +8227,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         out = set(c["kw"])
         if c.get("slips") == turn_now:
             out.add("unblockable")
+        if c.get("vaulted") == turn_now:
+            out |= {"deathtouch", "lifelink"}
+        if hive("blessed_vigil") and has_blessing() and popular("creature").capitalize() in c["subtypes"]:
+            out.add("vigilance")
         for p in permanents:
             out |= p["profile"]["team_kw"]
             for types, words in p["profile"]["hive"].get("kw_for", ()):
@@ -8260,6 +8497,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         lands_in[0] = 0
         left_this_turn.clear()
         nontoken_dead[0] = 0
+        for _ in hive("canonized"):
+            if devotion_to(["W", "B"]) >= 7:
+                make_tokens([(1, 4, frozenset({"Vampire", "Demon"}), False, 3, frozenset({"flying"}))], turn)
+        for _ in hive("prophet"):
+            if has_blessing() and table.library:
+                top = table.library[0]
+                table.draw(1)
+                deal_each(top.get("mv", 0))
+                gain_life(top.get("mv", 0))
         for key in ("reactor_tick", "cannon_charge"):
             for perm in hive(key):
                 put_charge(perm, 1)
@@ -8293,6 +8539,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def after_combat(turn: int, sources: list) -> list:
         """Emet-Selch's second casting, and Reaper's Scythe taking souls at the end step."""
+        sources = vampire_end(turn, sources)
         for perm in hive("crawler_grow"):  # {T}: a counter, when it stayed home
             body = perm["creature"]
             if body is not None and body["ready"] <= turn and body.get("tapped") != turn and body.get("swung") != turn:
@@ -9857,6 +10104,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         sources = yard_moves(turn, sources)
         sources = dragon_moves(turn, sources)
         sources = counter_moves(turn, sources)
+        sources = vampire_moves(turn, sources)
         attackers = [c for c in creatures if c["ready"] <= turn and c.get("tapped") != turn and not any(c is x for x in asleep)
                      and may_attack(c)]
         if vehicles and not link:
@@ -9868,6 +10116,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 for c in attackers if foe.get("apex") else []:
                     c["temp"] = c.get("temp", 0) + foe["apex"]
         counter_combat(turn, attackers)
+        sources = vampire_attack(turn, attackers, sources)
         if ozolith_bank and attackers and any(p["profile"]["ozolith_move"] for p in permanents):  # the beginning of combat: all of it onto the best attacker
             max(attackers, key=power_of)["counters"] += ozolith_bank
             ozolith_bank = 0
@@ -10037,7 +10286,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
         if attackers:
             if len(attackers) == 1:  # exalted
-                attackers[0]["temp"] = attackers[0].get("temp", 0) + sum(1 for p in permanents if "exalted" in p["profile"]["keywords"])
+                attackers[0]["temp"] = attackers[0].get("temp", 0) + sum(1 for p in permanents if "exalted" in p["profile"]["keywords"]) + sum(
+                    sum(1 for c in creatures if "Vampire" in c["subtypes"] and c is not p["creature"]) for p in hive("vamp_exalted"))
             declared = list(attackers)  # a token put into combat never "attacked", so attack triggers don't see it
             for perm in list(permanents):  # mobilize: warriors that come in attacking and are gone after combat
                 if perm["profile"]["mobilize"] and any(perm["creature"] is c for c in attackers):
@@ -10267,8 +10517,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 for least in emblem_rules("connect_up_to"):  # Lolth, for the one player attacked
                     deal_one(max(0, least - attack_damage))
         for c in [] if link else attackers:
-            if c.get("lifelink") or global_lifelink:
+            if c.get("lifelink") or global_lifelink or c.get("vaulted") == turn:
                 gain_life(dealt(c) * times(c))
+        for c in [] if link else [c for c in attackers if c.get("bat_card") and not blocked.get(id(c))]:  # the Bat gives its card back
+            card = c.pop("bat_card")
+            remove_creature(c, turn, exiled=True)
+            deal_each(resolve(card, turn))
         for c in [c for c in attackers if blocked.get(id(c), (0, False))[1]]:  # what a block killed
             mine = next((p for p in permanents if p["creature"] is c), None)
             regen = mine["profile"]["regenerate"] if mine else None
@@ -10825,7 +11079,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         sac_reanimate = bool(reanimates and "choose two target creature cards" in text)  # Victimize: two come back, for a creature of yours
         if card["profile"] and not card["permanent"] and (card.get("draw") or card["protect"]):
             plain = {**card["profile"], "creature_burn": 0, "sweep": None, "etb_special": [
-                x for x in card["profile"]["etb_special"] if x["polymorph"] or x["assimilate"] or x["group_draw"] or x.get("copy_best") or x.get("welcome") or x.get("avalanche")]}
+                x for x in card["profile"]["etb_special"] if x["polymorph"] or x["assimilate"] or x["group_draw"] or x.get("copy_best") or x.get("welcome") or x.get("avalanche") or x.get("pact")]}
             if not _useful(plain):
                 for extra in ("treasure", "tempt", "investigate", "monarch", "poison"):
                     card[extra] = sum(x.get(extra, 0) for x in card["profile"]["etb_special"])

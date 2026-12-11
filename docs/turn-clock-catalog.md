@@ -338,6 +338,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | "Another target creature you control gets +2/+2 until end of turn" (landfall, a cast, entering, attacking; "up to two target creatures each get..."): the creatures that will hit hardest; "double the number of +1/+1 counters on ~" | `target_pump`, `target_pump_n`, `double_counters` | Gladiolus Amicitia; Mossborn Hydra; Rampart Hunter; Karfell Kennel-Master | triggers |
 | A land or card back from your graveyard into your hand when the ability goes off ("return target land card from your graveyard to your hand"; "permanent card with mana value 3 or less" keeps the cap): the dearest fitting card | `regrow` | Carnivorous Cultivator // Enroot | triggers |
 | Food, Blood, Lander, Shard tokens: nothing to cash in, but they are artifacts | `junk` | Bill the Pony; Cat Collector | treasure_ring_cascade |
+| How many of those were Blood (Glass-Cast Heart asks for thirteen) | `blood_made` | Voldaren Epicure; Glass-Cast Heart | cheap_batch |
 | Eldrazi Spawn: a 0/1 creature that is also one colorless mana (from the next turn); spending the mana gives the creature up, and one that dies takes its mana | `spawn` | Pawn of Ulamog; Nest Invader | death_effects |
 | Life gained or lost by you | `gain`, `lose` | Archon of Cruelty; Dark Prophecy | damage_routes |
 | The One Ring: a burden counter, then a card for each counter on it (one, two, three... on the turns it is tapped) | `burden` | The One Ring | keywords |
