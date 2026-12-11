@@ -340,6 +340,8 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | Food, Blood, Lander, Shard tokens: nothing to cash in, but they are artifacts | `junk` | Bill the Pony; Cat Collector | treasure_ring_cascade |
 | How many of those were Blood (Glass-Cast Heart asks for thirteen) | `blood_made` | Voldaren Epicure; Glass-Cast Heart | cheap_batch |
 | One creature grows by the cards in hand and gets through (Kang Dynasty III) | `hand_pump` | Kang Dynasty | cheap_batch |
+| Some of their creatures can't block this turn (Summon: Kujata I and II) | `no_block` | Summon: Kujata | cheap_batch |
+| Discard, draw two, and the discarded card's mana value as damage (Summon: Kujata III) | `fire` | Summon: Kujata | cheap_batch |
 | Artifact creatures gain deathtouch for the turn, and a counter each (Age of Ultron III) | `art_deathtouch` | Age of Ultron | cheap_batch |
 | Eldrazi Spawn: a 0/1 creature that is also one colorless mana (from the next turn); spending the mana gives the creature up, and one that dies takes its mana | `spawn` | Pawn of Ulamog; Nest Invader | death_effects |
 | Life gained or lost by you | `gain`, `lose` | Archon of Cruelty; Dark Prophecy | damage_routes |

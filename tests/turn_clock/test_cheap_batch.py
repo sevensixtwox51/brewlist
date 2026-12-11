@@ -776,4 +776,77 @@ for _seed in (1, 2, 3, 4):
         _p = peek([('Swamp', 13), ('Island', 9), ('Mountain', 9), ('Sol Ring', 3), ('Mind Stone', 3)] + [(n, 6) for n in _extra], 'Doctor Doom, King of Latveria', 13, _seed)
         check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
 check('Kang Dynasty draws nothing off creatures the opponents lack', getc('Kang Dynasty')['profile']['chapters'][:2] == [None, None], getc('Kang Dynasty')['profile']['chapters'][:2])
+for _nm, _key in (('Tifa, Martial Artist', 'tifa'), ('Tifa, Martial Artist', 'self_melee'), ('Cid, Freeflier Pilot', 'turn_flyer'), ('Cid, Freeflier Pilot', 'gear_back'),
+                  ('Heidegger, Shinra Executive', 'soldiers'), ('Heidegger, Shinra Executive', 'recruits'), ('Helitrooper', 'cheap_equip'), ('Cait Sith, Fortune Teller', 'slots'),
+                  ('Vincent, Vengeful Atoner', 'chaos'), ('Professor Hojo', 'hojo_less'), ('Professor Hojo', 'hojo_draw'), ('Aerith, Last Ancient', 'aerith'),
+                  ('Barret, Avalanche Leader', 'barret'), ('Sephiroth, Fallen Hero', 'jenova'), ('Sephiroth, Fallen Hero', 'reunion'), ('Puresteel Paladin', 'gear_draw'),
+                  ('Puresteel Paladin', 'free_equip'), ('Hellkite Tyrant', 'tyrant_win'), ('Professional Face-Breaker', 'breaker'), ('Armory Automaton', 'automaton_gear'),
+                  ('Zack Fair', 'zack'), ('Furious Rise', 'furious'), ('Summoning Materia', 'materia'), ('Conformer Shuriken', 'shuriken'), ("Conqueror's Flail", 'per_color'),
+                  ('Inspiring Statuary', 'statuary'), ("Explorer's Scope", 'scope'), ("Trailblazer's Boots", 'boots')):
+    check(_nm + ' is read (' + _key + ')', _hive(_nm).get(_key), _hive(_nm))
+for _nm, _key in (("Bonders' Enclave", 'enclave'), ("Slayers' Stronghold", 'stronghold')):
+    check(_nm + ' is read (' + _key + ')', ((getc(_nm).get('land_profile') or {}).get('hive') or {}).get(_key), getc(_nm).get('land_profile'))
+check('Yuffie has ninjutsu', getc('Yuffie, Materia Hunter')['ninjutsu'], 0)
+check('Clever Concealment and Holy wait for blocks', getc('Clever Concealment')['shield_all'] and getc('Ultimate Magic: Holy')['shield_all'], 0)
+for _seed in (1, 2, 3, 4):
+    for _extra in (['Tifa, Martial Artist', 'Cid, Freeflier Pilot', 'Elena, Turk Recruit', 'Heidegger, Shinra Executive', 'Helitrooper', 'Cait Sith, Fortune Teller'],
+                   ['Summon: Kujata', 'Vincent, Vengeful Atoner', 'Yuffie, Materia Hunter', 'Professor Hojo', 'Aerith, Last Ancient', 'Barret, Avalanche Leader'],
+                   ['Red XIII, Proud Warrior', 'Sephiroth, Fallen Hero', 'Puresteel Paladin', 'Hellkite Tyrant', 'Professional Face-Breaker', 'Armory Automaton'],
+                   ['Zack Fair', 'Ultimate Magic: Holy', 'Clever Concealment', 'Furious Rise', 'Summoning Materia', 'Conformer Shuriken'],
+                   ["Conqueror's Flail", 'Inspiring Statuary', "Explorer's Scope", "Trailblazer's Boots", "Bonders' Enclave", "Slayers' Stronghold"],
+                   ['Puresteel Paladin', 'Summoning Materia', 'Sephiroth, Fallen Hero', 'Yuffie, Materia Hunter', "Conqueror's Flail", 'Conformer Shuriken']):
+        _p = peek([('Forest', 10), ('Plains', 10), ('Mountain', 10), ('Sol Ring', 3), ('Mind Stone', 3)] + [(n, 6) for n in _extra], 'Tifa, Martial Artist', 13, _seed)
+        check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
+for _nm, _key in (('Anrakyr the Traveller', 'anrakyr'), ('Biotransference', 'all_artifact'), ('Caged Sun', 'caged_mana'), ('Canoptek Spyder', 'spyder'), ('Canoptek Wraith', 'wraith'),
+                  ('Canoptek Wraith', 'wraith_form'), ('Chronomancer', 'transmute'), ('Convergence of Dominion', 'convergence'), ('Convergence of Dominion', 'mill_tap'),
+                  ('Cranial Plating', 'plating'), ('Cranial Plating', 'plating_move'), ('Cryptek', 'cryptek'), ('Ghost Ark', 'ghost_ark'), ('Hexmark Destroyer', 'six_block'),
+                  ('Illuminor Szeras', 'szeras'), ('Imotekh the Stormlord', 'phaeron'), ('Imotekh the Stormlord', 'strategist'), ('Lychguard', 'lychguard'), ('Mystic Forge', 'forge_top'),
+                  ('Mystic Forge', 'forge_dig'), ('Necron Monolith', 'monolith'), ('Necron Overlord', 'overlord'), ('Out of the Tombs', 'eons'), ('Out of the Tombs', 'eons_draw'),
+                  ('Psychomancer', 'psycho'), ('Resurrection Orb', 'orb'), ('Sautekh Immortal', 'death_counters'), ('Sceptre of Eternal Glory', 'sceptre'),
+                  ('Shard of the Void Dragon', 'foe_sac'), ('Shard of the Void Dragon', 'absorb'), ('Skorpekh Destroyer', 'thresher'), ('Tomb Blade', 'tomb_blade'),
+                  ('Trazyn the Infinite', 'trazyn'), ('Triarch Stalker', 'stalker'), ('Triarch Stalker', 'stalker_pick'), ('Dread Return', 'dread_back'), ('Their Number Is Legion', 'recast_yard')):
+    check(_nm + ' is read (' + _key + ')', _hive(_nm).get(_key), _hive(_nm))
+check('Tomb Fortress is read', ((getc('Tomb Fortress').get('land_profile') or {}).get('hive') or {}).get('fortress'), getc('Tomb Fortress').get('land_profile'))
+check('Caged Sun pumps the chosen color', getc('Caged Sun')['profile']['color_anthem'] == 1, getc('Caged Sun')['profile']['color_anthem'])
+check('Their Number Is Legion exiles itself and makes X tokens', getc('Their Number Is Legion')['self_exile'] and getc('Their Number Is Legion')['profile']['x_use'].get('tokens'), getc('Their Number Is Legion')['profile']['x_use'])
+_necrons = [['Anrakyr the Traveller', 'Beacon of Unrest', 'Biotransference', 'Caged Sun', 'Canoptek Scarab Swarm', 'Canoptek Spyder'],
+            ['Canoptek Wraith', 'Chronomancer', 'Convergence of Dominion', 'Cranial Plating', 'Cryptek', 'Dread Return'],
+            ['Ghost Ark', 'Hexmark Destroyer', 'Illuminor Szeras', 'Imotekh the Stormlord', 'Lokhust Heavy Destroyer', 'Lychguard'],
+            ['Mystic Forge', 'Necron Deathmark', 'Necron Monolith', 'Necron Overlord', 'Out of the Tombs', 'Psychomancer'],
+            ['Resurrection Orb', 'Sautekh Immortal', 'Sceptre of Eternal Glory', 'Sculpting Steel', 'Shard of the Nightbringer', 'Shard of the Void Dragon'],
+            ['Skorpekh Destroyer', 'The War in Heaven', 'Their Number Is Legion', 'Tomb Blade', 'Tomb Fortress', 'Trazyn the Infinite'],
+            ['Triarch Stalker', 'Psychomancer', 'Shard of the Void Dragon', 'Imotekh the Stormlord', 'Biotransference', 'Ashnod\'s Altar']]
+for _seed in (1, 2, 3, 4):
+    for _extra in _necrons:
+        _p = peek([('Swamp', 30), ('Sol Ring', 3), ('Mind Stone', 3)] + [(n, 6) for n in _extra], 'Imotekh the Stormlord', 13, _seed)
+        check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
+for _nm, _key in (('Leonardo, the Balance', 'leo_tokens'), ("April O'Neil, Live on the Scene", 'april'), ('Baxter, Fly in the Ointment', 'baxter'), ('Bebop, Skull & Crossbones', 'bebop'),
+                  ('Big Mother Mouser', 'double_attack'), ('Big Mother Mouser', 'mouser'), ('Casey Jones, Back Alley Brute', 'casey'), ('Vigor', 'vigor'), ('Vigor', 'vigor_back'),
+                  ('Heroes in a Half Shell', 'half_shell'), ('Krang, the All-Powerful', 'krang_double'), ('Lita, Little Orphan Amphibian', 'lita'), ('Donatello, the Brains', 'donatello'),
+                  ('Raphael, the Muscle', 'raph_double'), ('Rat King, Pale Piper', 'ratking'), ('Rat King, Pale Piper', 'ratking_draw'), ('Roadkill Rodney', 'rodney'),
+                  ('Splinter, the Mentor', 'splinter'), ('Tokka & Rahzar, Unsupervised', 'tokka'), ('Shredder, Shadow Master', 'shredder_copies'), ('Tempestra, Dame of Games', 'tempestra'),
+                  ('Together Forever', 'forever'), ('Arcade Cabinet', 'arcade'), ('Coin of Mastery', 'coin'), ('Everything Pizza', 'everything_pizza'), ('Foot Chopper', 'chopper'),
+                  ('Mole Module', 'mole'), ('High Score', 'high_score'), ('Level Up', 'level_up'), ('Ninja Pizza', 'pizza_food'), ('Ninja Pizza', 'pizza_mana'), ('Voracious Hydra', 'double_enter')):
+    check(_nm + ' is read (' + _key + ')', _hive(_nm).get(_key), _hive(_nm))
+for _nm, _key in (('Big Apple, 3 a.m.', 'big_apple'), ('Hidden Hideout', 'hideout'), ('Turtle Lair', 'lair_slip')):
+    check(_nm + ' is read (' + _key + ')', ((getc(_nm).get('land_profile') or {}).get('hive') or {}).get(_key), getc(_nm).get('land_profile'))
+for _nm, _kind in (('Continue?', 'continue'), ('Double Jump // Flying Kick', 'jump'), ('Shellshock', 'shellshock'), ('Special Move', 'special_move'), ('Fast Forward', 'goad'),
+                   ('Here Comes a New Hero!', 'new_hero'), ('Super Combo', 'combo'), ('Wave Goodbye', 'wave')):
+    check(_nm + ' waits for its moment', getc(_nm)['waits'] == _kind, getc(_nm)['waits'])
+check('squad costs are read', getc('Roadkill Rodney')['squad'] == 3 and getc('Endless Foot Assault')['squad'] == 2, (getc('Roadkill Rodney')['squad'], getc('Endless Foot Assault')['squad']))
+check('City of Brass hurts', getc('City of Brass')['pain'] == 1, getc('City of Brass')['pain'])
+check('Turtle Lair: any color only for Ninjas and Turtles', getc('Turtle Lair')['makes'] == {'C'} and getc('Turtle Lair')['upgrade']['only'] == frozenset({'ninja', 'turtle'}), (getc('Turtle Lair')['makes'], getc('Turtle Lair')['upgrade']))
+_thr = prep([('Thriving Grove', 1), ('Counterspell', 4), ('Forest', 2)])[0]
+check('Thriving Grove picks the other color the deck needs', next(x for x in _thr if x['name'] == 'Thriving Grove')['makes'] == {'G', 'U'}, next(x for x in _thr if x['name'] == 'Thriving Grove')['makes'])
+_turtles = [['Leonardo, the Balance', "April O'Neil, Live on the Scene", 'Baxter, Fly in the Ointment', 'Bebop, Skull & Crossbones', 'Rocksteady, Mutant Marauder', 'Big Mother Mouser'],
+            ['Casey Jones, Back Alley Brute', 'Vigor', 'Heroes in a Half Shell', 'Krang, the All-Powerful', 'Lita, Little Orphan Amphibian', 'Donatello, the Brains'],
+            ['Raphael, the Muscle', 'Rat King, Pale Piper', 'Roadkill Rodney', 'Splinter, the Mentor', 'Tokka & Rahzar, Unsupervised', 'Shredder, Shadow Master'],
+            ['Tempestra, Dame of Games', 'Together Forever', 'Arcade Cabinet', 'Coin of Mastery', 'Everything Pizza', 'Foot Chopper'],
+            ['Mole Module', 'High Score', 'Level Up', 'Ninja Pizza', 'Voracious Hydra', 'Endless Foot Assault'],
+            ['Continue?', 'Double Jump // Flying Kick', 'Shellshock', 'Special Move', 'Fast Forward', 'Here Comes a New Hero!'],
+            ['Super Combo', 'Wave Goodbye', 'Big Apple, 3 a.m.', 'Hidden Hideout', 'Turtle Lair', 'City of Brass']]
+for _seed in (1, 2, 3, 4):
+    for _extra in _turtles:
+        _p = peek([('Forest', 8), ('Plains', 6), ('Island', 6), ('Swamp', 6), ('Mountain', 6), ('Sol Ring', 3), ('Mind Stone', 3)] + [(n, 6) for n in _extra], 'Heroes in a Half Shell', 13, _seed)
+        check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
 print('FAILURES:', fails or 'none')

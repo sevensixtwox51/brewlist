@@ -105,7 +105,7 @@ _ONE_SHOT_COST_RE = re.compile(r"sacrifice|remove|discard|exile|untapped", re.I)
 
 _RESTRICT_RE = re.compile(r"spend this mana only to ([^.\n]*)", re.I)
 _RESTRICT_WORDS = ("instant", "sorcery", "artifact", "enchantment", "legendary", "planeswalker", "creature", "dragon", "elemental", "elf", "villain", "omen",
-                   "noncreature", "ally", "wizard", "human", "goblin", "vampire", "zombie", "merfolk", "soldier", "knight", "angel", "demon", "spirit")
+                   "noncreature", "ally", "wizard", "human", "goblin", "vampire", "zombie", "merfolk", "soldier", "knight", "angel", "demon", "spirit", "ninja", "turtle")
 
 
 def restriction_of(line: str) -> frozenset | None:
@@ -444,7 +444,7 @@ def manland_of(text: str, name: str = "") -> dict | None:
 
 def pain_of(text: str) -> int:
     """Life a land costs for a colored mana: "This land deals 1 damage to you" or "{T}, Pay 1 life: Add {G} or {U}" (0 for none)."""
-    price = 0
+    price = 1 if re.search(r"whenever (?:~|this land) becomes tapped, it deals 1 damage to you", text or "", re.I) else 0  # City of Brass
     for pay, what, hurt in _PAIN_RE.findall(text or ""):
         if re.search(r"\{[WUBRGC]\}\{[C]\}", what) or re.search(r"\{[WUBRG]", what) or "any color" in what or "one mana of any" in what:
             price = max(price, int(pay or 0), int(hurt or 0))
@@ -569,6 +569,10 @@ def _classify(entry: CardEntry, info: dict) -> dict:
         low_text = text.lower()
         if re.search(r"add one mana of the chosen color|mana of any type that a land an opponent controls could produce", low_text):  # Crossroads Village, Exotic Orchard: the color it needs most
             makes = set(makes) | set("WUBRG")
+        thriving = re.search(r"as (?:it|~|this land) enters, choose a color other than (white|blue|black|red|green)", low_text)
+        thriving = thriving if "or one mana of the chosen color" in low_text else None
+        if thriving:  # the table picks the one color the deck wants most
+            makes = set(makes) | set("WUBRG")
         legend_land = "add one mana of any color among legendary permanents you control" in low_text  # Plaza of Heroes: only their colors
         if legend_land:
             makes = (set(makes) - set("WUBRG")) | {"C"}
@@ -582,6 +586,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
                 "cond_makes": conds or None,
                 "upgrade": ({"only": extra_only, "makes": frozenset(extra_colors - set(makes))} if extra_only and extra_colors - set(makes) else None),
                 "legend_land": legend_land,
+                "thriving": {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}[thriving.group(1)] if thriving else None,
                 "reflect": reflect, "amount": amount, "tapped": tapped, "tapped_rule": rule, "types": types,
                 "snow": "snow" in front.split("\u2014")[0].lower(), "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text), "manland": manland_of(text, entry.name), "scale": _land_scale(text),
                 "lands_are": ({_BASIC_COLOR[m.group(1).lower()]} if (m := _EACH_LAND_IS_RE.search(text)) else None),
