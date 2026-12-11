@@ -694,4 +694,26 @@ for _seed in (1, 2, 3, 4):
                    ['Haven of the Spirit Dragon', 'Kessig Wolf Run', 'Mosswort Bridge', 'Temple of the Dragon Queen', 'Shivan Dragon', 'Broodcaller Scourge']):
         _p = peek([('Forest', 12), ('Mountain', 14), ('Island', 8), ('Sol Ring', 3)] + [(n, 6) for n in _extra], "Eshki, Temur's Roar", 13, _seed)
         check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
+for _nm, _key in (('Inspirit, Flagship Vessel', 'inspirit'), ('Insight Engine', 'insight'), ('Uthros Research Craft', 'uthros'), ('Uthros Research Craft', 'art_size'),
+                  ('Long-Range Sensor', 'sensor'), ('Long-Range Sensor', 'sensor_discover'), ('Solar Array', 'solar'), ('Gavel of the Righteous', 'gavel_charge'),
+                  ('Gavel of the Righteous', 'gavel_size'), ('Gavel of the Righteous', 'gavel_ds'), ('Darksteel Reactor', 'reactor_tick'), ('Darksteel Reactor', 'reactor_win'),
+                  ('Empowered Autogenerator', 'autogen'), ('Empowered Autogenerator', 'autogen_tapped'), ('Lux Artillery', 'lux_sunburst'), ('Lux Artillery', 'lux_end'),
+                  ('Lux Cannon', 'cannon_charge'), ('Titan Forge', 'forge_charge'), ('Titan Forge', 'forge_make'), ('Pentad Prism', 'sunburst'), ('Pentad Prism', 'prism'),
+                  ('Golem Foundry', 'foundry_cast'), ('Golem Foundry', 'foundry_make'), ('Moxite Refinery', 'moxite'), ('Patrolling Peacemaker', 'crime'),
+                  ('Surge Conductor', 'surge'), ('Chrome Host Seedshark', 'seedshark'), ('Emry, Lurker of the Loch', 'emry'), ('Kappa Cannoneer', 'cannoneer'),
+                  ('Tekuthal, Inquiry Dominus', 'double_prolif'), ('Tekuthal, Inquiry Dominus', 'counter_shield'), ('Alibou, Ancient Witness', 'alibou'),
+                  ('Crystalline Crawler', 'crawler_mana'), ('Crystalline Crawler', 'crawler_grow'), ('Threefold Thunderhulk', 'hulk_feed'), ('Coretapper', 'tapper'),
+                  ('Coretapper', 'tapper_sac'), ('Etched Oracle', 'oracle_draw'), ('Mindless Automaton', 'automaton'), ('Resourceful Defense', 'defense'),
+                  ('Resourceful Defense', 'defense_move')):
+    check(_nm + ' is read (' + _key + ')', _hive(_nm).get(_key), _hive(_nm))
+check('The Mycosynth Gardens copies', ((getc('The Mycosynth Gardens').get('land_profile') or {}).get('hive') or {}).get('gardens'), getc('The Mycosynth Gardens').get('land_profile'))
+for _seed in (1, 2, 3, 4):
+    for _extra in (['Inspirit, Flagship Vessel', 'Insight Engine', 'Uthros Research Craft', 'Long-Range Sensor', 'Solar Array', 'Gavel of the Righteous'],
+                   ['Darksteel Reactor', 'Empowered Autogenerator', 'Lux Artillery', 'Lux Cannon', 'Titan Forge', 'Pentad Prism'],
+                   ['Golem Foundry', 'Moxite Refinery', 'Patrolling Peacemaker', 'Surge Conductor', 'Chrome Host Seedshark', 'Cyberdrive Awakener'],
+                   ['Depthshaker Titan', 'Deepglow Skate', 'Emry, Lurker of the Loch', 'Kappa Cannoneer', 'Phyrexian Metamorph', 'Tekuthal, Inquiry Dominus'],
+                   ['Alibou, Ancient Witness', 'Crystalline Crawler', 'Threefold Thunderhulk', 'Coretapper', 'Etched Oracle', 'Mindless Automaton'],
+                   ['Wake the Past', 'Resourceful Defense', 'The Mycosynth Gardens', 'Mindless Automaton', 'Darksteel Reactor', 'Coretapper']):
+        _p = peek([('Island', 10), ('Plains', 10), ('Mountain', 10), ('Sol Ring', 3), ('Mind Stone', 4)] + [(n, 6) for n in _extra], 'Alibou, Ancient Witness', 13, _seed)
+        check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
 print('FAILURES:', fails or 'none')
