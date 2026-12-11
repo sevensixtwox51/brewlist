@@ -1222,7 +1222,7 @@ class Table:
                     amount, cols = self.board_mana(c, hand)
                     c = {**c, "amount": amount, "makes": cols}
                 battlefield.append({"makes": c["makes"], "amount": c["amount"], "ready_turn": ready, "land": False,
-                                    "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade"), "once": c.get("once", False), "cash": c.get("cash"),
+                                    "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade"), "once": c.get("once", False), "cash": c.get("cash"), "blitz": c.get("blitz"),
                                     "card": c})
                 if c.get("lands_any"):
                     self.lands_any = True

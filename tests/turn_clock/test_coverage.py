@@ -40,8 +40,10 @@ check('Ghalta: the cost cut is read', 'read' in marks('Ghalta the Unstoppable') 
 check('Static Snare: counting attackers is ignored, the goldfish never meets it', 'unread' not in marks('Static Snare'), marks('Static Snare'))
 
 # the blind spot: a line that is read, but whose condition, count or later sentence changes nothing
-check('Archway Angel: "for each Gate" is ignored, so the line is partial',
-      any((x['mark'], x.get('why')) == ('partial', 'its count') for x in audit('Archway Angel')['lines']), audit('Archway Angel')['lines'])
+# a made-up count, so the example can't be modelled away
+hats = cov.audit_card(reader, 'Archway Angel', {**gp[c.normalize_name('Archway Angel')], 'oracle_text': 'Flying\nWhen this creature enters, you gain 2 life for each Hat you control.'})
+check('"for each Hat" is ignored, so the line is partial',
+      any((x['mark'], x.get('why')) == ('partial', 'its count') for x in hats['lines']), hats['lines'])
 check('Extract from Darkness: a later sentence nobody reads',
       any(x['mark'] == 'partial' and x['why'] == 'a sentence' for x in audit('Extract from Darkness')['lines']), marks('Extract from Darkness'))
 check('Frantic Search: untapping lands is read as mana now', all(x['mark'] != 'partial' for x in audit('Frantic Search')['lines']), marks('Frantic Search'))
@@ -57,7 +59,7 @@ check('Predator Ooze: its attack counter on "it" is read', any(x['mark'] == 'rea
 check('Boulderborn Dragon: surveil on attack is read', any(x['mark'] == 'read' and 'surveil' in x['text'] for x in audit('Boulderborn Dragon')['lines']), audit('Boulderborn Dragon')['lines'])
 check('Nezumi Prowler: an enters trigger that only hands out keywords is nothing to read', ignored_why('Nezumi Prowler', 'When ~ enters'), audit('Nezumi Prowler')['lines'])
 check('Mirkwood Spider: an attack trigger that only hands out keywords is nothing to read', ignored_why('Mirkwood Spider', 'Whenever ~ attacks'), audit('Mirkwood Spider')['lines'])
-check('a partial line makes the card a gap', audit('Archway Angel')['base'] == 'gaps', audit('Archway Angel')['base'])
+check('a partial line makes the card a gap', hats['base'] == 'gaps', hats['base'])
 check('a spell with "Activate only as a sorcery" is not a gap for that', 'partial' not in marks('Cauldron of Essence'), audit('Cauldron of Essence')['lines'])
 
 # the play check: Dawnwing Marshal's pump shows in the probe games, and a line that changes nothing doesn't

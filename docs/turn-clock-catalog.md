@@ -342,6 +342,10 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | One creature grows by the cards in hand and gets through (Kang Dynasty III) | `hand_pump` | Kang Dynasty | cheap_batch |
 | Some of their creatures can't block this turn (Summon: Kujata I and II) | `no_block` | Summon: Kujata | cheap_batch |
 | Discard, draw two, and the discarded card's mana value as damage (Summon: Kujata III) | `fire` | Summon: Kujata | cheap_batch |
+| Artifact spells cost {1} less this turn (Armor Wars II) | `art_discount` | Armor Wars | cheap_batch |
+| 2 damage to each opponent and each non-Villain creature (Avengers: Under Siege II) | `siege` | Avengers: Under Siege | cheap_batch |
+| A Treasure for each Villain (Avengers: Under Siege III) | `villain_loot` | Avengers: Under Siege | cheap_batch |
+| A chapter that adds {R} | `add_red` | Burn, Burn, Tree and Fern | cheap_batch |
 | Artifact creatures gain deathtouch for the turn, and a counter each (Age of Ultron III) | `art_deathtouch` | Age of Ultron | cheap_batch |
 | Eldrazi Spawn: a 0/1 creature that is also one colorless mana (from the next turn); spending the mana gives the creature up, and one that dies takes its mana | `spawn` | Pawn of Ulamog; Nest Invader | death_effects |
 | Life gained or lost by you | `gain`, `lose` | Archon of Cruelty; Dark Prophecy | damage_routes |

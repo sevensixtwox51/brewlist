@@ -849,4 +849,33 @@ for _seed in (1, 2, 3, 4):
     for _extra in _turtles:
         _p = peek([('Forest', 8), ('Plains', 6), ('Island', 6), ('Swamp', 6), ('Mountain', 6), ('Sol Ring', 3), ('Mind Stone', 3)] + [(n, 6) for n in _extra], 'Heroes in a Half Shell', 13, _seed)
         check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
+for _nm, _key in (('Acrobatic Cheerleader', 'survival_fly'), ('Angelic Destiny', 'destiny'), ('Anzrag, the Quake-Mole', 'anzrag_block'), ('Anzrag, the Quake-Mole', 'anzrag_lure'),
+                  ('Araña, Heart of the Spider', 'arana'), ('Archangel Avacyn // Avacyn, the Purifier', 'avacyn_falls'), ('Ardyn, the Usurper', 'demon_lord'), ('Ardyn, the Usurper', 'starscourge'),
+                  ('Armored Transport', 'block_proof'), ('Armory Guard', 'gate_vigil'), ('Arni, Humble Scribe', 'arni'), ('Ashaya, Soul of the Wild', 'ashaya'), ('Atomic Microsizer', 'microsizer'),
+                  ('Balin, Loremaster', 'balin'), ('Baron Helmut Zemo', 'zemo'), ('Belladonna Took', 'belladonna'), ("Beorn's Hospitality", 'beorn'), ('Berta, Wise Extrapolator', 'berta_mana'),
+                  ('Berta, Wise Extrapolator', 'fractal_x'), ('Bifur, Melodic Rider', 'bifur'), ('Bill Ferny, Bree Swindler', 'ferny'), ('Bill the Pony', 'pony'),
+                  ('Black Widow, Double Agent', 'alone_edge'), ('Black Widow, Super Spy', 'spy'), ('Blazing Torch', 'torch'), ('Blood Petal Celebrant', 'fs_attacking'),
+                  ('Bloodchief Ascension', 'ascension'), ('Bloodchief Ascension', 'ascension_drain'), ('Bloodstone Goblin', 'kick_pump'), ('Bombur, Gentle Dreamer', 'slumber'),
+                  ('Born to Drive', 'born'), ('Brilliant Wings', 'wings'), ('Bronze Cudgels', 'cudgels'), ('Broodspinner', 'broodspin'), ('Bullseye, Death Dealer', 'bullseye'), ('Cackling Slasher', 'died_counter')):
+    check(_nm + ' is read (' + _key + ')', _hive(_nm).get(_key), _hive(_nm))
+check('Barad-dûr amasses', ((getc('Barad-dûr').get('land_profile') or {}).get('hive') or {}).get('barad'), getc('Barad-dûr').get('land_profile'))
+for _nm, _field in (('Abundant Maw', 'emerge'), ('Akroma, Angel of Fury', 'morph'), ("Alchemist's Assistant", 'renew_life'), ("Alchemist's Greeting", 'mayhem'),
+                    ('Altanak, the Thrice-Called', 'land_back'), ('Born to Drive', 'pilots'), ('Blitzball', 'blitz'), ('Biosynthic Burst', 'burst')):
+    check(_nm + ' is read (' + _field + ')', getc(_nm).get(_field), getc(_nm).get(_field))
+check('Abundant Maw emerges for its printed cost', getc('Abundant Maw')['emerge'] == {'pips': {'B': 1}, 'mana': 7}, getc('Abundant Maw')['emerge'])
+check('Arc Reactor comes in tapped', getc('Arc Reactor')['profile']['mana'].get('tapped'), getc('Arc Reactor')['profile']['mana'])
+check('Atlantis Attacks takes its own Leviathan', getc('Atlantis Attacks')['profile']['tokens'], getc('Atlantis Attacks')['profile'])
+_batch_a = [['Abundant Maw', 'Acrobatic Cheerleader', 'Akroma, Angel of Fury', "Alchemist's Assistant", "Alchemist's Greeting", 'Altanak, the Thrice-Called'],
+            ['Altered Ego', 'Angelic Destiny', 'Anzrag, the Quake-Mole', 'Araña, Heart of the Spider', 'Arc Reactor', 'Archangel Avacyn // Avacyn, the Purifier'],
+            ['Archway Angel', 'Ardyn, the Usurper', 'Armor Wars', 'Armored Transport', 'Armory Guard', 'Arni, Humble Scribe'],
+            ['Ashaya, Soul of the Wild', 'Atlantis Attacks', 'Atomic Microsizer', 'Avengers: Under Siege', "Azusa's Many Journeys // Likeness of the Seeker", 'Balin, Loremaster'],
+            ['Barad-dûr', 'Baron Helmut Zemo', "Be'lakor, the Dark Master", 'Beastie Beatdown', 'Belladonna Took', "Beorn's Hospitality"],
+            ['Berta, Wise Extrapolator', "Betor, Ancestor's Voice", 'Bifur, Melodic Rider', 'Bill Ferny, Bree Swindler', 'Bill the Pony', 'Biosynthic Burst'],
+            ['Black Widow, Double Agent', 'Black Widow, Super Spy', 'Blazing Torch', 'Blitzball', 'Blood Petal Celebrant', 'Bloodchief Ascension'],
+            ['Bloodstone Goblin', 'Bolg of the North', 'Bombur, Gentle Dreamer', 'Born to Drive', 'Breaker of Creation', 'Brilliant Wings'],
+            ['Bringer of the Last Gift', 'Bronze Cudgels', 'Broodspinner', 'Bullseye, Death Dealer', 'Burn, Burn, Tree and Fern', 'Call Damage Control']]
+for _seed in (1, 2, 3):
+    for _extra in _batch_a:
+        _p = peek([('Forest', 8), ('Plains', 6), ('Island', 6), ('Swamp', 6), ('Mountain', 6), ('Sol Ring', 3), ('Mind Stone', 3)] + [(n, 6) for n in _extra], 'Ardyn, the Usurper', 13, _seed)
+        check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
 print('FAILURES:', fails or 'none')
