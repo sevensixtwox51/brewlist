@@ -859,7 +859,7 @@ for _nm, _key in (('Acrobatic Cheerleader', 'survival_fly'), ('Angelic Destiny',
                   ('Born to Drive', 'born'), ('Brilliant Wings', 'wings'), ('Bronze Cudgels', 'cudgels'), ('Broodspinner', 'broodspin'), ('Bullseye, Death Dealer', 'bullseye'), ('Cackling Slasher', 'died_counter')):
     check(_nm + ' is read (' + _key + ')', _hive(_nm).get(_key), _hive(_nm))
 check('Barad-dûr amasses', ((getc('Barad-dûr').get('land_profile') or {}).get('hive') or {}).get('barad'), getc('Barad-dûr').get('land_profile'))
-for _nm, _field in (('Abundant Maw', 'emerge'), ('Akroma, Angel of Fury', 'morph'), ("Alchemist's Assistant", 'renew_life'), ("Alchemist's Greeting", 'mayhem'),
+for _nm, _field in (('Abundant Maw', 'emerge'), ('Akroma, Angel of Fury', 'morph'), ("Alchemist's Assistant", 'renew'), ("Alchemist's Greeting", 'mayhem'),
                     ('Altanak, the Thrice-Called', 'land_back'), ('Born to Drive', 'pilots'), ('Blitzball', 'blitz'), ('Biosynthic Burst', 'burst')):
     check(_nm + ' is read (' + _field + ')', getc(_nm).get(_field), getc(_nm).get(_field))
 check('Abundant Maw emerges for its printed cost', getc('Abundant Maw')['emerge'] == {'pips': {'B': 1}, 'mana': 7}, getc('Abundant Maw')['emerge'])
@@ -877,5 +877,32 @@ _batch_a = [['Abundant Maw', 'Acrobatic Cheerleader', 'Akroma, Angel of Fury', "
 for _seed in (1, 2, 3):
     for _extra in _batch_a:
         _p = peek([('Forest', 8), ('Plains', 6), ('Island', 6), ('Swamp', 6), ('Mountain', 6), ('Sol Ring', 3), ('Mind Stone', 3)] + [(n, 6) for n in _extra], 'Ardyn, the Usurper', 13, _seed)
+        check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
+for _nm, _key in (('Captain America, Super-Soldier', 'shield_counter'), ('Captain Jean-Luc Picard', 'picard'), ('Captain Lannery Storm', 'lannery'), ("Captain Marvel, Earth's Protector", 'marvel_up'),
+                  ('Case of the Gateway Express', 'gateway'), ('Case of the Gateway Express', 'gateway_solved'), ('Cecil, Dark Knight // Cecil, Redeemed Paladin', 'cecil'), ("Chief Warg's Company", 'warg_pack'),
+                  ('Choco, Seeker of Paradise', 'choco'), ('Cloud, Midgar Mercenary', 'cloud_double'), ('Colossus of the Blood Age', 'colossus'), ("Conciliator's Duelist", 'banish_repartee'),
+                  ('Connecting the Dots', 'dots'), ('Connecting the Dots', 'dots_cash'), ('Corsairs of Umbar', 'corsairs'), ('Crossbones, Malicious Mercenary', 'crossbones'),
+                  ('Crowd of True Believers', 'believers'), ('Cryptid Inspector', 'inspector'), ('Crystal Skull, Isu Spyglass', 'skull_top'), ('Cult Healer', 'eerie_link'), ('Curiosity', 'curiosity'),
+                  ('Cynical Loner', 'entomb_second'), ('Daredevil, Man Without Fear', 'daredevil'), ('Dark Matter Manipulator', 'yard_sevens'), ('Darklight Phoenix', 'phoenix_back'),
+                  ('Desert Were-Worm', 'wereworm'), ('Desperate Futurescribe', 'futurescribe'), ('Diamond Mare', 'mare'), ("Dion, Bahamut's Dominant // Bahamut, Warden of Light", 'dion'),
+                  ('Disciple of the Vault', 'vault_disciple'), ('Dance of the Dead', 'dance_wake'), ('Captain James T. Kirk', 'kirk'), ('Demonic Pact', 'demonic')):
+    check(_nm + ' is read (' + _key + ')', _hive(_nm).get(_key), _hive(_nm))
+for _nm, _field in (('Champion of Dusan', 'renew'), ('Daring Fiendbonder', 'renew'), ('Call of the Nightwing', 'cipher'), ('Dimir House Guard', 'transmute'), ('Command the Stage', 'comes_back'),
+                    ('Concealed Weapon', 'morph'), ('Carnelian Orb of Dragonkind', 'dragon_haste'), ("Council's Deliberation", 'scry_return')):
+    check(_nm + ' is read (' + _field + ')', getc(_nm).get(_field), getc(_nm).get(_field))
+check('Champion of Dusan renews with both counters', getc('Champion of Dusan')['renew'] == {'pips': {'G': 1}, 'mana': 2, 'counters': 1, 'kw': frozenset({'trample'})}, getc('Champion of Dusan')['renew'])
+_batch_b = [['Call of the Nightwing', 'Call the Mountain Chocobo', 'Cantankerous Keepers', 'Captain America, Super-Soldier', 'Captain James T. Kirk', 'Captain Jean-Luc Picard'],
+            ['Captain Lannery Storm', "Captain Marvel, Earth's Protector", 'Carnage, Crimson Chaos', 'Carnelian Orb of Dragonkind', 'Case of the Gateway Express', 'Cecil, Dark Knight // Cecil, Redeemed Paladin'],
+            ['Champion of Dusan', 'Chandra, Awakened Inferno', 'Chandra, Chill of Compliance', 'Change of Plans', 'Charming Prince', "Chief Warg's Company"],
+            ['Choco, Seeker of Paradise', 'Choco-Comet', 'Clarion Conqueror', 'Clash of the Eikons', 'Cloud, Midgar Mercenary', 'Colossus of the Blood Age'],
+            ['Combat Tutorial', 'Command the Stage', 'Concealed Weapon', "Conciliator's Duelist", 'Conduit of Ruin', 'Conduit of Storms // Conduit of Emrakul'],
+            ['Connecting the Dots', 'Corsairs of Umbar', 'Cost of Brilliance', "Council's Deliberation", 'Crossbones, Malicious Mercenary', 'Crowd of True Believers'],
+            ['Cryptid Inspector', 'Crystal Skull, Isu Spyglass', 'Cult Healer', 'Curiosity', 'Cynical Loner', 'Dack Fayden, Helping Hand'],
+            ['Dance of the Dead', 'Daredevil, Man Without Fear', 'Daring Fiendbonder', 'Dark Matter Manipulator', 'Darklight Phoenix', 'Decoy Ploy'],
+            ['Delivery Moogle', 'Demonic Pact', 'Desert Were-Worm', 'Desolation of Smaug', 'Desperate Futurescribe', 'Devastating Onslaught'],
+            ['Diamond Mare', 'Diluvian Primordial', 'Dimir House Guard', "Dion, Bahamut's Dominant // Bahamut, Warden of Light", 'Disciple of the Vault', 'Divining Duelist']]
+for _seed in (1, 2, 3):
+    for _extra in _batch_b:
+        _p = peek([('Forest', 8), ('Plains', 6), ('Island', 6), ('Swamp', 6), ('Mountain', 6), ('Sol Ring', 3), ('Mind Stone', 3)] + [(n, 6) for n in _extra], 'Captain James T. Kirk', 13, _seed)
         check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
 print('FAILURES:', fails or 'none')

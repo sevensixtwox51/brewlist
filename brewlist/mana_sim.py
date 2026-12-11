@@ -852,6 +852,7 @@ class Table:
         self.regrow_hook = None   # set by the Turn Clock: (kind, n) puts the best fitting cards of the graveyard in the hand; (kind, 0) asks if there is one
         self.discard_hook = None  # set by the Turn Clock: throws cards away from the hand (a loot)
         self.yard_sink = None     # set by the Turn Clock: where surveilled cards go (the graveyard)
+        self.scried = 0           # times scried or surveilled
         self.discount_for = None  # set by the Turn Clock: cards a spell costs less right now (affinity, delve, "costs {1} less if ...")
         self.life_symbols = 4  # Phyrexian symbols the deck pays life for over a game (2 life each)
         self.extra_now = 0     # "you may play an additional land this turn" spells cast so far this turn
@@ -972,6 +973,7 @@ class Table:
     def scry(self, n: int, to_yard: list | None = None) -> None:
         """Look at the top n cards and keep a land only while the deck still wants one (and send a spell to the bottom while
         there are too few lands to cast it). `to_yard`: surveil, where what goes away goes to the graveyard."""
+        self.scried += 1
         top, rest = self.library[:n], self.library[n:]
         lands = self.lands_seen()
         keep, away = [], []
@@ -1222,7 +1224,7 @@ class Table:
                     amount, cols = self.board_mana(c, hand)
                     c = {**c, "amount": amount, "makes": cols}
                 battlefield.append({"makes": c["makes"], "amount": c["amount"], "ready_turn": ready, "land": False,
-                                    "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade"), "once": c.get("once", False), "cash": c.get("cash"), "blitz": c.get("blitz"),
+                                    "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade"), "once": c.get("once", False), "cash": c.get("cash"), "blitz": c.get("blitz"), "dragon_haste": c.get("dragon_haste"),
                                     "card": c})
                 if c.get("lands_any"):
                     self.lands_any = True
