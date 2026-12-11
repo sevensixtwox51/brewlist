@@ -569,6 +569,9 @@ def _classify(entry: CardEntry, info: dict) -> dict:
         low_text = text.lower()
         if re.search(r"add one mana of the chosen color|mana of any type that a land an opponent controls could produce", low_text):  # Crossroads Village, Exotic Orchard: the color it needs most
             makes = set(makes) | set("WUBRG")
+        legend_land = "add one mana of any color among legendary permanents you control" in low_text  # Plaza of Heroes: only their colors
+        if legend_land:
+            makes = (set(makes) - set("WUBRG")) | {"C"}
         if _saga_land_of(low_text):
             makes = set(makes) | {"C"}
         reflect = bool(re.search(r"add one mana of any (?:type|color) that a land you control could produce", low_text))  # Reflecting Pool: what the other lands make
@@ -578,6 +581,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
         return {**base, "kind": "land", "makes": full or ({"C"} if extra_only else makes), "makes_base": set(makes) if conds else None,
                 "cond_makes": conds or None,
                 "upgrade": ({"only": extra_only, "makes": frozenset(extra_colors - set(makes))} if extra_only and extra_colors - set(makes) else None),
+                "legend_land": legend_land,
                 "reflect": reflect, "amount": amount, "tapped": tapped, "tapped_rule": rule, "types": types,
                 "snow": "snow" in front.split("\u2014")[0].lower(), "basic": "Basic" in front, "scry": _scry_of(text), "pain": pain_of(text), "manland": manland_of(text, entry.name), "scale": _land_scale(text),
                 "lands_are": ({_BASIC_COLOR[m.group(1).lower()]} if (m := _EACH_LAND_IS_RE.search(text)) else None),
@@ -1175,6 +1179,9 @@ class Table:
             if (p.get("card") or {}).get("legend_mox") and self.legend_colors:
                 cols = self.legend_colors()
                 p["amount"], p["makes"] = (1, cols) if cols else (0, {"C"})
+        for p in battlefield:
+            if (p.get("card") or {}).get("legend_land") and self.legend_colors:
+                p["makes"] = {"C"} | self.legend_colors()
         for p in battlefield:  # Powerstone Shard, Loot: as much as the board says
             if (p.get("card") or {}).get("board_mana") and self.board_mana:
                 p["amount"], p["makes"] = self.board_mana(p["card"], hand)

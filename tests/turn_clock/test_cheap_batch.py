@@ -733,4 +733,26 @@ for _seed in (1, 2, 3, 4):
                    ['Vault of the Archangel', 'Voldaren Estate', 'Welcoming Vampire', 'Windbrisk Heights', 'Bloodtracker', 'Timothar, Baron of Bats']):
         _p = peek([('Swamp', 15), ('Plains', 15), ('Sol Ring', 3), ('Vampire Nighthawk', 5)] + [(n, 6) for n in _extra], 'Clavileño, First of the Blessed', 13, _seed)
         check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
+for _nm, _key in (('Captain America, Team Leader', 'cap_leader'), ('Avengers Quinjet', 'quinjet'), ("Herald's Horn", 'horn'), ("Hero's Blade", 'hero_blade'),
+                  ('Folk Hero', 'folk'), ('Gift of Immortality', 'immortal'), ('Kindred Discovery', 'discovery'), ('Love on the Battlefield', 'love'),
+                  ('Ant-Man, Elusive Avenger', 'hit_gold'), ('Captain America, Living Legend', 'living_legend'),
+                  ('Captain Marvel, Apex Avenger', 'marvel'), ('Director Nick Fury', 'fury'), ('Falcon and Redwing', 'hit_birds'), ('Firebird, Blazing Ranger', 'firebird'),
+                  ('Hercules, Olympian Hero', 'hercules'), ('Iron Man, Armored Avenger', 'iron_wings'), ('Jocasta, Automaton Avenger', 'jocasta_grow'),
+                  ('Jocasta, Automaton Avenger', 'jocasta_back'), ('Metallic Mimic', 'mimic_counter'), ('Photon, Mighty Marvel', 'photon'), ('Professor Hulk', 'hit_cards'),
+                  ('Scarlet Witch, Chaotic Avenger', 'witch'), ('Shang-Chi and the Ten Rings', 'tenth'), ('She-Hulk, Wallbreaker', 'she_hulk'), ('Speed, Young Avenger', 'speed'),
+                  ('The Wasp, Winsome Avenger', 'wasp'), ("Thor, Asgard's Avenger", 'thor'), ('War Machine, Avenging Arsenal', 'war_machine'),
+                  ('Winter Soldier, Reborn Avenger', 'winter')):
+    check(_nm + ' is read (' + _key + ')', _hive(_nm).get(_key), _hive(_nm))
+check('Heroic Sacrifice waits for the blocks', getc('Heroic Sacrifice')['redirect'], 0)
+check('West Coast Expansion casts a Hero at five', getc('West Coast Expansion')['hero_free'], 0)
+check('Plaza of Heroes taps for legends', getc('Plaza of Heroes')['legend_land'] and getc('Plaza of Heroes')['upgrade']['only'] == frozenset({'legendary'}), getc('Plaza of Heroes'))
+for _seed in (1, 2, 3, 4):
+    for _extra in (['Captain America, Team Leader', 'Avengers Quinjet', "Herald's Horn", "Hero's Blade", 'Folk Hero', 'Gift of Immortality'],
+                   ['Kindred Discovery', 'Love on the Battlefield', 'Heroic Sacrifice', 'Heroic Return', 'Ant-Man, Elusive Avenger', 'Captain America, Living Legend'],
+                   ['Captain Marvel, Apex Avenger', 'Director Nick Fury', 'Falcon and Redwing', 'Firebird, Blazing Ranger', 'Hercules, Olympian Hero', 'Iron Man, Armored Avenger'],
+                   ['Jocasta, Automaton Avenger', 'Metallic Mimic', 'Photon, Mighty Marvel', 'Professor Hulk', 'Scarlet Witch, Chaotic Avenger', 'Shang-Chi and the Ten Rings'],
+                   ['She-Hulk, Wallbreaker', 'Speed, Young Avenger', 'The Wasp, Winsome Avenger', "Thor, Asgard's Avenger", 'War Machine, Avenging Arsenal', 'Winter Soldier, Reborn Avenger'],
+                   ['West Coast Expansion', 'Plaza of Heroes', 'Gift of Immortality', 'Captain America, Team Leader', 'Captain Marvel, Apex Avenger', 'Heroic Sacrifice']):
+        _p = peek([('Plains', 14), ('Island', 8), ('Mountain', 8), ('Sol Ring', 3), ('Mind Stone', 3)] + [(n, 6) for n in _extra], 'Captain America, Team Leader', 13, _seed)
+        check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
 print('FAILURES:', fails or 'none')
