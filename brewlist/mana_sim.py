@@ -97,13 +97,15 @@ SEED = 20260519
 
 # mana that comes with strings the simulations can't check: a condition, a spending restriction, or only once
 _CONDITIONAL_MANA_RE = re.compile(
-    r"spend this mana only(?! to cast a noncreature spell)|activate only if|among legendary|for each charge counter", re.I)
+    r"spend this mana only(?! to cast a noncreature spell)|activate only if|among legendary|for each charge counter|this mana can't be spent to cast", re.I)
 _NO_UNTAP_RE = re.compile(r"doesn't untap during your untap step", re.I)
 _TAP_ADD_RE = re.compile(r"^(?:[A-Za-z' \-]{3,24} \u2014 )?((?:[^:\n.\"]*)\{T\}[^:\n\"]*): Add ([^.\n]*)", re.I)
 _ONE_SHOT_COST_RE = re.compile(r"sacrifice|remove|discard|exile|untapped", re.I)
 
 
 _RESTRICT_RE = re.compile(r"spend this mana only to ([^.\n]*)", re.I)
+# the same restriction said the other way round (Heartwood Crafter, Hydraulic Helper): what the mana is still good for
+_BARRED_RE = re.compile(r"this mana can't be spent to cast (spells from your hand|a nonartifact spell)", re.I)
 _RESTRICT_WORDS = ("instant", "sorcery", "artifact", "enchantment", "legendary", "planeswalker", "creature", "dragon", "elemental", "elf", "villain", "omen",
                    "noncreature", "ally", "wizard", "human", "goblin", "vampire", "zombie", "merfolk", "soldier", "knight", "angel", "demon", "spirit", "ninja", "turtle")
 
@@ -111,6 +113,9 @@ _RESTRICT_WORDS = ("instant", "sorcery", "artifact", "enchantment", "legendary",
 def restriction_of(line: str) -> frozenset | None:
     """The kinds of spell (or "ability") a "Spend this mana only to cast ..." line allows, or None when it doesn't restrict or
     names something the table can't check (mana value, "to cast spells from exile" ...)."""
+    barred = _BARRED_RE.search(line)
+    if barred:
+        return frozenset({"ability"} if "hand" in barred.group(1).lower() else {"artifact", "ability"})
     found = _RESTRICT_RE.search(line)
     if not found:
         return None
@@ -621,7 +626,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
     if mv <= 3:
         found = repeatable_mana(text) if category in ("Artifacts", "Creatures", "Enchantments") else None
         locked = (repeatable_mana(text, restricted=True) if not found and category in ("Artifacts", "Creatures", "Enchantments") else None)
-        if locked and not _CONDITIONAL_MANA_RE.search(re.sub(_RESTRICT_RE, "", text)):
+        if locked and not _CONDITIONAL_MANA_RE.search(_BARRED_RE.sub("", _RESTRICT_RE.sub("", text))):
             tapped = bool(_ENTERS_TAPPED_RE.search(text)) and not _CONDITIONAL_TAPPED_RE.search(text)
             return {**base, "kind": "dork" if "Creature" in entry.type_line else "rock", "makes": locked[1], "amount": locked[0], "tapped": tapped, "only": locked[2]}
         if found:

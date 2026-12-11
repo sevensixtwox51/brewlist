@@ -656,7 +656,7 @@ for _nm, _key in (('Kotis, Sibsig Champion', 'kotis_cast'), ('Kotis, Sibsig Cham
                   ('Colossal Grave-Reaver', 'reaver'), ('Gravecrawler', 'crawl'), ('River Kelpie', 'kelpie'), ('River Kelpie', 'kelpie_cast'), ('Lord of the Forsaken', 'yard_mana'),
                   ('Ob Nixilis, the Fallen', 'obnix'), ('Tasigur, the Golden Fang', 'tasigur'), ('Woe Strider', 'escape_counters'), ('Shigeki, Jukai Visionary', 'shigeki_ramp'),
                   ('Shigeki, Jukai Visionary', 'channel'), ('Jarad, Golgari Lich Lord', 'jarad_back'), ('Meren of Clan Nel Toth', 'experience'), ('Meren of Clan Nel Toth', 'meren_end'),
-                  ('Hedron Crab', 'crab'), ('Timeless Witness', 'eternalize'), ('Nyx Weaver', 'weaver'), ('Skull Prophet', 'prophet'), ("Teval's Judgment", 'judgment'),
+                  ('Hedron Crab', 'crab'), ('Timeless Witness', 'eternalize'), ('Nyx Weaver', 'weaver'), ('Skull Prophet', 'skull_mill'), ("Teval's Judgment", 'judgment'),
                   ('Crawling Sensation', 'sensation'), ('Conduit of Worlds', 'conduit'), ('Essence Anchor', 'anchor')):
     check(_nm + ' is read (' + _key + ')', _hive(_nm).get(_key), _hive(_nm))
 for _nm, _key in (('Command Beacon', 'beacon'), ('Cephalid Coliseum', 'coliseum')):
@@ -852,7 +852,7 @@ for _seed in (1, 2, 3, 4):
 for _nm, _key in (('Acrobatic Cheerleader', 'survival_fly'), ('Angelic Destiny', 'destiny'), ('Anzrag, the Quake-Mole', 'anzrag_block'), ('Anzrag, the Quake-Mole', 'anzrag_lure'),
                   ('Araña, Heart of the Spider', 'arana'), ('Archangel Avacyn // Avacyn, the Purifier', 'avacyn_falls'), ('Ardyn, the Usurper', 'demon_lord'), ('Ardyn, the Usurper', 'starscourge'),
                   ('Armored Transport', 'block_proof'), ('Armory Guard', 'gate_vigil'), ('Arni, Humble Scribe', 'arni'), ('Ashaya, Soul of the Wild', 'ashaya'), ('Atomic Microsizer', 'microsizer'),
-                  ('Balin, Loremaster', 'balin'), ('Baron Helmut Zemo', 'zemo'), ('Belladonna Took', 'belladonna'), ("Beorn's Hospitality", 'beorn'), ('Berta, Wise Extrapolator', 'berta_mana'),
+                  ('Balin, Loremaster', 'balin'), ('Baron Helmut Zemo', 'zemo_boast'), ('Belladonna Took', 'belladonna'), ("Beorn's Hospitality", 'beorn'), ('Berta, Wise Extrapolator', 'berta_mana'),
                   ('Berta, Wise Extrapolator', 'fractal_x'), ('Bifur, Melodic Rider', 'bifur'), ('Bill Ferny, Bree Swindler', 'ferny'), ('Bill the Pony', 'pony'),
                   ('Black Widow, Double Agent', 'alone_edge'), ('Black Widow, Super Spy', 'spy'), ('Blazing Torch', 'torch'), ('Blood Petal Celebrant', 'fs_attacking'),
                   ('Bloodchief Ascension', 'ascension'), ('Bloodchief Ascension', 'ascension_drain'), ('Bloodstone Goblin', 'kick_pump'), ('Bombur, Gentle Dreamer', 'slumber'),
@@ -928,5 +928,35 @@ _batch_d = [['Foraging Wickermaw', 'Formation Breaker', 'Forum Necroscribe', 'Fr
 for _seed in (1, 2, 3):
     for _extra in _batch_d:
         _p = peek([('Forest', 8), ('Plains', 6), ('Island', 6), ('Swamp', 6), ('Mountain', 6), ('Sol Ring', 3), ('Mind Stone', 3)] + [(n, 6) for n in _extra], "G'raha Tia", 13, _seed)
+        check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
+# batch E: Haunt of the Dead Marshes to Kinscaer Sentry, and cards that turn over
+from collections import Counter as _Counter
+from brewlist import turn_clock as _tc
+import inspect as _inspect, re as _re
+_flags = {k for k, n in _Counter(k for _, k, _ in _tc._HIVE_FLAGS).items() if n > 1}
+check('two different card rules never share a flag', _flags <= {'cast_charge', 'enter_charge', 'discard_play'}, _flags)
+_enters = _Counter(k for _, eff in _tc._HIVE_ENTERS for k in eff)
+check('two different entering rules never share a name', {k for k, n in _enters.items() if n > 1} <= {'metamorph', 'partner_with', 'awaken'}, _enters.most_common(8))
+_coded = set(_re.findall(r'etb_special"\]\.(?:append|insert)\([^\n]*?"([a-z_0-9]+)":', _inspect.getsource(_tc)))
+check('no entering rule reuses a name the reader sets itself', not (set(_enters) & _coded), set(_enters) & _coded)
+for _nm, _key in (('Hawkeye, Master Marksman', 'arrows'), ('Hawkeye, Young Avenger', 'bow'), ('Hercules, Prince of Power', 'might_up'), ('Hemosymbic Mite', 'mite'), ("Heroes' Bane", 'bane'), ('Hexhaven Invigorator', 'invigorator'), ("Historian's Wisdom", 'wisdom'), ('Hoarding Dragon', 'hoard_back'), ('Honored Knight-Captain', 'knight_captain'), ('Hungering Puppetbeast', 'puppetbeast'), ('Insatiable Skittermaw', 'void_grow'), ('Kavaron Skywarden', 'void_grow'), ('Idol of False Gods', 'idol'), ('Ignis Scientia', 'recipe'), ('Imperial Recovery Unit', 'recovery'), ('Ingris Stingerquill', 'ingris'), ('Inside Source', 'inside'), ('Inspired Tethermage', 'tethermage'), ('Invisible Woman, Sue Storm', 'sue'), ('Iron Fist, Living Weapon', 'iron_fist'), ('Iron Lad, Diverging Destiny', 'iron_lad'), ('Ironheart, Clever Champion', 'ironheart'), ('Item Shopkeep', 'shopkeep'), ('Jaded Analyst', 'analyst'), ('Jenova, Ancient Calamity', 'jenova_draw'), ('Jessica Jones, Private Eye', 'jessica'), ('Jiang Yanggu, Alone', 'yanggu'), ('Jin Sakai, Ghost of Tsushima', 'jin'), ('Justice, Vance Astrovik', 'justice'), ('Kami of Transience', 'transience'), ('Kavaron Turbodrone', 'turbodrone'), ('Kinscaer Sentry', 'kinscaer')):
+    check(_nm + ' is read (' + _key + ')', _hive(_nm).get(_key), _hive(_nm))
+for _nm in ("Dion, Bahamut's Dominant // Bahamut, Warden of Light", 'Elesh Norn // The Argent Etchings', "Jill, Shiva's Dominant // Shiva, Warden of Ice", "Joshua, Phoenix's Dominant // Phoenix, Warden of Fire", 'Garland, Knight of Cornelia // Chaos, the Endless', "Azusa's Many Journeys // Likeness of the Seeker"):
+    check(_nm + ' loads its back face', (getc(_nm).get('profile') or {}).get('back'), getc(_nm).get('profile'))
+_phoenix = getc("Joshua, Phoenix's Dominant // Phoenix, Warden of Fire")['profile']['back']
+check('Phoenix: two chapters of 2 damage to each opponent', [ch['profile']['drain'] for ch in _phoenix['chapters'][:2]] == [2, 2], _phoenix['chapters'])
+for _nm, _n in (("Jill, Shiva's Dominant // Shiva, Warden of Ice", 3), ("Joshua, Phoenix's Dominant // Phoenix, Warden of Fire", 3), ('Terra, Magical Adept // Esper Terra', 4), ('Elesh Norn // The Argent Etchings', 3)):
+    _ch = getc(_nm)['profile']['back']['chapters']
+    check(_nm + ': every chapter of the back face does something or ends it', len(_ch) == _n and _ch[0] and _ch[1], _ch)
+check('Hellcat comes back with no abilities but haste', getc('Hellcat, Undying Vigilante')['profile']['revive'].get('bare'), getc('Hellcat, Undying Vigilante')['profile']['revive'])
+for _nm, _only in (('Heartwood Crafter // Soul Tether', {'ability'}), ('Hydraulic Helper', {'artifact', 'ability'})):
+    check(_nm + ': its mana is restricted', getc(_nm).get('only') == frozenset(_only), (getc(_nm)['kind'], getc(_nm).get('only')))
+check('Terra can turn over', getc('Terra, Magical Adept // Esper Terra')['dominant'], '')
+_knights = [peek([('Plains', 66)], "Dion, Bahamut's Dominant // Bahamut, Warden of Light", 13, s) for s in (1, 2, 3)]
+check('Dion turns into Bahamut and back: more than one Knight, grown by Wings of Light', all(sum(1 for c in r['creatures'] if 'Knight' in c[1] and c[2]) >= 2 and max(c[0] for c in r['creatures'] if c[2]) > 2 for r in _knights), [r['creatures'] for r in _knights])
+_batch_e = [['Haunt of the Dead Marshes', 'Hawkeye, Master Marksman', 'Hawkeye, Young Avenger', 'Heartwood Crafter // Soul Tether', 'Hellcat, Undying Vigilante', 'Hemosymbic Mite'], ['Henzie "Toolbox" Torre', 'Hercules, Prince of Power', "Heroes' Bane", 'Hexhaven Invigorator', "Historian's Wisdom", 'Hoarding Dragon'], ['Hollowmurk Siege', 'Honor', 'Honored Knight-Captain', 'Hungering Puppetbeast', 'Hydraulic Helper', 'Hydro-Channeler'], ['Hymn of the Faller', 'Idol of False Gods', 'Ignis Scientia', 'Imperial Recovery Unit', 'Ingris Stingerquill', 'Inquisitive Glimmer'], ['Insatiable Skittermaw', 'Inside Source', 'Inspired Tethermage', 'Invisible Woman, Sue Storm', 'Iron Fist, Living Weapon', 'Iron Hills Blacksmith'], ['Iron Hills Stalwart', 'Iron Lad, Diverging Destiny', 'Ironheart, Clever Champion', 'Item Shopkeep', 'Izzet Charm', 'Jaded Analyst'], ['Jenova, Ancient Calamity', 'Jeskai Devotee', 'Jessica Jones, Private Eye', 'Jhoira, Weatherlight Corsair', 'Jiang Yanggu, Alone', "Jill, Shiva's Dominant // Shiva, Warden of Ice"], ['Jin Sakai, Ghost of Tsushima', "Joshua, Phoenix's Dominant // Phoenix, Warden of Fire", 'Jukai Preserver', 'Justice, Vance Astrovik', "K'un-Lun Warrior", 'Kami of Transience'], ["Kardur's Vicious Return", 'Kavaron Skywarden', 'Kavaron Turbodrone', 'Kazandu Stomper', "King Harald's Revenge", 'Kinscaer Sentry']]
+for _seed in (1, 2, 3):
+    for _extra in _batch_e:
+        _p = peek([('Forest', 8), ('Plains', 6), ('Island', 6), ('Swamp', 6), ('Mountain', 6), ('Sol Ring', 3), ('Mind Stone', 3)] + [(n, 6) for n in _extra], 'Ingris Stingerquill', 13, _seed)
         check('a game with ' + _extra[0] + ' plays through', _p is not None, _p)
 print('FAILURES:', fails or 'none')
