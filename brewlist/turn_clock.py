@@ -16408,11 +16408,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         best["temp"] = best.get("temp", 0) + size
             for perm in hive("k_phelia"):  # flickering your own best arrival
                 if swinging(perm["creature"]):
-                    again = max((q for q in permanents if q is not perm and q["profile"]["etb_special"] and not q["card"].get("is_token")),
+                    drawn = lambda q: q["card"].get("draw") if not (q["card"].get("draw") or {}).get("engine") else None
+                    again = max((q for q in permanents if q is not perm and (q["profile"]["etb_special"] or drawn(q)) and not q["card"].get("is_token")),
                                 key=lambda q: q["card"].get("mv", 0), default=None)
                     if again is not None:
                         for effects in again["profile"]["etb_special"]:
                             apply_effects(effects, turn, again["creature"])
+                        if drawn(again):
+                            table.take(drawn(again))
                         add_counters(perm["creature"], 1)
             for perm in hive("k_meanders"):
                 if swinging(perm["creature"]):
