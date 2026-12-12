@@ -2962,7 +2962,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         braids = re.match(r"^at the beginning of your end step, you may sacrifice an artifact, creature, enchantment, land, or planeswalker\. if you do, each opponent may sacrifice a permanent of their choice that shares a card type with it\. for each opponent who doesn't, that player loses (\d+) life and you draw a card\.?$", ln) if is_permanent else None
         if braids:
-            profile["braids"] = int(braids.group(1))  # Braids, Arisen Nightmare: the goldfish's opponents have nothing to sacrifice in its place
+            profile["braids"] = int(braids.group(1))  # Braids, Arisen Nightmare: losing 2 is cheaper to them than a permanent of the same kind
             continue
         if is_creature and re.match(r"^as long as (?:this card|~) is in your graveyard and you control a mountain, creatures you control have haste\.?$", ln):
             profile["yard_haste"] = True  # Anger
@@ -6610,10 +6610,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if not any("Manifest" in c["subtypes"] for c in creatures):
                 discard(1)
         for perm in hive("sticktwister"):
-            if delirious() and perm["creature"] is not None:
+            if delirious() and perm["creature"] is not None and not they_give_up(turn, power_of(perm["creature"]), "thing"):
                 deal_each(power_of(perm["creature"]))
         for perm in hive("perforate"):
-            if any(c.get("swung") == turn for c in creatures):
+            if any(c.get("swung") == turn for c in creatures) and not they_give_up(turn, 3, "thing"):
                 deal_each(3)
         while decoys[0] > 0 and (paid := _pay(sources, {}, 2)) is not None:
             sources, decoys[0] = paid, decoys[0] - 1
@@ -8893,6 +8893,18 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     yard.arrive = came_to_yard
 
+    bought_off = [0]   # what each opponent has already given up to buy off a "...unless they sacrifice (or discard)" choice
+
+    def they_give_up(turn: int, loss: int, what: str) -> bool:
+        """A punisher the opponents may buy off: True when they do, so no life is lost. The choice is theirs: they give
+        something up while they have it to spare, and only a loss of 2 or less do they simply take. `what`: "creature" (the
+        creatures they are taken to have, as blockers are) or "thing" (a nonland permanent, or a card from hand)."""
+        spare = (turn - 2) // 2 if what == "creature" else (turn - 1) // 2 + 1
+        if not BLOCKS or loss <= 2 or bought_off[0] >= spare:
+            return False
+        bought_off[0] += 1
+        return True
+
     def step_special(a: dict, turn: int) -> None:
         """The upkeep, combat and end-step lines of _STEP_SPECIALS."""
         nonlocal lost
@@ -8900,8 +8912,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if perm is None:
             return
         name, body = a["special"], perm["creature"]
-        if name == "fandaniel":  # goldfish opponents have no creature to give up
-            deal_each(2 * sum(1 for c in yard if re.search(r"Instant|Sorcery", c.get("type_line") or "")))
+        if name == "fandaniel":  # each may sacrifice a creature instead, and does while they have one
+            loss = 2 * sum(1 for c in yard if re.search(r"Instant|Sorcery", c.get("type_line") or ""))
+            if loss and not they_give_up(turn, loss, "creature"):
+                deal_each(loss)
         elif name == "filibuster":
             perm["filibuster"] = perm.get("filibuster", 0) + 1
             if perm["filibuster"] >= 5:
