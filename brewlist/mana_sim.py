@@ -107,7 +107,8 @@ _RESTRICT_RE = re.compile(r"spend this mana only to ([^.\n]*)", re.I)
 # the same restriction said the other way round (Heartwood Crafter, Hydraulic Helper): what the mana is still good for
 _BARRED_RE = re.compile(r"this mana can't be spent to cast (spells from your hand|a nonartifact spell)", re.I)
 _RESTRICT_WORDS = ("instant", "sorcery", "artifact", "enchantment", "legendary", "planeswalker", "creature", "dragon", "elemental", "elf", "villain", "omen",
-                   "noncreature", "ally", "wizard", "human", "goblin", "vampire", "zombie", "merfolk", "soldier", "knight", "angel", "demon", "spirit", "ninja", "turtle")
+                   "noncreature", "ally", "wizard", "human", "goblin", "vampire", "zombie", "merfolk", "soldier", "knight", "angel", "demon", "spirit", "ninja", "turtle",
+                   "colorless")
 
 
 def restriction_of(line: str) -> frozenset | None:

@@ -509,6 +509,8 @@ _ENTER_OR_ATTACK_SAC_RE = re.compile(r"^whenever ~ enters or attacks, you may sa
 _ATTACK_SAC_ALL_RE = re.compile(r"^whenever ~ attacks, you may sacrifice any number of other creatures\. if you do, draw that many cards")
 _DEATHS_FLIP_RE = re.compile(r"if this is the (fourth|third) time this ability has resolved this turn, transform ~")
 _ENTERS_OR_DIES_RE = re.compile(r"^when ~ enters or dies, (.*)")
+# Blighted Blackthorn: the price is -1/-1 counters on a creature of yours, and what follows happens only if they were put
+_BLIGHT_RE = re.compile(r"^whenever ~ enters or attacks, you may blight (\d+)\. if you do, (.*)")
 _PUMP_PER_ARTIFACT_RE = re.compile(r"~ gets \+x/\+0 until end of turn, where x is the number of artifacts you control")
 _RUMMAGE_ALL_RE = re.compile(r"^whenever ~ enters or attacks, each player discards a card\. then you draw a card for each card type among cards discarded this way")
 _DRAW_ON_LOSS_RE = re.compile(r"^whenever an opponent loses life during your turn, you draw that many cards")
@@ -1558,6 +1560,7 @@ _HIVE_FLAGS = (  # lines that only switch something on: (pattern, key in profile
     (r"^when you sacrifice ~, search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle\.?$", "ordeal_lands", True),
     (r"^as long as you have an enduring story, ~ gets \+1/\+0 and has vigilance\.?$", "ori", True),
     (r"^whenever you cast an instant or sorcery spell, if it targets one or more other permanents you control, create a token that's a copy of one of those permanents\.?$", "orvar", True),
+    (r"^whenever an opponent draws their second card each turn, they lose 2 life\.?$", "irulan", True),
     (r"^(?:delirium \u2014 )?at the beginning of your end step, if there are four or more card types among cards in your graveyard, each opponent may sacrifice a nonland permanent of their choice or discard a card\. then ~ deals damage equal to its power to each opponent who didn't sacrifice a permanent or discard a card this way\.?$", "sticktwister", True),
     (r"^(?:raid \u2014 )?at the beginning of your end step, if you attacked this turn, each opponent loses 3 life unless that player sacrifices a nonland permanent of their choice or discards a card\.?$", "perforate", True),
     (r"^\{2\}\{b\}, discard a card: create a token that's a copy of ~\.?$", "pack_rat", True),
@@ -2178,6 +2181,7 @@ _HIVE_ENTERS = (  # whole lines that happen once, as the card comes in or the sp
     (r"^(?:iii \u2014 )?choose up to three target creature cards with total mana value 8 or less in your graveyard\. return each of them to the battlefield with a necrodermis counter on it\. they're artifacts in addition to their other types\.?$", {"war_return": True}),
     (r"^you may have ~ enter as a copy of any artifact on the battlefield\.?$", {"metamorph": "artifact"}),
     (r"^you may have ~ enter as a copy of any creature on the battlefield\.?$", {"metamorph": "creature"}),
+    (r'^you may have ~ enter as a copy of any creature on the battlefield, except it has "whenever ~ attacks, it connives\."\.?$', {"metamorph": "creature", "copy_connives": True}),
     (r"^when ~ enters, return target non-assassin historic card from your graveyard to your hand\.?$", {"regrow_historic": True}),
     (r"^(?:cosmo memory \u2014 )?when ~ enters, return target aura or equipment card from your graveyard to your hand\.?$", {"regrow_gear": True}),
     (r"^when ~ enters, gain control of target noncreature artifact for as long as you control ~\. then you may attach an equipment you control to ~\.?$", {"attach_one": True}),
@@ -3153,6 +3157,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             profile["etb_special"].append(rummage)
             profile["on_attack"].append({**rummage, "scaling": None, "cost": 0})
             continue
+        blighted = _BLIGHT_RE.match(ln)
+        if blighted and is_permanent:
+            effects = {**_boosted(_effects_in(blighted.group(2)), red), "blight_price": int(blighted.group(1))}
+            profile["etb_special"].append(effects)
+            profile["on_attack"].append({**effects, "scaling": None, "cost": 0})
+            continue
         if is_permanent and _DRAW_ON_LOSS_RE.match(ln):
             profile["draw_on_loss"] = True
             continue
@@ -3260,7 +3270,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 effects["plan"] = 1
             copy_power = bool(re.match(r"~ gets \+x/\+0 until end of turn, where x is that creature's power", said))
             if (_has_effect(effects) or copy_power) and not said.startswith(("if ", "pay ")):
-                profile["creature_arrivals"].append({"copy_power": copy_power, "other": arrived.group(1) == "another", "min_power": int(arrived.group(6)) if arrived.group(6) and arrived.group(7) == "greater" else None,
+                profile["creature_arrivals"].append({"copy_power": copy_power, "other": arrived.group(1) == "another" and not ln.startswith("whenever ~ or another"), "min_power": int(arrived.group(6)) if arrived.group(6) and arrived.group(7) == "greater" else None,
                                                      "max_power": int(arrived.group(6)) if arrived.group(6) and arrived.group(7) == "less" else None,
                                                      "kind": (arrived.group(5) or "").capitalize() or None, "nontoken": bool(arrived.group(2)),
                                                      "legend": bool(arrived.group(3)), **_boosted(effects, red)})
@@ -4359,6 +4369,8 @@ def _types_of(card: dict) -> frozenset:
     case, with "noncreature" for what isn't one."""
     words = {w.lower() for w in re.findall(r"[A-Za-z]+", (card.get("type_line") or "").split("//")[0])}
     words |= {w.lower() for w in card.get("subtypes") or ()}
+    if not any((card.get("devo") or {}).values()):
+        words.add("colorless")
     if "creature" not in words:
         words.add("noncreature")
     if "artifact" not in words:
@@ -6682,6 +6694,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             table.draw(1)
             if not any("Manifest" in c["subtypes"] for c in creatures):
                 discard(1)
+        for perm in hive("irulan"):  # {T}: you and an opponent draw two: their second card costs them 2
+            body = perm["creature"]
+            if body is not None and body["ready"] <= turn:
+                deal_one(2)
         for perm in hive("sticktwister"):
             if delirious() and perm["creature"] is not None and not they_give_up(turn, power_of(perm["creature"]), "thing"):
                 deal_each(power_of(perm["creature"]))
@@ -10317,6 +10333,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def resolve(card: dict, turn: int, creature: dict | None = None) -> int:
         """Apply a cast card's effects; returns damage dealt right now. `creature`: one already put onto the battlefield."""
+        if card.get("draw_colors"):  # as many cards as there are colors among your permanents, itself included
+            seen = {color for c in [*(p["card"] for p in permanents), card] for color, n in (c.get("devo") or {}).items() if n}
+            card["draw"] = {"net": len(seen), "engine": False}
         if loki_card[0] is card:  # Lady Loki
             loki_card[0] = None
             found = exile_until_nonland()
@@ -11253,6 +11272,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def riders(card: dict, turn: int) -> None:
         """What a card-draw spell does besides drawing."""
         nonlocal monarch, clues, lost
+        if card.get("spawn_rider"):
+            spawns(turn, card["spawn_rider"])
         if card.get("void_draw") and left_turn[0] == turn:
             table.draw(1)
         if card.get("amass_rider"):
@@ -11783,8 +11804,27 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if perm["card"].get("draw"):
             table.start(perm["card"]["draw"], 1)
 
+    def blight(n: int, source: dict | None) -> bool:
+        """Puts n -1/-1 counters on a creature of yours that lives through them (the one asking first), else on a token
+        that dies of them. False when there is neither."""
+        takes = [c for c in creatures if toughness_of(c) > n]  # whoever loses the least power to them, then the one asking
+        chosen = min(takes, key=lambda c: (min(power_of(c), n), c is not source, power_of(c)), default=None)
+        if chosen is not None:
+            if chosen["counters"] >= n:
+                chosen["counters"] -= n
+            else:
+                chosen["bonus"] -= n
+            return True
+        dies = next((c for c in creatures if c["token"] and c is not source), None)
+        if dies is None:
+            return False
+        give_up(dies, turn_now)
+        return True
+
     def apply_effects(a: dict, turn: int, source: dict | None = None) -> None:
         nonlocal lost, junk_artifacts
+        if a.get("blight_price") and not blight(a["blight_price"], source):
+            return
         if a.get("price"):
             owed.append((a["price"], a, source))
             return
@@ -12008,6 +12048,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if own["creature"] is not None:
                     creatures[:] = [c for c in creatures if c is not own["creature"]]
                 copy_artifact(best["card"], turn, plain=True)
+                if a.get("copy_connives") and permanents and permanents[-1]["creature"] is not None:  # Copycrook
+                    permanents[-1]["profile"] = {**permanents[-1]["profile"],
+                                                 "on_attack": [*permanents[-1]["profile"]["on_attack"], {**_boosted(_effects_in(""), False), "connive": 1, "scaling": None, "cost": 0}]}
+                    permanents.index = None
                 if kind == "ego" and permanents and permanents[-1]["creature"] is not None:
                     add_counters(permanents[-1]["creature"], own["card"].get("_x", 0))
                 if kind == "spark" and permanents and permanents[-1]["card"].get("name") == best["card"].get("name"):
@@ -15963,6 +16007,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     for trigger in perm["profile"]["on_attack"] * (1 + extra_triggers("attack") + staffed(perm["creature"])):
                         if trigger.get("needs") and not attack_met(trigger["needs"], perm["creature"], attackers):
                             continue
+                        if trigger.get("blight_price") and not blight(trigger["blight_price"], perm["creature"]):
+                            continue
                         if trigger["cost"]:
                             paid = _pay(sources, {}, trigger["cost"])
                             if paid is None:
@@ -16832,6 +16878,13 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         low_printed = printed.lower()
         if card.get("draw") and not card["profile"] and not card["permanent"] and not card.get("lose"):
             card["lose"] = _effects_in(low_printed)["lose"]  # Sign in Blood, Decorum Dissertation: draw, and lose life
+        card["draw_colors"] = "draw cards equal to the number of colors among permanents you control" in low_printed  # Shinestriker
+        if card.get("draw") and not card["profile"] and not card["permanent"]:
+            gifted = re.search(r"target player creates (\w+) treasure tokens", low_printed)  # Ashling's Command: you are that player
+            if gifted:
+                card["treasure"] = card.get("treasure", 0) + _num(gifted.group(1))
+            spawned = _SPAWN_RE.search(low_printed)  # Unfathomable Truths
+            card["spawn_rider"] = _num(spawned.group(1)) if spawned else 0
         back_again = _FLASHBACK_RE.search(low_printed) or _ESCAPE_RE.search(low_printed)
         price = low_printed[back_again.end():].split("\n")[0].split("(")[0] if back_again and back_again.re is _FLASHBACK_RE else ""
         if price.startswith(",") and not re.match(r", pay \d+ life", price):
