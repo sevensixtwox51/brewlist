@@ -7357,11 +7357,12 @@ _SCORES_SNAPSHOT: dict | None = None
 
 
 def _display_scores() -> tuple[dict, set | None]:
-    """(scores, owned names) for the pages: the saved ratings, or the ones from before the running job started."""
+    """(scores, owned names) for the pages: the saved ratings, or while a job runs the ones from before it started with
+    each new rating laid over them as it is saved (so a first run shows its scores as they arrive, not all at the end)."""
     scores, names = _load_cache()
     with _SCORES_LOCK:
         snap = _SCORES_SNAPSHOT if _SCORES_JOB["running"] else None
-    return (snap, names) if snap is not None else (scores, names)
+    return ({**snap, **scores}, names) if snap is not None else (scores, names)
 
 
 def _eligible_commander_rows(owned_view: list[dict]) -> list[dict]:

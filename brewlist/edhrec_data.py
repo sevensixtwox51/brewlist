@@ -38,6 +38,7 @@ Spellbook) already follows.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -186,13 +187,55 @@ def _save_cache(cache: dict) -> None:
             _mem.update(sig=_file_sig(), data=cache)
 
 
+try:
+    import fcntl
+except ImportError:      # Windows
+    fcntl = None
+    try:
+        import msvcrt
+    except ImportError:
+        msvcrt = None
+
+
+@contextlib.contextmanager
+def _cache_lock():
+    """One writer of the cache file at a time, across threads AND processes. The fastest-deck search's worker processes fill
+    this file as well, and a thread lock alone let one of them write back an older copy over a fresh refresh of the rankings."""
+    with _cache_write_lock:
+        os.makedirs(os.path.dirname(CACHE_PATH), exist_ok=True)
+        with open(CACHE_PATH + ".lock", "a+b") as held:
+            if fcntl is not None:
+                fcntl.flock(held, fcntl.LOCK_EX)
+            elif msvcrt is not None:
+                while True:
+                    try:
+                        held.seek(0)
+                        msvcrt.locking(held.fileno(), msvcrt.LK_LOCK, 1)   # waits ten seconds, then raises: ask again
+                        break
+                    except OSError:
+                        continue
+            try:
+                yield
+            finally:
+                if fcntl is not None:
+                    fcntl.flock(held, fcntl.LOCK_UN)
+                elif msvcrt is not None:
+                    held.seek(0)
+                    msvcrt.locking(held.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def _update_cache(change) -> None:
+    """Applies `change(cache)` to the newest copy of the cache and saves it: nothing another writer stored is lost."""
+    with _cache_lock():
+        cache = _load_cache()      # read again inside the lock: the file is the newest copy whenever it has changed
+        change(cache)
+        _save_cache(cache)
+
+
 def _store_cache_entry(section: str, key: str, entry: dict) -> None:
     """Adds one entry to the on-disk cache, re-reading the file under the lock
     so concurrent writers don't clobber each other's entries."""
-    with _cache_write_lock:
-        cache = _load_cache()
-        cache.setdefault(section, {})[key] = entry
-        _save_cache(cache)
+    _update_cache(lambda cache: cache.setdefault(section, {}).__setitem__(key, entry))
 
 
 def _cardviews_to_entries(cardviews: list[dict]) -> list[dict]:
@@ -244,9 +287,7 @@ def _refresh_window_in_background(window: str) -> None:
                 _refresh_failures[window] = {"at": time.time(), "reason": _problem_text([_fetch_status.get(_JSON_WINDOW_PATHS[window] + ".json", "")])}
                 return
             _refresh_failures.pop(window, None)
-            cache = _load_cache()
-            cache.setdefault("top", {})[window] = {"fetched_at": time.time(), "cards": entries}
-            _save_cache(cache)
+            _update_cache(lambda cache: cache.setdefault("top", {}).__setitem__(window, {"fetched_at": time.time(), "cards": entries}))
         finally:
             with _refresh_lock:
                 _refreshing.discard(window)
@@ -307,14 +348,14 @@ def refresh_all() -> dict:
     just an in-memory guard a restart would reset. Returns {"started":
     bool, "retry_after_seconds": int|None} -- retry_after_seconds is only
     set when throttled."""
-    cache = _load_cache()
     now = time.time()
-    last = cache.get("last_manual_refresh_at", 0)
-    elapsed = now - last
-    if elapsed < _MIN_MANUAL_REFRESH_INTERVAL:
-        return {"started": False, "retry_after_seconds": round(_MIN_MANUAL_REFRESH_INTERVAL - elapsed)}
-    cache["last_manual_refresh_at"] = now
-    _save_cache(cache)
+    with _cache_lock():
+        cache = _load_cache()
+        elapsed = now - cache.get("last_manual_refresh_at", 0)
+        if elapsed < _MIN_MANUAL_REFRESH_INTERVAL:
+            return {"started": False, "retry_after_seconds": round(_MIN_MANUAL_REFRESH_INTERVAL - elapsed)}
+        cache["last_manual_refresh_at"] = now
+        _save_cache(cache)
     with _refresh_lock:
         for window in WINDOWS:
             if window in _refreshing:
