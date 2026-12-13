@@ -122,4 +122,28 @@ check('Patron of the Vein: a creature of theirs dies as it enters', sum(peek([('
 t.BLOCKS = False
 check('Bloodsoaked Insight: their cards are yours to play', runs('                    table.hand.append({**rng.choice(deck), "until": turn + 1, "pips": {}})', [('Swamp', 20), ('Mountain', 20), ('Bloodsoaked Insight // Sanguine Morass', 20), ('Shock', 20)], 'Kenrith, the Returned King', turns=14) > 0, '')
 check('The Master of Lake-town: life lost is milled', runs('            foe_yard[0] += max(0, table_damage - theirs_at_start)', [('Swamp', 40), ('Walking Corpse', 20)], 'The Master of Lake-town') > 0, '')
+# the gap cards the decks use, in full
+def seen(line, deck, lead, seeds=150, turns=14, blocks=False):
+    ind = ' ' * (len(line) - len(line.lstrip(' ')))
+    spy = instrumented(swap=(line + '\n', ind + 'PEEK["hit"] = PEEK.get("hit", 0) + 1\n' + line + '\n'))
+    spy['BLOCKS'] = blocks
+    return sum(peek(deck, lead, turns, seed, None, spy).get('hit', 0) for seed in range(seeds))
+lead = 'Kenrith, the Returned King'
+br = [('Swamp', 20), ('Mountain', 20)]
+check('Tablet of Discovery: two mana for instants and sorceries', any(c.get('extra_only') for c in prep([('Mountain', 30), ('Tablet of Discovery', 30)], lead)[0]))
+check('Black Gate: a creature gets past blockers', seen('                max(options, key=power_of)["evaded"] = turn', [('Swamp', 30), ('The Black Gate', 25), ('Grizzly Bears', 25), ('Walking Corpse', 10)], lead, blocks=True) > 0, '')
+check('Susur Secundi: the draw happens', seen('                pay_life(2)', [('Swamp', 20), ('Susur Secundi, Void Altar', 25), ('Forest', 25), ('Blood Artist', 15), ('Grizzly Bears', 20)], lead, turns=16) > 0, '')
+check('Balrog: cycled for Treasures', seen('                treasures(turn_now, gold)', [*br, ('The Balrog of Moria', 25)], lead) > 0, '')
+check('Fire Crystal: copies a creature', seen('                made["creature"]["ready"] = turn\n        return sources'.split('\n')[0], [('Mountain', 30), ('Forest', 15), ('The Fire Crystal', 20), ('Grizzly Bears', 25)], lead) > 0, '')
+check('Vision Quest: onto the battlefield with counters', seen('                add_counters(made["creature"], x)', [('Island', 20), ('Mountain', 20), ('Vision Quest', 20), ('Solemn Simulacrum', 25)], lead) > 0, '')
+check('Windcrag Siege: Mardu when you have attack triggers', seen('                    siege["profile"] = {**siege["profile"], "doubles": {"event": "attack", "types": None}, "each_turn_tokens": []}', [('Mountain', 20), ('Plains', 20), ('Windcrag Siege', 20), ('Hero of Bladehold', 25)], lead) > 0, '')
+check('Thief of Blood: takes the counters', seen('            add_counters(source, total)', [('Swamp', 30), ('Forest', 10), ('Thief of Blood', 20), ('Walking Ballista', 20)], lead) > 0, '')
+check('Treasure Vault: cracked for a big spell', seen('                treasures(turn, x)', [('Mountain', 14), ('Treasure Vault', 30), ('Colossal Dreadmaw', 10), ('Shivan Dragon', 15), ('Forest', 14)], lead) > 0, '')
+ugin = [('Island', 30), ('Sol Ring', 6), ('Ugin, the Ineffable', 15), ('Ugin, Eye of the Storms', 15), ('Solemn Simulacrum', 10)]
+check('Ugin the Ineffable: a card goes under the Spirit', seen('                under.append((body, table.library.pop(0)))', ugin, lead, turns=16) > 0, '')
+check('Ugin Eye of the Storms: the ultimate is there', any(a.get('ugin_storm') for c in prep(ugin, lead)[0] if c.get('profile') and c['profile'].get('loyalty') for a in c['profile']['loyalty']['abilities']))
+check('Way of the Warlord: Jace deals damage', seen('            deal_one(a["warlord"])', [('Mountain', 35), ('Way of the Warlord', 25)], lead) > 0, '')
+check('Too Greedily: the creature comes back and hits the rest', seen('        size = power_of(made["creature"])', [*br, ('Too Greedily, Too Deep', 20), ('Colossal Dreadmaw', 25), ("Stitcher's Supplier", 15)], lead, blocks=True) > 0, '')
+teth = [('Mountain', 18), ('Forest', 18), ('Tenured Tethermage', 25), ('Sol Ring', 10)]
+check('Tenured Tethermage: a land for two Heartwoods', seen('                    add_counters(perm["creature"], 2)', teth, lead) > 0, '')
 print('FAILURES:', fails or 'none')

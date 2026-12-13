@@ -635,7 +635,8 @@ def _classify(entry: CardEntry, info: dict) -> dict:
             kind = "dork" if "Creature" in entry.type_line else "rock"
             more = repeatable_mana(text, restricted=True) if category in ("Artifacts", "Creatures", "Enchantments") else None
             upgrade = ({"only": more[2], "makes": frozenset(more[1] - found[1])} if more and more[1] - found[1] else None)
-            return {**base, "kind": kind, "makes": found[1], "amount": found[0], "tapped": tapped, "upgrade": upgrade,
+            extra = {"amount": more[0] - found[0], "makes": more[1], "only": more[2]} if more and more[0] > found[0] else None
+            return {**base, "kind": kind, "makes": found[1], "amount": found[0], "tapped": tapped, "upgrade": upgrade, "extra_only": extra,
                     "cash": _cash_of(text) if kind == "rock" else None, "lands_any": bool(_LANDS_ANY_RE.search(text))}
     if category == "Artifacts" and _NO_UNTAP_RE.search(text):  # Basalt Monolith: {C}{C}{C} once; paying {3} to untap it nets nothing
         big = re.search(r"^\{t\}: add ((?:\{c\}){2,4})\.?$", text, re.I | re.M)
@@ -815,6 +816,19 @@ def source_of(entry: dict) -> set:
         made.price = entry["pain"]
         return made
     return set(entry["makes"])
+
+
+def extras_of(entry: dict) -> list:
+    """The mana a source adds on top when it is spent on the right thing."""
+    extra = entry.get("extra_only")
+    if not extra:
+        return []
+    out = []
+    for _ in range(extra["amount"]):
+        made = RestrictedMana(extra["makes"])
+        made.only = extra["only"]
+        out.append(made)
+    return out
 
 
 class Table:
@@ -1174,7 +1188,7 @@ class Table:
                 amount, cols = self.board_mana(c, hand)
                 c = {**c, "amount": amount, "makes": cols}
             battlefield.append({"makes": c["makes"], "amount": c["amount"], "ready_turn": ready, "land": False,
-                                "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade"), "once": c.get("once", False), "cash": c.get("cash"), "blitz": c.get("blitz"), "dragon_haste": c.get("dragon_haste"),
+                                "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade"), "once": c.get("once", False), "cash": c.get("cash"), "blitz": c.get("blitz"), "dragon_haste": c.get("dragon_haste"), "extra_only": c.get("extra_only"),
                                 "card": c})
             if c.get("lands_any"):
                 self.lands_any = True
@@ -1280,9 +1294,10 @@ class Table:
         short = sum(1 for p in self.battlefield if p["land"])
         also = {col for p in self.battlefield if p.get("lands_are") for col in p["lands_are"]}  # Urborg: every land is a Swamp
         sources = sorted(
-            ((set("WUBRG") if self.lands_any and p["land"] and not p.get("manland") and not isinstance(source_of(p), RestrictedMana)
+            [*((set("WUBRG") if self.lands_any and p["land"] and not p.get("manland") and not isinstance(source_of(p), RestrictedMana)
               else (source_of(p) | also) if also and p["land"] and not p.get("manland") and not isinstance(source_of(p), RestrictedMana) else source_of(p))
              for p in self.battlefield if p["ready_turn"] <= turn and short >= (p.get("card") or {}).get("lands_needed", 0) for _ in range(p["amount"])),
+             *(x for p in self.battlefield if p["ready_turn"] <= turn for x in extras_of(p))],
             key=lambda x: (isinstance(x, RestrictedMana), len(x)),  # mana for only some spells is last in line
         )
         sources = sources[self.produced - self.pool:]
