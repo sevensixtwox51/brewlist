@@ -49,7 +49,7 @@ spied = instrumented(swap=('            while table.library and table.library[0]
 hits = most([('Island', 14), ('Forest', 14), ('Mountain', 14), *spells], "Muad'Dib, Prophet Foretold", 12, lambda g: g.get('top', 0), spied)
 check("Muad'Dib: with delirium the top card is played", hits > 0, hits)
 
-jess = instrumented(swap=('                    held_down(turn, 1)\n            for perm in hive("kudo")', '                    held_down(turn, 1)\n                    PEEK["tapped"] = PEEK.get("tapped", 0) + 1\n            for perm in hive("kudo")'))
+jess = instrumented(swap=('                    held_down(turn, 1)\n            for perm in hive("training")', '                    held_down(turn, 1)\n                    PEEK["tapped"] = PEEK.get("tapped", 0) + 1\n            for perm in hive("training")'))
 t.BLOCKS = jess['BLOCKS'] = True
 hits = most([('Island', 16), ('Mountain', 16), ('Plains', 16), ('Shock', 25), ('Glorious Anthem', 15)], 'Reverend Mother Jessica', 12, lambda g: g.get('tapped', 0), jess)
 check('Jessica: attacking taps a smaller blocker', hits > 0, hits)
@@ -80,4 +80,28 @@ t.BLOCKS = False
 back = instrumented(swap=('            back, in_the_sands[:] = in_the_sands[:], []\n', '            back, in_the_sands[:] = in_the_sands[:], []\n            PEEK["back"] = PEEK.get("back", 0) + len(back)\n'))
 hits = sum(peek(t_, 'Kenrith, the Returned King', 12, seed, {'spot': 0.8}, back).get('back', 0) for seed in range(200))
 check('Endless Sands: and comes back out of them', hits > 0, hits)
+# the rest of the list: each ability in full
+def runs(line, deck, lead, seeds=120, turns=12, scenario=None):
+    """How often a line of the game is reached."""
+    ind = ' ' * (len(line) - len(line.lstrip(' ')))
+    spy = instrumented(swap=(line + '\n', ind + 'PEEK["hit"] = PEEK.get("hit", 0) + 1\n' + line + '\n'))
+    return sum(peek(deck, lead, turns, seed, scenario, spy).get('hit', 0) for seed in range(seeds))
+rgw = [('Mountain', 12), ('Forest', 14), ('Plains', 14)]
+got = [p for seed in range(60) for p, kinds, *_ in peek([*rgw, ('Colossal Dreadmaw', 20)], 'Kudo, King Among Bears', 9, seed)['creatures']]
+check('Kudo: waits rather than shrink bigger creatures', got and max(got) >= 6, sorted(set(got)))
+sizes = [p for seed in range(60) for p, kinds, *_ in peek([*rgw, ('Kudo, King Among Bears', 20), ('Elvish Visionary', 25)], 'Kenrith, the Returned King', 9, seed)['creatures']]
+check('Kudo: the others are 2/2 outside combat too', 2 in sizes, sorted(set(sizes)))
+check('Hydra Trainer: counts counters', runs('                    size = counters_out()', [*rgw, ('Grizzly Bears', 20), ('Travel Preparations', 15)], 'Hydra Trainer') > 0, '')
+check('Phelia: what she exiles comes back', runs('            deal_each(resolve({**card, "profile": profile}, turn))', [*rgw, ('Island', 10), ('Elvish Visionary', 30)], 'Phelia, Exuberant Shepherd') > 0, '')
+check("Sevinne's: from the graveyard it is copied", runs('                return_to_play(twin, turn)', [*rgw, ("Sevinne's Reclamation", 14), ('Faithless Looting', 14), ('Elvish Visionary', 20)], 'Kenrith, the Returned King') > 0, '')
+spew = [*rgw, ('Swamp', 10), ('Chaos Spewer', 20), ('Grizzly Bears', 10)]
+check('Chaos Spewer: pays when mana is spare', runs('                    sources, spew_paid[0] = extra, True', spew, 'Kenrith, the Returned King') > 0, '')
+check('Chaos Spewer: blights when it is not', runs('                blight(a["spew_price"], source)', spew, 'Kenrith, the Returned King') > 0, '')
+check('Fowlknight: Kithkin get first strike', runs('                    c["lent_first_strike"] = True', [*rgw, ('Gallant Fowlknight', 30)], 'Kenrith, the Returned King') > 0, '')
+slivers = [*rgw, ('Swamp', 8), ('Island', 8), ('Muscle Sliver', 20)]
+check('Thrumming Hivepool: Slivers have double strike', runs('                        c["ds"] = c["lent_ds"] = True', [*slivers, ('Thrumming Hivepool', 12)], 'Sliver Overlord', turns=14) > 0, '')
+check('Ring of Thune: a counter at the upkeep', runs('                    add_counters(item["on"], 1)', [*rgw, ('Ring of Thune', 20), ('Savannah Lions', 25)], 'Kenrith, the Returned King') > 0, '')
+check('Stingcaster: casts from the graveyard as it arrives', runs('                on_spell_cast(found, turn)', [*rgw, ('Island', 12), ('Stingcaster Mage', 15), ("Night's Whisper", 20), ('Swamp', 12)], 'Kenrith, the Returned King') > 0, '')
+vision = [*rgw, ('Vision of Love', 18), ('Sol Ring', 8), ('Grizzly Bears', 20)]
+check('Vision of Love: an artifact can pay for it', runs('            give_up_land(rock, turn)', vision, 'Kenrith, the Returned King') + runs('            gave_up(turn, token=True, clue=was_clue)', vision, 'Kenrith, the Returned King') + runs('        if table.hand and discard(1):', vision, 'Kenrith, the Returned King') > 0, '')
 print('FAILURES:', fails or 'none')
