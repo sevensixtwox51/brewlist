@@ -86,7 +86,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | A spell burns a player or "any target" | `burn`, `burn_any`, `burn_red` | Lightning Strike | basics, duel |
 | A spell that only burns creatures (used for reflection) | `creature_burn` | Thunder Magic | basics, damage_routes |
 | Each opponent loses life or takes damage, once | `drain`, `drain_red` | Blood for the Blood God! | none yet |
-| The same every turn | `each_turn_drain` | Unholy Annex // Ritual Chamber | none yet |
+| The same every turn | `each_turn_drain` | Subversion | none yet |
 | Damage that counts the board (devotion, creatures, power) | `scaling`, `scaling_red`, `scaling_one`, `scaling_gain` | Gray Merchant of Asphodel; Eternal Flame | doublers, mana |
 | A scaling drain each turn | `each_turn_scaling` | The Scarab God | commander_returns |
 | A ping whenever your creature attacks | `ping`, `ping_red` | Hellrider | none yet |
@@ -240,7 +240,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | "Whenever you put counters on" | `on_counters` | The Great Goblin | counters |
 | Lifelink printed on a creature | `lifelink` | Vampire Nighthawk | counters, mana |
 | Gaining and losing life when cast or entering | `gain`, `lose` | Archon of Cruelty; Grim Servant | damage_routes |
-| Life when a creature enters, or every turn | `creature_gain`, `each_turn_gain` | Lunarch Veteran // Luminous Phantom; Unholy Annex // Ritual Chamber | none yet |
+| Life when a creature enters, or every turn | `creature_gain`, `each_turn_gain` | Lunarch Veteran // Luminous Phantom; Nyx-Fleece Ram | none yet |
 | Life you lose at the start of every turn | `each_turn_lose` | Deadpool, Trading Card | none yet |
 | A trick: "Target creature gets +N/+N until end of turn" cast last, with the bonus on the attacker that hits hardest | `pump_one` | Mammoth Growth; Might of Murasa | keywords2 |
 | Evolve: a +1/+1 counter whenever a creature with more power or toughness enters | `evolve` | Crocanura; Clinging Anemones | evolve |
