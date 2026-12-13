@@ -2864,7 +2864,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["revive"] = {"counter": -1 if part == "persist" else 1, "clean": "minus" if part == "persist" else "plus",
                                      "stun": 0, "tapped": False, "times": 1, "delay": False}
             elif part in ("prowess", "exalted", "infect") and is_permanent:
-                if part == "prowess" and part in profile["keywords"]:
+                if part == "prowess" and keywords_here.count("prowess") > 1:
                     profile["keywords"] = profile["keywords"] | {"prowess2"}  # "Prowess, prowess": each one triggers
                 profile["keywords"] = profile["keywords"] | {part}
         if "cascade" in keywords_here:  # cascade printed on the card itself

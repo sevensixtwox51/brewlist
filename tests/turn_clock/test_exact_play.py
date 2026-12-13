@@ -23,6 +23,12 @@ for name, key in (('Chani, Blade of Sietch Tabr', 'chani'), ("Muad'Dib, Prophet 
                   ('Reverend Mother Jessica', 'reverend_mother_jessica'), ('Endless Sands', 'sands'), ('Endless Sands', 'sands_back')):
     check(f'{name}: {key} is read', bool(flags(name).get(key)), flags(name))
 
+def words(name):
+    deck, *_ = prep([(name, 1), ('Plains', 1)])
+    return next(x for x in deck if x['name'] == name)['profile']['keywords']
+check('Jessica: two prowess', 'prowess2' in words('Reverend Mother Jessica'), words('Reverend Mother Jessica'))
+for name in ('Elementalist Adept', 'Kree Commandos', 'Crimson Operative'):
+    check(f'{name}: one prowess is one', 'prowess2' not in words(name), words(name))
 def most(deck, lead, turns, key, spy, seeds=120):
     return sum(key(peek(deck, lead, turns, seed, None, spy)) for seed in range(seeds))
 
