@@ -24,7 +24,7 @@ A card is then:
   gaps         at least one unread or partial line
 
 "Read" means a pattern matched and changed the card, not that the whole sentence was followed (the catalog's "Known gaps"
-list those). A back face is not checked. Results go to data/coverage.json and data/coverage.md, never into the
+list those). A back face or second half is checked too. Results go to data/coverage.json and data/coverage.md, never into the
 repository: they list your collection.
 
   python3 -m brewlist.coverage             audit the collection (only what changed since the last run)
@@ -582,11 +582,50 @@ def _reading_digest(whole) -> str:
     return hashlib.sha1(json.dumps(_strip_for_digest(whole), sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
+def _back_face(stats: dict, name: str) -> dict | None:
+    """The second face or half of a two-part card, when it has rules text."""
+    back = (stats.get(core.normalize_name(name)) or {}).get("b") if " // " in name else None
+    return back if back and back.get("x") else None
+
+
+def _back_lines(reader: Reader, entry, info: dict, text: str, name: str, whole) -> list[dict]:
+    """The back face's lines, judged like the front's: each is taken out of that face's text to see if the card changes."""
+    back = _back_face(reader.stats, name)
+    if not back:
+        return []
+    keys = [k for k in (core.normalize_name(name), core.normalize_name(name.split(" // ")[0])) if k in reader.stats]
+    lines = [ln.strip() for ln in back["x"].split("\n") if ln.strip()]
+
+    def without(i: int):
+        kept = {k: reader.stats[k] for k in keys}
+        for k in keys:
+            reader.stats[k] = {**kept[k], "b": {**back, "x": "\n".join(lines[:i] + lines[i + 1:])}}
+        try:
+            return reader.card(entry, info, text)
+        finally:
+            reader.stats.update(kept)
+
+    out = []
+    for i, line in enumerate(lines):
+        if not re.sub(r"\s*\([^)]*\)", "", line).strip():
+            continue
+        plain = _normal(line, back.get("n") or name)
+        ignored = _kind_of_line(plain)
+        less = without(i) if not ignored or ignored in _CHECKED_REASONS else None
+        if less is not None and less != "error" and whole != "error" and less != whole:
+            out.append({"text": plain, "mark": "read", "why": "back face", "gives": _diff(whole, less)})
+        elif ignored:
+            out.append({"text": plain, "mark": "ignored", "why": ignored})
+        else:
+            out.append({"text": plain, "mark": "unread", "why": "back face"})
+    return out
+
+
 def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict | None:
     """{"lines": [{"text", "mark", "why"}], "status": "read" | "gaps"} for one card; None for cards with nothing to read."""
     text = info.get("oracle_text") or ""
     type_line = info.get("type_line") or ""
-    if not text.strip() or type_line.startswith("Basic Land"):
+    if (not text.strip() and not _back_face(reader.stats, name)) or type_line.startswith("Basic Land"):
         return None
     entry = _entry(name, info)
     if entry is None:
@@ -662,6 +701,7 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
         for x in out[starts[i]:starts[i + 1]]:
             if x["mark"] == "read" and i in withs:
                 x["gives"] = _diff(whole, withs[i])
+    out += _back_lines(reader, entry, info, text, name, whole)
     priced = [x for x in out if x["mark"] == "unread" and x["text"].lower().startswith("as an additional cost to cast")]
     if priced and all(x["mark"] == "ignored" for x in out if x not in priced):  # a counterspell's price: nothing the goldfish pays
         for x in priced:
@@ -828,7 +868,8 @@ def run(data_dir: str, rebuild: bool = False, only: list[str] | None = None, pro
         wanted = {core.normalize_name(n) for n in only}
         cards = {n: i for n, i in cards.items() if core.normalize_name(n) in wanted}
     creatures = [n for n, i in cards.items() if any(t in (i.get("type_line") or "") for t in ("Creature", "Planeswalker", "Vehicle", "Spacecraft"))]
-    stats = clock.ensure_card_stats(creatures)
+    two_part = {n for n in cards if " // " in n}
+    stats = clock.ensure_card_stats(creatures + sorted(two_part - set(creatures)), need_back=two_part)
     reader = Reader(stats)
     tested = _tested_names()
     reviewed = load_reviewed(data_dir)
@@ -836,7 +877,7 @@ def run(data_dir: str, rebuild: bool = False, only: list[str] | None = None, pro
     skipped_lines = load_skipped(data_dir)
     audited, fresh = {}, []
     for done, (name, info) in enumerate(sorted(cards.items()), 1):
-        digest = hashlib.sha1((info.get("oracle_text") or "").encode()).hexdigest()[:10]
+        digest = hashlib.sha1(((info.get("oracle_text") or "") + ((_back_face(stats, name) or {}).get("x") or "")).encode()).hexdigest()[:10]
         kept = old.get(name)
         if kept and kept.get("hash") == digest:
             result = kept

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import random
 import re
+from dataclasses import replace
 
 from .brewlist_core import CardEntry, categorize, gameplay_data_in_index, is_land, normalize_name
 from .deck_builder import _BASIC_FOR_COLOR, _color_pips, _land_produces, _net_cards_drawn
@@ -653,6 +654,22 @@ def _classify(entry: CardEntry, info: dict) -> dict:
     return base
 
 
+def land_side_of(entry: CardEntry, info: dict, back: dict | None) -> dict | None:
+    """The land on the other face of a modal double-faced card (Malakir Rebirth // Malakir Mire): a whole land card that
+    can be played instead of casting the front. None for every other card. `back` is the other face from the card stats."""
+    front_type = (entry.type_line or info.get("type_line") or "").split("//")[0]
+    if info.get("layout") != "modal_dfc" or "Land" in front_type or not back or "Land" not in (back.get("tl") or ""):
+        return None
+    text = back.get("x") or ""
+    other = replace(entry, type_line=back["tl"], mana_cost="", cmc=0)
+    land = _classify(other, {**info, "oracle_text": text, "type_line": back["tl"], "mana_cost": "", "cmc": 0, "layout": None})
+    if land.get("kind") != "land":
+        return None
+    pays = re.search(r"pay (\d+) life", text.lower())
+    return {**land, "name": entry.name, "type_line": back["tl"], "mv": 0, "pips": {}, "devo": {}, "creature": False, "permanent": True,
+            "targets_creature": False, "land_profile": None, "gain_life": 0, "lose_life": int(pays.group(1)) if pays else 0}
+
+
 _RAMP_COUNT_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4}
 
 
@@ -788,8 +805,8 @@ def _opening_hand(deck: list[dict], rng: random.Random) -> tuple[list[dict], lis
         shuffled = deck[:]
         rng.shuffle(shuffled)
         hand, library = shuffled[:7], shuffled[7:]
-        score = sum(1 if c["kind"] == "land" else 0.5 if c["kind"] in ("rock", "dork", "landramp") and c["mv"] <= 2 else 0 for c in hand)
-        lands = sum(1 for c in hand if c["kind"] == "land")
+        score = sum(1 if c["kind"] == "land" or c.get("land_side") else 0.5 if c["kind"] in ("rock", "dork", "landramp") and c["mv"] <= 2 else 0 for c in hand)
+        lands = sum(1 for c in hand if c["kind"] == "land" or c.get("land_side"))
         keepable = 2 <= lands <= 5 and 2 <= score <= 5.5
         if keepable or mulligans >= 3:
             for _ in range(max(0, mulligans - 1)):  # free first mulligan: bottom one card per mulligan after it
@@ -831,6 +848,9 @@ def extras_of(entry: dict) -> list:
     return out
 
 
+LAND_SIDE_UNTIL = 5  # lands on the battlefield before a two-faced card is kept for its spell
+
+
 class Table:
     """One game's mana state: hand, library and the permanents that make mana. `begin_turn` does the
     draw, the land drop and the ramp casting for a turn; the Turn Clock then spends what's left."""
@@ -838,7 +858,7 @@ class Table:
     def __init__(self, deck: list[dict], deck_colors: set[str], rng: random.Random):
         self.deck_colors = deck_colors
         self.hand, self.library, self.mulligans = _opening_hand(deck, rng)
-        self.opening_lands = sum(1 for c in self.hand if c["kind"] == "land")
+        self.opening_lands = sum(1 for c in self.hand if c["kind"] == "land" or c.get("land_side"))
         self.battlefield: list[dict] = []  # {"makes", "amount", "ready_turn", "land"}
         self.played: set[str] = set()  # normalized names of lands and ramp already on the battlefield
         self.auto_draw = True  # cast pure card-draw spells with mana left over after ramp (the Turn Clock turns this off)
@@ -942,12 +962,23 @@ class Table:
     def play_land(self, turn: int) -> dict | None:
         """Plays the best land in hand as a land drop (untapped ones first, then ones that add a missing color); None without one."""
         lands_in_hand = [c for c in self.hand if c["kind"] == "land"]
+        whole = None
         if not lands_in_hand:
-            return None
+            # a two-faced card played as its land: while lands are still wanted, or when its front does nothing here
+            useful = lambda c: bool(c.get("profile") or c.get("draw") or c.get("waits"))
+            short = sum(1 for p in self.battlefield if p["land"]) < LAND_SIDE_UNTIL
+            spare = [c for c in self.hand if c.get("land_side") and "until" not in c and (short or not useful(c))]
+            if not spare:
+                return None
+            whole = min(spare, key=lambda c: (useful(c), -c.get("mv", 0)))
+            lands_in_hand = [{**whole["land_side"], "whole": whole}]
         have_colors = {col for p in self.battlefield for col in p["makes"]}
         lands_in_hand.sort(key=lambda c: (self.enters_tapped(c, turn), -len((c["makes"] & self.deck_colors) - have_colors), -len(c["makes"])))
         land = lands_in_hand[0]
-        self.hand.remove(land)
+        if whole is None:
+            self.hand.remove(land)
+        else:
+            self.hand.remove(whole)
         self._mark_played(land)
         if land.get("taxed") and not self.battlefield:
             return land  # Command Bridge with nothing to tap: it is sacrificed
@@ -956,7 +987,7 @@ class Table:
             others = [e for e in self.battlefield[:-1] if e["land"] and e.get("card")]
             back = next((e for e in others if e["ready_turn"] > turn), None) or (others[0] if others else self.battlefield[-1])
             self.battlefield = [e for e in self.battlefield if e is not back]
-            self.hand.append(back["card"])
+            self.hand.append(back["card"].get("whole") or back["card"])
         if land.get("fetch_sac") and self.on_sacrifice:  # a fetch land goes to the graveyard; the entry stands for what it found
             self.on_sacrifice(land)
         if land.get("scry"):
@@ -1344,7 +1375,7 @@ class Table:
 
     def lands_seen(self) -> int:
         """Lands drawn so far: in hand or on the battlefield."""
-        return sum(1 for c in self.hand if c["kind"] == "land") + sum(1 for p in self.battlefield if p["land"])
+        return sum(1 for c in self.hand if c["kind"] == "land" or c.get("land_side")) + sum(1 for p in self.battlefield if p["land"])
 
     def colors_ready(self, turn: int) -> set[str]:
         return {col for p in self.battlefield if p["ready_turn"] <= turn for col in p["makes"]}

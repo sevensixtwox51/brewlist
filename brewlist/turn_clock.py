@@ -110,7 +110,7 @@ from .brewlist_core import PROJECT_DIR, CardEntry, categorize, gameplay_data_in_
 from .deck_builder import _card_tag_index, _color_pips, real_tutor_labels
 from .brewlist_core import budget_alt_data_in_index
 from . import emblems
-from .mana_sim import (_FETCH_LINE_RE, LIFE_PIPS_PER_SPELL, SEED, PainMana, RestrictedMana, UpgradedMana, Table, _classify, source_of, _opening_hand, castable_cost, is_artifact_card,  # noqa: F401 -- _opening_hand re-exported for tests
+from .mana_sim import (_FETCH_LINE_RE, LIFE_PIPS_PER_SPELL, SEED, PainMana, RestrictedMana, UpgradedMana, Table, _classify, source_of, _opening_hand, castable_cost, is_artifact_card, land_side_of,  # noqa: F401 -- _opening_hand re-exported for tests
                        own_mana, _draw_info)
 
 CARD_STATS_PATH = os.path.join(PROJECT_DIR, "data", "card_stats.json")
@@ -391,6 +391,9 @@ def _self_boosts(lines: list[str]) -> list[dict]:
             continue
         if re.match(r"^~ gets \+x/\+0, where x is the greatest mana value among other artifacts you control\.?$", line):  # Emissary Escort
             rules.append({"a": 1, "b": 0, "cond": {"kind": "artifact_mv"}})
+            continue
+        if re.match(r"^~ gets \+1/\+1 for each artifact and/or enchantment you control\.?$", line):  # Portrait of Michiko
+            rules.append({"a": 1, "b": 1, "cond": {"kind": "art_ench"}})
             continue
         if _GRAVE_COUNT_RE.match(line):
             continue  # "+1/+1 for each creature card in your graveyard" is the profile's self_scaling: counting it here too would double it (Jarad)
@@ -2448,6 +2451,18 @@ _HIVE_FLAGS += (
     (re.compile(r"^when ~ enters, put a hone counter on ~ for each creature target opponent controls\. attach ~ to up to one target creature you control\.?.*$"), "hone_sting", True),
 )
 
+_HIVE_FLAGS += tuple((re.compile(rx), key, value) for rx, key, value in (
+    (r"^whenever ~ transforms into ~, it deals 2 damage to target opponent or planeswalker and 2 damage to up to one target creature that player or that planeswalker's controller controls\.?$", "ravager", True),
+    (r"^when ~ transforms into ~, it deals 3 damage to each other creature and each opponent\.?$", "purifier", True),
+    (r"^whenever a werewolf you control enters, you may transform it\.?$", "vildin", True),
+    (r"^at the beginning of combat on your turn, you may put an artifact card from your hand onto the battlefield\. if it's an equipment, attach it to ~\.?$", "iron_man", True),
+    (r"^\{3\}\{b\}: untap ~\.?$", "lantern", True),
+    (r"^whenever another creature you control leaves the battlefield, you gain 1 life\.?$", "phantom", True),
+    (r"^protect \u2014 whenever ~ attacks, other attacking creatures gain indestructible until end of turn\.?$", "cecil_protect", True),
+    (r"^at the beginning of your end step, if a creature died under an opponent's control this turn, create a treasure token\. then if you control three or more treasures, transform ~\.?$", "mark_hunt", True),
+))
+_HIVE_ENTERS += ((re.compile(r"^when ~ enters, destroy up to one target creature\.?$"), {"mark_etb": True}),)
+
 # Keys more than one rule may set: the same ability, worded differently
 _SHARED_FLAGS = {"cast_charge", "enter_charge", "discard_play"}
 _SHARED_ENTERS = {"manifest_grown", "metamorph", "partner_with", "awaken", "tempt"}
@@ -2467,7 +2482,7 @@ def _claim_keys() -> None:
 
 
 _claim_keys()
-_LATE_ENTERS = ('thorin_gather', 'uldaros', 'ulamog_counters', 'eldest_return', 'teyo_gift', 'mouth_of_sauron', 'wisdom_of_ages', 'hoshi_look', 'pale_moonlight', 'strongbox_raid', 'summit_shove', 'ramuh_bolt', 'ramuh_wizards', 'fenrir_howl', 'tinuviel_link', 'temporal_conqueror', 'hunger_tide', 'sackville_in', 'bashenga', 'time_stretch', 'breach', 'treason_top', 'turntimber', 'tunnel_surveil', 'voidpouncer', 'room_blast', 'meat_locker', 'awakening', 'manifest_grown', 'cadaver', 'attic', 'diner', 'studio', 'royal_guard', 'wake_slaughter')  # enter effects handled by late_enters
+_LATE_ENTERS = ('mark_etb', 'thorin_gather', 'uldaros', 'ulamog_counters', 'eldest_return', 'teyo_gift', 'mouth_of_sauron', 'wisdom_of_ages', 'hoshi_look', 'pale_moonlight', 'strongbox_raid', 'summit_shove', 'ramuh_bolt', 'ramuh_wizards', 'fenrir_howl', 'tinuviel_link', 'temporal_conqueror', 'hunger_tide', 'sackville_in', 'bashenga', 'time_stretch', 'breach', 'treason_top', 'turntimber', 'tunnel_surveil', 'voidpouncer', 'room_blast', 'meat_locker', 'awakening', 'manifest_grown', 'cadaver', 'attic', 'diner', 'studio', 'royal_guard', 'wake_slaughter')  # enter effects handled by late_enters
 _SPELL_FLAGS = ("endless", "dread_back", "recast_yard", "k_vquest", "k_too_deep", "visionary_dance")  # abilities of an instant or sorcery card that work from the graveyard
 _BOT_HIT_RE = re.compile(r'^artifact creatures you control have "whenever ' + _IT + r' deals combat damage to a player, (create a 1/1 colorless borg artifact creature token|draw a card|'
                          r'put a \+1/\+1 counter on it|you may pay 1 life\. if you do, draw a card)\."$')
@@ -2856,6 +2871,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["cda"] = "hand"  # Psychosis Crawler: the hand at the time it fights
     if is_creature and re.search(r"(?:^|\n)~'s power and toughness are each equal to the number of cards in all graveyards", low):
         profile["cda"] = "all_yards"
+    if is_creature and re.search(r"(?:^|\n)~'s power is equal to the number of permanent cards in your graveyard", low):
+        profile["cda"] = "yard_permanents"
     if gateway_solved:
         profile["hive"]["gateway_solved"] = True
     if is_creature and re.search(r"(?:^|\n)~'s power and toughness are each equal to the number of cards in your opponents' graveyards", low):
@@ -8065,6 +8082,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def turtle_left(perm: dict) -> None:
         """A creature of yours left the battlefield."""
         mine = perm["profile"]["hive"]
+        for other in hive("phantom"):
+            if other is not perm:
+                gain_life(1)
         third_leaves(perm, turn)
         fifth_leaves(perm, turn)
         sixth_leaves(perm, turn)
@@ -10027,6 +10047,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """Raid wants an attack behind it, and the Sword of Wealth and Power copies the spell cast after its wearer connects."""
         if card.get("raid_hold"):
             return any(c["ready"] <= turn and may_attack(c) for c in creatures)
+        if "Artifact" in (card.get("type_line") or "").split("//")[0] and card.get("mv", 0) >= 3 and any(
+                q["creature"] is not None and may_attack(q["creature"]) for q in hive("iron_man")):
+            if card is max((c for c in table.hand if "Artifact" in (c.get("type_line") or "").split("//")[0] and c["kind"] != "land"), key=lambda c: c.get("mv", 0), default=None):
+                return True  # Iron Man puts the dearest one onto the battlefield free at combat
         return (is_spell(card) and any(item.get("on") is not None and item["on"]["ready"] <= turn and any(h.get("k_teach") for h in item.get("hits") or ())
                                        for item in equipment))
 
@@ -10061,6 +10085,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def more_enters(a: dict, turn: int, source: dict | None, perm: dict | None) -> None:
         nonlocal extra_turns
+        if a.get("mark_etb") and their_creatures(turn):
+            clear_the_way(turn, 1)
+            late["foe_died"] = turn
         if a.get("room_blast") and their_creatures(turn):
             clear_the_way(turn, 1)
         if a.get("meat_locker") and their_creatures(turn):  # two stun counters: it cannot block for two of your turns after this one
@@ -10227,6 +10254,19 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return sources
 
     def more_attack(turn: int, attackers: list, sources: list) -> list:
+        for perm in hive("iron_man"):  # an artifact from the hand straight onto the battlefield, an Equipment onto him
+            options = [c for c in table.hand if "Artifact" in (c.get("type_line") or "").split("//")[0] and c["kind"] != "land" and "until" not in c]
+            if options and perm["creature"] is not None:
+                best = max(options, key=lambda c: c.get("mv", 0))
+                table.hand.remove(best)
+                if best.get("profile"):
+                    deal_each(resolve(best, turn))
+                    if equipment and equipment[-1].get("card") is best:
+                        equipment[-1]["on"] = perm["creature"]
+                elif best["kind"] == "rock":
+                    table.put_ramp(best, turn)
+                elif best.get("draw"):
+                    table.start(best["draw"])
         for _ in hive("tiger_tribe"):
             spare = min((c for c in creatures if c.get("token") and c not in attackers), key=strike_of, default=None)
             if (spare is not None and sum(power_of(c) for c in attackers) >= 6 and their_creatures(turn)
@@ -10343,6 +10383,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if body is not None:
                     body["kw"] = frozenset(body["kw"]) | {"flying"}
                     wake(body, turn)
+        if hive("vildin"):
+            for perm in list(permanents):
+                body = perm["creature"]
+                if body is not None and perm["profile"]["back"] and "Werewolf" in body["subtypes"] and body.get("born") == turn:
+                    transform(perm)
         sources = unlock_doors(turn, sources, False)
         for perm in hive("gossipmonger"):  # Incited Rabble: a 2/3 that can be pumped
             body = perm["creature"]
@@ -10426,6 +10471,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return sources
 
     def more_end(turn: int, sources: list) -> list:
+        for perm in hive("mark_hunt"):  # an opponent's creature died: a Treasure, and at three it turns into Yiazmat
+            if late.get("foe_died") == turn and perm["profile"]["back"]:
+                treasures(turn, 1)
+                if sum(1 for e in table.battlefield if e.get("treasure")) >= 3:
+                    turn_over(perm, turn)
+        for _ in hive("lantern"):  # "{3}{B}: Untap": each payment is one more use
+            while (paid := _pay(sources, {"B": 1}, 4)) is not None:
+                sources = paid
+                deal_one(3)
         nonlocal extra_turns
         for perm in late.pop("blink", []):
             if perm in permanents:
@@ -10456,6 +10510,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 for c in sorted(yard, key=lambda c: c.get("mv", 0))[:8]:
                     yard.remove(c)
                 body["power"], body["tough"] = 7, max(body["tough"], 7)
+                body["kw"] = frozenset(body["kw"]) | {"menace"}
+                extra_turns += 1  # Time Compression
                 body["kw"] = frozenset(body["kw"]) | {"menace"}
                 extra_turns += 1
         for _ in hive("door_draw"):
@@ -11615,6 +11671,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 item["on"] = None
         if creature.get("valor"):
             make_tokens([(1, 1, frozenset({"Spirit"}), False, 1, frozenset({"flying"}))], turn)
+        for _ in hive("phantom"):  # a token leaving
+            gain_life(1)
+        if not exiled and "Angel" not in creature["subtypes"]:
+            for other in hive("avacyn_falls"):
+                other["turning"] = True
         if not exiled:
             creature_died(creature, turn, death_watchers())
 
@@ -11769,7 +11830,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if rule.get("attack") and c.get("swung") != turn_now:
                 continue  # "whenever ~ attacks, it gets +1/+1": only while it swings
             cond = rule.get("cond")
-            if cond is not None and cond["kind"] == "always":
+            if cond is not None and cond["kind"] == "art_ench":
+                times = sum(1 for p in permanents if re.search(r"Artifact|Enchantment", p["card"].get("type_line") or ""))
+            elif cond is not None and cond["kind"] == "always":
                 times = 1
             elif cond is not None and cond["kind"] == "greatest":
                 times = max((x["power"] + x["counters"] + x["bonus"] for x in creatures), default=0)
@@ -11818,6 +11881,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             base = 1 + min(foe_yard[0], 4)
         if c.get("art_size"):  # Uthros Research Craft
             base += artifact_count()
+        if c.get("cda") == "yard_permanents":  # Neo Exdeath
+            base = sum(1 for x in yard if not _types_of(x) & {"instant", "sorcery"})
         if c.get("cda") == "all_yards":
             base += len(yard) + foe_yard[0]
         if c.get("cda") == "foe_yards":
@@ -12489,6 +12554,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             if spell["regrow"] and not any(c.get("creature") for c in yard):
                 continue
+            if spell.get("boost_two") and not any(c["ready"] <= turn for c in creatures):
+                continue
             paid = pay_for(spell, sources)
             if paid is None:
                 continue
@@ -12502,6 +12569,19 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     discard(len(table.hand))
                     table.draw(spell["wheel"])
                 table.draw(spell["cards"])
+                if spell.get("life_up"):
+                    gain_life(spell["life_up"])
+                if spell.get("life_down"):
+                    pay_life(spell["life_down"])
+                if spell.get("boost_two"):
+                    for c in sorted((c for c in creatures if c["ready"] <= turn), key=power_of, reverse=True)[:2]:
+                        c["temp"] = c.get("temp", 0) + 2
+                if spell.get("mill_land"):
+                    found = next((c for c in table.library if c["kind"] == "land"), None)
+                    if found is not None:
+                        table.library.remove(found)
+                        yard.append(found)
+                        rng.shuffle(table.library)
                 if spell["ramp"]:
                     table.battlefield.append({"makes": set(deck_colors), "amount": 1, "ready_turn": turn + 1, "land": True})
                 if spell["regrow"]:
@@ -12747,7 +12827,24 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if perm["creature"] is not None:
             perm["creature"].update(power=back["power"], subtypes=back["subtypes"], ds=back["double_strike"],
                                     tough=back["toughness"], kw=back["keywords"])
+            if back["cda"] == "yard_permanents":
+                perm["creature"].update(cda=back["cda"], power=0)
         refresh()
+        turned_over(perm)
+
+    def turned_over(perm: dict) -> None:
+        """"When this transforms into ...": what the face that just came up does."""
+        hive_of = perm["profile"]["hive"]
+        if hive_of.get("ravager"):
+            deal_one(2)
+            if their_creatures(turn_now):
+                clear_the_way(turn_now, 1)
+        if hive_of.get("purifier"):
+            deal_each(3)
+            for c in [c for c in creatures if c is not perm["creature"] and toughness_of(c) <= 3]:
+                remove_creature(c, turn_now)
+            if their_creatures(turn_now):
+                clear_the_way(turn_now, their_creatures(turn_now))
 
     def bled(amount: int) -> None:
         """An opponent lost that much life: Exquisite Blood gains it, and with Vito or Sanguine Bond out that never stops."""
@@ -15662,6 +15759,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """(spell, the prepared creature offering it or None) for the one-shot mana that could be cast now."""
         held = [(c, None) for c in table.hand if c.get("ritual")]
         offered = [(p["profile"]["prepare"], p) for p in permanents if p.get("prepared") and p["profile"]["prepare"].get("ritual")]
+        if any(x["ritual"].get("mountains") for x, _ in offered):  # Molten Tide: one more {R} from each Mountain
+            mountains = sum(1 for e in table.battlefield if "mountain" in (e.get("types") or ()))
+            offered = [({**x, "ritual": {**x["ritual"], "makes": [{"R"} for _ in range(mountains)]}}, q) if x["ritual"].get("mountains") else (x, q) for x, q in offered]
         return sorted(held + offered, key=lambda x: (x[0]["mv"] - len(x[0]["ritual"]["makes"]), x[0]["mv"]))
 
     def cast_ritual(spell: dict, perm: dict | None, turn: int, sources: list) -> list | None:
@@ -17044,6 +17144,128 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             deal_each(resolve(warped, turn))
         return sources
 
+    def side_wanted(side: dict) -> bool:
+        """Whether casting that half does something right now."""
+        what = side.get("special")
+        if what == "flameshape":
+            return any("Wizard" in c["subtypes"] for c in creatures)
+        if what == "seek_heart":
+            return any("Legendary" in (c.get("type_line") or "") and c.get("creature") for c in table.library)
+        if what == "faith_grief":
+            return any(re.search(r"Artifact|Enchantment", c.get("type_line") or "") for c in yard)
+        if what == "gone_fishing":
+            return any(q["creature"] is not None and q["profile"]["etb_special"] and not q["commander"] for q in permanents)
+        if side.get("extra_now") and not any(c["kind"] == "land" or c.get("land_side") for c in table.hand):
+            return False  # no land to make the extra drop with
+        draw = side.get("draw") or {}
+        if draw.get("sacrifice") and not (table.fodder and table.fodder(draw["sacrifice"])):
+            return False  # nothing to pay the price with
+        p = side.get("profile")
+        if p and (p["aura"] or p["pump_one"]) and not creatures:
+            return False
+        if p and p["pump"] and len([x for x in creatures if x["ready"] <= turn_now]) < 2:
+            return False
+        return True
+
+    def side_effects(side: dict, turn: int) -> None:
+        what = side.get("special")
+        if what == "flameshape":
+            top = table.library[:2]
+            del table.library[:2]
+            table.hand.extend({**x, "until": 10 ** 6} for x in top)
+        elif what == "seek_heart":
+            found = [c for c in table.library if "Legendary" in (c.get("type_line") or "") and c.get("creature")]
+            if found:
+                best = max(found, key=lambda c: c.get("mv", 0))
+                table.library.remove(best)
+                table.hand.append(best)
+                rng.shuffle(table.library)
+        elif what == "vastlands":
+            top = table.library[:5]
+            del table.library[:5]
+            picked = [next((x for x in top if x["kind"] == "land"), None), next((x for x in top if re.search(r"Instant|Sorcery", x.get("type_line") or "")), None)]
+            table.hand.extend(x for x in picked if x is not None)
+            table.library.extend(x for x in top if not any(x is y for y in picked))
+            gain_life(3)
+        elif what == "faith_grief":
+            back = sorted((c for c in yard if re.search(r"Artifact|Enchantment", c.get("type_line") or "")), key=lambda c: -c.get("mv", 0))[:2]
+            for x in back:
+                yard.remove(x)
+                table.hand.append(x)
+        elif what == "gone_fishing":  # two of yours leave and come back: what they do on entering happens again
+            again = sorted((q for q in permanents if q["creature"] is not None and q["profile"]["etb_special"] and not q["commander"]),
+                           key=lambda q: -q["card"].get("mv", 0))[:2]
+            for q in again:
+                if q in permanents:
+                    permanents.remove(q)
+                    creatures[:] = [c for c in creatures if c is not q["creature"]]
+                    refresh()
+                    deal_each(resolve(q["card"], turn))
+        if side.get("extra_now"):
+            table.extra_now += side["extra_now"]
+            for land in table.play_extra(turn):
+                land_arrived(land, turn)
+                land_entered(turn)
+
+    def cast_side(c: dict, side: dict, turn: int, paid: list) -> None:
+        """Cast the other half. An Adventure leaves the card waiting in exile as its front, an Omen goes back into the library,
+        the other half of a split or modal card goes where that spell goes."""
+        nonlocal cast_count
+        table.hand.remove(c)
+        cast_count += 1
+        on_spell_cast(side, turn)
+        front = {k: v for k, v in c.items() if k != "side"}
+        if side["kind"] in ("rock", "landramp"):
+            table.put_ramp(side, turn)
+        elif side.get("profile"):
+            deal_each(resolve(side, turn))
+        elif side.get("draw"):  # a spell that only draws
+            price = table.fodder(side["draw"]["sacrifice"]) if side["draw"].get("sacrifice") else None
+            if price:
+                price()
+            table.start(side["draw"])
+        side_effects(side, turn)
+        if side["side_kind"] == "adventure":
+            table.hand.append({**front, "until": 10 ** 6})
+        elif side["side_kind"] == "omen":
+            table.library.insert(rng.randrange(len(table.library) + 1), c)
+        elif not side.get("permanent") and side["kind"] not in ("rock",):
+            yard.append(front)
+
+    def cast_sides(turn: int, sources: list, first: bool) -> list:
+        """Cards that can be cast as more than one spell. `first`, before anything else: an Adventure whose creature can be
+        paid for too is cast on its way to the creature. After the other spells: the other half, with mana left over."""
+        nonlocal cast_count
+        side = (commander or {}).get("side")
+        if first and side and side["side_kind"] == "adventure" and commander_cast is None and not late.get("cmd_adventure") and side_wanted(side):
+            paid = pay_for(side, sources)
+            if paid is not None and pay_for(commander, paid, commander_tax) is not None:
+                sources = paid  # from the command zone to exile: the commander is cast from there afterwards
+                late["cmd_adventure"] = True
+                cast_count += 1
+                on_spell_cast(side, turn)
+                if side.get("profile"):
+                    deal_each(resolve(side, turn))
+                elif side.get("draw"):
+                    table.start(side["draw"])
+                side_effects(side, turn)
+        for c in list(table.hand):
+            side = c.get("side")
+            if not side or not any(c is x for x in table.hand) or not side_wanted(side):
+                continue
+            front_paid = None if c["kind"] == "land" else pay_for(c, sources)
+            paid = pay_for(side, sources)
+            if paid is None:
+                continue
+            if first:
+                if side["side_kind"] != "adventure" or front_paid is None or pay_for(c, paid) is None:
+                    continue
+            elif front_paid is not None and c.get("profile"):
+                continue  # the card itself is still affordable and the turn kept it: leave the mana for it
+            sources = paid
+            cast_side(c, side, turn, paid)
+        return sources
+
     def harness_up(turn: int, sources: list) -> list:
         """The Soul Stone: with seven mana left over and a small creature to give up, it is harnessed for good (its own tap is part of the price)."""
         for perm in permanents:
@@ -17148,6 +17370,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for c in creatures:
             if c.pop("art_lent", False):
                 c["subtypes"] = set(c["subtypes"]) - {"Artifact"}
+        for perm in list(permanents):  # two spells last turn turned it back, the next quiet upkeep turns it over again: Huntmaster's triggers
+            if perm["profile"]["hive"].get("ravager") and spells_this_turn >= 2:
+                gain_life(2)
+                make_tokens([(1, 2, frozenset({"Wolf"}), False, 2, frozenset())], turn)
+                turned_over(perm)
         for perm in list(permanents):  # a werewolf turns over at the upkeep after a turn with no spells (every turn but yours is quiet here)
             flip = perm["profile"]["transform"]
             if flip and flip.get("quiet") and perm["profile"]["back"] and perm["creature"] is not None and perm["creature"].get("born", turn) < turn:
@@ -17584,6 +17811,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
         late_precast(turn, sources)
         sources = late_first(turn, sources)
+        sources = cast_sides(turn, sources, True)
         castable = [c for c in table.hand if c.get("profile") and not flag(c, "k_vquest") and not flag(c, "k_too_deep")]
         # best value per mana, one-shot burn last: it takes the mana left once the permanents are down (and their triggers see it)
         # a sweeper that will come back at the opponents goes first, before the mana is spent on things it would destroy
@@ -17735,6 +17963,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         table.hand[:] = [c.get("base") or c for c in table.hand]  # a kicked or warped version that wasn't cast goes back to being the card
         sources = cast_spare_rituals(turn, sources)
         sources = cast_prepared(turn, sources)
+        sources = cast_sides(turn, sources, False)
         play_from_top(turn)
         # Muldrotha: one permanent spell of each type from the graveyard each turn
         if any(p["profile"]["recast"] for p in permanents):
@@ -18260,6 +18489,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         def block_plan(group: list, ground: int, fliers: int, size: int) -> dict:
             """Who blocks whom: the biggest attackers first, each by a plain creature of `size`. {id: (soaked, attacker dies)}"""
             plan: dict = {}
+            guards = [p["creature"] for p in hive("cecil_protect") if any(p["creature"] is c for c in group)]
             for c in sorted(group, key=dealt, reverse=True):
                 words = keywords_of(c)
                 if "unblockable" in words or ("skulk" in words and size > power_of(c)):
@@ -18278,6 +18508,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 blocker = max(0, size - ("blockshrink" in words))  # Extraction Integrant: -1/-1 as it blocks
                 dies = (blocker * need >= toughness_of(c) and "indestructible" not in words
                         and not (first and strike >= blocker * need))
+                if guards and not any(c is g for g in guards):
+                    dies = False  # Protect: while the guard attacks, the others can't be destroyed
                 if "trample" in words:
                     soaked = min(hit, 1 * need if "deathtouch" in words else blocker * need)
                 else:
@@ -18684,6 +18916,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if body is not None and id(body) in blocked and not blocked[id(body)][1]:
                     add_counters(body, blockers_facing(attackers)[2] * (2 if "menace" in keywords_of(body) else 1))
             sources = shield_blocked(turn, attackers, blocked, sources)
+        if BLOCKS and blocked:
+            size = blockers_facing(attackers)[2]
+            if any(id(c) in blocked and strike_of(c) >= size for c in attackers):
+                late["foe_died"] = turn  # a blocker died to one of them
         for c in [c for c in attackers if blocked.get(id(c), (0, False))[1]]:  # what a block killed
             mine = next((p for p in permanents if p["creature"] is c), None)
             regen = mine["profile"]["regenerate"] if mine else None
@@ -18968,7 +19204,7 @@ def _back_profile(entry: CardEntry, info: dict, stats: dict) -> dict | None:
     if not back or not back.get("x"):
         return None
     face = replace(entry, name=back["n"], type_line=back["tl"], mana_cost=entry.mana_cost or info.get("mana_cost"))
-    found = _profile(face, {"oracle_text": back["x"]}, {normalize_name(back["n"]): {"p": back.get("p")}})
+    found = _profile(face, {"oracle_text": back["x"]}, {normalize_name(back["n"]): {"p": back.get("p")}}, keep=True)
     return found and {**found, "face_type": back["tl"]}
 
 
@@ -19007,13 +19243,20 @@ def _prepared_spell(entry: CardEntry, stats: dict, punishes: bool) -> dict | Non
     if wheel and profile and not punishes:
         profile = _without_group_draw(profile)
     drawn = _THEY_DRAW_RE.search(text)
+    own_draw = re.search(r"(?:^|\n)(?:you )?draw (a|two|three) cards?\b", text)  # Rejoinder: "Draw a card."
+    life_up = re.search(r"\byou (?:draw a card and )?gain (\d+) life", text)
+    life_down = re.search(r"\btarget player draws \w+ cards? and loses (\d+) life", text)  # Sign in Blood, aimed at yourself
     spell = {"name": face["n"], "type_line": face["tl"], "mv": mv, "pips": _needed_pips(cost),
              "devo": pips, "creature": False, "permanent": False, "kind": "spell", "profile": profile, "is_copy": True,
-             "cards": 0 if wheel else _num(drawn.group(1)) if drawn else 1 if "search your library for a card" in text else 0,
+             "cards": 0 if wheel else _num(drawn.group(1)) if drawn else 1 if "search your library for a card" in text else _num(own_draw.group(1)) if own_draw and not (profile or {}).get("etb_special") else 0,
+             "life_up": int(life_up.group(1)) if life_up and not (profile or {}).get("gain") else 0,
+             "life_down": int(life_down.group(1)) if life_down else 0,
              "ramp": bool(re.search(r"search your library for [^.]*land card[^.]*onto the battlefield", text)),
              "regrow": "return target creature card from your graveyard to your hand" in text, "wheel": wheel,
-             "ritual": _ritual_of(face["tl"], face["x"])}
-    return spell if profile or spell["cards"] or spell["ramp"] or spell["regrow"] or wheel or spell["ritual"] else None
+             "ritual": {"makes": [], "sacrifice": False, "mountains": True} if "whenever you tap a mountain for mana, add an additional" in text else _ritual_of(face["tl"], face["x"]),
+             "boost_two": "one or two target creatures each get +2/+2" in text,
+             "mill_land": "search your library for a land card, put it into your graveyard" in text}
+    return spell if profile or spell["cards"] or spell["ramp"] or spell["regrow"] or wheel or spell["ritual"] or spell["boost_two"] or spell["mill_land"] else None
 
 
 def _only_to_graveyard(text: str) -> bool:
@@ -19047,6 +19290,53 @@ def _searched_types(text: str) -> set[str] | None:
     words = set(re.findall(r"[a-z]+", found.group(1))) if found else set()
     types = {w.capitalize() for w in words & {"creature", "artifact", "enchantment", "instant", "sorcery", "planeswalker", "land"}}
     return types or None
+
+
+def _add_other_half(e: CardEntry, info: dict, card: dict, stats: dict) -> None:
+    """The second spell a card can be cast as, as `card["side"]`: an Adventure or Omen, the other half of a split card,
+    the other face of a modal double-faced card. Nothing is added when the clock sees nothing in it."""
+    layout = info.get("layout")
+    face = (stats.get(normalize_name(e.name)) or {}).get("b")
+    if layout not in ("adventure", "split", "modal_dfc") or not face or not face.get("x") or "Land" in (face.get("tl") or ""):
+        return
+
+    def mana(cost: str) -> int:
+        return sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", cost) if x.lower() != "x")
+
+    cost, type_line = face.get("m") or "", face.get("tl") or ""
+    if not cost:
+        return
+    if layout == "split":  # the card itself is charged for its first half only
+        first = (info.get("mana_cost") or "").split(" // ")[0]
+        card.update(mv=mana(first), pips=_needed_pips(first), devo=_color_pips(first))
+    if "Creature" in type_line:  # a modal card's creature back, cast straight away
+        back = _back_profile(e, info, stats)
+        if back:
+            card["side"] = {**card, "profile": back, "type_line": type_line, "mv": mana(cost), "pips": _needed_pips(cost),
+                            "devo": _color_pips(cost), "creature": True, "draw": None, "side_kind": "modal"}
+        return
+    twin = copy.copy(e)
+    twin.type_line, twin.mana_cost, twin.cmc, twin.quantity = type_line, cost, mana(cost), 1
+    made = _prepare([twin], None, variants=False, overrides={normalize_name(e.name): {
+        **info, "oracle_text": face["x"].replace(face.get("n") or "\0", "~"), "type_line": type_line, "mana_cost": cost, "cmc": mana(cost), "layout": None}})[0]
+    if not made:
+        return
+    made = made[0]
+    kind = "omen" if "Omen" in type_line else "adventure" if "Adventure" in type_line else "modal"
+    special = next((key for key, rx in _SIDE_SPECIALS if rx.search(face["x"])), None)
+    extra_now = _extra_drops_of(face["x"])[1]  # Till and Tend: "You may play an additional land this turn"
+    useful = any(made.get(k) for k in ("profile", "draw", "tutor", "ritual", "reanimate", "look", "treasure", "lose", "gain")) or made["kind"] in ("rock", "landramp")
+    if useful or special or extra_now:
+        card["side"] = {**made, "side_kind": kind, "special": special, "extra_now": extra_now}
+
+
+_SIDE_SPECIALS = tuple((key, re.compile(rx, re.I)) for key, rx in (
+    ("flameshape", r"^look at the top two cards of your library and exile them face down\. for as long as they remain exiled, you may play them if you control a wizard\."),
+    ("seek_heart", r"^search your library for a legendary creature card, reveal it, put it into your hand, then shuffle\."),
+    ("vastlands", r"^each player looks at the top five cards of their library and may reveal a land card and/or an instant or sorcery card"),
+    ("faith_grief", r"^return up to two target artifact and/or enchantment cards from your graveyard to your hand\."),
+    ("gone_fishing", r"^exile two target creatures and/or lands you control, then return them"),
+))
 
 
 def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
@@ -19162,7 +19452,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         gameplay = {**gameplay, **overrides}
     creature_names = [e.name for e in entries if any(w in (e.type_line or "") for w in ("Creature", "Planeswalker", "Vehicle", "Spacecraft"))]
     walkers = {e.name for e in entries if "Planeswalker" in (e.type_line or "")}
-    two_faced = {e.name for e in entries if (gameplay.get(normalize_name(e.name)) or {}).get("layout") in ("transform", "prepare")}
+    two_faced = {e.name for e in entries if (gameplay.get(normalize_name(e.name)) or {}).get("layout") in ("transform", "prepare", "modal_dfc", "adventure", "split")}
     rooms = {e.name for e in entries if (gameplay.get(normalize_name(e.name)) or {}).get("layout") == "split"
              and "Room" in (e.type_line or (gameplay.get(normalize_name(e.name)) or {}).get("type_line") or "")}
     two_faced |= rooms
@@ -19194,7 +19484,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
             estimated += 1
         pips = _needed_pips(cost)
         type_line = e.type_line or info.get("type_line") or ""
-        if profile and (profile["transform"] or profile["dies_to"] == "land" or profile["hive"].get("serah")
+        if profile and (profile["transform"] or profile["dies_to"] == "land" or profile["hive"].get("serah") or info.get("layout") == "transform"
                         or "transformed" in (info.get("oracle_text") or "").lower()):
             profile["back"] = _back_profile(e, info, stats)
         if profile and info.get("layout") == "prepare":
@@ -19662,6 +19952,11 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
             first, other = sorted([front, _room_door(e, face["n"], face["m"], face["x"], stats)], key=lambda d: d["mv"])  # a tie casts the front
             card.update(kind="spell", mv=first["mv"], pips=first["pips"], devo=first["devo"], profile=first["profile"], draw=None,
                         body_profile=None, land_profile=None, variants=None, locked={**other, "is_token": True, "door": True})
+        side = land_side_of(e, info, (stats.get(normalize_name(e.name)) or {}).get("b"))
+        if side:
+            card["land_side"] = side
+        if variants and e.name not in rooms:
+            _add_other_half(e, info, card, stats)
         deck.extend([dict(card) for _ in range(e.quantity)])
     _choose_types(deck, commander)
     pipped = Counter()
