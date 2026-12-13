@@ -1097,7 +1097,9 @@ class Table:
                 draw = c.get("draw")
                 if not draw or c.get("profile") or c["kind"] != "spell":
                     continue
-                cost = c["mv"]
+                cost = 0 if c.get("free") else c["mv"]  # free: exiled to be cast without paying its mana cost
+                if c.get("free") and "x" in draw:
+                    continue  # X is 0 then
                 if self.discount_for and cost:
                     cost = max(sum(c.get("pips", {}).values()), cost - self.discount_for(c))
                 if cost + 2 * draw.get("x", 0) > budget - spent and c.get("phyrexian") and self.life_symbols:
@@ -1144,6 +1146,53 @@ class Table:
                             self.yard_sink(fell)
                 self.start(card["draw"])
             self.extra_now += card.get("extra_now", 0)
+
+    def put_ramp(self, c: dict, turn: int) -> int:
+        """A mana card or ramp spell, paid for, takes effect. Returns the mana it can tap for right away."""
+        hand, battlefield, deck_colors = self.hand, self.battlefield, self.deck_colors
+        self.cast_log.append(c)
+        self._mark_played(c)
+        if c["kind"] == "landramp":
+            if c.get("sac_land"):  # Roiling Regrowth, Harrow: one of your lands pays for them
+                gone = next((e for e in reversed(battlefield) if e["land"] and e.get("basic")), None) or next((e for e in reversed(battlefield) if e["land"]), None)
+                if gone is not None:
+                    battlefield.remove(gone)
+                    if self.on_sacrifice:
+                        self.on_sacrifice(gone.get("card"), gone)
+            for _ in range(c.get("ramp_lands", 1)):
+                battlefield.append({"makes": self._basic_makes(), "amount": 1, "ready_turn": turn + (0 if self.untapped_lands else 1), "land": True, "basic": True, "types": set()})
+            if c.get("rebound"):
+                self.rebounding.append(c)
+            if c.get("extra_land_to_hand") and self.library:
+                hand.append({"kind": "land", "mv": 0, "makes": set(deck_colors), "amount": 1, "tapped": True})
+        else:
+            ready = turn + (1 if (c["tapped"] or c["kind"] == "dork") else 0)
+            if c.get("legend_mox"):  # a legend already in play: its mana counts from the turn the Mox comes down
+                cols = self.legend_colors() if self.legend_colors else set()
+                c = {**c, "amount": 1 if cols else 0, "makes": cols or {"C"}}
+            if c.get("board_mana") and self.board_mana:
+                amount, cols = self.board_mana(c, hand)
+                c = {**c, "amount": amount, "makes": cols}
+            battlefield.append({"makes": c["makes"], "amount": c["amount"], "ready_turn": ready, "land": False,
+                                "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade"), "once": c.get("once", False), "cash": c.get("cash"), "blitz": c.get("blitz"), "dragon_haste": c.get("dragon_haste"),
+                                "card": c})
+            if c.get("lands_any"):
+                self.lands_any = True
+            if ready <= turn and not c.get("only"):
+                return c["amount"]
+        return 0
+
+    def play_given(self, card: dict, turn: int) -> list[dict]:
+        """A land drop with this very card (one exiled to be played), whatever lands are in hand."""
+        held = self.hand[:]
+        self.hand[:] = [card]
+        land = self.play_land(turn)
+        back = [c for c in self.hand if c is not card]  # a bounce land returns one of yours
+        self.hand[:] = held + back
+        if land is None:
+            return []
+        self.drops_used += 1
+        return [land]
 
     def _basic_makes(self) -> set[str]:
         """The basic land a ramp spell fetches: a color the table is missing."""
@@ -1206,37 +1255,9 @@ class Table:
                 continue
             pool -= c["mv"]
             hand.remove(c)
-            self.cast_log.append(c)
-            self._mark_played(c)
-            if c["kind"] == "landramp":
-                if c.get("sac_land"):  # Roiling Regrowth, Harrow: one of your lands pays for them
-                    gone = next((e for e in reversed(battlefield) if e["land"] and e.get("basic")), None) or next((e for e in reversed(battlefield) if e["land"]), None)
-                    if gone is not None:
-                        battlefield.remove(gone)
-                        if self.on_sacrifice:
-                            self.on_sacrifice(gone.get("card"), gone)
-                for _ in range(c.get("ramp_lands", 1)):
-                    battlefield.append({"makes": self._basic_makes(), "amount": 1, "ready_turn": turn + (0 if self.untapped_lands else 1), "land": True, "basic": True, "types": set()})
-                if c.get("rebound"):
-                    self.rebounding.append(c)
-                if c.get("extra_land_to_hand") and self.library:
-                    hand.append({"kind": "land", "mv": 0, "makes": set(deck_colors), "amount": 1, "tapped": True})
-            else:
-                ready = turn + (1 if (c["tapped"] or c["kind"] == "dork") else 0)
-                if c.get("legend_mox"):  # a legend already in play: its mana counts from the turn the Mox comes down
-                    cols = self.legend_colors() if self.legend_colors else set()
-                    c = {**c, "amount": 1 if cols else 0, "makes": cols or {"C"}}
-                if c.get("board_mana") and self.board_mana:
-                    amount, cols = self.board_mana(c, hand)
-                    c = {**c, "amount": amount, "makes": cols}
-                battlefield.append({"makes": c["makes"], "amount": c["amount"], "ready_turn": ready, "land": False,
-                                    "artifact": c["kind"] == "rock", "only": c.get("only"), "upgrade": c.get("upgrade"), "once": c.get("once", False), "cash": c.get("cash"), "blitz": c.get("blitz"), "dragon_haste": c.get("dragon_haste"),
-                                    "card": c})
-                if c.get("lands_any"):
-                    self.lands_any = True
-                if ready <= turn and not c.get("only"):
-                    pool += c["amount"]
-                    produced += c["amount"]
+            got = self.put_ramp(c, turn)
+            pool += got
+            produced += got
         if self.auto_draw:
             pool -= self.cast_draw_spells(pool)
         self.produced, self.pool = produced, pool

@@ -5077,7 +5077,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def ninja_in(turn: int, attackers: list, blocked: dict, sources: list) -> list:
         """Ninjutsu: an unblocked attacker goes back and the Ninja comes in attacking."""
-        card = next((c for c in table.hand if c.get("ninjutsu") and c.get("profile")), None)
+        card = next((c for c in table.hand if c.get("ninjutsu") and c.get("profile") and not c.get("free")), None)
         if card is None:
             return sources
         free = [c for c in attackers if id(c) not in blocked and not c.get("cmd") and power_of(c) < card["profile"]["power"]]
@@ -6794,14 +6794,6 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for card in [c for c in table.hand if c.get("glimpsed") == turn]:  # what wasn't played: binned, and a Spawn if any was
             table.hand.remove(card)
             yard.append(card)
-        for _ in hive("k_urza"):
-            while table.library and (paid := _pay(sources, {}, 5)) is not None:
-                sources = paid
-                top = table.library.pop(rng.randrange(len(table.library)))
-                if top.get("profile") and top.get("kind") != "land":
-                    deal_each(resolve(top, turn))
-                else:
-                    yard.append(top)
         for perm in hive("k_erech"):
             if perm in permanents and (paid := _pay(sources, {}, 2)) is not None:
                 sources = paid
@@ -7887,7 +7879,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if card is None:
             return None, sources
         pips, mv = cost_of(card)
-        paid = _pay(sources, pips, max(0, mv + extra))
+        paid = _pay(sources, pips, max(0, mv + (0 if card.get("free") else extra)))
         return (card, paid) if paid is not None else (None, sources)
 
     def spend(card: dict, turn: int) -> None:
@@ -11301,6 +11293,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     table.hand.append(perm["foes_card"])
 
     def on_spell_cast(card: dict, turn: int, paid_here: bool = True) -> None:
+        cast_card = card
         if card.get("creature") and "Artifact" not in (card.get("type_line") or "") and hive("all_artifact"):
             card = {**card, "type_line": "Artifact " + (card.get("type_line") or "")}
         if card.get("self_exile"):
@@ -11531,6 +11524,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 add_counters(perm["creature"], 1)
                 if perm["creature"]["counters"] >= flip["need"]:
                     transform(perm)
+        if cast_card.pop("free", False):  # it has been cast: from now on it is an ordinary card
+            cast_card.pop("until", None)
 
     def riders(card: dict, turn: int) -> None:
         """What a card-draw spell does besides drawing."""
@@ -13674,9 +13669,56 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 left -= n
         return out
 
+    def urza_exiles(turn: int, sources: list) -> list:
+        """Urza, Lord High Artificer: {5}, shuffle, exile the top card, and it may be played this turn for free. Activated with
+        the mana the cards in hand can't use."""
+        for _ in hive("k_urza"):
+            while table.library:
+                spare = sources
+                general = [commander] if commander and commander_cast is None and commander["profile"] else []
+                for c in sorted([*(c for c in table.hand if c["kind"] == "spell" and not c.get("free")), *general], key=lambda c: -c["mv"]):
+                    spent = _pay(spare, *cost_of(c), types=_types_of(c))
+                    spare = spare if spent is None else spent
+                if len(spare) < 5 or (paid := _pay(sources, {}, 5)) is None:
+                    break
+                sources = paid
+                sources = play_exiled(table.library.pop(rng.randrange(len(table.library))), turn, sources)
+        return sources
+
+    def play_exiled(card: dict, turn: int, sources: list) -> list:
+        """A card exiled to be played this turn without paying its mana cost. A land takes a land drop if one is left; a mana card
+        or ramp spell takes effect now; anything else joins the hand at no cost, for whatever would cast it from there (the main
+        casting, a tutor, a reanimation, a draw spell). What nothing uses stays in exile."""
+        if card.get("kind") == "land":
+            if table.land_drops - table.drops_used + table.extra_now > 0:
+                for land in table.play_given(card, turn):
+                    entry = table.battlefield[-1] if table.battlefield else None
+                    if entry is not None and entry.get("card") is land and entry["ready_turn"] <= turn:
+                        sources = sources + [source_of(entry)]
+                        turn_pool.append(sources[-1])
+                    land_arrived(land, turn)
+                    land_entered(turn)
+            return sources
+        card = {**card, "free": True, "until": turn}
+        if card.get("kind") in ("rock", "dork", "landramp"):
+            before = list(table.battlefield)
+            table.put_ramp(card, turn)
+            table_casts(turn)
+            for entry in table.battlefield:
+                if not any(entry is x for x in before) and entry["ready_turn"] <= turn and not entry.get("only"):
+                    made = [source_of(entry) for _ in range(entry["amount"])]
+                    sources = sources + made
+                    turn_pool.extend(made)
+            return sources
+        table.hand.append(card)
+        return sources
+
     def cost_of(card: dict, tax: int = 0) -> tuple[dict, int]:
         """(colored pips, total mana) to cast a card now, after cost reducers and paying life for mana."""
         toll = card.get("toll") or {}
+        if card.get("free"):  # without paying its mana cost: only what is paid on top of it is left
+            return dict(toll.get("pips", {})), (tax + toll.get("mana", 0) + card.get("_kicks", 0) * card.get("multikick", 0)
+                                                + card.get("_squad", 0) * card.get("squad", 0))
         if discounted[0] == turn_now and "Artifact" in (card.get("type_line") or "") and card["mv"] > sum(card["pips"].values()):
             card = {**card, "mv": card["mv"] - 1}
         if hive("ironheart") and "Creature" not in (card.get("type_line") or ""):
@@ -14216,7 +14258,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         beside it, teamwork when creatures that couldn't attack can be tapped. (Warp is cast with what is left: see cast_warps.)"""
         idle_power = sum(power_of(x) for x in creatures if x["ready"] > turn and x.get("tapped") != turn)
         for i, c in enumerate(list(table.hand)):
-            for v in c.get("variants") or ():
+            for v in () if c.get("free") else c.get("variants") or ():  # no other price for a card cast free
                 if v["variant"] in ("warp", "encore", "unearth") or (v["variant"] == "team" and idle_power < v["tap_power"]) or pay_for(v, sources) is None:
                     continue
                 if v["variant"] == "evoke" and pay_for(c, sources) is not None:
@@ -14236,7 +14278,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def foretell_spare(turn: int, sources: list) -> list:
         """Exile cards face down for {2} with mana nothing else used, when they can't be cast this turn: next turn they cost their foretell price."""
         for c in table.hand:
-            if id(c) in foretold or not any(v["variant"] == "foretell" for v in c.get("variants") or ()) or pay_for(c, sources) is not None:
+            if c.get("free") or id(c) in foretold or not any(v["variant"] == "foretell" for v in c.get("variants") or ()) or pay_for(c, sources) is not None:
                 continue
             paid = _pay(sources, {}, 2)
             if paid is None:
@@ -15166,7 +15208,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """Cast cards for their warp price with the mana the full-price plays left over: the card does what it does on entering, then
         leaves at the end step and is back in hand to cast for its full price (a haste creature attacks before it goes)."""
         nonlocal cast_count
-        options = [(c, v) for c in [*table.hand, *(x for x in yard if x.get("warp_yard"))] for v in c.get("variants") or ()
+        options = [(c, v) for c in [*(h for h in table.hand if not h.get("free")), *(x for x in yard if x.get("warp_yard"))] for v in c.get("variants") or ()
                    if v["variant"] == "warp" and id(c) not in warped_once]
         for c, v in sorted(options, key=lambda cv: -castable_value(cv[1])):
             home = table.hand if any(c is x for x in table.hand) else yard
@@ -15579,6 +15621,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 on_spell_cast(card, turn)
                 yard.append(card)
 
+        sources = urza_exiles(turn, sources)
         try_combos()
         if table_turn:
             break
@@ -15710,7 +15753,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 while more and pay_for({**c, "_squad": more}, sources) is None:
                     more -= 1
                 c["_squad"] = more
-            if p["x_use"]:  # X takes what mana is left: a creature from 1, anything else from 2
+            if p["x_use"] and c.get("free"):  # X is 0 for a spell cast without paying its cost
+                if not (p["creature"] and p["toughness"] > 0):
+                    continue
+                c["_x"] = 0
+            elif p["x_use"]:  # X takes what mana is left: a creature from 1, anything else from 2
                 per = p["x_use"]["per"]
                 x = (len(sources) - cost_of({**c, "_x": 0})[1]) // per
                 least = 1 if p["creature"] or p["x_use"].get("charges") else 2
