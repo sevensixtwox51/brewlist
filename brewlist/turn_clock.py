@@ -10056,8 +10056,6 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             dwarf = max((c for c in creatures if "Dwarf" in c["subtypes"]), key=power_of, default=None)
             if dwarf is not None:
                 gear_onto(dwarf, turn, False)
-        if card.get("void_kill") and late.get("left") == turn and their_creatures(turn):
-            clear_the_way(turn, 1)
         if hive("twinning_copy") and re.search(r"Instant|Sorcery", kind) and (card.get("profile") or card.get("draw")) and not card.get("is_copy"):
             late["last_spell"] = (turn, card)
 
@@ -11485,8 +11483,6 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if perm.get("unlocked"):
             permanents[:] = [p for p in permanents if p["card"] is not perm["card"]["locked"]]
         dead = perm["creature"]
-        if "Land" not in (perm["card"].get("type_line") or ""):
-            late["left"] = turn
         if perm["profile"]["hive"].get("bert_stone") and dead is not None and not exiled and not perm["card"].get("is_token"):
             if dead in creatures:
                 creatures.remove(dead)
@@ -19500,7 +19496,6 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         card["vow_gear"] = "if it's a dwarf, you may attach an equipment you control to it" in low_printed
         card["wing_counter"] = "put a flying counter on it. scry 1" in low_printed
         card["zahid_price"] = "you may pay {3}{u} and tap an untapped artifact you control rather than pay" in low_printed
-        card["void_kill"] = "that creature gets -10/-10 until end of turn instead" in low_printed
         card["rogue_sneak"] = "return an unblocked attacking rogue you control to its owner's hand: put this card from your hand" in low_printed
         if card["rogue_sneak"]:
             card["ninjutsu"] = {"pips": {"U": 1, "B": 1}, "mana": 4}
@@ -19556,12 +19551,12 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
                                                         ("triple", "triple target creature's power and toughness")) if told in low_printed)
         if "has the chosen base power and toughness" in low_printed:
             card["tiers"] = tuple(int(size) for size in re.findall(r"\{\d+\} \u2014 (\d+)/2", low_printed))
-        card["splice_arcane"] = "splice onto arcane" in low_printed
-        card["saruman_again"] = "exile x cards from your graveyard" in low_printed
-        card["stun_all"] = "put a stun counter on each of them" in low_printed
+        card["splice_arcane"] = "splice onto arcane" in low_printed and "you may put a creature card from your hand onto the battlefield" in low_printed
+        card["saruman_again"] = card.get("waits") == "saruman" and "exile x cards from your graveyard" in low_printed
+        card["stun_all"] = card.get("waits") == "suppression" and "put a stun counter on each of them" in low_printed
         card["imprint_land"] = "you may exile a colorless card with mana value 7 or greater from your hand" in low_printed
-        card["imprint_mana"] = "add {c}{c} instead" in low_printed
-        card["imprint_back"] = "return the exiled card to its owner's hand" in low_printed
+        card["imprint_mana"] = card["imprint_land"] and "add {c}{c} instead" in low_printed
+        card["imprint_back"] = card["imprint_land"] and "return the exiled card to its owner's hand" in low_printed
         if "you may reveal a noncreature, nonland card from among them and put it into your hand" in low_printed and card.get("creature"):
             card["draw"] = None  # it is the creature's arrival that digs, once
         if card.get("profile") and "untap traxos" in low_printed and "doesn't untap during your untap step" in low_printed:
