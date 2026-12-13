@@ -1639,6 +1639,7 @@ _HIVE_FLAGS = (  # lines that only switch something on: (pattern, key in profile
     (r"^~ gets \+1/\+0 as long as any player controls a black permanent\.?$", "grace", True),
     (r"^~ gets \+1/\+0 as long as any player controls a white permanent\.?$", "malice", True),
     (r"^you may cast dragon spells from the top of your library\.?$", "korlessa", True),
+    (r"^whenever a player loses life, that player mills that many cards\.?(?: \(|$)", "k_lake_mill", True),  # The Master of Lake-town
     (r"^\{2\}\{b\}\{g\}, sacrifice a nontoken creature: create x 1/1 green saproling creature tokens, where x is the sacrificed creature's toughness\.?$", "korozda", True),
     (r"^landfall \u2014 whenever a land you control enters, ~ deals 1 damage to each opponent\. if that land is a mountain, add \{r\}\.?$", "koth_land", True),
     (r"^\{t\}, sacrifice an artifact: put a \+1/\+1 counter on each goblin you control\.?$", "krenko_tin", True),
@@ -2137,7 +2138,9 @@ _HIVE_ENTERS = (  # whole lines that happen once, as the card comes in or the sp
     (r"^when ~ enters, mill a card\. you may play that card this turn\.?$", {"k_tablet": True}),  # Tablet of Discovery
     (r'^exile the top three cards of your library\. you may play those cards this turn\. at the beginning of the next end step, if any of those cards remain exiled, put them into your graveyard, then create a 0/1 colorless eldrazi spawn creature token for each card put into your graveyard this way\. those tokens have "sacrifice this token: add \{c\}\."\.?$', {"k_glimpse": True}),  # Glimpse the Impossible
     (r"^when you next cast an instant or sorcery spell this turn, copy that spell\. you may choose new targets for the copy\.?$", {"k_teach": True}),  # Teach by Example
-    (r"^put a \+1/\+1 counter, a reach counter, and a deathtouch counter on target creature\. untap it\.?$", {"k_viper": True}),  # Gift of the Viper
+    (r"^put a \+1/\+1 counter, a reach counter, and a deathtouch counter on target creature\. untap it\.?$", {"k_viper": True}),
+    (r"^when ~ enters, destroy target creature an opponent controls\.?$", {"destroy_theirs": True}),
+    (r"^target opponent exiles the top three cards of their library\. until the end of your next turn, you may play those cards\. if you cast a spell this way, mana of any type can be spent to cast it\.?$", {"theirs_to_play": 3}),  # Gift of the Viper
     (r'^reveal the top four cards of your library\. you may put a permanent card from among them into your hand\. put the rest into your graveyard\. create a 0/1 colorless eldrazi spawn creature token with "sacrifice this token: add \{c\}\."\.?$', {"k_rumble": True}),  # Malevolent Rumble
     (r"^when ~ enters, you may sacrifice another creature\. if you do, you gain x life and draw x cards, where x is that creature's power\.?$", {"k_disciple": True}),  # Disciple of Freyalise
     (r"^when ~ enters, draw a card\. then discard a card unless you control another creature with power 2 or less\.?$", {"k_doll": True}),  # Splitskin Doll
@@ -6837,19 +6840,26 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.draw(1)
         for perm in hive("k_zul"):
             found = max((c for c in yard if "Zombie" in (c.get("type_line") or "") and c.get("profile")), key=worth, default=None)
-            if found is not None and untapped(perm) and (paid := _pay(sources, {}, found.get("mv", 0))) is not None:
-                sources, perm["creature"]["tapped"] = paid, turn
-                return_to_play(found, turn)
+            if found is not None and untapped(perm) and (paid := pay_for(found, sources)) is not None:
+                perm["creature"]["tapped"] = turn
+                sources = cast_from_yard(found, turn, sources, paid)
         for perm in hive("k_stature"):
-            spare = len(sources) - 2
-            if perm["creature"] is not None and spare >= 1 and (paid := _pay(sources, {"U": 2}, spare)) is not None:
-                sources = paid
-                add_counters(perm["creature"], spare)
+            body = perm["creature"]
+            if body is None or perm.get("powered"):
+                continue
+            pips = {"U": 1 if body.get("born") == turn else 2}
+            spare = len(sources) - pips["U"]
+            if (spare >= 4 or spare >= 1 and turn >= 9) and (paid := _pay(sources, pips, spare)) is not None:
+                sources, perm["powered"] = paid, True
+                add_counters(body, spare)
         sources = sting(turn, sources)
         if hive("generatorium_draw") and energy_paid.get(turn, 0) >= 4:
             table.draw(1)
         baron_edict(turn, False)
         phelia_returns(turn)
+        if hive("k_lake_mill"):  # the Master: what each player lost this turn is milled
+            mill(min(lost, len(table.library)))
+            foe_yard[0] += max(0, table_damage - theirs_at_start)
         for perm in hive("glutton"):  # a land too many, traded for a new card
             if untapped(perm) and sum(1 for e in table.battlefield if e["land"]) >= 6:
                 spare = next((c for c in table.hand if c.get("kind") == "land"), None)
@@ -12326,12 +12336,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.hand.append(c)
         if a.get("vivid_gain"):
             gain_life(colors_out())
-        if a.get("k_lake") and len(yard) >= 7:  # yours is the only graveyard followed
-            table.draw(1)
+        if a.get("k_lake"):  # an opponent who has lost 7 life has milled 7 (the Master's own doing)
+            full = int(len(yard) >= 7) + sum(1 for foe in pod if LIFE - foe["life"] >= 7)
+            table.draw(full)
         if a.get("k_starfield"):
             found = next((c for c in table.library if c.get("kind") == "land" and c.get("basic") and "Plains" in (c.get("type_line") or "")), None) \
                 if not any(c.get("kind") == "land" for c in table.hand) else None
             found = found or max((c for c in table.library if c.get("creature") and c.get("mv", 9) <= 1), key=worth, default=None)
+            found = found or next((c for c in table.library if c.get("kind") == "land" and c.get("basic") and "Plains" in (c.get("type_line") or "")), None)
             if found is not None:
                 table.library.remove(found)
                 table.hand.append(found)
@@ -12346,7 +12358,17 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if a.get("k_teach"):
             teach_turn[0] = turn
         if a.get("k_viper") and creatures:
-            add_counters(max(creatures, key=lambda c: (may_attack(c), power_of(c))), 1)
+            bitten = max(creatures, key=lambda c: (may_attack(c), power_of(c)))
+            add_counters(bitten, 1)
+            bitten["kw"] = frozenset(bitten["kw"]) | {"reach", "deathtouch"}  # counters: they stay
+            bitten.pop("tapped", None)
+        if a.get("destroy_theirs") and their_creatures(turn):
+            clear_the_way(turn, 1)
+            they_lost(one_of_theirs(turn))
+        if a.get("theirs_to_play"):  # their library is taken to hold cards like yours; any mana pays for them
+            for _ in range(a["theirs_to_play"]):
+                if deck:
+                    table.hand.append({**rng.choice(deck), "until": turn + 1, "pips": {}})
         if a.get("k_rumble"):
             top = table.library[:4]
             del table.library[:len(top)]
@@ -16050,9 +16072,21 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         pump_ones: list[int] = []  # tricks cast this turn: each is +N for the best attacker
         free_once = len([x for x in emblem_rules("free_spells") if x == "once"])  # Chandra: the dearest card each turn
         dearest = max(castable, key=lambda c: c["mv"], default=None) if free_once else None
+        def teaches(card: dict) -> bool:
+            return any(a.get("k_teach") for a in card["profile"]["etb_special"])
+
+        def pupil_for(card: dict) -> bool:
+            """Whether another instant or sorcery in hand can still be paid for after `card`."""
+            after = pay_for(card, sources)
+            return after is not None and any(
+                x is not card and (x.get("draw") or x.get("profile") and not teaches(x)) and re.search(r"Instant|Sorcery", x.get("type_line") or "")
+                and pay_for(x, after) is not None for x in table.hand)
+        castable.sort(key=lambda c: not (teaches(c) and pupil_for(c)))
         for c in castable:
             p = c["profile"]
             if c not in table.hand:  # a wheel threw it away
+                continue
+            if teaches(c) and not pupil_for(c):
                 continue
             if c.get("multikick"):  # as many kicks as the mana left allows
                 kicks = max(0, (len(sources) - cost_of({**c, "_kicks": 0})[1]) // c["multikick"])
@@ -16145,6 +16179,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             deal_each(resolve(c, turn))
             for _ in range(copies):  # one copy for each spell cast before it this turn
                 deal_each(resolve({**c, "is_copy": True}, turn))
+            castable.extend(h for h in table.hand if h.get("until") == turn and h.get("profile") and not any(h is x for x in castable))
         sources = sting(turn, sources)
         sources = cast_warps(turn, sources)
         sources = harness_up(turn, sources)
@@ -16761,7 +16796,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         table.hand.remove(best)
                         deal_each(resolve(best, turn))
             for _ in hive("k_zoo"):
-                if attackers and (paid := _pay(sources, {"R": 1}, 6)) is not None:
+                while attackers and (paid := _pay(sources, {"R": 1}, 6)) is not None:
                     sources = paid
                     best = max(attackers, key=power_of)
                     best["temp"] = best.get("temp", 0) + 4

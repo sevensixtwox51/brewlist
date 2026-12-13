@@ -406,7 +406,8 @@ _CHECKED_REASONS = {"a keyword the goldfish can't use", "hands out keywords the 
                     "evades only some blockers (the goldfish follows plain unblockable, flying and menace, not the rest) or shields a permanent from removal and counterspells, which a goldfish table never casts",
                     # some of these are followed now (your own effects can make an opponent sacrifice or draw, and their blockers can be destroyed)
                     "waits for an opponent to cast, discard, sacrifice or lose a creature: the opponents never act in a goldfish game",
-                    "something done to the opponents' creatures or permanents, and a goldfish table has none"}
+                    "something done to the opponents' creatures or permanents, and a goldfish table has none",
+                    "waits for the opponents to act, or keeps the player safe from what never happens in a goldfish game"}
 
 
 def _kind_of_line(plain: str) -> str | None:

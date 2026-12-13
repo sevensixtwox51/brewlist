@@ -104,4 +104,22 @@ check('Ring of Thune: a counter at the upkeep', runs('                    add_co
 check('Stingcaster: casts from the graveyard as it arrives', runs('                on_spell_cast(found, turn)', [*rgw, ('Island', 12), ('Stingcaster Mage', 15), ("Night's Whisper", 20), ('Swamp', 12)], 'Kenrith, the Returned King') > 0, '')
 vision = [*rgw, ('Vision of Love', 18), ('Sol Ring', 8), ('Grizzly Bears', 20)]
 check('Vision of Love: an artifact can pay for it', runs('            give_up_land(rock, turn)', vision, 'Kenrith, the Returned King') + runs('            gave_up(turn, token=True, clue=was_clue)', vision, 'Kenrith, the Returned King') + runs('        if table.hand and discard(1):', vision, 'Kenrith, the Returned King') > 0, '')
+# the batch K readings, checked against their text
+def total_hits(line, note, deck, lead, seeds=120, turns=12):
+    ind = ' ' * (len(line) - len(line.lstrip(' ')))
+    spy = instrumented(swap=(line + '\n', ind + note + '\n' + line + '\n'))
+    return [peek(deck, lead, turns, seed, None, spy).get('hit', 0) for seed in range(seeds)]
+ur = [('Island', 14), ('Mountain', 14), ('Forest', 12)]
+once = total_hits('                add_counters(body, spare)', 'PEEK["hit"] = PEEK.get("hit", 0) + 1', [*ur, ('Grizzly Bears', 20)], 'Stature, Size Shifter', turns=14)
+check('Stature: the power-up is used, and only once', max(once) == 1, (max(once), sum(once)))
+got = total_hits('            castable.extend(h for h in table.hand if h.get("until") == turn and h.get("profile") and not any(h is x for x in castable))', 'PEEK["hit"] = PEEK.get("hit", 0) + int(bool(c.get("glimpsed")))', [*ur, ('Glimpse the Impossible', 14), ('Grizzly Bears', 25)], 'Kenrith, the Returned King')
+check('Glimpse the Impossible: the exiled cards are cast that turn', sum(got) > 0, sum(got))
+check('Teach by Example: a spell is copied', runs('            teach_turn[0] = None', [*ur, ('Teach by Example', 15), ("Night's Whisper", 20), ('Shock', 10), ('Swamp', 12)], 'Kenrith, the Returned King') > 0, '')
+t.BLOCKS = True
+spy_b = instrumented(swap=('            they_lost(one_of_theirs(turn))\n', '            PEEK["hit"] = PEEK.get("hit", 0) + 1\n            they_lost(one_of_theirs(turn))\n'))
+spy_b['BLOCKS'] = True
+check('Patron of the Vein: a creature of theirs dies as it enters', sum(peek([('Swamp', 30), ('Island', 10), ('Patron of the Vein', 20)], 'Kenrith, the Returned King', 12, seed, None, spy_b).get('hit', 0) for seed in range(120)) > 0, '')
+t.BLOCKS = False
+check('Bloodsoaked Insight: their cards are yours to play', runs('                    table.hand.append({**rng.choice(deck), "until": turn + 1, "pips": {}})', [('Swamp', 20), ('Mountain', 20), ('Bloodsoaked Insight // Sanguine Morass', 20), ('Shock', 20)], 'Kenrith, the Returned King', turns=14) > 0, '')
+check('The Master of Lake-town: life lost is milled', runs('            foe_yard[0] += max(0, table_damage - theirs_at_start)', [('Swamp', 40), ('Walking Corpse', 20)], 'The Master of Lake-town') > 0, '')
 print('FAILURES:', fails or 'none')
