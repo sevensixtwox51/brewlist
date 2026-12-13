@@ -119,4 +119,12 @@ check('Cecil Redeemed keeps the other attackers alive', total > 0, 'never happen
 
 with_blockers('Hunt the Mark turns into Yiazmat', '                    turn_over(perm, turn)\n        for _ in hive("lantern"):  # "{3}{B}: Untap": each payment is one more use',
               [('Swamp', 16), ('Mountain', 16), ('Sidequest: Hunt the Mark // Yiazmat, Ultimate Mark', 20), ('Raging Goblin', 1), ('Dragon Fodder', 15), ('Hill Giant', 1)], turns=20)
+# a token's own ability is played by the game, again each time
+happens('Black Mage tokens ping on noncreature spells', '            if pings:\n                deal_each(pings)', [('Island', 15), ('Mountain', 15), ('Mysidian Elder', 12), ('Divination', 20), ('Opt', 10)])
+happens('a Pest gains life as it attacks', '                gain_life(1)\n            mine = next((p for p in permanents if p["creature"] is c), None)\n            if mine and mine["profile"]["attack_counter"]:', [('Forest', 20), ('Swamp', 20), ('Lluwen, Exchange Student // Pest Friend', 20)], turns=14)
+happens('a Pest gains life as it dies', '        if not theirs and "death_gain" in dead.get("tags", ()):\n            gain_life(1)', [('Forest', 20), ('Swamp', 20), ('Pest Infestation', 10), ('Village Rites', 20), ('Divination', 5)], turns=18)
+d = prep([('Mysidian Elder', 1)], lead)[0][0]['profile']
+check('the token ping is not also a one-time drain', d['drain'] == 0 and any('tag:ping' in tk[5] for tk in d['tokens']), d['drain'])
+smaug = t._tokens_in('create smaug, a legendary 6/6 red dragon creature token with flying, haste, and "when smaug dies, create fourteen treasure tokens."')
+check('Smaug has haste', smaug and 'haste' in smaug[5], smaug)
 print('FAILURES:', fails or 'none')

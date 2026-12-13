@@ -615,6 +615,19 @@ ASSIMILATED_POWER = 3  # an opponent's creature we know nothing about (it also g
 _EACH_TURN_RE = re.compile(r"^at the beginning of (?:(?:your|each) (?:upkeep|end step|combat|precombat main phase|postcombat main phase)|each player's upkeep, you |combat on your turn)", re.I)
 
 
+# a token's own ability, in quotes: what it does is played by the game (the tag is on the token), not read once as the card's effect
+_TOKEN_QUOTES = tuple((re.compile(rx, re.I), tag) for rx, tag in (
+    (r'whenever you cast a noncreature spell, this token deals 1 damage to each opponent\.?', "tag:ping"),
+    (r'whenever this token attacks, you gain 1 life\.?', "tag:attack_gain"),
+    (r'when this token dies, you gain 1 life\.?', "tag:death_gain"),
+))
+_TOKEN_QUOTE_RE = re.compile(r'\s*(?:with|and) "(?:' + "|".join(rx.pattern for rx, _ in _TOKEN_QUOTES) + ')"', re.I)
+
+
+def _token_tags(ln: str) -> frozenset:
+    return frozenset(tag for rx, tag in _TOKEN_QUOTES if rx.search(ln))
+
+
 def _tokens_in(ln: str) -> tuple[int, int, frozenset, bool, int, frozenset] | None:
     """(count, power, creature types, decayed, toughness, keywords) of the creature tokens a line makes for ITS controller, or None."""
     if _OPPONENT_TOKEN_RE.search(ln):
@@ -634,7 +647,7 @@ def _tokens_in(ln: str) -> tuple[int, int, frozenset, bool, int, frozenset] | No
         return (_num(tok.group(1)), 0, types, False, 0, frozenset({"cda:artifacts"}))
     if tok and int(tok.group(2)) == 0 and int(tok.group(0).split("/")[1].split()[0]) >= 1 and "eldrazi spawn" not in ln[:tok.end()]:  # (a Spawn is its own mana)  # a 0/1 Kobold, Plant or Wall: it can't hurt, but it is a creature (fodder, a body for counters)
         types = frozenset(w.capitalize() for w in re.findall(r"[a-z]+", tok.group(4).lower()) if w not in _NOT_TOKEN_TYPES)
-        return (_num(tok.group(1)), 0, types, False, int(tok.group(0).split("/")[1].split()[0]), frozenset())
+        return (_num(tok.group(1)), 0, types, False, int(tok.group(0).split("/")[1].split()[0]), _token_tags(ln))
     if not tok or int(tok.group(2)) <= 0:  # a 0/0 token (amass, counters) isn't a real attacker here
         return None
     types = frozenset(w.capitalize() for w in re.findall(r"[a-z]+", tok.group(4).lower()) if w not in _NOT_TOKEN_TYPES)
@@ -643,7 +656,7 @@ def _tokens_in(ln: str) -> tuple[int, int, frozenset, bool, int, frozenset] | No
     after = ln[tok.end():tok.end() + 120]
     hasty = re.search(r"\. (?:it|they) gains? (?:[a-z]+ and )?haste until end of turn", after)  # "It gains lifelink and haste until end of turn."
     return (_num(tok.group(1)), int(tok.group(2)), types, "decayed" in tail[:40], toughness,
-            frozenset(k for k in _COMBAT_KEYWORDS if tail.lstrip().startswith("with ") and k in tail) | (frozenset({"haste"}) if hasty else frozenset()))
+            frozenset(k for k in _COMBAT_KEYWORDS if tail.lstrip().startswith("with ") and k in tail) | (frozenset({"haste"}) if hasty or (tail.lstrip().startswith("with ") and re.search(r"\bhaste\b", tail)) else frozenset()) | _token_tags(ln))
 
 
 # "{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control" (Krenko, Mob Boss; Horn of Gondor; Squirrel Girl)
@@ -842,6 +855,8 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     one), cards drawn or milled, a power pump on itself, an emblem it hands out, a creature cheated in from
     the library, or one assimilated. `condition_checked`: the game tests the ability's "if" itself."""
     given, effect = emblems.split(effect)  # an emblem's own words don't happen as it is made
+    tagged = effect
+    effect = _TOKEN_QUOTE_RE.sub("", effect)  # a token's own ability is played by the game, not once as this card's effect
     effect = re.sub(r"^target player (gains? \d+ life)", r"you \1", effect)  # Restorative Technique: aimed at oneself in a goldfish game
     out = {"tokens": [], "each": 0, "one": 0, "draw": 0, "draw_per": None, "pump": 0, "emblem": _emblem_of(*given) if given else None, "each_damage": False, "one_damage": False,
            "mill": 0, "polymorph": None, "assimilate": 0, "group_draw": None, "counters": _counters_in(effect),
@@ -854,6 +869,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         out["plan"] = 1
     if re.search(r"\brecruits?\b", plain):  # draw, discard, and a Soldier only if a nonland card went: not from the reminder
         effect = plain
+        tagged = _TOKEN_QUOTE_RE.sub(lambda m: m.group(0), plain)  # the reminder text goes; a token's quoted ability stays for its tags
         out["counters"] = _counters_in(effect)
         out["recruit"] = 0 if re.search(r"\bif |\bunless ", plain) else 1
     out["connive"] = 1 if _CONNIVE_RE.search(plain) and not re.search(r"\bif |\bunless ", plain) else 0
@@ -959,7 +975,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     elif group:
         n = group.group("n")
         out["group_draw"] = {"cards": WHEEL_HAND if n.startswith(("that", "cards")) else _num(n), "lose": bool(group.group("lose"))}
-    tok = _tokens_in(effect)
+    tok = _tokens_in(tagged)
     if tok:
         out["tokens"].append(tok)
     each = re.search(r"each (?:opponent|player) loses (\d+) life|deals (\d+) damage to each (?:opponent|player)\b", effect)  # "each player" includes them: Cast Away Doubt
@@ -4223,7 +4239,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["each_turn_tokens"].append(tok)
                 if ln.startswith("at the beginning of each player's upkeep, you "):  # Verdant Kraken: the opponents' upkeeps come round too
                     profile["each_turn_tokens"].append(tok)
-            drain = None if conditional else _DRAIN_RE.search(ln)
+            drain = None if conditional else _DRAIN_RE.search(_TOKEN_QUOTE_RE.sub("", ln))
             if drain:
                 profile["each_turn_drain"] += int(next(g for g in drain.groups() if g))
                 profile["each_turn_red"] = red and "damage" in drain.group(0)
@@ -4261,7 +4277,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             gated = re.match(r"when ~ enters, if you control another ([a-z]+), ", ln)
             if gated and is_creature:
                 profile["etb_gate"] = gated.group(1).capitalize()  # Dwynen's Elite: only with another Elf already out
-        drain = _DRAIN_RE.search(ln)
+        drain = _DRAIN_RE.search(_TOKEN_QUOTE_RE.sub("", ln))  # a token's own ping is the token's
         if drain and (not triggered or re.match(r"when(?:ever)? ~ enters", ln)):
             profile["drain"] += int(next(g for g in drain.groups() if g))
             profile["drain_red"] = red and "damage" in drain.group(0)
@@ -7186,6 +7202,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     elif card.get("draw"):
                         table.take(card["draw"])
         if "Creature" not in kind and "Land" not in kind:
+            pings = sum(1 for c in creatures if "ping" in c.get("tags", ()))  # Black Mage tokens
+            if pings:
+                deal_each(pings)
             for item in equipment:
                 if item["on"] is not None and (((item.get("card") or {}).get("profile") or {}).get("hive") or {}).get("rapier"):
                     item["on"]["temp"] = item["on"].get("temp", 0) + 2
@@ -11041,6 +11060,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         `theirs`: it was the other side's creature (a duel)."""
         nonlocal deaths_turn, ozolith_bank
         deaths_turn += 1
+        if not theirs and "death_gain" in dead.get("tags", ()):
+            gain_life(1)
         if not theirs:
             for _ in hive("way_necro"):
                 for walker in walkers_out():
@@ -12464,7 +12485,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for _ in range(min(count, 12)):
                 before = len(creatures)
                 new_creature(power, set(types), "double strike" in kw, turn if "haste" in kw else token_ready(turn), decayed=decayed, tough=tough,
-                             kw=frozenset(k for k in kw if not k.startswith("cda:")))
+                             kw=frozenset(k for k in kw if not k.startswith(("cda:", "tag:"))))
+                for body in creatures[before:]:
+                    body["tags"] = frozenset(k[4:] for k in kw if k.startswith("tag:"))
                 if "cda:artifacts" in kw:  # "gets +1/+1 for each artifact you control"
                     for body in creatures[before:]:
                         body["cda"] = "artifacts"
@@ -18545,6 +18568,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if attackers and BLOCKS and not link:
             attackers = hold_back(attackers)
         for c in attackers:
+            if "attack_gain" in c.get("tags", ()):  # a Pest
+                gain_life(1)
             mine = next((p for p in permanents if p["creature"] is c), None)
             if mine and mine["profile"]["attack_counter"]:
                 add_counters(c, mine["profile"]["attack_counter"])
@@ -18662,7 +18687,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                             for count, power, types, _decayed, tough, kw in trigger["tokens"]:
                                 for _ in range(min(count * doubled, 12)):
                                     attackers = attackers + [new_creature(power, set(types), "double strike" in kw, turn,
-                                                                          decayed=True, tough=tough, kw=kw)]
+                                                                          decayed=True, tough=tough, kw=frozenset(k for k in kw if not k.startswith(("cda:", "tag:"))))]
                             apply_effects({**trigger, "tokens": []}, turn, perm["creature"])
                         else:
                             apply_effects(trigger, turn, perm["creature"])
