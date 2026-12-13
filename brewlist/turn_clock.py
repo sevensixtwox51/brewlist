@@ -5670,10 +5670,6 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for _ in range(c.get("ventures", 0)):
             venture(turn)
 
-    def pay_life(n: int) -> None:
-        nonlocal lost
-        lost += n
-
     def third_moves(turn: int, sources: list) -> list:
         for perm in hive("ugin_search"):
             found = max((c for c in table.library if c.get("creature") and not c.get("devo")), key=lambda c: c.get("mv", 0), default=None)
