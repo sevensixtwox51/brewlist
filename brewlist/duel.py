@@ -250,10 +250,37 @@ class Seat:
     def their_count(self) -> int:
         return len(self.foe.side.creatures)
 
-    def stun(self, n: int, turn: int) -> None:
-        """`n` of the other side's best creatures can't block on turn `turn` (their own turn counter): tapped, goaded away, stopped."""
+    def stun(self, n: int, turn: int, span: int = 1) -> None:
+        """`n` of the other side's best creatures can't block on turn `turn` (their own turn counter) and the `span - 1` after it:
+        tapped, goaded away, stopped."""
         for c in sorted(self.foe.side.creatures, key=self.foe.value, reverse=True)[:max(0, n)]:
-            c["cant_block"] = turn
+            c.setdefault("cant_block", set()).update(range(turn, turn + span))
+
+    def kill(self, n: int, how: str = "destroy", amount: int = 0, skip: tuple = (), spare_legendary: bool = False) -> None:
+        """`n` of the other side's creatures are dealt with: the best of those it can hit (the worst of them, for a sacrifice, which is
+        their choice). `how`: destroy, exile, bounce, damage or shrink by `amount`, sacrifice."""
+        foe = self.foe
+        if foe._protects():
+            return
+        mine = max((self.side.power_of(c) for c in self.side.creatures), default=0)
+        answer = {"mode": how, "amount": amount}
+
+        def legal(c) -> bool:
+            if how == "sacrifice":
+                return True
+            if skip and set(skip) & set(c["subtypes"]):
+                return False
+            if spare_legendary:
+                perm = foe.perm_of(c)
+                if perm and "Legendary" in (perm["card"].get("type_line") or ""):
+                    return False
+            return foe._can_hit(c, answer, how != "destroy" or n < 99, mine)
+        chosen = sorted((c for c in foe.side.creatures if legal(c)), key=foe.value, reverse=(how != "sacrifice"))[:max(0, n)]
+        with self.at_once():
+            for c in chosen:
+                if any(c is x for x in foe.side.creatures):
+                    foe._take(c, "sacrifice" if how == "sacrifice" else "destroy" if how in ("damage", "shrink") else how)
+                    foe.stats["removed"] += 1
 
     def sacrificed(self, card, token: bool) -> None:
         """One of this side's creatures was sacrificed (an edict, or to pay for something): the other side's "whenever an opponent
@@ -315,7 +342,7 @@ class Seat:
     def untapped(self) -> list:
         now = self.foe.side.turn()   # a creature the other side's spell or ability stopped from blocking this turn
         return [c for c in self.side.creatures if not c.get("away") and not c["decayed"] and "can't block" not in self.side.keywords_of(c)
-                and c.get("cant_block") != now]
+                and now not in c.get("cant_block", ())]
 
     # ---- answers
 

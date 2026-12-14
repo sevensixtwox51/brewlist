@@ -110,7 +110,7 @@ except Exception as e:  # noqa: BLE001
 a, b, (x,), (y,) = board([(2, 2)], [(3, 3)])
 a.stun(1, a.side.turn())   # a's spell: their best creature can't block
 check('a stunned creature cannot block this turn', y not in b.untapped())
-y['cant_block'] = a.side.turn() + 1
+y['cant_block'] = {a.side.turn() + 1}
 check('and can block when the turn is another', y in b.untapped())
 a.side.they_sacrificed(True)   # a token: nothing for Harkonnen, and it must not fail
 tergrid = [('Swamp', 38), ("Tergrid, God of Fright // Tergrid's Lantern", 12), ("Sheoldred's Edict", 24), ('Merciless Executioner', 25)]
@@ -120,4 +120,17 @@ for i in range(40):
     r = duel.play_duel(duel._prepared(entries(tergrid, 'Baron Vladimir Harkonnen')), duel._prepared(entries(grizzlies, 'Kenrith, the Returned King')), random.Random(i), i % 2 == 0)
     stolen += r['you']['stolen']
 check('Tergrid takes the creatures the opponent is made to sacrifice', stolen > 10, stolen)
+# what a card does to the other side's creatures is done to the real ones
+a, b, (x,), (y1, y2, y3) = board([(2, 2)], [(3, 3), (1, 1), (2, 2, ('indestructible',))])
+a.kill(1, 'damage', 2)
+check('2 damage kills a creature it can (not the 3/3, not the indestructible)', alive(b, y1) and (not alive(b, y2) or not alive(b, y3)) and alive(b, y3), [alive(b, c) for c in (y1, y2, y3)])
+a, b, (x,), (y1, y2) = board([(2, 2)], [(3, 3), (1, 1)])
+a.kill(1, 'destroy')
+check('destroy takes their best creature', not alive(b, y1) and alive(b, y2))
+a, b, (x,), (y1, y2) = board([(2, 2)], [(3, 3), (1, 1)])
+a.kill(1, 'sacrifice')
+check('a sacrifice is their choice: the one they miss least', alive(b, y1) and not alive(b, y2))
+a, b, (x,), (y1, y2) = board([(2, 2)], [(3, 3), (1, 1)])
+a.kill(99, 'shrink', 3)
+check('-3/-3 on everything kills both a 3/3 and a 1/1', not alive(b, y1) and not alive(b, y2))
 print('FAILURES:', fails or 'none')

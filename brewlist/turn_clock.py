@@ -5798,7 +5798,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 return_to_play(card, turn)
         if mine.get("dreadlord"):
             if their_creatures(turn):
-                clear_the_way(turn, their_creatures(turn))
+                foes_hit(turn, their_creatures(turn), "shrink", 3)
         if mine.get("synth"):
             at_leaving[0] += 1
         if perm["creature"] is not None and perm["creature"].get("comes_again"):
@@ -6971,7 +6971,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     small["temp"] = small.get("temp", 0) + 4 - power_of(small)
         for item in equipment:
             if item["on"] is not None and any(c is item["on"] for c in attackers):  # annihilator: the defender gives up a blocker
-                clear_the_way(turn, sum(int(k.split()[1]) for k in item.get("kw") or () if k.startswith("annihilator ")))
+                foes_hit(turn, sum(int(k.split()[1]) for k in item.get("kw") or () if k.startswith("annihilator ")), "sacrifice")
         for perm in hive("balemurk"):
             if perm["creature"] is not None and any(c is perm["creature"] for c in attackers):
                 balemurk_digs()
@@ -7410,7 +7410,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 gone = next((p for p in permanents if p["card"] is worn.get("card")), None)
                 if gone is not None:
                     give_up_permanent(gone, turn)
-                clear_the_way(turn, 1)
+                foes_hit(turn, 1, "shrink", 4)
         for c in [c for c in yard if c.get("harmonize_ramp")]:
             helper = max((x for x in creatures if x.get("tapped") != turn), key=power_of, default=None)
             cheaper = power_of(helper) if helper is not None else 0
@@ -8141,6 +8141,16 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if link:
             return link.their_count()  # a duel: the ones really on the other side
         return sum(_blockers_at(turn)[:2]) if BLOCKS else 0
+
+    def foes_hit(turn: int, n: int, how: str = "destroy", amount: int = 0, skip: tuple = (), spare_legendary: bool = False, phantom_death: bool = False) -> None:
+        """`n` of their creatures are dealt with for good (`how`: destroy, exile, bounce, damage or shrink by `amount`, sacrifice). In a duel they
+        really are; against the goldfish's imagined blockers they simply don't block (and, when `phantom_death`, one of them died)."""
+        if link:
+            link.kill(n, how, amount, skip, spare_legendary)
+            return
+        clear_the_way(turn, n)
+        if phantom_death:
+            they_lost(one_of_theirs(turn))
 
     def clear_the_way(turn: int, n: int) -> None:
         if link:
@@ -10111,15 +10121,18 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def more_enters(a: dict, turn: int, source: dict | None, perm: dict | None) -> None:
         nonlocal extra_turns
         if a.get("mark_etb") and their_creatures(turn):
-            clear_the_way(turn, 1)
+            foes_hit(turn, 1, "destroy")
             late["foe_died"] = turn
         if a.get("room_blast") and their_creatures(turn):
-            clear_the_way(turn, 1)
+            foes_hit(turn, 1, "damage", 4)
         if a.get("meat_locker") and their_creatures(turn):  # two stun counters: it cannot block for two of your turns after this one
-            clear_the_way(turn, 1)
-            stuck = late.setdefault("stun_at", {})
-            for later in (turn + 1, turn + 2):
-                stuck[later] = stuck.get(later, 0) + 1
+            if link:
+                link.stun(1, turn, 3)
+            else:
+                clear_the_way(turn, 1)
+                stuck = late.setdefault("stun_at", {})
+                for later in (turn + 1, turn + 2):
+                    stuck[later] = stuck.get(later, 0) + 1
         if a.get("awakening"):
             for c in [c for c in yard if c.get("creature") and c.get("profile")]:
                 if any(c is x for x in yard):
@@ -10638,9 +10651,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if a.get("summit_shove") and their_creatures(turn):
             clear_the_way(turn, 1)
         if a.get("ramuh_bolt") and their_creatures(turn):
-            if sum(1 for c in yard if c.get("kind") != "land" and not c.get("creature")) >= _blockers_at(turn)[2]:
-                clear_the_way(turn, 1)
-                they_lost(one_of_theirs(turn))
+            bolt = sum(1 for c in yard if c.get("kind") != "land" and not c.get("creature"))
+            if link or bolt >= _blockers_at(turn)[2]:
+                foes_hit(turn, 1, "damage", bolt, phantom_death=True)
         if a.get("ramuh_wizards"):
             for c in creatures:
                 if "Wizard" in c["subtypes"]:
@@ -11028,8 +11041,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for perm in [p for p in permanents if p.get("terminal") and p["terminal"][0] == turn]:
             size = perm["terminal"][1]
             give_up_permanent(perm, turn)
-            if size >= _blockers_at(turn)[2] and their_creatures(turn):
-                clear_the_way(turn, their_creatures(turn))
+            if their_creatures(turn) and (link or size >= _blockers_at(turn)[2]):
+                if link:
+                    foes_hit(turn, 99, "damage", size)
+                else:
+                    clear_the_way(turn, their_creatures(turn))
             for c in [c for c in creatures if toughness_of(c) <= size]:
                 remove_creature(c, turn)
         for c in [c for c in creatures if c.get("doomed") == turn]:
@@ -12451,7 +12467,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for c in coup_before:
                 if any(c is x for x in creatures):
                     remove_creature(c, turn)
-            clear_the_way(turn, 20)
+            foes_hit(turn, 99, "destroy")
         if card.get("paradigm") and not card.get("is_copy"):
             paradigms.append(card)
         elif card.get("rebound") and not card["permanent"] and not card.get("is_copy"):
@@ -12882,13 +12898,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if hive_of.get("ravager"):
             deal_one(2)
             if their_creatures(turn_now):
-                clear_the_way(turn_now, 1)
+                foes_hit(turn_now, 1, "damage", 2)
         if hive_of.get("purifier"):
             deal_each(3)
             for c in [c for c in creatures if c is not perm["creature"] and toughness_of(c) <= 3]:
                 remove_creature(c, turn_now)
             if their_creatures(turn_now):
-                clear_the_way(turn_now, their_creatures(turn_now))
+                foes_hit(turn_now, their_creatures(turn_now), "damage", 3)
 
     def bled(amount: int) -> None:
         """An opponent lost that much life: Exquisite Blood gains it, and with Vito or Sanguine Bond out that never stops."""
@@ -12999,7 +13015,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if card.get("targets_creature") and _types_of(card) & {"instant", "sorcery"}:
             for _ in hive("banish_repartee"):
                 if their_creatures(turn):
-                    clear_the_way(turn, 1)
+                    foes_hit(turn, 1, "exile")
         if card.get("variant") == "kick":
             for perm in hive("kick_pump"):
                 if perm["creature"] is not None:
@@ -13846,8 +13862,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             bitten["kw"] = frozenset(bitten["kw"]) | {"reach", "deathtouch"}  # counters: they stay
             bitten.pop("tapped", None)
         if a.get("destroy_theirs") and their_creatures(turn):
-            clear_the_way(turn, 1)
-            they_lost(one_of_theirs(turn))
+            foes_hit(turn, 1, "destroy", phantom_death=True)
         if a.get("theirs_to_play"):  # their library is taken to hold cards like yours; any mana pays for them
             for _ in range(a["theirs_to_play"]):
                 if deck:
@@ -14519,7 +14534,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if a.get("mesmerize") and creatures:
             max(creatures, key=power_of)["evaded"] = turn
         if a.get("gigaflare"):
-            clear_the_way(turn, 1)
+            foes_hit(turn, 1, "destroy")
         if a.get("rebirth"):
             room = 6
             while (card := best_in_yard(lambda c: c.get("creature") and c.get("mv", 0) <= room)) is not None:
@@ -14550,7 +14565,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for c in [c for c in creatures if "Phyrexian" not in c["subtypes"] and "Artifact" not in c["subtypes"]]:
                 if any(c is x for x in creatures):
                     remove_creature(c, turn)
-            clear_the_way(turn, 20)
+            foes_hit(turn, 99, "destroy", skip=("Phyrexian", "Artifact"))
         if a.get("sproutling") and (entering_card[0] or {}).get("variant") == "kick":
             found = max((c for c in yard if any(v.get("variant") == "kick" for v in c.get("variants") or ())), key=lambda c: c.get("mv", 0), default=None)
             if found is not None:
@@ -14582,7 +14597,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     kill_permanent(p, turn)
             for c in [c for c in creatures if c["token"] and "indestructible" not in keywords_of(c)]:
                 give_up(c, turn)
-            clear_the_way(turn, 20)
+            foes_hit(turn, 99, "destroy", spare_legendary=True)
         if a.get("balemurk"):
             balemurk_digs()
         if a.get("ring_three"):
@@ -14641,7 +14656,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.hand.append(found)
             table.battlefield.append({"makes": {"R"}, "amount": 1, "ready_turn": turn, "land": False, "once": True})
         if a.get("freighter"):
-            clear_the_way(turn, 2)
+            foes_hit(turn, 2, "bounce")
         if a.get("shimmer"):
             land = next((e for e in table.battlefield if e["land"] and not e.get("shimmered")), None)
             if land is not None:
@@ -14707,8 +14722,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             table.hand.append(roads_held.pop())
         if a.get("roads_march"):
             roads_turn[0] = turn
-        if a.get("furnace") and their_creatures(turn) and len(table.hand) >= _blockers_at(turn)[2]:
-            clear_the_way(turn, 1)
+        if a.get("furnace") and their_creatures(turn) and (link or len(table.hand) >= _blockers_at(turn)[2]):
+            foes_hit(turn, 1, "damage", len(table.hand))
         if a.get("actuator") and left_turn[0] == turn:
             found = max((c for c in yard if c.get("kind") != "land" and not c.get("permanent") and c.get("mv", 0) <= 2 and (c.get("profile") or c.get("draw"))), key=lambda c: c.get("mv", 0), default=None)
             if found is not None:
@@ -14724,7 +14739,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if a.get("kraven_one"):
             mill(5)
             if their_creatures(turn) and any(c.get("creature") for c in yard):
-                clear_the_way(turn, 1)
+                foes_hit(turn, 1, "damage", max(((c.get("profile") or {}).get("power") or 0 for c in yard if c.get("creature")), default=0))
         if a.get("scoutlander"):
             spare = land_to_give_up()
             if spare is not None:
@@ -14754,7 +14769,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     yard.append(found)
             rng.shuffle(table.library)
         if a.get("bounce_foes"):
-            clear_the_way(turn, a["bounce_foes"])
+            foes_hit(turn, a["bounce_foes"], "bounce")
         if a.get("mardu_take"):
             taken = max((p for p in permanents if p["creature"] is not None and p["card"] is not entering_card[0] and not p["commander"] and not p["card"].get("is_token")
                          and "Legendary" not in (p["card"].get("type_line") or "")), key=lambda p: power_of(p["creature"]), default=None)
@@ -14767,7 +14782,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             weakest = min(creatures, key=power_of, default=None)
             if weakest is not None:
                 give_up(weakest, turn)
-            clear_the_way(turn, len(standing()))
+            if link:
+                foes_hit(turn, 1, "sacrifice")
+            else:
+                clear_the_way(turn, len(standing()))
         if a.get("michiko_pump") and creatures:
             best = max(creatures, key=power_of)
             best["temp"] = best.get("temp", 0) + sum(1 for p in permanents if any(w in (p["card"].get("type_line") or "") for w in ("Artifact", "Enchantment")))
@@ -15047,7 +15065,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if victim is not None:
                 over = power_of(victim) - size
                 give_up(victim, turn)
-                clear_the_way(turn, 1)
+                foes_hit(turn, 1, "damage", power_of(victim))
                 amass(over, "Goblin", turn)
         if a.get("colorless_life"):
             gain_life(sum(1 for p in permanents if not p["card"].get("devo")) + sum(1 for e in table.battlefield if e["land"]))
@@ -15061,7 +15079,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for card in waiting_dead:
                 if card in yard:
                     return_to_play(card, turn)
-            clear_the_way(turn, 99)
+            foes_hit(turn, 99, "sacrifice")
         if a.get("regrow_modes"):
             taken = []
             for word in ("Creature", "Artifact", "Enchantment", "Land"):
@@ -15134,8 +15152,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             treasures(turn, sum(1 for c in creatures if "Villain" in c["subtypes"]))
         if a.get("siege"):
             deal_each(2)
-            if BLOCKS and _blockers_at(turn)[2] <= 2:
-                clear_the_way(turn, 99)
+            if link or (BLOCKS and _blockers_at(turn)[2] <= 2):
+                foes_hit(turn, 99, "damage", 2)
             for c in [c for c in list(creatures) if "Villain" not in c["subtypes"] and toughness_of(c) <= 2]:
                 give_up(c, turn)
         if a.get("hand_pump") and creatures:  # Kang Dynasty III: the best attacker, grown by the hand and let through
@@ -15192,9 +15210,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             make_tokens([(1, 4, frozenset({"Beast"}), False, 4, frozenset({"trample"}))], turn)
         if a.get("warlord"):
             deal_one(a["warlord"])
-            if their_creatures(turn) and _blockers_at(turn)[2] <= a["warlord"]:
-                clear_the_way(turn, 1)
-                they_lost(one_of_theirs(turn))
+            if their_creatures(turn) and (link or _blockers_at(turn)[2] <= a["warlord"]):
+                foes_hit(turn, 1, "damage", a["warlord"], phantom_death=True)
         if a.get("ugin_card") and table.library:  # the card waits under the Spirit it came with
             body = next((c for c in reversed(creatures) if "Spirit" in c["subtypes"] and not any(c is x for x, _ in under)), None)
             if body is not None:
@@ -15587,7 +15604,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for c in [c for c in creatures if c is not made["creature"] and toughness_of(c) <= size and "indestructible" not in keywords_of(c)]:
             remove_creature(c, turn)
         count = their_creatures(turn)
-        if count and size >= _blockers_at(turn)[2]:
+        if link and count:
+            foes_hit(turn, 99, "damage", size)
+        elif count and size >= _blockers_at(turn)[2]:
             clear_the_way(turn, count)
             for _ in range(count):
                 they_lost(one_of_theirs(turn))
