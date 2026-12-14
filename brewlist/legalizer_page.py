@@ -5,6 +5,8 @@ Pure presentation. app.py supplies the shared page shell (style, header, footer,
 (/legalizer/load, /legalizer/check, /legalizer/options); legalizer.py does the checking.
 """
 
+from .landscape import LANDSCAPE_JS
+
 LEGALIZER_STYLE = """
 .lg-panel { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:12px; padding:16px 18px 18px; margin-bottom:18px; }
 .lg-panel h2 { font-family:var(--serif); font-weight:600; font-size:1.3rem; color:var(--accent); margin:0 0 6px; }
@@ -31,7 +33,7 @@ LEGALIZER_STYLE = """
 .lg-limits b { color:var(--accent); }
 .lg-cards { margin:14px 0 0; display:flex; flex-direction:column; gap:10px; }
 .lg-card { display:grid; grid-template-columns:64px minmax(0, 1fr) auto; gap:12px; align-items:start; padding:10px; border:1px solid var(--card-border); border-radius:12px; background:var(--bg); }
-.lg-card img { width:64px; border-radius:5px; display:block; background:var(--card-bg); }
+.lg-card > .lg-thumb { width:64px; }
 .lg-card h3 { margin:0 0 2px; font-size:1rem; }
 .lg-card h3 small { color:var(--text-dim); font-weight:400; margin-left:6px; }
 .lg-reasons { margin:4px 0 0; padding-left:18px; font-size:0.84rem; }
@@ -42,7 +44,8 @@ LEGALIZER_STYLE = """
 .lg-options { grid-column:1 / -1; display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:14px; padding-top:10px; border-top:1px solid var(--card-border); }
 .lg-options h4 { margin:0 0 6px; font-size:0.85rem; color:var(--accent); }
 .lg-opt { display:grid; grid-template-columns:44px minmax(0, 1fr) auto; gap:9px; align-items:center; padding:5px 0; font-size:0.84rem; }
-.lg-opt img { width:44px; border-radius:4px; display:block; }
+.lg-opt > .lg-thumb { width:44px; }
+.lg-opt .lg-flip { width:18px; height:18px; font-size:0.62rem; }
 .lg-opt .why { color:var(--text-dim); font-size:0.75rem; }
 .lg-opt .price { color:var(--text-dim); font-size:0.78rem; white-space:nowrap; }
 .lg-opt a { color:var(--accent); }
@@ -52,6 +55,23 @@ LEGALIZER_STYLE = """
 .lg-link { background:none; border:none; padding:0 0 0 10px; color:var(--accent); cursor:pointer; font:inherit; font-size:0.8rem; text-decoration:underline; }
 .lg-swaps li { margin:3px 0; }
 .lg-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px; }
+.lg-thumb { position:relative; display:block; cursor:zoom-in; }
+.lg-thumb img { width:100%; display:block; border-radius:6.5%; background:var(--card-bg); aspect-ratio:5/7; }
+.lg-thumb img.land { aspect-ratio:7/5; }
+.lg-flip { position:absolute; top:7%; right:7%; z-index:2; width:24px; height:24px; border-radius:999px; border:1px solid var(--card-border); background:rgba(0,0,0,0.78); color:var(--text); cursor:pointer; padding:0; font-size:0.8rem; line-height:1; }
+.lg-flip:hover { color:var(--accent); border-color:var(--accent); }
+#lg-zoom { position:fixed; z-index:500; display:none; pointer-events:none; width:300px; border-radius:14px; box-shadow:0 10px 34px rgba(0,0,0,0.75); background:#000; }
+#lg-zoom.show { display:block; }
+#lg-zoom img { display:block; width:100%; border-radius:14px; }
+#lg-zoom:has(img.land) { width:430px; }
+#lg-lb { position:fixed; inset:0; z-index:600; background:rgba(0,0,0,0.82); display:flex; align-items:center; justify-content:center; padding:20px; }
+#lg-lb[hidden] { display:none; }
+.lg-lb-box { position:relative; display:flex; flex-direction:column; align-items:center; gap:12px; }
+#lg-lb-img { max-height:86vh; max-width:94vw; width:auto; height:auto; border-radius:4.7%; box-shadow:0 10px 40px rgba(0,0,0,0.7); background:#111; }
+#lg-lb-img.land { border-radius:3.5% / 4.75%; }
+.lg-lb-close { position:absolute; top:-14px; right:-14px; width:32px; height:32px; border-radius:50%; border:1px solid var(--card-border); background:var(--bg-elevated); color:var(--text); cursor:pointer; font-size:1.1rem; line-height:1; }
+.lg-lb-flip { padding:6px 14px; border-radius:8px; border:1px solid var(--card-border); background:var(--bg-elevated); color:var(--text); cursor:pointer; font:inherit; }
+.lg-lb-close:hover, .lg-lb-flip:hover { color:var(--accent); border-color:var(--accent); }
 #lg-print { display:none; }
 @media print {
   @page { margin:14mm; }
@@ -78,7 +98,7 @@ LEGALIZER_STYLE = """
   #lg-print a { color:#111; text-decoration:none; }
   #lg-print .small { font-size:9pt; color:#555; }
 }
-@media (max-width:600px) { .lg-card { grid-template-columns:48px minmax(0, 1fr); } .lg-card img { width:48px; } .lg-card .lg-go { grid-column:1 / -1; } }
+@media (max-width:600px) { .lg-card { grid-template-columns:48px minmax(0, 1fr); } .lg-card > .lg-thumb { width:48px; } .lg-card .lg-go { grid-column:1 / -1; } }
 """
 
 LEGALIZER_BODY = """
@@ -104,12 +124,24 @@ LEGALIZER_BODY = """
   </div>
   <div id="lg-result"></div>
   <div id="lg-print"></div>
+  <div id="lg-zoom"><img alt=""></div>
+  <div id="lg-lb" hidden>
+    <div class="lg-lb-box">
+      <button type="button" class="lg-lb-close" id="lg-lb-close" title="Close (Esc)">&times;</button>
+      <img id="lg-lb-img" alt="Card image">
+      <button type="button" class="lg-lb-flip" id="lg-lb-flip" title="Show the other face" hidden>&#8635; Flip</button>
+    </div>
+  </div>
 """
 
-LEGALIZER_SCRIPT = r"""
+LEGALIZER_SCRIPT = LANDSCAPE_JS + r"""
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const img = (id, size) => id ? '/img/' + (size || 'small') + '/front/' + id[0] + '/' + id[1] + '/' + id + '.jpg' : '';
+const img = (id, size, face) => id ? '/img/' + (size || 'small') + '/' + (face || 'front') + '/' + id[0] + '/' + id[1] + '/' + id + '.jpg' : '';
+const FLIPS = ['transform', 'modal_dfc'];     // cards with a back face to show
+// A card picture: hover to enlarge, click for the lightbox, and a Flip button when it has two faces.
+const thumb = (id, layout, name) => '<span class="lg-thumb" data-id="' + esc(id || '') + '" data-face="front" data-name="' + esc(name || '') + '"><img loading="lazy" alt="' + esc(name || '') + '" src="' + img(id) + '">'
+  + (id && FLIPS.includes(layout) ? '<button type="button" class="lg-flip" title="Show the other face">&#8635;</button>' : '') + '</span>';
 const KIND = { banned: 'Banned', not_legal: 'Not legal', colors: 'Colors', copies: 'Copies', commander: 'Commander' };
 let deck = null;                       // what was loaded: { name, url, cards }
 let work = [];                         // the deck as it stands now, with any swaps
@@ -145,7 +177,7 @@ function reasonHtml(p) {
 function cardHtml(p) {
   const tag = p.must ? '<span class="lg-tag must">has to go</span>' : (p.suggested_cut ? '<span class="lg-tag cut">suggested cut</span>' : '<span class="lg-tag">over a limit</span>');
   const open = opened.has(p.name);
-  return '<div class="lg-card" data-name="' + esc(p.name) + '"><img loading="lazy" alt="" src="' + img(p.scryfall_id) + '">'
+  return '<div class="lg-card" data-name="' + esc(p.name) + '">' + thumb(p.scryfall_id, p.layout, p.name)
     + '<div><h3>' + esc(p.name) + (p.quantity > 1 ? ' <small>x' + p.quantity + '</small>' : '') + tag + '</h3>' + reasonHtml(p) + '</div>'
     + '<div class="lg-go"><button type="button" class="btn small ghost lg-find">' + (open ? 'Hide replacements' : 'Find replacements') + '</button></div>'
     + (open ? '<div class="lg-options" data-for="' + esc(p.name) + '"><p class="lg-empty">Looking…</p></div>' : '') + '</div>';
@@ -186,7 +218,7 @@ async function loadOptions(p) {
   if (!box) return;
   try {
     const o = await post('/legalizer/options', { cards: work, bracket, name: p.name });
-    const row = (c, buy) => '<div class="lg-opt"><img loading="lazy" alt="" src="' + img(c.scryfall_id) + '"><div><b>' + esc(c.name) + '</b> <span class="why">' + esc(c.mana_cost || '') + '</span><div class="why">' + esc(c.reason || '') + '</div></div>'
+    const row = (c, buy) => '<div class="lg-opt">' + thumb(c.scryfall_id, c.layout, c.name) + '<div><b>' + esc(c.name) + '</b> <span class="why">' + esc(c.mana_cost || '') + '</span><div class="why">' + esc(c.reason || '') + '</div></div>'
       + '<div style="text-align:right">' + (buy ? '<div class="price">' + (c.price != null ? '$' + c.price.toFixed(2) : 'no price') + (c.url && c.url.startsWith('https://') ? ' &middot; <a href="' + esc(c.url) + '" target="_blank" rel="noopener noreferrer">' + esc(c.store_name || c.store || 'buy') + '</a>' : '') + '</div>' : '')
       + '<button type="button" class="btn small lg-swap" data-out="' + esc(p.name) + '" data-in="' + esc(c.name) + '" data-src="' + (buy ? 'buy' : 'owned') + '" data-price="' + (c.price != null ? c.price : '') + '" data-store="' + esc(c.store_name || c.store || '') + '" data-url="' + esc(c.url && c.url.startsWith('https://') ? c.url : '') + '">Swap in</button></div></div>';
     box.innerHTML = '<div><h4>From your collection</h4>' + (o.owned.length ? o.owned.map((c) => row(c, false)).join('') : '<p class="lg-empty">' + (o.have_collection ? 'Nothing you own fits here.' : 'No collection loaded yet: upload one on the gear page.') + '</p>') + '</div>'
@@ -298,6 +330,43 @@ $('lg-brackets').addEventListener('click', (e) => {
   work = copyOf(deck.cards); swaps = []; note = ''; opened.clear();
   check();
 });
+// ---------- hover: enlarge any card; click: the lightbox; Flip: the other face ----------
+const zoomEl = $('lg-zoom'), zoomImg = zoomEl.querySelector('img');
+bwUpright(zoomImg);
+bwUpright($('lg-lb-img'));
+let zoomSrc = null;
+function hideZoom() { zoomSrc = null; zoomEl.classList.remove('show'); }
+document.addEventListener('mousemove', (e) => {
+  const t = e.target.closest && !e.target.closest('.lg-flip') ? e.target.closest('.lg-thumb') : null;
+  if (!t || !t.dataset.id || !$('lg-lb').hidden) { if (zoomSrc) hideZoom(); return; }
+  const src = img(t.dataset.id, 'normal', t.dataset.face);
+  if (src !== zoomSrc) { zoomSrc = src; zoomImg.src = src; zoomEl.classList.add('show'); }
+  const pad = 22, w = zoomEl.offsetWidth || 300, h = zoomEl.offsetHeight || 420;
+  let x = e.clientX + pad, y = e.clientY - h / 2;
+  if (x + w > window.innerWidth - 8) x = e.clientX - w - pad;
+  y = Math.max(8, Math.min(y, window.innerHeight - h - 8));
+  zoomEl.style.left = Math.max(8, x) + 'px'; zoomEl.style.top = y + 'px';
+});
+document.addEventListener('scroll', hideZoom, true);
+let lbThumb = null;
+function showLb() { $('lg-lb-img').src = img(lbThumb.dataset.id, 'large', lbThumb.dataset.face); }
+function openLb(t) { lbThumb = t; $('lg-lb-flip').hidden = !t.querySelector('.lg-flip'); showLb(); hideZoom(); $('lg-lb').hidden = false; }
+function closeLb() { $('lg-lb').hidden = true; $('lg-lb-img').removeAttribute('src'); lbThumb = null; }
+function flipThumb(t) {
+  t.dataset.face = t.dataset.face === 'back' ? 'front' : 'back';
+  t.querySelector('img').src = img(t.dataset.id, 'small', t.dataset.face);
+  if (zoomSrc) { zoomSrc = img(t.dataset.id, 'normal', t.dataset.face); zoomImg.src = zoomSrc; }
+}
+document.addEventListener('click', (e) => {
+  const flip = e.target.closest('.lg-flip');
+  if (flip) { e.preventDefault(); e.stopPropagation(); flipThumb(flip.closest('.lg-thumb')); return; }
+  const t = e.target.closest('.lg-thumb');
+  if (t && t.dataset.id) { openLb(t); return; }
+  if (e.target.id === 'lg-lb' || e.target.id === 'lg-lb-close') closeLb();
+  if (e.target.id === 'lg-lb-flip' && lbThumb) { flipThumb(lbThumb); showLb(); }
+}, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { hideZoom(); if (!$('lg-lb').hidden) closeLb(); } });
+
 $('lg-result').addEventListener('click', (e) => {
   const find = e.target.closest('.lg-find');
   if (find) { const name = find.closest('.lg-card').dataset.name; if (opened.has(name)) opened.delete(name); else opened.add(name); render(); return; }

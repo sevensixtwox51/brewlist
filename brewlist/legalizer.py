@@ -97,6 +97,7 @@ def check_deck(cards: list[dict], bracket: str) -> dict:
         found = problems.setdefault(key, {
             "name": entry.name, "scryfall_id": entry.scryfall_id, "type_line": entry.type_line, "quantity": entry.quantity,
             "mana_cost": entry.mana_cost, "category": categorize(entry.type_line), "reasons": [], "must": False,
+            "layout": (gameplay.get(key) or {}).get("layout"),
             "suggested_cut": False, "groups": [],
         })
         found["reasons"].append({"kind": kind, "text": text})
@@ -305,6 +306,8 @@ def replacement_options(cards: list[dict], bracket: str, name: str, owned_view: 
             limit=limit * 3, intended_bracket=intended, buy=buy,
         )
         out[key] = _clean(found, deck, target.name, bracket, gameplay)[:limit]
+    for c in out["owned"] + out["buy"]:
+        c["layout"] = (gameplay.get(normalize_name(c["name"])) or {}).get("layout")   # a double-faced card gets a Flip
     prices = prices_data_in_index() if out["buy"] else {}
     for c in out["buy"]:
         entry = prices.get(normalize_name(c["name"])) or {}
