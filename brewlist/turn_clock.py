@@ -1635,6 +1635,7 @@ _HIVE_FLAGS = (  # lines that only switch something on: (pattern, key in profile
     (r"^whenever another nontoken creature dies while you're the monarch, you may pay 1 life\. if you do, create a treasure token\.?$", "padishah", True),
     (r"^\{t\}, sacrifice another legendary creature: target opponent sacrifices a nontoken creature of their choice and loses 3 life\.?$", "baron", True),
     (r"^whenever an opponent sacrifices a nontoken creature, you draw a card\.?$", "harkonnen", True),
+    (r"^whenever an opponent sacrifices a nontoken permanent or discards a permanent card, you may put that card from a graveyard onto the battlefield under your control\.?$", "tergrid", True),
     (r"^at the beginning of your end step, destroy target creature with the greatest power among creatures your opponents control\.?$", "shaddam", True),
     (r"^\{t\}: look at the top card of target player's library\. you may put (?:it|that card) into their graveyard\.?$", "mohiam_peek", True),
     (r"^at the beginning of your end step, you may pay \{2\}\. when you do, exile the top card of two target players' libraries\. for each nonland card exiled this way, its owner loses life equal to its mana value and it becomes plotted\.?", "mohiam", True),
@@ -8137,9 +8138,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     treasures(turn_now, 1)
 
     def their_creatures(turn: int) -> int:
+        if link:
+            return link.their_count()  # a duel: the ones really on the other side
         return sum(_blockers_at(turn)[:2]) if BLOCKS else 0
 
     def clear_the_way(turn: int, n: int) -> None:
+        if link:
+            link.stun(n, turn)  # a duel: the best of their real creatures can't block
+            return
         no_block[:] = [turn, no_block[1] + n if no_block[0] == turn else n]
 
     def waiting(kind: str, sources: list, extra: int = 0):
@@ -11158,12 +11164,18 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return {"power": size, "tough": size, "subtypes": set(), "ds": False, "ready": 0, "bonus": 0, "counters": 0, "token": False,
                 "decayed": False, "kw": frozenset(), "born": 0}
 
-    def they_sacrificed() -> None:
+    def they_sacrificed(token: bool = False) -> None:
+        """An opponent sacrificed a creature (a token only for what doesn't ask for a nontoken one)."""
+        if token:
+            return
         for _ in hive("harkonnen"):
             table.draw(1)
 
     def held_down(turn: int, n: int) -> None:
         """`n` of their creatures can't block on your next turn (destroyed at your end step, or goaded into attacking)."""
+        if link:
+            link.stun(n, turn + 1)
+            return
         down_next[:] = [turn + 1, down_next[1] + n if down_next[0] == turn + 1 else n]
 
     down_next = [0, 0]
@@ -11185,7 +11197,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             body["tapped"] = turn
             give_up(fodder["creature"], turn)
             deal_one(3)
-            if their_creatures(turn):
+            if link:
+                link.edict(1)  # a duel: the other side really gives one up (and Harkonnen draws for it)
+            elif their_creatures(turn):
                 they_sacrificed()
                 if before_combat:
                     clear_the_way(turn, 1)
@@ -11349,7 +11363,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for other in hive("super_shredder"):
                 if other["creature"] is not creature:
                     add_counters(other["creature"], 1)
+        card = next((p["card"] for p in permanents if p["creature"] is creature and not p["commander"]), None)
         remove_creature(creature, turn)
+        if link:
+            link.sacrificed(card, token)  # "whenever an opponent sacrifices a creature" on the other side of the table
         gave_up(turn, token=token)
 
     def give_up_permanent(perm: dict, turn: int) -> None:
@@ -11358,7 +11375,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             sacrificed(perm["creature"])
         token = bool(perm["card"].get("is_token"))
         plain = perm["creature"] is None and "Artifact" not in (perm["card"].get("type_line") or "")
+        was_creature = perm["creature"] is not None and not perm["commander"]
+        card = perm["card"]
         kill_permanent(perm, turn)
+        if link and was_creature:
+            link.sacrificed(card, token)
         gave_up(turn, token=token, plain=plain)
 
     def give_up_land(entry: dict, turn: int) -> None:
@@ -17394,7 +17415,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             creatures=creatures, permanents=permanents, table=table, yard=yard, commander=commander, equipment=equipment,
             power_of=power_of, strike_of=strike_of, toughness_of=toughness_of, keywords_of=keywords_of, remove_creature=remove_creature,
             gain_life=gain_life, lose_life=pay_life, pay_for=pay_for, cast_cost=cost_of, on_spell_cast=on_spell_cast, refresh=refresh,
-            they_lost=they_lost, together=together, new_turn=flip_deaths.clear,
+            they_lost=they_lost, they_sacrificed=they_sacrificed, steals=lambda: bool(hive("tergrid")), sac_payoff=lambda: bool(hive("tergrid") or hive("harkonnen")), together=together, new_turn=flip_deaths.clear,
             make_tokens=make_tokens, bring_back=lambda card: (yard.remove(card), deal_each(resolve(card, turn_now))),
             damage=lambda: damage, commander_damage=lambda: cmd_damage, net_life=lambda: life_banked + gained - lost,
             held=lambda: last_sources, turn=lambda: turn_now, cast_from_hand=cast_from_hand, cast_answer_side=cast_answer_side, monarch=lambda: monarch, crown=crown,

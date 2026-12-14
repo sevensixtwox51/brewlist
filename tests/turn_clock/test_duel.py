@@ -106,4 +106,18 @@ try:
     check('a nameless card in hand does not break choosing answers', True)
 except Exception as e:  # noqa: BLE001
     check('a nameless card in hand does not break choosing answers', False, repr(e))
+# what the opponents sacrifice: Tergrid takes a nontoken creature, Harkonnen draws, Baron really makes them give one up
+a, b, (x,), (y,) = board([(2, 2)], [(3, 3)])
+a.stun(1, a.side.turn())   # a's spell: their best creature can't block
+check('a stunned creature cannot block this turn', y not in b.untapped())
+y['cant_block'] = a.side.turn() + 1
+check('and can block when the turn is another', y in b.untapped())
+a.side.they_sacrificed(True)   # a token: nothing for Harkonnen, and it must not fail
+tergrid = [('Swamp', 38), ("Tergrid, God of Fright // Tergrid's Lantern", 12), ("Sheoldred's Edict", 24), ('Merciless Executioner', 25)]
+grizzlies = [('Forest', 38), ('Grizzly Bears', 30), ('Hill Giant', 31)]
+stolen = 0
+for i in range(40):
+    r = duel.play_duel(duel._prepared(entries(tergrid, 'Baron Vladimir Harkonnen')), duel._prepared(entries(grizzlies, 'Kenrith, the Returned King')), random.Random(i), i % 2 == 0)
+    stolen += r['you']['stolen']
+check('Tergrid takes the creatures the opponent is made to sacrifice', stolen > 10, stolen)
 print('FAILURES:', fails or 'none')

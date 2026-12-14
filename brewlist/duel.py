@@ -212,7 +212,7 @@ class Seat:
         self.answer_cards = answers
         self.foe: Seat | None = None
         self.side = None
-        self.stats = {"removed": 0, "wiped": 0, "blocked_deaths": 0, "commander_removed": 0, "wipes_cast": 0, "answers_cast": 0,
+        self.stats = {"removed": 0, "wiped": 0, "blocked_deaths": 0, "commander_removed": 0, "wipes_cast": 0, "answers_cast": 0, "stolen": 0,
                       "protected": 0, "goaded": 0}
         self.result: dict | None = None
         self.together = False
@@ -246,6 +246,25 @@ class Seat:
     def died(self, creature) -> None:
         """One of this side's creatures died, by any means: the other side's death triggers hear of it."""
         self.foe.side.they_lost(creature)
+
+    def their_count(self) -> int:
+        return len(self.foe.side.creatures)
+
+    def stun(self, n: int, turn: int) -> None:
+        """`n` of the other side's best creatures can't block on turn `turn` (their own turn counter): tapped, goaded away, stopped."""
+        for c in sorted(self.foe.side.creatures, key=self.foe.value, reverse=True)[:max(0, n)]:
+            c["cant_block"] = turn
+
+    def sacrificed(self, card, token: bool) -> None:
+        """One of this side's creatures was sacrificed (an edict, or to pay for something): the other side's "whenever an opponent
+        sacrifices" hears of it: Harkonnen draws, and Tergrid puts a nontoken creature from the graveyard onto its battlefield."""
+        foe = self.foe
+        foe.side.they_sacrificed(token)
+        if card is not None and not token and foe.side.steals() and any(card is c for c in self.side.yard):
+            self.side.yard.remove(card)
+            foe.side.yard.append(card)
+            foe.side.bring_back(card)
+            foe.stats["stolen"] += 1
 
     def edict(self, count: int) -> None:
         """Grave Pact: the other side sacrifices `count` creatures, the ones it would miss least."""
@@ -294,7 +313,9 @@ class Seat:
         return any(p["profile"]["all_haste"] for p in self.foe.side.permanents)
 
     def untapped(self) -> list:
-        return [c for c in self.side.creatures if not c.get("away") and not c["decayed"] and "can't block" not in self.side.keywords_of(c)]
+        now = self.foe.side.turn()   # a creature the other side's spell or ability stopped from blocking this turn
+        return [c for c in self.side.creatures if not c.get("away") and not c["decayed"] and "can't block" not in self.side.keywords_of(c)
+                and c.get("cant_block") != now]
 
     # ---- answers
 
@@ -326,6 +347,8 @@ class Seat:
         side.remove_creature(creature, side.turn(), exiled=mode in ("exile", "bounce"))
         if mode == "bounce" and card is not None and not commander and not creature["token"]:
             side.table.hand.append(card)
+        if mode == "sacrifice" and not commander:
+            self.sacrificed(card, bool(creature["token"]))
         side.refresh()
 
     def _can_hit(self, c, answer: dict, targeted: bool, my_best: int) -> bool:
@@ -429,10 +452,10 @@ class Seat:
             return
         if how.get("life_back"):
             foe.side.gain_life(foe.side.power_of(target))
-        foe._take(target, "destroy" if how["mode"] in ("damage", "shrink", "bite", "edict", "destroy") else how["mode"])
+        foe._take(target, "destroy" if how["mode"] in ("damage", "shrink", "bite", "destroy") else "sacrifice" if how["mode"] == "edict" else how["mode"])
         foe.stats["removed"] += 1
         if how.get("each") and self.side.creatures:  # "each player sacrifices a creature": you too
-            self._take(min(self.side.creatures, key=self.value), "destroy")
+            self._take(min(self.side.creatures, key=self.value), "sacrifice")
 
     def _cast(self, whole, card, half: bool, turn: int, sources: list, cost, as_itself: bool):
         """Pays for and casts an answer: the card from hand, or one half of it."""
@@ -469,7 +492,10 @@ class Seat:
             how = answer.get("single")
             if how:
                 target = self._targets(how)
-                worth = bool(target) and (answer["enters"] or foe.value(target[0]) >= _REMOVAL_WORTH or how.get("each"))
+                # an edict takes their weakest creature: worth it when it is a big one, when they have only a few (it lands on one of their best),
+                # or when something here pays for what they sacrifice (Harkonnen draws, Tergrid steals it)
+                edict = how["mode"] == "edict" and (len(foe.side.creatures) <= 2 or side.sac_payoff())
+                worth = bool(target) and (answer["enters"] or foe.value(target[0]) >= _REMOVAL_WORTH or how.get("each") or edict)
                 if how.get("each") and side.creatures and not answer["enters"]:
                     worth = bool(target) and len(foe.side.creatures) >= 1 and min(map(self.value, side.creatures)) < max(map(foe.value, foe.side.creatures))
                 price = self._extra_price(answer, target, foe.value(target[0]) if target else 0) if worth else None
