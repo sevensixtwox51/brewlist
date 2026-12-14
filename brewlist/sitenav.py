@@ -1,5 +1,5 @@
-"""The row of tabs along the top of every page past the launch screen: Decks, Collection Insights, Commander Research and
-Fastest Table Kill, with the page you are on lit, and a gear at the right end that goes back to the launch screen (the
+"""The row of tabs along the top of every page past the launch screen: Decks, Collection Insights, Commander Research,
+Fastest Table Kill and Legalizer, with the page you are on lit, and a gear at the right end that goes back to the launch screen (the
 collection and settings).
 
 The style travels with the markup, so a page needs nothing but the string this returns.
@@ -13,6 +13,7 @@ TABS = (
     ("collection", "/collection", "Collection Insights", "Where your collection is deep and where it is thin"),
     ("research", "/research", "Commander Research", "Pick any commander: how it's built, what you own of it, and what it's weak to"),
     ("fastest", "/fastest", "Fastest Table Kill", "Which deck from your cards finishes the whole table soonest, in the bracket you pick"),
+    ("legalizer", "/legalizer", "Legalizer", "Paste a deck link: what isn't legal for the bracket you pick, and what could replace it"),
 )
 
 NAV_CSS = """
@@ -27,7 +28,7 @@ NAV_CSS = """
 
 
 def site_nav(active: str | None) -> str:
-    """The tab row with `active` ("decks", "collection", "research" or "fastest") lit; nothing for another value."""
+    """The tab row with `active` ("decks", "collection", "research", "fastest" or "legalizer") lit; nothing for another value."""
     here = ' class="on" aria-current="page"'
     tabs = "".join(
         f'<a href="{href}" title="{html.escape(hint)}"{here if key == active else ""}>{html.escape(label)}</a>'

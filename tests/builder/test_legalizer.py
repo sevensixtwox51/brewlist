@@ -1,0 +1,110 @@
+"""The Legalizer: what is not legal in a deck, for the bracket picked, with a reason for each card; and the swap-ins offered."""
+import app
+from brewlist import brewlist_core as core, legalizer as lg
+from brewlist.deck_builder import owned_collection_gameplay_view
+
+fails = []
+
+
+def check(what, ok, detail=""):
+    print("ok  " if ok else "FAIL", what, "" if ok else detail)
+    if not ok:
+        fails.append(what)
+
+
+def deck(commander, cards):
+    return [{"name": commander, "quantity": 1, "section": "commander"}] + [{"name": n, "quantity": q, "section": "mainboard"} for n, q in cards]
+
+
+def problem(result, name):
+    return next((p for p in result["problems"] if p["name"] == name), None)
+
+
+def kinds(result, name):
+    return {r["kind"] for r in (problem(result, name) or {}).get("reasons", [])}
+
+
+# -- legal in any bracket
+base = deck("Krenko, Mob Boss", [("Mountain", 30), ("Sol Ring", 1), ("Black Lotus", 1), ("Counterspell", 1), ("Lightning Bolt", 2), ("Goblin Guide", 1)])
+r5 = lg.check_deck(base, "5")
+check("a banned card is flagged, and the reason says so", problem(r5, "Black Lotus") and "banned" in kinds(r5, "Black Lotus") and problem(r5, "Black Lotus")["must"])
+check("a card outside the commander's colors is flagged with the colors", "colors" in kinds(r5, "Counterspell") and "U" in problem(r5, "Counterspell")["reasons"][0]["text"])
+check("two copies of a singleton card are flagged", "copies" in kinds(r5, "Lightning Bolt"))
+check("basic lands in any number and cards in the colors are fine", problem(r5, "Mountain") is None and problem(r5, "Goblin Guide") is None and problem(r5, "Sol Ring") is None)
+check("Bracket 5 asks for nothing more", all(p["must"] for p in r5["problems"]) and not r5["groups"])
+
+# -- the bracket's limits
+gcs = deck("Krenko, Mob Boss", [("Mountain", 30), ("Mox Opal", 1), ("Chrome Mox", 1), ("Mana Vault", 1), ("Gamble", 1), ("Jeska's Will", 1), ("Wheel of Fortune", 1)])
+r3 = lg.check_deck(gcs, "3")
+check("Bracket 3 allows no Permanent Fast Mana, and says how many to cut", any(g["kind"] == "fast_mana" and g["need"] == 3 for g in r3["groups"]), r3["groups"])
+check("each of those cards says why", all("fast_mana" in kinds(r3, n) for n in ("Mox Opal", "Chrome Mox", "Mana Vault")))
+check("the most popular cards are not the suggested cuts when fewer need to go",
+      sum(1 for p in r3["problems"] if p["suggested_cut"]) >= 3)
+r4 = lg.check_deck(gcs, "4")
+check("Bracket 4 allows three of them, so five Game Changers here are fine", not r4["groups"] and r4["legal"], r4["groups"])
+r12 = lg.check_deck(gcs, "1-2")
+check("Bracket 1-2 allows no Game Changers at all", any(g["kind"] == "game_changers" for g in r12["groups"]))
+
+turns = deck("Krenko, Mob Boss", [("Mountain", 30), ("Time Warp", 1), ("Temporal Manipulation", 1), ("Walk the Aeons", 1), ("Armageddon", 1)])
+rt = lg.check_deck(turns, "5")
+check("Bracket 5 does not mind extra turns or land denial", not [g for g in rt["groups"]])
+rt4 = lg.check_deck(deck("Teferi, Hero of Dominaria", [("Island", 30), ("Time Warp", 1), ("Temporal Manipulation", 1), ("Walk the Aeons", 1)]), "3")
+check("two extra-turn cards are over Bracket 3's limit of one", any(g["kind"] == "extra_turns" and g["need"] == 2 for g in rt4["groups"]), rt4["groups"])
+rl = lg.check_deck(deck("Mangara, the Diplomat", [("Plains", 30), ("Armageddon", 1)]), "4")
+check("mass land denial is flagged below Bracket 5", "land_denial" in kinds(rl, "Armageddon"), rl["problems"])
+check("and fine in Bracket 5", not lg.check_deck(deck("Mangara, the Diplomat", [("Plains", 30), ("Armageddon", 1)]), "5")["problems"])
+
+# a card that has to go anyway is not counted against a limit
+mixed = deck("Krenko, Mob Boss", [("Mountain", 30), ("Mana Drain", 1), ("Entomb", 1), ("Gamble", 1), ("Jeska's Will", 1)])
+rm = lg.check_deck(mixed, "3")
+check("cards outside the colors do not count toward the Game Changer limit (they are leaving anyway)",
+      not any(g["kind"] == "game_changers" for g in rm["groups"]) and problem(rm, "Mana Drain")["must"], rm["groups"])
+
+# -- two-card combos (needs the combo list on this computer)
+if core.spellbook_status():
+    pairs = deck("Kenrith, the Returned King", [("Mountain", 30), ("Isochron Scepter", 1), ("Dramatic Reversal", 1)])
+    rp = lg.check_deck(pairs, "3")
+    check("a two-card combo that loops is flagged for both pieces in Bracket 3", "pair" in kinds(rp, "Isochron Scepter") and "pair" in kinds(rp, "Dramatic Reversal"), rp["problems"])
+    check("and allowed in Bracket 4", not lg.check_deck(pairs, "4")["groups"])
+else:
+    print("skip two-card combo checks (no combo list on this computer)")
+
+# -- the same deck, another bracket
+check("another bracket checks the same list again", lg.check_deck(gcs, "3")["bracket"] == "3" and lg.check_deck(gcs, "5")["bracket"] == "5")
+try:
+    lg.check_deck(gcs, "9")
+    check("an unknown bracket is refused", False)
+except ValueError:
+    check("an unknown bracket is refused", True)
+
+# -- swap-ins
+owned = core.load_collection(app.COLLECTION_PATH) if app.os.path.isfile(app.COLLECTION_PATH) else None
+view = owned_collection_gameplay_view(owned, core.gameplay_data_in_index()) if owned else []
+options = lg.replacement_options(gcs, "3", "Mox Opal", view)
+check("swap-ins come as a list from the collection and a list to buy", set(options) == {"owned", "buy"})
+names = [c["name"] for c in options["owned"] + options["buy"]]
+check("none of them is in the deck, a Permanent Fast Mana Game Changer, or outside the colors",
+      not set(names) & {"Mox Opal", "Chrome Mox", "Mana Vault", "Gamble"}
+      and not any(core.normalize_name(n) in core.PERMANENT_FAST_MANA for n in names)
+      and all(set((core.gameplay_data_in_index().get(core.normalize_name(n)) or {}).get("color_identity") or []) <= {"R"} for n in names), names)
+check("cards to buy carry a price or say they have none", all("price" in c for c in options["buy"]))
+try:
+    lg.replacement_options(gcs, "3", "Not In The Deck", view)
+    check("a card that isn't in the deck is refused", False)
+except ValueError:
+    check("a card that isn't in the deck is refused", True)
+
+# -- the routes
+client = app.app.test_client()
+page = client.get("/legalizer")
+check("the page is there, with the tab lit", page.status_code == 200 and 'aria-current="page">Legalizer</a>' in page.get_data(as_text=True))
+check("a link that isn't Moxfield or Archidekt is refused before it is fetched", client.post("/legalizer/load", json={"url": "https://example.com/decks/abc"}).status_code == 400)
+check("an empty link is refused", client.post("/legalizer/load", json={"url": ""}).status_code == 400)
+check("checking needs a deck", client.post("/legalizer/check", json={"cards": [], "bracket": "3"}).status_code == 400)
+got = client.post("/legalizer/check", json={"cards": gcs, "bracket": "3"})
+check("the check route answers with the problems", got.status_code == 200 and got.get_json()["problems"])
+check("an unknown bracket gets a plain error", client.post("/legalizer/check", json={"cards": gcs, "bracket": "7"}).status_code == 400)
+got = client.post("/legalizer/options", json={"cards": gcs, "bracket": "3", "name": "Mox Opal"})
+check("the options route answers", got.status_code == 200 and set(got.get_json()) >= {"owned", "buy", "have_collection"})
+
+print("FAILURES:", fails or "none")

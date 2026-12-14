@@ -81,6 +81,8 @@ from brewlist.synergy import deck_synergy_packages
 from brewlist.turn_clock import hold_early_combos, simulate_resilience, simulate_turn_clock
 from brewlist import fastest
 from brewlist.fastest_page import render_fastest_page
+from brewlist.legalizer import check_deck, replacement_options
+from brewlist.legalizer_page import render_legalizer_page
 from brewlist.sitenav import site_nav
 from brewlist import duel
 from brewlist.deck_builder import (
@@ -6691,6 +6693,77 @@ def _fast_stop() -> None:
 atexit.register(_fast_stop)
 
 
+@app.route("/legalizer", methods=["GET"])
+def legalizer_page():
+    """Paste a deck link, pick a bracket: what is not legal, why, and what could replace each card."""
+    header_html, footer_html = _page_chrome("What in this deck isn't legal, and what could take its place.", None, "legalizer")
+    return render_legalizer_page(PAGE_STYLE, header_html, footer_html, SHUTDOWN_BTN_SCRIPT + SERVER_WATCH_SCRIPT)
+
+
+@app.route("/legalizer/load", methods=["POST"])
+def legalizer_load():
+    """Reads a Moxfield or Archidekt deck into a plain list the page keeps: {name, url, cards: [{name, quantity, section}]}."""
+    body = request.get_json(silent=True) or {}
+    text = str(body.get("url") or "").strip()
+    if not text:
+        return jsonify(error="Paste a Moxfield or Archidekt deck link."), 400
+    source, deck_id, problem = _deck_link_ref(text)
+    if problem:
+        return jsonify(error=problem), 400
+    try:
+        deck = fetch_deck(source, deck_id)
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    except Exception as e:  # noqa: BLE001 -- offline, the site is down or changed: say so instead of a server error
+        return jsonify(error=f"Couldn't load that deck from {'Archidekt' if source == 'archidekt' else 'Moxfield'} ({type(e).__name__}). Check the link and your internet connection."), 502
+    if not deck_is_commander_format(source, deck):
+        return jsonify(error="That deck isn't a Commander deck. The Legalizer checks Commander decks."), 400
+    entries = extract_entries(source, deck, False, False)
+    url = f"https://archidekt.com/decks/{deck_id}" if source == "archidekt" else deck.get("publicUrl", f"https://moxfield.com/decks/{deck_id}")
+    cards = [{"name": e.name, "quantity": e.quantity, "section": "commander" if e.section == "commander" else "mainboard"}
+             for e in entries if e.section in ("commander", "mainboard")]
+    return jsonify(name=deck.get("name", deck_id), url=url, cards=cards)
+
+
+def _legalizer_deck(body: dict) -> tuple[list[dict], str]:
+    cards = [{"name": str(c.get("name") or ""), "quantity": int(c.get("quantity") or 1), "section": "commander" if c.get("section") == "commander" else "mainboard"}
+             for c in (body.get("cards") or []) if isinstance(c, dict) and c.get("name")]
+    return cards, str(body.get("bracket") or "")
+
+
+@app.route("/legalizer/check", methods=["POST"])
+def legalizer_check():
+    """What is not legal in the deck the page holds, for the bracket picked. Local, so it can run again as often as the bracket changes."""
+    cards, bracket = _legalizer_deck(request.get_json(silent=True) or {})
+    if not cards:
+        return jsonify(error="There is no deck to check."), 400
+    try:
+        return jsonify(check_deck(cards, bracket))
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+
+
+@app.route("/legalizer/options", methods=["POST"])
+def legalizer_options():
+    """Swap-ins for one card: from the collection, and popular ones to buy (price and link)."""
+    body = request.get_json(silent=True) or {}
+    cards, bracket = _legalizer_deck(body)
+    owned_view = []
+    if os.path.isfile(COLLECTION_PATH):
+        try:
+            owned_view = owned_collection_gameplay_view(load_collection(COLLECTION_PATH), gameplay_data_in_index())
+        except ValueError:
+            owned_view = []
+    try:
+        found = replacement_options(cards, bracket, str(body.get("name") or ""), owned_view)
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    for c in found["buy"]:
+        if c.get("price") is not None:
+            c["price"] = round(float(c["price"]), 2)
+    return jsonify(have_collection=bool(owned_view), **found)
+
+
 @app.route("/fastest", methods=["GET"])
 def fastest_page():
     header_html, footer_html = _page_chrome("Which deck from your cards finishes the table soonest.", None, "fastest")
@@ -8679,20 +8752,32 @@ def check_for_updates():
     return jsonify(update_from_git(APP_DIR))
 
 
+_BAD_DECK_LINK = ("That doesn't look like a Moxfield or Archidekt deck link. Paste the address of the deck, like "
+                  "https://moxfield.com/decks/... or https://archidekt.com/decks/...")
+
+
+def _deck_link_ref(text: str) -> tuple[str, str, str | None]:
+    """(site, deck id, problem) for a pasted Moxfield or Archidekt link or deck id; the problem is text for the user, or None."""
+    # A web address has to be one of the two sites; anything else (another site, a search page) isn't sent anywhere.
+    if re.match(r"(?i)https?://", text) and not re.search(r"(?i)(moxfield\.com|archidekt\.com)/", text):
+        return "", "", _BAD_DECK_LINK
+    source, deck_id = parse_deck_ref(text)
+    # A link is "moxfield.com/decks/<id>" or "archidekt.com/decks/<id>" (or just the id): anything else, like a few words of
+    # text, is rejected here instead of being sent to the site as a web address.
+    if not deck_id or not re.fullmatch(r"[A-Za-z0-9_\-]{3,64}", deck_id):
+        return "", "", _BAD_DECK_LINK
+    return source, deck_id, None
+
+
 @app.route("/compare/start", methods=["POST"])
 def compare_start():
     deck_url_input = (request.form.get("moxfield_url") or "").strip()
     if not deck_url_input:
         return jsonify(error="A Moxfield or Archidekt deck URL is required."), 400
 
-    # A web address has to be one of the two sites; anything else (another site, a search page) isn't sent anywhere.
-    if re.match(r"(?i)https?://", deck_url_input) and not re.search(r"(?i)(moxfield\.com|archidekt\.com)/", deck_url_input):
-        return jsonify(error="That doesn't look like a Moxfield or Archidekt deck link. Paste the address of the deck, like https://moxfield.com/decks/... or https://archidekt.com/decks/..."), 400
-    source, deck_id = parse_deck_ref(deck_url_input)
-    # A link is "moxfield.com/decks/<id>" or "archidekt.com/decks/<id>" (or just the id): anything else, like a few words of
-    # text, is rejected here instead of being sent to the site as a web address.
-    if not deck_id or not re.fullmatch(r"[A-Za-z0-9_\-]{3,64}", deck_id):
-        return jsonify(error="That doesn't look like a Moxfield or Archidekt deck link. Paste the address of the deck, like https://moxfield.com/decks/... or https://archidekt.com/decks/..."), 400
+    source, deck_id, problem = _deck_link_ref(deck_url_input)
+    if problem:
+        return jsonify(error=problem), 400
     project_key = deck_key(source, deck_id)
 
     include_sideboard = "include_sideboard" in request.form

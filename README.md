@@ -28,6 +28,8 @@ and checks any [Moxfield](https://moxfield.com) or
 - **Find your fastest deck**: **Fastest table kill** searches your collection
   for the deck that finishes all three opponents soonest, in the bracket you
   pick.
+- **Make a deck legal**: the **Legalizer** shows what in a decklist isn't legal
+  for the bracket you pick, why, and what you own or could buy to replace it.
 
 Available two ways: a **web app** (upload a CSV, build or paste a URL, done —
 no terminal needed) and the original **CLI** (menu-driven, generates
@@ -486,6 +488,28 @@ before combos are counted, so a deck that only wins by combo can be missed.
 And the simulator reads card text by patterns: if a result leans on a card in
 a way that looks wrong, it may well be.
 
+## Legalizer
+
+The **Legalizer** tab takes a Moxfield or Archidekt link, like Compare does, and
+a bracket (1-2, 3, 4 or 5), and lists what in the deck isn't legal, with the reason
+on each card:
+
+- **Has to go, in any bracket:** banned or not legal in Commander, outside the
+  commander's colors, more copies than the format allows.
+- **Over the bracket's limits:** too many Game Changers, Permanent Fast Mana
+  Game Changers, more than one extra-turn card, mass land denial, or a two-card
+  combo that loops, locks or wins. For the limits that are counts you choose which
+  cards go, and the least popular ones are marked as the suggested cuts. A card
+  that has to go anyway isn't counted against a limit.
+
+Each flagged card has **Find replacements**: cards you own that do the same job
+and fit the commander and the bracket, and popular cards to buy with the price and
+store link. **Swap in** puts one into the list and checks again; **Copy updated
+decklist** gives you the text to paste back into Moxfield or Archidekt. Picking
+another bracket checks the same deck again from the original list, so you don't
+have to paste the link twice. The checks run on this computer (the card database
+and the combo list from Setup), so changing the bracket is instant.
+
 ## Requirements
 
 - Python 3.9+ (developed and tested on 3.14)
@@ -781,6 +805,7 @@ The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and
 | `brewlist/research.py`, `brewlist/research_page.py` | The Commander research page: the calculations (read-only, built on EDHREC's saved data and the Matchups analysis) and its page. |
 | `brewlist/sitenav.py` | The row of tabs along the top of every page past the launch screen. |
 | `brewlist/fastest.py`, `brewlist/fastest_page.py` | Fastest table kill: the search (run as its own process, on several cores) and its page. |
+| `brewlist/legalizer.py`, `brewlist/legalizer_page.py` | The Legalizer: what in a deck isn't legal for a bracket and what could replace it, and its page. |
 | `brewlist/price_history.py` | Keeps the daily price history of the printings you own (from MTGJSON) and works out the value-over-time series and card price changes. |
 | `brewlist/tilt.py` | The held-in-hand tilt, glare and foil band shared by the builder and compare-report lightboxes. |
 | `brewlist/searchsyntax.py` | The Scryfall-style search language (`t:`, `o:`, `mv`, `c:`, `id:`, `s:`, `is:`, `-`, `or`) and the **?** examples popover shared by the builder and Browse. |

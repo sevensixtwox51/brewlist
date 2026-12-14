@@ -2221,6 +2221,8 @@ def suggest_replacements(
     excluded_set_codes: set[str] | None = None,
     excluded_card_names: set[str] | None = None,
     edhrec_theme: str | None = None,
+    intended_bracket: str | None = None,
+    buy: bool = False,
 ) -> list[dict]:
     """Owned, legal, color-correct cards that could swap in for
     target_name -- restricted to the same role it fills (see _card_role:
@@ -2232,8 +2234,17 @@ def suggest_replacements(
     Game Changers as a power tiebreak. Deliberately skips the live
     Commander Spellbook combo check suggest_builder_cards makes -- this
     runs from a quick per-card popup, not a full re-suggest, so it stays
-    local/instant."""
-    candidates = _filter_candidates(wip_entries, owned_view, deck_format, target_format, commander_color_identity, None, excluded_set_codes, excluded_card_names)
+    local/instant.
+
+    `intended_bracket` keeps the picks inside that bracket's Game Changer and Permanent Fast Mana limits. `buy`: pick from
+    every card there is that you do not own (`owned_view` then only says what to leave out), for a "popular, to buy" list."""
+    pool = owned_view
+    if buy:
+        gameplay = gameplay_data_in_index()
+        left_out = {normalize_name(c["name"]) for c in owned_view} | {normalize_name(e.name) for e in wip_entries}
+        left_out |= {f for c in owned_view for f in _dfc_faces(c["name"])}
+        pool = full_card_pool_gameplay_view(gameplay, left_out)
+    candidates = _filter_candidates(wip_entries, pool, deck_format, target_format, commander_color_identity, intended_bracket, excluded_set_codes, excluded_card_names)
     if not candidates:
         return []
     budget_alt = budget_alt_data_in_index()

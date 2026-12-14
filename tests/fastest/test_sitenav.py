@@ -10,10 +10,10 @@ def check(what, ok, detail=""):
         failures.append(what)
 
 
-for key, label in (("decks", "Decks"), ("collection", "Collection Insights"), ("research", "Commander Research"), ("fastest", "Fastest Table Kill")):
+for key, label in (("decks", "Decks"), ("collection", "Collection Insights"), ("research", "Commander Research"), ("fastest", "Fastest Table Kill"), ("legalizer", "Legalizer")):
     page = site_nav(key)
     check(f"{key}: exactly one tab is lit", page.count('class="on"') == 1, page.count('class="on"'))
     check(f"{key}: the lit tab is {label}", f'aria-current="page">{label}</a>' in page)
-check("all four tabs and the gear are there", all(h in site_nav("decks") for h in ('href="/decks"', 'href="/collection"', 'href="/research"', 'href="/fastest"', 'class="site-gear" href="/"')))
+check("all five tabs and the gear are there", all(h in site_nav("decks") for h in ('href="/decks"', 'href="/collection"', 'href="/research"', 'href="/fastest"', 'href="/legalizer"', 'class="site-gear" href="/"')))
 check("another page lights nothing", 'class="on"' not in site_nav(None))
 print("FAILURES:", failures or "none")
