@@ -1401,6 +1401,8 @@ function resetForm() {{
   progressWrap.style.display = 'none';
   progressFill.style.width = '0%';
 }}
+// Back from the comparison: the browser hands back this page as it was left, button still on "Working..."
+window.addEventListener('pageshow', (e) => {{ if (e.persisted) resetForm(); }});
 
 function pollProgress(jobId) {{
   fetch('/compare/progress/' + jobId)
@@ -6575,6 +6577,8 @@ function saveThenViewReport() {{
     }});
 }}
 reportBtn.addEventListener('click', saveThenViewReport);
+// Back from the report: the page comes back as it was left, with the button still disabled
+window.addEventListener('pageshow', (e) => {{ if (e.persisted) reportBtn.disabled = false; }});
 </script>
 </body>
 </html>
