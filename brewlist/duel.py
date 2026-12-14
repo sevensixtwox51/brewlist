@@ -178,6 +178,9 @@ def read_answer(name: str, type_line: str, oracle: str, mana_cost: str = "") -> 
     return found
 
 
+_HALF = "\0half"
+
+
 def _answers_for(deck: list[dict], commander: dict | None) -> dict:
     """{card name: read_answer(...)} for the cards of one deck that have one."""
     gameplay = gameplay_data_in_index()
@@ -187,6 +190,9 @@ def _answers_for(deck: list[dict], commander: dict | None) -> dict:
         if name not in out:
             info = gameplay.get(normalize_name(name)) or {}
             out[name] = read_answer(name, card.get("type_line") or "", info.get("oracle_text") or "", info.get("mana_cost") or "")
+        half = card.get("answer_side")  # the other half of an Adventure, split or modal card (Swift End, Spew Flame) is read on its own
+        if half and name + _HALF not in out:
+            out[name + _HALF] = read_answer(half["name"], half["type_line"], half["text"], half["mana_cost"])
     return {k: v for k, v in out.items() if v}
 
 
@@ -428,12 +434,23 @@ class Seat:
         if how.get("each") and self.side.creatures:  # "each player sacrifices a creature": you too
             self._take(min(self.side.creatures, key=self.value), "destroy")
 
+    def _cast(self, whole, card, half: bool, turn: int, sources: list, cost, as_itself: bool):
+        """Pays for and casts an answer: the card from hand, or one half of it."""
+        if half:
+            return self.side.cast_answer_side(whole, card, turn, sources, cost)
+        return self.side.cast_from_hand(card, turn, sources, cost, as_itself=as_itself) if cost is not None else self.side.cast_from_hand(card, turn, sources, as_itself=as_itself)
+
     def answers(self, turn: int, sources: list) -> list:
         """Before the commander and the rest: wipes, removal and goad from hand."""
         side, foe = self.side, self.foe
-        for card in list(side.table.hand):
-            answer = self.answer_cards.get(card.get("name"))
-            if not answer or not foe.side.creatures or not any(card is c for c in side.table.hand):
+        for whole, half in [(c, h) for c in list(side.table.hand) for h in (False, True)]:  # each card as itself, then as its other half
+            card = whole
+            answer = self.answer_cards.get(whole.get("name") + (_HALF if half else ""))
+            if half and not whole.get("answer_side"):
+                continue  # the creature waiting in exile has had its other half
+            if half and answer:  # cast as its other half: that half's cost and type, the card itself goes where the half sends it
+                card = {**whole, **{k: whole["answer_side"][k] for k in ("mv", "pips", "devo", "type_line")}, "permanent": False, "creature": False, "profile": None}
+            if not answer or not foe.side.creatures or not any(whole is c for c in side.table.hand):
                 continue
             if answer["enters"] and self._enters_off(card):  # its answer is a trigger on entering, which Elesh Norn or Torpor Orb stops
                 continue
@@ -441,7 +458,7 @@ class Seat:
             if how and self._wipe_worth_it(how):
                 victims = [c for c in foe.side.creatures if foe._can_hit(c, how, False, 0)]
                 price = self._extra_price(answer, victims, 99)
-                paid = side.cast_from_hand(card, turn, sources, self._cost_of(card, answer, True, price[0]), as_itself=answer["enters"]) if price else None
+                paid = self._cast(whole, card, half, turn, sources, self._cost_of(card, answer, True, price[0]), answer["enters"]) if price else None
                 if paid is not None:
                     sources = paid
                     if price[1]:
@@ -457,7 +474,7 @@ class Seat:
                     worth = bool(target) and len(foe.side.creatures) >= 1 and min(map(self.value, side.creatures)) < max(map(foe.value, foe.side.creatures))
                 price = self._extra_price(answer, target, foe.value(target[0]) if target else 0) if worth else None
                 if worth and price:
-                    paid = side.cast_from_hand(card, turn, sources, self._cost_of(card, answer, False, price[0]), as_itself=answer["enters"])
+                    paid = self._cast(whole, card, half, turn, sources, self._cost_of(card, answer, False, price[0]), answer["enters"])
                     if paid is not None:
                         sources = paid
                         if price[1]:
@@ -467,7 +484,7 @@ class Seat:
                         continue
             goad = answer.get("goad")
             if goad and (goad != "all" or len(foe.side.creatures) >= 2):
-                paid = side.cast_from_hand(card, turn, sources, as_itself=answer["enters"] and goad != "aura")
+                paid = self._cast(whole, card, half, turn, sources, None, answer["enters"] and goad != "aura")
                 if paid is None:
                     continue
                 sources = paid

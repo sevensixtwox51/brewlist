@@ -17255,6 +17255,26 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         elif not side.get("permanent") and side["kind"] not in ("rock",):
             yard.append(front)
 
+    def cast_answer_side(card: dict, piece: dict, turn: int, sources: list, cost: tuple | None = None) -> list | None:
+        """For the referee: cast the other half of a card as its answer (Swift End, Spew Flame): the half is paid for and cast, the effect
+        is the referee's, and the card goes where that half sends it (an Adventure waits in exile as its creature)."""
+        nonlocal cast_count
+        paid = pay_for(piece, sources) if cost is None else _pay(sources, *cost, types=_types_of(piece))
+        if paid is None or not any(card is c for c in table.hand):
+            return None
+        table.hand.remove(card)
+        cast_count += 1
+        on_spell_cast(piece, turn)
+        kind = (card.get("answer_side") or {}).get("side_kind")
+        front = {k: v for k, v in card.items() if k not in ("side", "answer_side")}
+        if kind == "adventure":
+            table.hand.append({**front, "until": 10 ** 6})
+        elif kind == "omen":
+            table.library.insert(rng.randrange(len(table.library) + 1), card)
+        else:
+            yard.append(front)
+        return paid
+
     def cast_sides(turn: int, sources: list, first: bool) -> list:
         """Cards that can be cast as more than one spell. `first`, before anything else: an Adventure whose creature can be
         paid for too is cast on its way to the creature. After the other spells: the other half, with mana left over."""
@@ -17377,7 +17397,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             they_lost=they_lost, together=together, new_turn=flip_deaths.clear,
             make_tokens=make_tokens, bring_back=lambda card: (yard.remove(card), deal_each(resolve(card, turn_now))),
             damage=lambda: damage, commander_damage=lambda: cmd_damage, net_life=lambda: life_banked + gained - lost,
-            held=lambda: last_sources, turn=lambda: turn_now, cast_from_hand=cast_from_hand, monarch=lambda: monarch, crown=crown,
+            held=lambda: last_sources, turn=lambda: turn_now, cast_from_hand=cast_from_hand, cast_answer_side=cast_answer_side, monarch=lambda: monarch, crown=crown,
             poison=lambda: poison, add_poison=lambda n: add_poison(n, False), commander_out=lambda: commander_cast is not None))
         yield
 
@@ -19340,6 +19360,10 @@ def _add_other_half(e: CardEntry, info: dict, card: dict, stats: dict) -> None:
             card["side"] = {**card, "profile": back, "type_line": type_line, "mv": mana(cost), "pips": _needed_pips(cost),
                             "devo": _color_pips(cost), "creature": True, "draw": None, "side_kind": "modal"}
         return
+    kind = "omen" if "Omen" in type_line else "adventure" if "Adventure" in type_line else "modal"
+    # what a duel's referee may read as an answer (Swift End, Spew Flame): the half's own name, type, cost and text
+    card["answer_side"] = {"name": face.get("n") or e.name, "type_line": type_line, "text": face["x"], "mana_cost": cost,
+                           "mv": mana(cost), "pips": _needed_pips(cost), "devo": _color_pips(cost), "side_kind": kind}
     twin = copy.copy(e)
     twin.type_line, twin.mana_cost, twin.cmc, twin.quantity = type_line, cost, mana(cost), 1
     made = _prepare([twin], None, variants=False, overrides={normalize_name(e.name): {
@@ -19347,7 +19371,6 @@ def _add_other_half(e: CardEntry, info: dict, card: dict, stats: dict) -> None:
     if not made:
         return
     made = made[0]
-    kind = "omen" if "Omen" in type_line else "adventure" if "Adventure" in type_line else "modal"
     special = next((key for key, rx in _SIDE_SPECIALS if rx.search(face["x"])), None)
     extra_now = _extra_drops_of(face["x"])[1]  # Till and Tend: "You may play an additional land this turn"
     useful = any(made.get(k) for k in ("profile", "draw", "tutor", "ritual", "reanimate", "look", "treasure", "lose", "gain")) or made["kind"] in ("rock", "landramp")

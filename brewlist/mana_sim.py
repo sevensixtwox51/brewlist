@@ -1404,9 +1404,26 @@ def _play(deck: list[dict], commander: dict | None, deck_colors: set[str], rng: 
     }
 
 
+def _land_sides(entries: list[CardEntry], gameplay: dict) -> dict:
+    """{card name: land side} for the deck's modal double-faced cards with a land on the back (the Turn Clock's stats cache holds the back face)."""
+    names = [e.name for e in entries if (gameplay.get(normalize_name(e.name)) or {}).get("layout") == "modal_dfc"]
+    if not names:
+        return {}
+    from .turn_clock import ensure_card_stats  # (turn_clock imports this module, so only now)
+    stats = ensure_card_stats(names, need_back=set(names))
+    sides = {}
+    for e in entries:
+        if e.name in names:
+            side = land_side_of(e, gameplay.get(normalize_name(e.name)) or {}, (stats.get(normalize_name(e.name)) or {}).get("b"))
+            if side:
+                sides[e.name] = side
+    return sides
+
+
 def simulate_mana(entries: list[CardEntry], games: int = GAMES_DEFAULT) -> dict | None:
     """Runs the mana goldfish on a Commander deck; None when there's no 99-card library to shuffle."""
     gameplay = gameplay_data_in_index()
+    sides = _land_sides(entries, gameplay)
     deck: list[dict] = []
     commander = None
     deck_colors: set[str] = set()
@@ -1418,6 +1435,8 @@ def simulate_mana(entries: list[CardEntry], games: int = GAMES_DEFAULT) -> dict 
             deck_colors |= set(_color_pips(e.mana_cost or info.get("mana_cost")))
             continue
         card = _classify(e, info)
+        if e.name in sides:
+            card["land_side"] = sides[e.name]
         deck_colors |= set(_color_pips(e.mana_cost or info.get("mana_cost")))
         deck.extend([card] * e.quantity)
     if len(deck) < 40:
@@ -1464,6 +1483,7 @@ def simulate_mana(entries: list[CardEntry], games: int = GAMES_DEFAULT) -> dict 
 
 def _deck_and_commander(entries: list[CardEntry]):
     gameplay = gameplay_data_in_index()
+    sides = _land_sides(entries, gameplay)
     deck: list[dict] = []
     commander = None
     deck_colors: set[str] = set()
@@ -1475,6 +1495,8 @@ def _deck_and_commander(entries: list[CardEntry]):
             deck_colors |= set(_color_pips(e.mana_cost or info.get("mana_cost")))
             continue
         card = _classify(e, info)
+        if e.name in sides:
+            card["land_side"] = sides[e.name]
         deck_colors |= set(_color_pips(e.mana_cost or info.get("mana_cost")))
         deck.extend([card] * e.quantity)
     return deck, commander, deck_colors

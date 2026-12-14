@@ -92,4 +92,9 @@ check('goad runs', r['games'] == 120)
 a1 = run(creatures, creatures); a2 = run(creatures, creatures)
 check('the same inputs give the same numbers', a1 == a2)
 check('a tiny list is refused', duel.simulate_duel(entries([('Mountain', 5)], 'Tyrox, Saurid Tyrant'), entries(creatures, 'Tyrox, Saurid Tyrant')) is None)
+# the other half of an Adventure card (Swift End, from Murderous Rider) is an answer too, and the creature is still cast afterwards
+dragons = [('Mountain', 38), ('Shivan Dragon', 30), ('Inferno Titan', 31)]
+with_half = run([('Swamp', 38), ('Murderous Rider // Swift End', 30), ('Grizzly Bears', 31)], dragons, games=60, cmd='Isamaru, Hound of Konda', their_cmd='Kenrith, the Returned King')
+without = run([('Swamp', 38), ('Grizzly Bears', 61)], dragons, games=60, cmd='Isamaru, Hound of Konda', their_cmd='Kenrith, the Returned King')
+check('the removal half of an Adventure card is cast', with_half['removed'] > without['removed'] + 0.5, (with_half['removed'], without['removed']))
 print('FAILURES:', fails or 'none')

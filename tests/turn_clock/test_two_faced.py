@@ -127,4 +127,11 @@ d = prep([('Mysidian Elder', 1)], lead)[0][0]['profile']
 check('the token ping is not also a one-time drain', d['drain'] == 0 and any('tag:ping' in tk[5] for tk in d['tokens']), d['drain'])
 smaug = t._tokens_in('create smaug, a legendary 6/6 red dragon creature token with flying, haste, and "when smaug dies, create fourteen treasure tokens."')
 check('Smaug has haste', smaug and 'haste' in smaug[5], smaug)
+from brewlist import mana_sim as M
+def odds(cards):
+    brew = {"format": "commander", "commander": card(lead), "cards": [card(n, q) for n, q in cards]}
+    return M.simulate_mana(brew_to_card_entries(brew), 300)
+plain = odds([('Island', 14), ('Mountain', 14), ('Grizzly Bears', 71)])
+modal = odds([('Island', 14), ('Mountain', 2), ('Malakir Rebirth // Malakir Mire', 12), ("Emeria's Call // Emeria, Shattered Skyclave", 12), ('Grizzly Bears', 59)])
+check('Mana odds: modal land backs count toward opening lands', modal['avg_opening_lands'] > plain['avg_opening_lands'] + 0.3 and modal['mulligan_rate'] < plain['mulligan_rate'], (plain['avg_opening_lands'], modal['avg_opening_lands']))
 print('FAILURES:', fails or 'none')
