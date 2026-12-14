@@ -507,7 +507,12 @@ on each card:
 Each flagged card has **Find replacements**: cards you own that do the same job
 and fit the commander and the bracket, and popular cards to buy with the price and
 store link. **Swap in** puts one into the list and checks again; **Copy updated
-decklist** gives you the text to paste back into Moxfield or Archidekt. Picking
+decklist** gives you the text to paste back into Moxfield or Archidekt, and
+**Save as PDF** opens your browser's print window on a plan of the deck: the
+deck, commander and bracket, each swap (what comes out and why, what goes in,
+whether you own it or must buy it, with price and store), a shopping list with a
+total, anything still not legal, and the updated decklist. Choose "Save as PDF"
+there. Picking
 another bracket checks the same deck again from the original list, so you don't
 have to paste the link twice. The checks run on this computer (the card database
 and the combo list from Setup), so changing the bracket is instant.

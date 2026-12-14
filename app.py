@@ -6761,6 +6761,7 @@ def legalizer_options():
     for c in found["buy"]:
         if c.get("price") is not None:
             c["price"] = round(float(c["price"]), 2)
+        c["store_name"] = STORE_DISPLAY_NAMES.get(c.get("store"), c.get("store"))
     return jsonify(have_collection=bool(owned_view), **found)
 
 

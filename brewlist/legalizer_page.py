@@ -50,6 +50,32 @@ LEGALIZER_STYLE = """
 .lg-swaps { margin:14px 0 0; padding-top:10px; border-top:1px solid var(--card-border); font-size:0.85rem; }
 .lg-swaps ul { margin:6px 0; padding-left:18px; }
 .lg-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px; }
+#lg-print { display:none; }
+@media print {
+  @page { margin:14mm; }
+  html, body { background:#fff !important; color:#111 !important; }
+  main.wide > *:not(#lg-print) { display:none !important; }
+  main.wide { max-width:none !important; padding:0 !important; margin:0 !important; }
+  #lg-print { display:block; font-family:-apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size:10.5pt; line-height:1.4; color:#111; }
+  #lg-print h1 { font-family:inherit; font-weight:700; color:#111; font-size:20pt; margin:0 0 2pt; }
+  #lg-print h2 { font-size:13pt; margin:16pt 0 4pt; border-bottom:1px solid #999; padding-bottom:2pt; }
+  #lg-print .pr-sub { color:#555; margin:0 0 10pt; }
+  #lg-print table { width:100%; border-collapse:collapse; margin:4pt 0; }
+  #lg-print th, #lg-print td { text-align:left; vertical-align:top; padding:4pt 6pt; border-bottom:1px solid #ccc; }
+  #lg-print th { background:#eee; font-size:9.5pt; }
+  #lg-print tr { page-break-inside:avoid; }
+  #lg-print .meta td:first-child { width:28%; font-weight:600; color:#444; }
+  #lg-print .own { color:#1b6e34; font-weight:600; }
+  #lg-print .buy { color:#9a4b00; font-weight:600; }
+  #lg-print .bad { color:#a3261a; }
+  #lg-print .ok { color:#1b6e34; }
+  #lg-print .total { text-align:right; font-weight:700; margin:4pt 0 0; }
+  #lg-print ul { margin:2pt 0 2pt 16pt; padding:0; }
+  #lg-print .deck { columns:3; column-gap:18pt; font-size:9.5pt; }
+  #lg-print .deck div { break-inside:avoid; }
+  #lg-print a { color:#111; text-decoration:none; }
+  #lg-print .small { font-size:9pt; color:#555; }
+}
 @media (max-width:600px) { .lg-card { grid-template-columns:48px minmax(0, 1fr); } .lg-card img { width:48px; } .lg-card .lg-go { grid-column:1 / -1; } }
 """
 
@@ -75,6 +101,7 @@ LEGALIZER_BODY = """
     </div>
   </div>
   <div id="lg-result"></div>
+  <div id="lg-print"></div>
 """
 
 LEGALIZER_SCRIPT = r"""
@@ -129,12 +156,13 @@ function render() {
   let html = '<div class="lg-panel">';
   html += n ? '<p class="lg-verdict bad">' + n + ' card' + (n === 1 ? '' : 's') + ' not legal for ' + esc(c.bracket_name) + '</p>'
             : '<p class="lg-verdict ok">&#10003; Nothing in this deck breaks the rules for ' + esc(c.bracket_name) + '.</p>';
+  html += '<div class="lg-actions"><button type="button" class="btn small" id="lg-pdf" title="Opens your browser\u2019s print window: choose Save as PDF">Save as PDF</button><span class="lg-empty">A one-page plan of the deck, the bracket and your swaps.</span></div>';
   if (c.notes.length) html += '<p class="lg-notes">' + c.notes.map(esc).join(' ') + '</p>';
   if (c.groups.length) html += '<ul class="lg-limits">' + c.groups.map((g) => '<li class="' + (g.covered ? 'covered' : '') + '"><b>' + esc(g.title) + '.</b> ' + esc(g.text) + '</li>').join('') + '</ul>';
   if (must.length) html += '<h3 style="margin:16px 0 0;font-size:1rem;">Has to go</h3><p class="lg-sub" style="margin:2px 0 0;">Not allowed at all, or not allowed in this bracket (a limit of none), so there is nothing to choose.</p><div class="lg-cards">' + must.map(cardHtml).join('') + '</div>';
   if (rest.length) html += '<h3 style="margin:16px 0 0;font-size:1rem;">Over ' + esc(c.bracket_name.split(' (')[0]) + '&rsquo;s limits</h3><p class="lg-sub" style="margin:2px 0 0;">Pick which cards go. The ones marked are the suggestion: the cards that turn up least in decks of this commander.</p><div class="lg-cards">' + rest.map(cardHtml).join('') + '</div>';
   if (swaps.length) {
-    html += '<div class="lg-swaps"><b>Swaps so far</b><ul>' + swaps.map((s) => '<li>' + esc(s.out) + ' &rarr; ' + esc(s.inn) + '</li>').join('') + '</ul>'
+    html += '<div class="lg-swaps"><b>Swaps so far</b><ul>' + swaps.map((s) => '<li>' + esc(s.out) + ' &rarr; ' + esc(s.inn) + ' <span class="lg-empty">(' + (s.src === 'buy' ? 'to buy' + (s.price != null ? ', $' + s.price.toFixed(2) : '') : 'you own it') + ')</span></li>').join('') + '</ul>'
       + '<div class="lg-actions"><button type="button" class="btn small" id="lg-copy">Copy updated decklist</button><button type="button" class="btn small ghost" id="lg-reset">Undo all swaps</button><span class="lg-empty" id="lg-copied"></span></div></div>';
   }
   html += '</div>';
@@ -155,23 +183,67 @@ async function loadOptions(p) {
   try {
     const o = await post('/legalizer/options', { cards: work, bracket, name: p.name });
     const row = (c, buy) => '<div class="lg-opt"><img loading="lazy" alt="" src="' + img(c.scryfall_id) + '"><div><b>' + esc(c.name) + '</b> <span class="why">' + esc(c.mana_cost || '') + '</span><div class="why">' + esc(c.reason || '') + '</div></div>'
-      + '<div style="text-align:right">' + (buy ? '<div class="price">' + (c.price != null ? '$' + c.price.toFixed(2) : 'no price') + (c.url && c.url.startsWith('https://') ? ' &middot; <a href="' + esc(c.url) + '" target="_blank" rel="noopener noreferrer">' + esc(c.store || 'buy') + '</a>' : '') + '</div>' : '')
-      + '<button type="button" class="btn small lg-swap" data-out="' + esc(p.name) + '" data-in="' + esc(c.name) + '">Swap in</button></div></div>';
+      + '<div style="text-align:right">' + (buy ? '<div class="price">' + (c.price != null ? '$' + c.price.toFixed(2) : 'no price') + (c.url && c.url.startsWith('https://') ? ' &middot; <a href="' + esc(c.url) + '" target="_blank" rel="noopener noreferrer">' + esc(c.store_name || c.store || 'buy') + '</a>' : '') + '</div>' : '')
+      + '<button type="button" class="btn small lg-swap" data-out="' + esc(p.name) + '" data-in="' + esc(c.name) + '" data-src="' + (buy ? 'buy' : 'owned') + '" data-price="' + (c.price != null ? c.price : '') + '" data-store="' + esc(c.store_name || c.store || '') + '" data-url="' + esc(c.url && c.url.startsWith('https://') ? c.url : '') + '">Swap in</button></div></div>';
     box.innerHTML = '<div><h4>From your collection</h4>' + (o.owned.length ? o.owned.map((c) => row(c, false)).join('') : '<p class="lg-empty">' + (o.have_collection ? 'Nothing you own fits here.' : 'No collection loaded yet: upload one on the gear page.') + '</p>') + '</div>'
       + '<div><h4>Popular, to buy</h4>' + (o.buy.length ? o.buy.map((c) => row(c, true)).join('') : '<p class="lg-empty">No suggestions found.</p>') + '</div>';
   } catch (e) { box.innerHTML = '<p class="lg-empty">' + esc(e.message) + '</p>'; }
 }
 
-function swap(out, inn) {
+function swap(d) {
+  const out = d.out, inn = d.in;
+  const flagged = last && last.problems.find((p) => p.name === out);
   const at = work.findIndex((c) => c.name === out && c.section !== 'commander');
   if (at < 0) return;
   work[at].quantity -= 1;
   if (work[at].quantity <= 0) work.splice(at, 1);
   const have = work.find((c) => c.name === inn && c.section !== 'commander');
   if (have) have.quantity += 1; else work.push({ name: inn, quantity: 1, section: 'mainboard' });
-  swaps.push({ out, inn });
+  swaps.push({ out, inn, src: d.src, price: d.price === '' || d.price == null ? null : Number(d.price), store: d.store || '', url: d.url || '',
+               why: flagged ? flagged.reasons.map((r) => r.text) : [] });
   opened.clear();
   check();
+}
+
+function planHtml() {
+  const c = last;
+  const today = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+  const buys = swaps.filter((s) => s.src === 'buy');
+  const total = buys.reduce((t, s) => t + (s.price || 0), 0), unpriced = buys.filter((s) => s.price == null).length;
+  const n = c.problems.length;
+  const link = (u, text) => u ? '<a href="' + esc(u) + '">' + esc(text) + '</a>' : esc(text);
+  let h = '<h1>Legalizer plan</h1><p class="pr-sub">' + esc(deck.name) + ' &middot; ' + esc(c.bracket_name) + ' &middot; ' + esc(today) + '</p>';
+  h += '<table class="meta">'
+    + '<tr><td>Deck</td><td>' + esc(deck.name) + (deck.url ? '<br><span class="small">' + esc(deck.url) + '</span>' : '') + '</td></tr>'
+    + '<tr><td>Commander</td><td>' + (c.deck.commanders.length ? esc(c.deck.commanders.join(' / ')) : 'none found') + (c.deck.colors ? ' <span class="small">(' + esc(c.deck.colors.join('') || 'colorless') + ')</span>' : '') + '</td></tr>'
+    + '<tr><td>Target bracket</td><td>' + esc(c.bracket_name) + '</td></tr>'
+    + '<tr><td>Cards</td><td>' + c.deck.cards + '</td></tr>'
+    + '<tr><td>Game Changers</td><td>' + c.deck.game_changers + '</td></tr>'
+    + '<tr><td>Status</td><td>' + (n ? '<span class="bad">' + n + ' card' + (n === 1 ? '' : 's') + ' still not legal</span>' : '<span class="ok">Legal for this bracket</span>') + '</td></tr></table>';
+  h += '<h2>Swaps (' + swaps.length + ')</h2>';
+  if (swaps.length) {
+    h += '<table><tr><th>Take out</th><th>Why</th><th>Put in</th><th>Where from</th></tr>' + swaps.map((s) => '<tr><td><b>' + esc(s.out) + '</b></td><td>' + (s.why.length ? '<ul>' + s.why.map((w) => '<li>' + esc(w) + '</li>').join('') + '</ul>' : '') + '</td><td><b>' + esc(s.inn) + '</b></td><td>'
+      + (s.src === 'buy' ? '<span class="buy">Buy</span>' + (s.price != null ? ' $' + s.price.toFixed(2) : '') + (s.store ? '<br>' + link(s.url, s.store) : '') : '<span class="own">Own it</span><br><span class="small">from your collection</span>') + '</td></tr>').join('') + '</table>';
+  } else { h += '<p class="small">No swaps made yet.</p>'; }
+  if (buys.length) {
+    h += '<h2>Shopping list</h2><table><tr><th>Card</th><th>Store</th><th>Price</th></tr>' + buys.map((s) => '<tr><td>' + esc(s.inn) + '</td><td>' + (s.store ? link(s.url, s.store) : '') + '</td><td>' + (s.price != null ? '$' + s.price.toFixed(2) : 'no price') + '</td></tr>').join('') + '</table>'
+      + '<p class="total">About $' + total.toFixed(2) + (unpriced ? ' (+ ' + unpriced + ' without a price)' : '') + '</p><p class="small">Prices come from the card database on this computer and move; check the store before you buy.</p>';
+  }
+  if (n) {
+    h += '<h2>Still not legal</h2>' + (c.groups.length ? '<ul>' + c.groups.map((g) => '<li><b>' + esc(g.title) + '.</b> ' + esc(g.text) + '</li>').join('') + '</ul><p class="small">The cards involved:</p>' : '') + '<ul>' + c.problems.map((p) => '<li><b>' + esc(p.name) + '</b>: ' + p.reasons.map((r) => esc(r.text)).join(' ') + '</li>').join('') + '</ul>';
+  }
+  const line = (x) => '<div>' + x.quantity + ' ' + esc(x.name) + '</div>';
+  h += '<h2>Updated decklist</h2><div class="deck">' + work.filter((x) => x.section === 'commander').map(line).join('') + work.filter((x) => x.section !== 'commander').slice().sort((a, b) => a.name.localeCompare(b.name)).map(line).join('') + '</div>';
+  return h;
+}
+
+function printPlan() {
+  if (!deck || !last) return;
+  const title = document.title;
+  $('lg-print').innerHTML = planHtml();
+  document.title = deck.name + ' - ' + last.bracket_name + ' plan';
+  window.addEventListener('afterprint', () => { document.title = title; $('lg-print').innerHTML = ''; }, { once: true });
+  window.print();
 }
 
 function listText() {
@@ -201,7 +273,8 @@ $('lg-result').addEventListener('click', (e) => {
   const find = e.target.closest('.lg-find');
   if (find) { const name = find.closest('.lg-card').dataset.name; if (opened.has(name)) opened.delete(name); else opened.add(name); render(); return; }
   const sw = e.target.closest('.lg-swap');
-  if (sw) { swap(sw.dataset.out, sw.dataset.in); return; }
+  if (sw) { swap(sw.dataset); return; }
+  if (e.target.id === 'lg-pdf') { printPlan(); return; }
   if (e.target.id === 'lg-reset') { work = copyOf(deck.cards); swaps = []; opened.clear(); check(); return; }
   if (e.target.id === 'lg-copy') {
     navigator.clipboard.writeText(listText()).then(() => { $('lg-copied').textContent = 'Copied. Paste it into Moxfield or Archidekt’s import.'; }, () => { $('lg-copied').textContent = 'Couldn’t copy; select the list yourself.'; });
