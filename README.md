@@ -506,7 +506,9 @@ on each card:
 
 Each flagged card has **Find replacements**: cards you own that do the same job
 and fit the commander and the bracket, and popular cards to buy with the price and
-store link. **Swap in** puts one into the list and checks again; **Copy updated
+store link. **Swap in** puts one into the list and checks again; each swap in the list has its
+own **Undo** and **Change** (take that swap back and pick another card), so the
+others stay; **Copy updated
 decklist** gives you the text to paste back into Moxfield or Archidekt, and
 **Save as PDF** opens your browser's print window on a plan of the deck: the
 deck, commander and bracket, each swap (what comes out and why, what goes in,

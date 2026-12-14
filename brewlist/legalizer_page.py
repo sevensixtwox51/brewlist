@@ -49,6 +49,8 @@ LEGALIZER_STYLE = """
 .lg-empty { color:var(--text-dim); font-size:0.82rem; }
 .lg-swaps { margin:14px 0 0; padding-top:10px; border-top:1px solid var(--card-border); font-size:0.85rem; }
 .lg-swaps ul { margin:6px 0; padding-left:18px; }
+.lg-link { background:none; border:none; padding:0 0 0 10px; color:var(--accent); cursor:pointer; font:inherit; font-size:0.8rem; text-decoration:underline; }
+.lg-swaps li { margin:3px 0; }
 .lg-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px; }
 #lg-print { display:none; }
 @media print {
@@ -116,6 +118,7 @@ let bracket = localStorage.getItem('brewlist-legalizer-bracket') || '3';
 let last = null;                       // the last check
 const opened = new Set();              // cards whose replacements are showing
 let busy = false;
+let note = '';                         // what undoing a swap also undid
 
 function say(message) { const box = document.getElementById('error-box'); if (box) { box.textContent = message || ''; box.style.display = message ? 'block' : 'none'; } }
 async function post(url, body) {
@@ -162,9 +165,10 @@ function render() {
   if (must.length) html += '<h3 style="margin:16px 0 0;font-size:1rem;">Has to go</h3><p class="lg-sub" style="margin:2px 0 0;">Not allowed at all, or not allowed in this bracket (a limit of none), so there is nothing to choose.</p><div class="lg-cards">' + must.map(cardHtml).join('') + '</div>';
   if (rest.length) html += '<h3 style="margin:16px 0 0;font-size:1rem;">Over ' + esc(c.bracket_name.split(' (')[0]) + '&rsquo;s limits</h3><p class="lg-sub" style="margin:2px 0 0;">Pick which cards go. The ones marked are the suggestion: the cards that turn up least in decks of this commander.</p><div class="lg-cards">' + rest.map(cardHtml).join('') + '</div>';
   if (swaps.length) {
-    html += '<div class="lg-swaps"><b>Swaps so far</b><ul>' + swaps.map((s) => '<li>' + esc(s.out) + ' &rarr; ' + esc(s.inn) + ' <span class="lg-empty">(' + (s.src === 'buy' ? 'to buy' + (s.price != null ? ', $' + s.price.toFixed(2) : '') : 'you own it') + ')</span></li>').join('') + '</ul>'
+    html += '<div class="lg-swaps"><b>Swaps so far</b><ul>' + swaps.map((s, i) => '<li>' + esc(s.out) + ' &rarr; ' + esc(s.inn) + ' <span class="lg-empty">(' + (s.src === 'buy' ? 'to buy' + (s.price != null ? ', $' + s.price.toFixed(2) : '') : 'you own it') + ')</span> <button type="button" class="lg-link lg-change" data-i="' + i + '" title="Take this swap back and pick another card for ' + esc(s.out) + '">Change</button><button type="button" class="lg-link lg-undo" data-i="' + i + '" title="Take this swap back: ' + esc(s.out) + ' stays in the deck">Undo</button></li>').join('') + '</ul>' + (note ? '<p class="lg-notes">' + esc(note) + '</p>' : '')
       + '<div class="lg-actions"><button type="button" class="btn small" id="lg-copy">Copy updated decklist</button><button type="button" class="btn small ghost" id="lg-reset">Undo all swaps</button><span class="lg-empty" id="lg-copied"></span></div></div>';
   }
+  if (!swaps.length && note) html += '<div class="lg-swaps"><p class="lg-notes">' + esc(note) + '</p></div>';
   html += '</div>';
   $('lg-result').innerHTML = html;
   c.problems.filter((p) => opened.has(p.name)).forEach(loadOptions);
@@ -190,18 +194,43 @@ async function loadOptions(p) {
   } catch (e) { box.innerHTML = '<p class="lg-empty">' + esc(e.message) + '</p>'; }
 }
 
+// One swap on a list of cards: one copy of what comes out is replaced by one of what goes in. False when what comes out isn't there.
+function applySwap(list, s) {
+  const at = list.findIndex((c) => c.name === s.out && c.section !== 'commander');
+  if (at < 0) return false;
+  list[at].quantity -= 1;
+  if (list[at].quantity <= 0) list.splice(at, 1);
+  const have = list.find((c) => c.name === s.inn && c.section !== 'commander');
+  if (have) have.quantity += 1; else list.push({ name: s.inn, quantity: 1, section: 'mainboard' });
+  return true;
+}
+
+// The deck is always the loaded list with the swaps made on top of it, so any one swap can be taken back and the rest stay.
+// A swap that took out a card an undone swap had put in has nothing left to act on: it goes too (returned).
+function rebuild() {
+  work = copyOf(deck.cards);
+  const dropped = [];
+  swaps = swaps.filter((s) => applySwap(work, s) || (dropped.push(s), false));
+  return dropped;
+}
+
 function swap(d) {
-  const out = d.out, inn = d.in;
-  const flagged = last && last.problems.find((p) => p.name === out);
-  const at = work.findIndex((c) => c.name === out && c.section !== 'commander');
-  if (at < 0) return;
-  work[at].quantity -= 1;
-  if (work[at].quantity <= 0) work.splice(at, 1);
-  const have = work.find((c) => c.name === inn && c.section !== 'commander');
-  if (have) have.quantity += 1; else work.push({ name: inn, quantity: 1, section: 'mainboard' });
-  swaps.push({ out, inn, src: d.src, price: d.price === '' || d.price == null ? null : Number(d.price), store: d.store || '', url: d.url || '',
-               why: flagged ? flagged.reasons.map((r) => r.text) : [] });
+  const s = { out: d.out, inn: d.in, src: d.src, price: d.price === '' || d.price == null ? null : Number(d.price), store: d.store || '', url: d.url || '',
+              why: (last && last.problems.find((p) => p.name === d.out) || { reasons: [] }).reasons.map((r) => r.text) };
+  if (!applySwap(work, s)) return;
+  swaps.push(s);
+  note = '';
   opened.clear();
+  check();
+}
+
+function undoSwap(i, change) {
+  const gone = swaps.splice(i, 1)[0];
+  if (!gone) return;
+  const dropped = rebuild();
+  note = dropped.length ? 'Also undone, because it started from ' + gone.inn + ': ' + dropped.map((x) => x.out + ' \u2192 ' + x.inn).join(', ') + '.' : '';
+  opened.clear();
+  if (change) opened.add(gone.out);     // the card is back in the list: its replacements open so another can be picked
   check();
 }
 
@@ -266,7 +295,7 @@ $('lg-url').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('lg-go
 $('lg-brackets').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b || !deck || busy) return;
   bracket = b.dataset.b; localStorage.setItem('brewlist-legalizer-bracket', bracket);
-  work = copyOf(deck.cards); swaps = []; opened.clear();
+  work = copyOf(deck.cards); swaps = []; note = ''; opened.clear();
   check();
 });
 $('lg-result').addEventListener('click', (e) => {
@@ -275,7 +304,9 @@ $('lg-result').addEventListener('click', (e) => {
   const sw = e.target.closest('.lg-swap');
   if (sw) { swap(sw.dataset); return; }
   if (e.target.id === 'lg-pdf') { printPlan(); return; }
-  if (e.target.id === 'lg-reset') { work = copyOf(deck.cards); swaps = []; opened.clear(); check(); return; }
+  const undo = e.target.closest('.lg-undo, .lg-change');
+  if (undo) { undoSwap(Number(undo.dataset.i), undo.classList.contains('lg-change')); return; }
+  if (e.target.id === 'lg-reset') { work = copyOf(deck.cards); swaps = []; note = ''; opened.clear(); check(); return; }
   if (e.target.id === 'lg-copy') {
     navigator.clipboard.writeText(listText()).then(() => { $('lg-copied').textContent = 'Copied. Paste it into Moxfield or Archidekt’s import.'; }, () => { $('lg-copied').textContent = 'Couldn’t copy; select the list yourself.'; });
   }
