@@ -25,7 +25,7 @@ from contextlib import contextmanager
 from .brewlist_core import gameplay_data_in_index, normalize_name
 from .deck_builder import _BASIC_FOR_COLOR, brew_to_card_entries
 from . import research
-from .turn_clock import COMMANDER_DAMAGE, POISON_KILL, SEED, _game, _prepare
+from .turn_clock import COMMANDER_DAMAGE, POISON_KILL, SEED, _foe_discards, _game, _prepare
 
 MAX_TURN = 15
 GAMES = 400
@@ -163,6 +163,9 @@ def read_answer(name: str, type_line: str, oracle: str, mana_cost: str = "") -> 
             if "its controller gains life equal to its power" in ln:
                 single["life_back"] = True
             found["single"] = single
+        tosses = _foe_discards(ln)
+        if tosses:
+            found.setdefault("discard", tosses)
         if _GOAD_ALL_RE.search(ln):
             found["goad"] = "all"
         elif _GOAD_ONE_RE.search(ln):
@@ -220,9 +223,10 @@ class Seat:
 
     def __init__(self, deck, commander, colors, combos, answers, rng):
         self.answer_cards = answers
+        self.rng = rng
         self.foe: Seat | None = None
         self.side = None
-        self.stats = {"removed": 0, "wiped": 0, "blocked_deaths": 0, "commander_removed": 0, "wipes_cast": 0, "answers_cast": 0, "stolen": 0,
+        self.stats = {"removed": 0, "wiped": 0, "blocked_deaths": 0, "commander_removed": 0, "wipes_cast": 0, "answers_cast": 0, "stolen": 0, "discarded": 0,
                       "protected": 0, "goaded": 0}
         self.result: dict | None = None
         self.together = False
@@ -265,6 +269,25 @@ class Seat:
         tapped, goaded away, stopped."""
         for c in sorted(self.foe.side.creatures, key=self.foe.value, reverse=True)[:max(0, n)]:
             c.setdefault("cant_block", set()).update(range(turn, turn + span))
+
+    def foe_discards(self, n: int, how: str = "choice") -> None:
+        """The other side throws `n` cards away from hand (`how`: they choose, it is random, or half their hand). They keep what wins:
+        removal and wipes, then the cards that cost the most, and let go of a spare land first."""
+        foe = self.foe
+        hand = foe.side.table.hand
+        n = len(hand) // 2 if how == "half" else n
+        if how == "random":
+            def pick(held):
+                return held[self.rng.randrange(len(held))]
+        else:
+            def pick(held):
+                lands = [c for c in held if c.get("kind") == "land"]
+                if len(lands) > 1:
+                    return lands[0]  # a spare land
+                return min(held, key=lambda c: (c.get("name") in foe.answer_cards, c.get("kind") == "land", c.get("mv", 0)))
+        before = len(hand)
+        foe.side.discard(n, pick)
+        self.stats["discarded"] = self.stats.get("discarded", 0) + before - len(hand)
 
     def kill(self, n: int, how: str = "destroy", amount: int = 0, skip: tuple = (), spare_legendary: bool = False) -> None:
         """`n` of the other side's creatures are dealt with: the best of those it can hit (the worst of them, for a sacrifice, which is
@@ -510,7 +533,9 @@ class Seat:
                 continue  # the creature waiting in exile has had its other half
             if half and answer:  # cast as its other half: that half's cost and type, the card itself goes where the half sends it
                 card = {**whole, **{k: whole["answer_side"][k] for k in ("mv", "pips", "devo", "type_line")}, "permanent": False, "creature": False, "profile": None}
-            if not answer or not foe.side.creatures or not any(whole is c for c in side.table.hand):
+            if not answer or not any(whole is c for c in side.table.hand):
+                continue
+            if not foe.side.creatures and not (answer.get("discard") and foe.side.table.hand):
                 continue
             if answer["enters"] and self._enters_off(card):  # its answer is a trigger on entering, which Elesh Norn or Torpor Orb stops
                 continue
@@ -545,6 +570,15 @@ class Seat:
                         self._single(how, target[0])
                         self.stats["answers_cast"] += 1
                         continue
+            tosses = answer.get("discard")
+            if tosses and len(foe.side.table.hand) >= (1 if answer["enters"] else 2):  # a discard spell is wasted on an empty hand
+                paid = self._cast(whole, card, half, turn, sources, None, answer["enters"])
+                if paid is not None:
+                    sources = paid
+                    for count, how in tosses:
+                        self.foe_discards(count, how)
+                    self.stats["answers_cast"] += 1
+                    continue
             goad = answer.get("goad")
             if goad and (goad != "all" or len(foe.side.creatures) >= 2):
                 paid = self._cast(whole, card, half, turn, sources, None, answer["enters"] and goad != "aura")

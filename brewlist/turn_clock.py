@@ -890,6 +890,24 @@ def _foe_hits(text: str) -> list:
     return found
 
 
+_FOE_DISCARD_RE = re.compile(r"(?:target (?:opponent|player)|each opponent) discards (a|one|two|three|four) cards?( at random)?(?:\.|,|$)")
+_FOE_DISCARD_HALF_RE = re.compile(r"(?:target (?:opponent|player)|each opponent) discards half the cards in their hand")
+
+
+def _foe_discards(text: str) -> list:
+    """[(how many, how)]: what an ability makes the other side throw away from hand (a duel takes the cards; the goldfish has no
+    opponent hand). how: "choice" (they pick), "random" or "half" (half their hand, rounded down)."""
+    found = []
+    for sentence in re.split(r"(?<=\.) ", re.sub(r"\([^)]*\)", "", text)):
+        if re.search(r"\bunless\b|\bif\b|\bmay\b", sentence):
+            continue
+        if _FOE_DISCARD_HALF_RE.search(sentence):
+            found.append((0, "half"))
+        elif (hit := _FOE_DISCARD_RE.search(sentence)):
+            found.append((_FOE_NUMBERS.get(hit.group(1), 1), "random" if hit.group(2) else "choice"))
+    return found
+
+
 def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     """What one ability's effect text does for the clock: tokens made, damage or life loss to opponents (each of them, or
     one), cards drawn or milled, a power pump on itself, an emblem it hands out, a creature cheated in from
@@ -952,6 +970,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     filled = _FILL_HAND_RE.search(effect)  # its own condition: the hand is short
     out["fill_hand"] = _NUMBER_WORDS.get(filled.group(1), 0) if filled else 0
     out["foe_hit"] = _foe_hits(effect)  # what it does to the other side's creatures (only a duel plays it)
+    out["foe_discard"] = _foe_discards(effect)  # what it makes the other side throw away from hand (only a duel plays it)
     # nothing behind a condition, and nothing that needs a target of the opponents' we don't have
     if not re.search(r"\bif |\bunless |opponent controls|counter target", effect):
         hoard = _TREASURE_RE.search(effect)
@@ -3078,8 +3097,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         arrives = re.match(r"^when(?:ever)? ~ enters(?: or attacks)?, (.*)", ln) if is_creature else None
         hits = _foe_hits(arrives.group(1)) if arrives else []
-        if hits:  # a duel plays what it does to the other side's creatures as it arrives (the goldfish has none, and ignores it)
-            profile["etb_special"].append({**_boosted(_effects_in(""), red), "foe_hit": hits})
+        tosses = _foe_discards(arrives.group(1)) if arrives else []
+        if hits or tosses:  # a duel plays what it does to the other side's creatures and hand as it arrives (the goldfish has none, and ignores it)
+            profile["etb_special"].append({**_boosted(_effects_in(""), red), "foe_hit": hits, "foe_discard": tosses})
         made_artifact = next((key for rx, key in _ARTIFACT_LINES if re.match(rx, ln)), None) if is_permanent else None
         if made_artifact:
             profile[made_artifact] = True
@@ -13519,15 +13539,16 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 + sum(1 for p in permanents if "Artifact" in (p["card"].get("type_line") or ""))
                 + sum(1 for c in creatures if "Artifact" in c["subtypes"] and not any(p["creature"] is c for p in permanents)))
 
-    def discard(n: int) -> list:
-        """Throw away what is least needed: a spare land, else the most expensive card. Returns what went."""
+    def discard(n: int, pick=None) -> list:
+        """Throw away what is least needed: a spare land, else the most expensive card (`pick`: the caller's own choice, for the
+        other side's hand). Returns what went."""
         gone = []
         for _ in range(min(n, len(table.hand))):
             held = [c for c in table.hand if "until" not in c]  # a card only exiled to be played can't be discarded
             if not held:
                 break
             lands = [c for c in held if c.get("kind") == "land"]
-            card = lands[0] if len(lands) > 2 else max(held, key=lambda c: (c.get("kind") != "land", c.get("mv", 0)))
+            card = pick(held) if pick else lands[0] if len(lands) > 2 else max(held, key=lambda c: (c.get("kind") != "land", c.get("mv", 0)))
             table.hand.remove(card)
             discarded_on[0] = turn_now
             if not any(p["profile"]["exile_discards"] for p in permanents):  # Necropotence exiles what is discarded
@@ -14577,6 +14598,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     link.stun(count, turn, span)
                 else:
                     foes_hit(turn, count, how, amount)
+            for count, how in a.get("foe_discard") or ():
+                link.foe_discards(count, how)
         if a.get("fire"):
             gone = discard(1)
             table.draw(2)
@@ -17484,7 +17507,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     if link:  # what the other side and the referee need from this one
         link.bind(SimpleNamespace(
             creatures=creatures, permanents=permanents, table=table, yard=yard, commander=commander, equipment=equipment,
-            power_of=power_of, strike_of=strike_of, toughness_of=toughness_of, keywords_of=keywords_of, remove_creature=remove_creature,
+            power_of=power_of, strike_of=strike_of, toughness_of=toughness_of, keywords_of=keywords_of, remove_creature=remove_creature, discard=discard,
             gain_life=gain_life, lose_life=pay_life, pay_for=pay_for, cast_cost=cost_of, on_spell_cast=on_spell_cast, refresh=refresh,
             they_lost=they_lost, they_sacrificed=they_sacrificed, steals=lambda: bool(hive("tergrid")), sac_payoff=lambda: bool(hive("tergrid") or hive("harkonnen")), together=together, new_turn=flip_deaths.clear,
             make_tokens=make_tokens, bring_back=lambda card: (yard.remove(card), deal_each(resolve(card, turn_now))),

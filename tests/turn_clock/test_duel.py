@@ -150,4 +150,15 @@ big_foes = entries([('Mountain', 38), ('Shivan Dragon', 30), ('Inferno Titan', 3
 with_saga = duel.simulate_duel(saga_deck, big_foes, games=60)
 without_saga = duel.simulate_duel(plain_deck, big_foes, games=60)
 check('Binding the Old Gods destroys one of theirs as its first chapter', with_saga['their_removed'] > without_saga['their_removed'] + 0.3, (with_saga['their_removed'], without_saga['their_removed']))
+# an opponent-discard card takes real cards out of their hand
+rotters = duel._prepared(entries([('Swamp', 38), ('Mind Rot', 31), ('Ravenous Rats', 30)], 'Gix, Yawgmoth Praetor'))
+hoarders = duel._prepared(entries([('Mountain', 38), ('Terminate', 30), ('Shivan Dragon', 31)], 'Kenrith, the Returned King'))
+took = []
+original_discards = duel.Seat.foe_discards
+duel.Seat.foe_discards = lambda self, n, how="choice": (took.append((n, how, len(self.foe.side.table.hand))), original_discards(self, n, how))[1]
+for i in range(30):
+    duel.play_duel(rotters, hoarders, random.Random(i), i % 2 == 0)
+duel.Seat.foe_discards = original_discards
+check('Mind Rot and Ravenous Rats make them discard', len(took) > 10 and {n for n, _, _ in took} == {2, 1}, took[:5])
+check('and it comes out of a hand that has something in it', any(h > 0 for _, _, h in took))
 print('FAILURES:', fails or 'none')
