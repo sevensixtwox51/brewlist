@@ -96,7 +96,7 @@ check('a tiny list is refused', duel.simulate_duel(entries([('Mountain', 5)], 'T
 dragons = [('Mountain', 38), ('Shivan Dragon', 30), ('Inferno Titan', 31)]
 with_half = run([('Swamp', 38), ('Murderous Rider // Swift End', 30), ('Grizzly Bears', 31)], dragons, games=60, cmd='Isamaru, Hound of Konda', their_cmd='Kenrith, the Returned King')
 without = run([('Swamp', 38), ('Grizzly Bears', 61)], dragons, games=60, cmd='Isamaru, Hound of Konda', their_cmd='Kenrith, the Returned King')
-check('the removal half of an Adventure card is cast', with_half['removed'] > without['removed'] + 0.5, (with_half['removed'], without['removed']))
+check('the removal half of an Adventure card is cast', with_half['their_removed'] > without['their_removed'] + 0.5, (with_half['their_removed'], without['their_removed']))
 # a card another card put into the hand has no name: choosing answers must not trip over it (it broke a Harkonnen deck's duels)
 a, b = seats([('Mountain', 99)], [('Mountain', 99)])
 a.side.table.hand.append({"kind": "spell", "mv": 1, "pips": {}, "devo": {}, "type_line": "Token", "permanent": True})
@@ -133,4 +133,21 @@ check('a sacrifice is their choice: the one they miss least', alive(b, y1) and n
 a, b, (x,), (y1, y2) = board([(2, 2)], [(3, 3), (1, 1)])
 a.kill(99, 'shrink', 3)
 check('-3/-3 on everything kills both a 3/3 and a 1/1', not alive(b, y1) and not alive(b, y2))
+# a creature with an enters trigger that taps and stuns one of theirs does it when it is cast
+tapper = duel._prepared(entries([('Island', 38), ('Constrictor Sage', 30), ('Grizzly Bears', 31)], 'Isamaru, Hound of Konda'))
+foes = duel._prepared(entries(grizzlies, 'Kenrith, the Returned King'))
+stunned = []
+original_stun = duel.Seat.stun
+duel.Seat.stun = lambda self, n, turn, span=1: (stunned.append((n, span)), original_stun(self, n, turn, span))[1]
+for i in range(30):
+    duel.play_duel(tapper, foes, random.Random(i), i % 2 == 0)
+duel.Seat.stun = original_stun
+check('Constrictor Sage taps and stuns one of theirs as it enters', len(stunned) > 10 and all(sp == (1, 2) for sp in stunned), len(stunned))
+# a Saga's first chapter is removal as it arrives
+saga_deck = entries([('Swamp', 20), ('Forest', 18), ('Binding the Old Gods', 24), ('Grizzly Bears', 37)], 'Isamaru, Hound of Konda')
+plain_deck = entries([('Swamp', 20), ('Forest', 18), ('Grizzly Bears', 61)], 'Isamaru, Hound of Konda')
+big_foes = entries([('Mountain', 38), ('Shivan Dragon', 30), ('Inferno Titan', 31)], 'Kenrith, the Returned King')
+with_saga = duel.simulate_duel(saga_deck, big_foes, games=60)
+without_saga = duel.simulate_duel(plain_deck, big_foes, games=60)
+check('Binding the Old Gods destroys one of theirs as its first chapter', with_saga['their_removed'] > without_saga['their_removed'] + 0.3, (with_saga['their_removed'], without_saga['their_removed']))
 print('FAILURES:', fails or 'none')

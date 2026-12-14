@@ -74,6 +74,7 @@ _GOAD_ALL_RE = re.compile(r"goad (?:all|each) creatures?(?: you don't control| y
 _GOAD_ONE_RE = re.compile(r"goad (?:up to \w+ )?(?:other |another )?target creature")
 _GOADED_AURA_RE = re.compile(r"enchanted creature [^.]*\bis goaded\b")
 _ENTERS_LINE_RE = re.compile(r"^(?:when(?:ever)? ~ enters(?: or attacks)?, )(.*)")
+_CHAPTER_RE = re.compile(r"^((?:[ivx]+)(?:\s*[,–-]\s*[ivx]+)*)\s*[—–-]\s*(.*)")
 _STATIC_SHRINK_RE = re.compile(r"^creatures your opponents control get -\d+/-\d+\.?$")
 _ASSUMED_X = 4  # what an X in a damage or shrink wipe is taken to be when it is paid for with mana
 
@@ -88,7 +89,7 @@ def read_answer(name: str, type_line: str, oracle: str, mana_cost: str = "") -> 
     """How a card can deal with the other side's creatures, or None. {"single": {...}, "wipe": {...}, "goad": ...};
     "enters" True when it is a permanent doing it as it arrives."""
     front_type = (type_line or "").split("//")[0]
-    if "Land" in front_type or "Planeswalker" in front_type or "Saga" in front_type:
+    if "Land" in front_type or "Planeswalker" in front_type:
         return None
     text = (oracle or "").lower()
     front = name.split(" // ")[0]
@@ -103,6 +104,11 @@ def read_answer(name: str, type_line: str, oracle: str, mana_cost: str = "") -> 
     if permanent:  # only what happens as it arrives, including the modes of "when ~ enters, choose one"
         arriving, modes = [], False
         for ln in lines:
+            chapter = _CHAPTER_RE.match(ln) if "Saga" in front_type else None
+            if chapter:  # a Saga's first chapter happens as it arrives (Binding the Old Gods, Burn, Burn, Tree and Fern); the later ones wait turns
+                if "i" in re.split(r"\s*[,–-]\s*", chapter.group(1).strip()):
+                    arriving.append(chapter.group(2))
+                continue
             enters = _ENTERS_LINE_RE.match(ln) or re.match(r"when you cast ~, (.*)", ln)
             if _STATIC_SHRINK_RE.match(ln):
                 arriving.append(ln)
@@ -190,6 +196,10 @@ def _answers_for(deck: list[dict], commander: dict | None) -> dict:
         if name not in out:
             info = gameplay.get(normalize_name(name)) or {}
             out[name] = read_answer(name, card.get("type_line") or "", info.get("oracle_text") or "", info.get("mana_cost") or "")
+            if out[name] and "Creature" in (card.get("type_line") or "").split("//")[0]:
+                out[name].pop("single", None)   # a creature's own enters trigger does that when it is cast: the table plays it (foe_hit), not the referee
+                if not (out[name].get("wipe") or out[name].get("goad")):
+                    out[name] = None
         half = card.get("answer_side")  # the other half of an Adventure, split or modal card (Swift End, Spew Flame) is read on its own
         if half and name + _HALF not in out:
             out[name + _HALF] = read_answer(half["name"], half["type_line"], half["text"], half["mana_cost"])

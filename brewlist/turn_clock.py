@@ -850,6 +850,46 @@ def _counters_in(effect: str) -> dict | None:
             "amass": (_num(amass.group(2)), kind) if amass else None}
 
 
+_FOE_NUMBERS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3}
+_FOE_CREATURE = r"(?:nonland permanent|permanent|creature|nonartifact creature|nonblack creature)"
+_FOE_RULES = (  # what a spell or ability does to the creatures of the other side, read for a duel: (regex, how)
+    (re.compile(r"destroy (?:up to (one|two) )?target (?:nonland permanent|creature|nonartifact creature|nonblack creature|non-?\w+ creature)(?! you control| you own)(?: an opponent controls| you don't control| that player controls)?"), "destroy"),
+    (re.compile(r"exile (?:up to (one|two) )?target (?:nonland permanent|creature|nonartifact creature|nonblack creature)(?! you control| you own)(?: an opponent controls| you don't control| that player controls)?"), "exile"),
+    (re.compile(r"deals? (\d+) damage to (?:up to (one|two) )?(?:another )?target creature(?: or planeswalker)?(?! you control| you own)(?: an opponent controls| you don't control| that player controls)?"), "damage"),
+    (re.compile(r"target creature(?: an opponent controls| you don't control)? gets -(\d+)/-(\d+) until end of turn"), "shrink"),
+    (re.compile(r"tap (?:up to )?(one or two|one|two|three)? ?(?:other )?target (?:non\w+ )?creatures?(?! you control| you own)(?: an opponent controls| you don't control| that player controls)?"), "tap"),
+    (re.compile(r"return (?:up to (one|two) )?(?:other )?target (?:nonland permanent|creature)s?(?! you control| you own)(?: an opponent controls| you don't control| that player controls)?(?: with mana value \d+ or less)? to (?:its|their) owners?'?s?'? hands?"), "bounce"),
+    (re.compile(r"(?:target|each) opponent sacrifices (a|an|one|two|three)(?: nontoken)? (?:creature|permanent)"), "sacrifice"),
+)
+
+
+def _foe_hits(text: str) -> list:
+    """[(how many, how, amount, span)]: what an ability does to the other side's creatures (a duel plays it; against the goldfish's
+    imagined blockers nothing happens, as before)."""
+    found = []
+    for sentence in re.split(r"(?<=\.) ", re.sub(r"\([^)]*\)", "", text)):
+        for rx, how in _FOE_RULES:
+            hit = rx.search(sentence)
+            if not hit:
+                continue
+            groups = [g for g in hit.groups() if g]
+            if how == "damage":
+                amount, count = int(groups[0]), _FOE_NUMBERS.get(groups[1] if len(groups) > 1 else "one", 1)
+            elif how == "shrink":
+                amount, count = max(int(groups[0]), int(groups[1])), 1
+            elif how == "tap":
+                word = groups[0] if groups else "one"
+                amount, count = 0, 2 if word == "one or two" else _FOE_NUMBERS.get(word, 1)
+            else:
+                amount, count = 0, _FOE_NUMBERS.get(groups[0] if groups else "one", 1)
+            span = 2 if how == "tap" and "stun counter" in sentence else 1
+            if how == "tap" and sentence[:hit.start()].endswith("untap "):
+                continue
+            found.append((count, how, amount, span))
+            break
+    return found
+
+
 def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     """What one ability's effect text does for the clock: tokens made, damage or life loss to opponents (each of them, or
     one), cards drawn or milled, a power pump on itself, an emblem it hands out, a creature cheated in from
@@ -911,6 +951,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     out["double_counters"] = bool(re.search(r"^double the number of \+1/\+1 counters on ~", effect))
     filled = _FILL_HAND_RE.search(effect)  # its own condition: the hand is short
     out["fill_hand"] = _NUMBER_WORDS.get(filled.group(1), 0) if filled else 0
+    out["foe_hit"] = _foe_hits(effect)  # what it does to the other side's creatures (only a duel plays it)
     # nothing behind a condition, and nothing that needs a target of the opponents' we don't have
     if not re.search(r"\bif |\bunless |opponent controls|counter target", effect):
         hoard = _TREASURE_RE.search(effect)
@@ -3035,6 +3076,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     for ln in lines:
         if _hive_line(ln, profile, red, is_permanent):
             continue
+        arrives = re.match(r"^when(?:ever)? ~ enters(?: or attacks)?, (.*)", ln) if is_creature else None
+        hits = _foe_hits(arrives.group(1)) if arrives else []
+        if hits:  # a duel plays what it does to the other side's creatures as it arrives (the goldfish has none, and ignores it)
+            profile["etb_special"].append({**_boosted(_effects_in(""), red), "foe_hit": hits})
         made_artifact = next((key for rx, key in _ARTIFACT_LINES if re.match(rx, ln)), None) if is_permanent else None
         if made_artifact:
             profile[made_artifact] = True
@@ -14526,6 +14571,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         add_counters(c, 1)
         if a.get("no_block"):
             no_block[:] = [turn, no_block[1] + a["no_block"] if no_block[0] == turn else a["no_block"]]
+        if link:
+            for count, how, amount, span in a.get("foe_hit") or ():  # a duel: the other side's creatures really suffer it
+                if how == "tap":
+                    link.stun(count, turn, span)
+                else:
+                    foes_hit(turn, count, how, amount)
         if a.get("fire"):
             gone = discard(1)
             table.draw(2)
@@ -15210,8 +15261,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             make_tokens([(1, 4, frozenset({"Beast"}), False, 4, frozenset({"trample"}))], turn)
         if a.get("warlord"):
             deal_one(a["warlord"])
-            if their_creatures(turn) and (link or _blockers_at(turn)[2] <= a["warlord"]):
-                foes_hit(turn, 1, "damage", a["warlord"], phantom_death=True)
+            if not link and their_creatures(turn) and _blockers_at(turn)[2] <= a["warlord"]:  # (in a duel the generic damage line does it)
+                clear_the_way(turn, 1)
+                they_lost(one_of_theirs(turn))
         if a.get("ugin_card") and table.library:  # the card waits under the Spirit it came with
             body = next((c for c in reversed(creatures) if "Spirit" in c["subtypes"] and not any(c is x for x, _ in under)), None)
             if body is not None:
