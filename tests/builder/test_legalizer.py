@@ -85,6 +85,8 @@ if core.spellbook_status():
     # a pair that only makes a lock (no infinite loop, no win) is a softer warning: shown, but not illegal and nothing to cut
     soft = lg.check_deck(deck("Atraxa, Praetors' Voice", [("Glacial Chasm", 1), ("Icetill Explorer", 1)]), "3")
     check("a lock-only pair is a warning, not a problem", len(soft["warnings"]) == 1 and not problem(soft, "Glacial Chasm") and not problem(soft, "Icetill Explorer") and not soft["groups"], soft)
+    peer = lg.check_deck(deck("Sheoldred, the Apocalypse", [("Mountain", 30), ("Peer into the Abyss", 1), ("Psychosis Crawler", 1), ("Alhammarret's Archive", 1)]), "3")
+    check("one card behind several combos is said so, and cutting it clears them", any("cutting it alone clears" in n for n in peer["notes"]), peer["notes"])
     check("its text says it can't win", "can't win" in soft["warnings"][0]["text"] and len(soft["warnings"][0]["cards"]) == 2)
     check("a pair that loops is still a problem with no warning", not rp["warnings"])
     cond = lg.check_deck(deck("Ojer Axonil, Deepest Might // Temple of Power", [("Mountain", 30), ("Pyrohemia", 1)]), "3")

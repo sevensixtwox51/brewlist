@@ -13,11 +13,9 @@ is instant. The page keeps the deck, so a new bracket never needs the link again
 """
 from __future__ import annotations
 
-import re
-
 from .brewlist_core import (
     PERMANENT_FAST_MANA, WOTC_BRACKET_LABELS, CardEntry, categorize, commander_eligible, commander_legality_in_index,
-    creates_loop_lock_or_win, estimate_deck_bracket, find_deck_combos, game_changers_in_index, gameplay_data_in_index,
+    creates_loop_lock_or_win, estimate_deck_bracket, find_deck_combos, game_changers_in_index, gameplay_data_in_index, is_lock_only,
     normalize_name,
 )
 from .deck_builder import card_copy_limit
@@ -59,14 +57,6 @@ def _popularity_rank(name: str, gameplay: dict) -> float:
     """Lower is more popular (EDHREC's overall rank); a card it has never ranked counts as the least popular."""
     rank = (gameplay.get(normalize_name(name)) or {}).get("edhrec_rank")
     return float(rank) if rank else 10 ** 9
-
-
-# A pair whose only result is a "Lock" (no infinite loop, no win) is a softer case: it stalls or protects but doesn't end the game.
-_ENDS_THE_GAME_RE = re.compile(r"infinite|win the game|loses? the game", re.I)
-
-
-def _lock_only(combo: dict) -> bool:
-    return not any(_ENDS_THE_GAME_RE.search(str(p)) for p in combo.get("produces") or [])
 
 
 def check_deck(cards: list[dict], bracket: str) -> dict:
@@ -229,7 +219,7 @@ def check_deck(cards: list[dict], bracket: str) -> dict:
             results = ", ".join(str(p) for p in (combo.get("produces") or [])[:3])
             pair = " + ".join(e.name for e in members)
             conditions = [t.strip() for t in str(combo.get("notes") or "").split("\n") if t.strip()]
-            if _lock_only(combo):
+            if is_lock_only(combo):
                 extra = (" Only works if: " + " ".join(t if t.endswith(".") else t + "." for t in conditions[:3])) if conditions else ""
                 warnings.append({"kind": "lock", "title": "A lock, but not a win", "cards": [
                     {"name": e.name, "scryfall_id": e.scryfall_id, "layout": (gameplay.get(normalize_name(e.name)) or {}).get("layout"), "type_line": e.type_line} for e in members],
@@ -246,6 +236,7 @@ def check_deck(cards: list[dict], bracket: str) -> dict:
             pair_sets.append({normalize_name(e.name) for e in members})
         # the fewest cuts that break every pair: the card in the most pairs first, the least popular of those on a tie
         left = [p for p in pair_sets]
+        total_pairs = len(left)
         while left:
             counts: dict[str, int] = {}
             for pair in left:
@@ -253,6 +244,8 @@ def check_deck(cards: list[dict], bracket: str) -> dict:
                     counts[key] = counts.get(key, 0) + 1
             pick = max(counts, key=lambda k: (counts[k], cut_key(by_name[k])))
             problems[pick]["suggested_cut"] = True
+            if counts[pick] > 1:    # one card behind several combos: say so, since each combo is listed as its own "cut one"
+                notes.append(f"{by_name[pick].name} is in {counts[pick]} of the {total_pairs} two-card combos listed: cutting it alone clears {'all of them' if counts[pick] == total_pairs else 'those ' + str(counts[pick])}.")
             left = [p for p in left if pick not in p]
 
     if fit and any(p["suggested_cut"] for p in problems.values()):

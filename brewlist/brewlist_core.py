@@ -43,7 +43,7 @@ __all__ = [
     "EXTRA_STORE_LABELS", "PICKABLE_STORE_LABELS",
     "commander_legality_in_index", "deck_is_commander_format",
     "find_deck_combos", "estimate_deck_bracket", "download_spellbook_combos", "spellbook_status", "bracket_flags_in_index", "BRACKET_TAG_LABELS", "scryfall_prices_in_index",
-    "estimate_wotc_bracket", "WOTC_BRACKET_LABELS", "deck_wotc_bracket", "BRACKET_RULES_VERSION", "WOTC_BRACKET_FAST_MANA_MAX", "PERMANENT_FAST_MANA", "creates_loop_lock_or_win", "pending_commander_changes",
+    "estimate_wotc_bracket", "WOTC_BRACKET_LABELS", "deck_wotc_bracket", "BRACKET_RULES_VERSION", "WOTC_BRACKET_FAST_MANA_MAX", "PERMANENT_FAST_MANA", "is_lock_only", "counts_as_two_card_combo", "creates_loop_lock_or_win", "pending_commander_changes",
     "budget_alt_data_in_index", "BUDGET_ALT_MIN_PRICE",
     "PRICE_INDEX_PATH", "PRICE_INDEX_MAX_AGE_DAYS",
     "categorize", "is_land", "is_typed_land", "shopping_group", "shopping_group_rank",
@@ -2501,7 +2501,7 @@ def estimate_deck_bracket(entries: list[CardEntry], rating: bool = False) -> dic
 # Extra turns are judged by intent: "do you intend to take more than one additional turn?" WotC's own rule of thumb is
 # no more than one extra-turn card per deck, which is what the count below uses. Two-card combos and extra turns count
 # only when a deck is built to do them; the estimator can't tell, so it counts every one it finds.
-BRACKET_RULES_VERSION = 3
+BRACKET_RULES_VERSION = 4   # 4: a pair that only makes a lock (no infinite loop, no win) no longer counts as a two-card combo
 WOTC_BRACKET_GAME_CHANGER_MAX = {1: 0, 2: 0, 3: 3, 4: 6}
 WOTC_BRACKET_FAST_MANA_MAX = {1: 0, 2: 0, 3: 0, 4: 3}
 EXTRA_TURN_LOW_QUANTITY_MAX = 1
@@ -2549,8 +2549,22 @@ def creates_loop_lock_or_win(combo: dict) -> bool:
     return any(_LOOP_LOCK_WIN_RE.search(p) for p in combo.get("produces") or [])
 
 
+_ENDS_THE_GAME_RE = re.compile(r"infinite|win the game|loses? the game", re.I)
+
+
+def is_lock_only(combo: dict) -> bool:
+    """A combo whose results are a lock and nothing that ends the game: no infinite loop, no win. Commander Spellbook tags many
+    stalls and protection engines "Lock" (Glacial Chasm with Icetill Explorer, say). They match the rule's word "lock" but can't
+    win or loop, so the bracket estimate treats them as a softer case: shown as a warning, not counted as a two-card combo."""
+    return not any(_ENDS_THE_GAME_RE.search(str(p)) for p in combo.get("produces") or [])
+
+
+def counts_as_two_card_combo(combo: dict) -> bool:
+    return len(combo.get("uses") or []) <= 2 and creates_loop_lock_or_win(combo) and not is_lock_only(combo)
+
+
 def _has_two_card_combo(combos: dict) -> bool:
-    return any(len(c.get("uses") or []) <= 2 and creates_loop_lock_or_win(c) for c in (combos.get("included") or []))
+    return any(counts_as_two_card_combo(c) for c in (combos.get("included") or []))
 
 
 def deck_wotc_bracket(entries: list[CardEntry]) -> tuple[str, str] | None:

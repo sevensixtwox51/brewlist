@@ -38,6 +38,13 @@ check("the Permanent Fast Mana category has the 12 cards on WotC's page, and not
 check("a combo that makes an infinite loop counts", core.creates_loop_lock_or_win({"produces": ["Infinite colorless mana"]}))
 check("so do near-infinite results, a lock and a win",
       all(core.creates_loop_lock_or_win({"produces": [p]}) for p in ("Near-infinite damage", "Lock", "Win the game", "Target opponent loses the game")))
+# a pair whose only result is a lock (no infinite loop, no win) is a softer case: not a two-card combo for the estimate
+check("a lock-only pair does not count as a two-card combo",
+      not core._has_two_card_combo({"included": [{"uses": ["a", "b"], "produces": ["Prevent all damage that would be dealt to you", "Lock"]}]})
+      and core.is_lock_only({"produces": ["Lock"]}))
+check("a pair that locks and also loops still counts",
+      core._has_two_card_combo({"included": [{"uses": ["a", "b"], "produces": ["Infinite landfall triggers", "Lock"]}]})
+      and core._has_two_card_combo({"included": [{"uses": ["a", "b"], "produces": ["Lock", "Target opponent loses the game"]}]}))
 check("a pair that only draws or exiles a library does not", not core.creates_loop_lock_or_win({"produces": ["Draw the game", "Exile your library"]}))
 check("the deck's combo check ignores that kind of pair",
       not core._has_two_card_combo({"included": [{"uses": ["a", "b"], "produces": ["Draw the game"]}]})
