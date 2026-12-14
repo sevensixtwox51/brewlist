@@ -81,6 +81,10 @@ if core.spellbook_status():
     rp = lg.check_deck(pairs, "3")
     check("a two-card combo that loops is flagged for both pieces in Bracket 3", "pair" in kinds(rp, "Isochron Scepter") and "pair" in kinds(rp, "Dramatic Reversal"), rp["problems"])
     check("and allowed in Bracket 4", not lg.check_deck(pairs, "4")["groups"])
+    # a combo that needs more than its two cards says so (Spellbook's prerequisites), so it isn't taken for a sure thing
+    cond = lg.check_deck(deck("Ojer Axonil, Deepest Might // Temple of Power", [("Mountain", 30), ("Pyrohemia", 1)]), "3")
+    pyro = problem(cond, "Pyrohemia")
+    check("a conditional two-card combo shows what else has to be true", pyro and any("Only works if" in r["text"] and "indestructible" in r["text"] for r in pyro["reasons"]), pyro)
 else:
     print("skip two-card combo checks (no combo list on this computer)")
 

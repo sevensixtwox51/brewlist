@@ -217,10 +217,14 @@ def check_deck(cards: list[dict], bracket: str) -> dict:
                 continue    # a piece that has to go anyway breaks the combo
             results = ", ".join(str(p) for p in (combo.get("produces") or [])[:3])
             pair = " + ".join(e.name for e in members)
+            # what Commander Spellbook says has to be true besides the two cards (a third piece, your life total...): shown so a
+            # combo that needs more than it looks like is not taken for a sure thing
+            conditions = [t.strip() for t in str(combo.get("notes") or "").split("\n") if t.strip()]
+            when = (" Only works if: " + " ".join(t if t.endswith(".") else t + "." for t in conditions[:3])) if conditions else ""
             for e in members:
-                flag(e, "pair", f"Two-card combo with {[m.name for m in members if m is not e][0]} ({results}): {label} doesn't allow one that loops, locks or wins.", False, "pairs")
+                flag(e, "pair", f"Two-card combo with {[m.name for m in members if m is not e][0]} ({results}): {label} doesn't allow one that loops, locks or wins.{when}", False, "pairs")
             need = 1
-            groups.append({"kind": "pairs", "title": "Two-card combos", "text": f"{pair}: {results}. Cut one of the two.", "need": need, "cards": [e.name for e in members]})
+            groups.append({"kind": "pairs", "title": "Two-card combos", "text": f"{pair}: {results}. Cut one of the two.{when}", "need": need, "cards": [e.name for e in members]})
             pair_sets.append({normalize_name(e.name) for e in members})
         # the fewest cuts that break every pair: the card in the most pairs first, the least popular of those on a tie
         left = [p for p in pair_sets]
