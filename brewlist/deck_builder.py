@@ -30,6 +30,7 @@ from .brewlist_core import (
     categorize,
     is_typed_land,
     colors_produced,
+    counts_as_two_card_combo,
     find_deck_combos,
     game_changers_in_index,
     gameplay_data_in_index,
@@ -46,6 +47,12 @@ from .edhrec_data import commander_data_problem, commander_profile, commander_sy
 # means no limits, the same as "5"). Brackets 3 and 4 also cap how many of those Game Changers are Permanent Fast Mana.
 _INTENDED_BRACKET_GC_CAP = {"1-2": WOTC_BRACKET_GAME_CHANGER_MAX[2], "3": WOTC_BRACKET_GAME_CHANGER_MAX[3], "4": WOTC_BRACKET_GAME_CHANGER_MAX[4]}
 _INTENDED_BRACKET_FAST_MANA_CAP = {"1-2": WOTC_BRACKET_FAST_MANA_MAX[2], "3": WOTC_BRACKET_FAST_MANA_MAX[3], "4": WOTC_BRACKET_FAST_MANA_MAX[4]}
+
+
+def _bars_pair_combo(combo: dict, intended_bracket: str | None) -> bool:
+    """Brackets 1-2 and 3 allow no two-card combo that loops, locks or wins, so finishing one (a combo with two cards, one already
+    in the deck) is not an upgrade there. Three-card combos, and combos that only make a lock, are fine."""
+    return intended_bracket in ("1-2", "3") and counts_as_two_card_combo(combo)
 
 
 def _fast_mana_game_changer(name: str, game_changers: set[str]) -> bool:
@@ -2581,6 +2588,8 @@ def suggest_builder_cards(
         combos = find_deck_combos(wip_entries)
         if combos:
             for combo in combos.get("almost_included") or []:
+                if _bars_pair_combo(combo, intended_bracket):
+                    continue
                 for missing_name in combo.get("missing") or []:
                     nm = normalize_name(missing_name)
                     reason_by_name.setdefault(nm, f"completes a combo with {', '.join(combo['uses'][:2])}")
@@ -3851,7 +3860,7 @@ def optimize_builder_combos(
     # `requires`) get proposed as a clean, trustworthy swap.
     almost = [
         c for c in (combos.get("almost_included") or [])
-        if len(c.get("missing") or []) == 1 and not c.get("requires")
+        if len(c.get("missing") or []) == 1 and not c.get("requires") and not _bars_pair_combo(c, intended_bracket)
     ]
     if not almost:
         return []
