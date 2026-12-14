@@ -506,8 +506,8 @@ on each card:
 
 Each flagged card has **Find replacements**: cards you own that do the same job
 and fit the commander and the bracket, and popular cards to buy with the price and
-store link. Hover any card picture to enlarge it, click it for the lightbox, and
-use the flip button on a double-faced card. **Swap in** puts one into the list and checks again; each swap in the list has its
+store link. Hover any card picture to enlarge it, click it for the same lightbox as Browse (the card follows your pointer, foil and surge-foil effects, the printings you own with what each is worth, and the price history with what you paid), and
+use the flip button on a double-faced card. A card you don't own says so and shows the cheapest store price instead. **Swap in** puts one into the list and checks again; each swap in the list has its
 own **Undo** and **Change** (take that swap back and pick another card), so the
 others stay; **Copy updated
 decklist** gives you the text to paste back into Moxfield or Archidekt, and
@@ -815,6 +815,7 @@ The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and
 | `brewlist/research.py`, `brewlist/research_page.py` | The Commander research page: the calculations (read-only, built on EDHREC's saved data and the Matchups analysis) and its page. |
 | `brewlist/sitenav.py` | The row of tabs along the top of every page past the launch screen. |
 | `brewlist/fastest.py`, `brewlist/fastest_page.py` | Fastest table kill: the search (run as its own process, on several cores) and its page. |
+| `brewlist/cardbox.py` | The Browse card lightbox (held-in-hand tilt, foil and surge-foil effects, the printings you own, the price history chart), shared by Browse and the Legalizer. |
 | `brewlist/legalizer.py`, `brewlist/legalizer_page.py` | The Legalizer: what in a deck isn't legal for a bracket and what could replace it, and its page. |
 | `brewlist/price_history.py` | Keeps the daily price history of the printings you own (from MTGJSON) and works out the value-over-time series and card price changes. |
 | `brewlist/tilt.py` | The held-in-hand tilt, glare and foil band shared by the builder and compare-report lightboxes. |

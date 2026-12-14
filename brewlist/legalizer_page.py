@@ -5,9 +5,10 @@ Pure presentation. app.py supplies the shared page shell (style, header, footer,
 (/legalizer/load, /legalizer/check, /legalizer/options); legalizer.py does the checking.
 """
 
-from .landscape import LANDSCAPE_JS
+from .cardbox import CARDBOX_CHART_JS, CARDBOX_CSS, CARDBOX_HTML, CARDBOX_LIGHTBOX_END_JS, CARDBOX_LIGHTBOX_JS
+from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
 
-LEGALIZER_STYLE = """
+LEGALIZER_STYLE = LANDSCAPE_CSS + CARDBOX_CSS + """
 .lg-panel { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:12px; padding:16px 18px 18px; margin-bottom:18px; }
 .lg-panel h2 { font-family:var(--serif); font-weight:600; font-size:1.3rem; color:var(--accent); margin:0 0 6px; }
 .lg-sub { color:var(--text-dim); font-size:0.85rem; margin:0 0 12px; }
@@ -64,14 +65,6 @@ LEGALIZER_STYLE = """
 #lg-zoom.show { display:block; }
 #lg-zoom img { display:block; width:100%; border-radius:14px; }
 #lg-zoom:has(img.land) { width:430px; }
-#lg-lb { position:fixed; inset:0; z-index:600; background:rgba(0,0,0,0.82); display:flex; align-items:center; justify-content:center; padding:20px; }
-#lg-lb[hidden] { display:none; }
-.lg-lb-box { position:relative; display:flex; flex-direction:column; align-items:center; gap:12px; }
-#lg-lb-img { max-height:86vh; max-width:94vw; width:auto; height:auto; border-radius:4.7%; box-shadow:0 10px 40px rgba(0,0,0,0.7); background:#111; }
-#lg-lb-img.land { border-radius:3.5% / 4.75%; }
-.lg-lb-close { position:absolute; top:-14px; right:-14px; width:32px; height:32px; border-radius:50%; border:1px solid var(--card-border); background:var(--bg-elevated); color:var(--text); cursor:pointer; font-size:1.1rem; line-height:1; }
-.lg-lb-flip { padding:6px 14px; border-radius:8px; border:1px solid var(--card-border); background:var(--bg-elevated); color:var(--text); cursor:pointer; font:inherit; }
-.lg-lb-close:hover, .lg-lb-flip:hover { color:var(--accent); border-color:var(--accent); }
 #lg-print { display:none; }
 @media print {
   @page { margin:14mm; }
@@ -125,14 +118,7 @@ LEGALIZER_BODY = """
   <div id="lg-result"></div>
   <div id="lg-print"></div>
   <div id="lg-zoom"><img alt=""></div>
-  <div id="lg-lb" hidden>
-    <div class="lg-lb-box">
-      <button type="button" class="lg-lb-close" id="lg-lb-close" title="Close (Esc)">&times;</button>
-      <img id="lg-lb-img" alt="Card image">
-      <button type="button" class="lg-lb-flip" id="lg-lb-flip" title="Show the other face" hidden>&#8635; Flip</button>
-    </div>
-  </div>
-"""
+""" + CARDBOX_HTML + """"""
 
 LEGALIZER_SCRIPT = LANDSCAPE_JS + r"""
 const $ = (id) => document.getElementById(id);
@@ -140,8 +126,19 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':
 const img = (id, size, face) => id ? '/img/' + (size || 'small') + '/' + (face || 'front') + '/' + id[0] + '/' + id[1] + '/' + id + '.jpg' : '';
 const FLIPS = ['transform', 'modal_dfc'];     // cards with a back face to show
 // A card picture: hover to enlarge, click for the lightbox, and a Flip button when it has two faces.
-const thumb = (id, layout, name) => '<span class="lg-thumb" data-id="' + esc(id || '') + '" data-face="front" data-name="' + esc(name || '') + '"><img loading="lazy" alt="' + esc(name || '') + '" src="' + img(id) + '">'
+const seen = {};                               // what the page knows of each card it shows (for the lightbox)
+const brEl = (id) => document.getElementById(id);
+const fmt = (n) => Number(n || 0).toLocaleString();
+const money = (n) => '$' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const cardImg = (id, face) => img(id, 'large', face);
+const smallImg = (id) => img(id, 'small');
+const PRICE_INFO = '<span class="ph-info" title="TCGplayer Market Price, from MTGJSON, refreshed with the card database. Not specific to a condition." aria-label="Where these prices come from">\u24d8</span>';
+const BR = { data: { set_names: {}, has_history: false, cards: [] }, surge: new Set(), rows: [], byName: {}, loaded: false };
+function lbStart() { return 0; }
+const thumb = (id, layout, name, info) => (seen[name] = Object.assign(seen[name] || {}, info || {}, { id, layout, name }), '') + '<span class="lg-thumb" data-id="' + esc(id || '') + '" data-face="front" data-name="' + esc(name || '') + '"><img loading="lazy" alt="' + esc(name || '') + '" src="' + img(id) + '">'
   + (id && FLIPS.includes(layout) ? '<button type="button" class="lg-flip" title="Show the other face">&#8635;</button>' : '') + '</span>';
+""" + CARDBOX_CHART_JS + CARDBOX_LIGHTBOX_JS + CARDBOX_LIGHTBOX_END_JS + r"""
+bwUpright(brEl('br-lb-img'));
 const KIND = { banned: 'Banned', not_legal: 'Not legal', colors: 'Colors', copies: 'Copies', commander: 'Commander' };
 let deck = null;                       // what was loaded: { name, url, cards }
 let work = [];                         // the deck as it stands now, with any swaps
@@ -177,7 +174,7 @@ function reasonHtml(p) {
 function cardHtml(p) {
   const tag = p.must ? '<span class="lg-tag must">has to go</span>' : (p.suggested_cut ? '<span class="lg-tag cut">suggested cut</span>' : '<span class="lg-tag">over a limit</span>');
   const open = opened.has(p.name);
-  return '<div class="lg-card" data-name="' + esc(p.name) + '">' + thumb(p.scryfall_id, p.layout, p.name)
+  return '<div class="lg-card" data-name="' + esc(p.name) + '">' + thumb(p.scryfall_id, p.layout, p.name, { type_line: p.type_line, reasons: p.reasons.map((r) => r.text) })
     + '<div><h3>' + esc(p.name) + (p.quantity > 1 ? ' <small>x' + p.quantity + '</small>' : '') + tag + '</h3>' + reasonHtml(p) + '</div>'
     + '<div class="lg-go"><button type="button" class="btn small ghost lg-find">' + (open ? 'Hide replacements' : 'Find replacements') + '</button></div>'
     + (open ? '<div class="lg-options" data-for="' + esc(p.name) + '"><p class="lg-empty">Looking…</p></div>' : '') + '</div>';
@@ -194,8 +191,8 @@ function render() {
   html += '<div class="lg-actions"><button type="button" class="btn small" id="lg-pdf" title="Opens your browser\u2019s print window: choose Save as PDF">Save as PDF</button><span class="lg-empty">A one-page plan of the deck, the bracket and your swaps.</span></div>';
   if (c.notes.length) html += '<p class="lg-notes">' + c.notes.map(esc).join(' ') + '</p>';
   if (c.groups.length) html += '<ul class="lg-limits">' + c.groups.map((g) => '<li class="' + (g.covered ? 'covered' : '') + '"><b>' + esc(g.title) + '.</b> ' + esc(g.text) + '</li>').join('') + '</ul>';
-  if (must.length) html += '<h3 style="margin:16px 0 0;font-size:1rem;">Has to go</h3><p class="lg-sub" style="margin:2px 0 0;">Not allowed at all, or not allowed in this bracket (a limit of none), so there is nothing to choose.</p><div class="lg-cards">' + must.map(cardHtml).join('') + '</div>';
-  if (rest.length) html += '<h3 style="margin:16px 0 0;font-size:1rem;">Over ' + esc(c.bracket_name.split(' (')[0]) + '&rsquo;s limits</h3><p class="lg-sub" style="margin:2px 0 0;">Pick which cards go. The ones marked are the suggestion: the cards that turn up least in decks of this commander.</p><div class="lg-cards">' + rest.map(cardHtml).join('') + '</div>';
+  if (must.length) html += '<h3 style="margin:16px 0 0;font-size:1rem;">Has to go</h3><p class="lg-sub" style="margin:2px 0 0;">Not allowed at all, or not allowed in this bracket (a limit of none), so there is nothing to choose.</p><div class="lg-cards" data-lbgroup="1">' + must.map(cardHtml).join('') + '</div>';
+  if (rest.length) html += '<h3 style="margin:16px 0 0;font-size:1rem;">Over ' + esc(c.bracket_name.split(' (')[0]) + '&rsquo;s limits</h3><p class="lg-sub" style="margin:2px 0 0;">Pick which cards go. The ones marked are the suggestion: the cards that turn up least in decks of this commander.</p><div class="lg-cards" data-lbgroup="1">' + rest.map(cardHtml).join('') + '</div>';
   if (swaps.length) {
     html += '<div class="lg-swaps"><b>Swaps so far</b><ul>' + swaps.map((s, i) => '<li>' + esc(s.out) + ' &rarr; ' + esc(s.inn) + ' <span class="lg-empty">(' + (s.src === 'buy' ? 'to buy' + (s.price != null ? ', $' + s.price.toFixed(2) : '') : 'you own it') + ')</span> <button type="button" class="lg-link lg-change" data-i="' + i + '" title="Take this swap back and pick another card for ' + esc(s.out) + '">Change</button><button type="button" class="lg-link lg-undo" data-i="' + i + '" title="Take this swap back: ' + esc(s.out) + ' stays in the deck">Undo</button></li>').join('') + '</ul>' + (note ? '<p class="lg-notes">' + esc(note) + '</p>' : '')
       + '<div class="lg-actions"><button type="button" class="btn small" id="lg-copy">Copy updated decklist</button><button type="button" class="btn small ghost" id="lg-reset">Undo all swaps</button><span class="lg-empty" id="lg-copied"></span></div></div>';
@@ -218,11 +215,11 @@ async function loadOptions(p) {
   if (!box) return;
   try {
     const o = await post('/legalizer/options', { cards: work, bracket, name: p.name });
-    const row = (c, buy) => '<div class="lg-opt">' + thumb(c.scryfall_id, c.layout, c.name) + '<div><b>' + esc(c.name) + '</b> <span class="why">' + esc(c.mana_cost || '') + '</span><div class="why">' + esc(c.reason || '') + '</div></div>'
+    const row = (c, buy) => '<div class="lg-opt">' + thumb(c.scryfall_id, c.layout, c.name, { type_line: c.type_line, offer: buy && c.price != null ? { price: c.price, store: c.store_name || c.store, url: c.url } : null }) + '<div><b>' + esc(c.name) + '</b> <span class="why">' + esc(c.mana_cost || '') + '</span><div class="why">' + esc(c.reason || '') + '</div></div>'
       + '<div style="text-align:right">' + (buy ? '<div class="price">' + (c.price != null ? '$' + c.price.toFixed(2) : 'no price') + (c.url && c.url.startsWith('https://') ? ' &middot; <a href="' + esc(c.url) + '" target="_blank" rel="noopener noreferrer">' + esc(c.store_name || c.store || 'buy') + '</a>' : '') + '</div>' : '')
       + '<button type="button" class="btn small lg-swap" data-out="' + esc(p.name) + '" data-in="' + esc(c.name) + '" data-src="' + (buy ? 'buy' : 'owned') + '" data-price="' + (c.price != null ? c.price : '') + '" data-store="' + esc(c.store_name || c.store || '') + '" data-url="' + esc(c.url && c.url.startsWith('https://') ? c.url : '') + '">Swap in</button></div></div>';
-    box.innerHTML = '<div><h4>From your collection</h4>' + (o.owned.length ? o.owned.map((c) => row(c, false)).join('') : '<p class="lg-empty">' + (o.have_collection ? 'Nothing you own fits here.' : 'No collection loaded yet: upload one on the gear page.') + '</p>') + '</div>'
-      + '<div><h4>Popular, to buy</h4>' + (o.buy.length ? o.buy.map((c) => row(c, true)).join('') : '<p class="lg-empty">No suggestions found.</p>') + '</div>';
+    box.innerHTML = '<div data-lbgroup="1"><h4>From your collection</h4>' + (o.owned.length ? o.owned.map((c) => row(c, false)).join('') : '<p class="lg-empty">' + (o.have_collection ? 'Nothing you own fits here.' : 'No collection loaded yet: upload one on the gear page.') + '</p>') + '</div>'
+      + '<div data-lbgroup="1"><h4>Popular, to buy</h4>' + (o.buy.length ? o.buy.map((c) => row(c, true)).join('') : '<p class="lg-empty">No suggestions found.</p>') + '</div>';
   } catch (e) { box.innerHTML = '<p class="lg-empty">' + esc(e.message) + '</p>'; }
 }
 
@@ -320,6 +317,7 @@ $('lg-go').addEventListener('click', async () => {
     deck = await post('/legalizer/load', { url });
     work = copyOf(deck.cards); swaps = []; opened.clear(); last = null;
     await check();
+    loadBrowse();
   } catch (e) { say(e.message); }
   $('lg-go').disabled = false; $('lg-go').textContent = 'Load deck';
 });
@@ -333,12 +331,11 @@ $('lg-brackets').addEventListener('click', (e) => {
 // ---------- hover: enlarge any card; click: the lightbox; Flip: the other face ----------
 const zoomEl = $('lg-zoom'), zoomImg = zoomEl.querySelector('img');
 bwUpright(zoomImg);
-bwUpright($('lg-lb-img'));
 let zoomSrc = null;
 function hideZoom() { zoomSrc = null; zoomEl.classList.remove('show'); }
 document.addEventListener('mousemove', (e) => {
   const t = e.target.closest && !e.target.closest('.lg-flip') ? e.target.closest('.lg-thumb') : null;
-  if (!t || !t.dataset.id || !$('lg-lb').hidden) { if (zoomSrc) hideZoom(); return; }
+  if (!t || !t.dataset.id || brEl('br-lb').classList.contains('show')) { if (zoomSrc) hideZoom(); return; }
   const src = img(t.dataset.id, 'normal', t.dataset.face);
   if (src !== zoomSrc) { zoomSrc = src; zoomImg.src = src; zoomEl.classList.add('show'); }
   const pad = 22, w = zoomEl.offsetWidth || 300, h = zoomEl.offsetHeight || 420;
@@ -348,10 +345,38 @@ document.addEventListener('mousemove', (e) => {
   zoomEl.style.left = Math.max(8, x) + 'px'; zoomEl.style.top = y + 'px';
 });
 document.addEventListener('scroll', hideZoom, true);
-let lbThumb = null;
-function showLb() { $('lg-lb-img').src = img(lbThumb.dataset.id, 'large', lbThumb.dataset.face); }
-function openLb(t) { lbThumb = t; $('lg-lb-flip').hidden = !t.querySelector('.lg-flip'); showLb(); hideZoom(); $('lg-lb').hidden = false; }
-function closeLb() { $('lg-lb').hidden = true; $('lg-lb-img').removeAttribute('src'); lbThumb = null; }
+// The card lightbox is the Browse one (card.py's shared code): the card held in the hand, foil effects, the printings you own and
+// what each is worth, and the price history. Your collection comes from /collection/browse, loaded in the background.
+let brLoad = null;
+function loadBrowse() {
+  if (!brLoad) brLoad = fetch('/collection/browse').then((r) => r.json()).then((d) => {
+    if (d.error || !d.cards) return;
+    BR.data = d; BR.surge = new Set(d.surge || []); BR.byName = {}; BR.loaded = true;
+    d.cards.forEach((c) => { BR.byName[c.name.toLowerCase()] = c; const f = c.name.split(' // ')[0].toLowerCase(); if (!BR.byName[f]) BR.byName[f] = c; });
+  }).catch(() => {});
+  return brLoad;
+}
+function rowFor(name) {
+  const k = name.toLowerCase(), have = BR.byName[k] || BR.byName[k.split(' // ')[0]], s = seen[name] || {};
+  return have ? Object.assign({}, have, { reasons: s.reasons, layout: have.layout || s.layout })
+              : { name, id: s.id, layout: s.layout, type_line: s.type_line || '', qty: 0, pr: [], value: null, rank: null, offer: s.offer, reasons: s.reasons };
+}
+let lbNames = [];
+function openCard(t) {
+  const group = t.closest('[data-lbgroup]') || t.parentElement;
+  lbNames = [...new Set([...group.querySelectorAll('.lg-thumb')].map((x) => x.dataset.name))];
+  BR.rows = lbNames.map(rowFor);
+  lbOpen(lbNames.indexOf(t.dataset.name), BR.rows);
+  loadBrowse().then(() => {       // the collection arrived while the lightbox is open: show what you own of this card
+    if (brEl('br-lb').classList.contains('show') && LB.i >= 0) { BR.rows = lbNames.map(rowFor); LB.list = BR.rows; lbRender(); }
+  });
+}
+function lbExtra(c) {
+  let h = '';
+  if (c.qty === 0 && c.offer) h += '<div class="sum" style="margin-top:-6px;">Cheapest: <b>' + money(c.offer.price) + '</b>' + (c.offer.url && c.offer.url.startsWith('https://') ? ' at <a href="' + esc(c.offer.url) + '" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">' + esc(c.offer.store || 'the store') + '</a>' : '') + '</div>';
+  if (c.reasons && c.reasons.length) h += '<h4>Why it is flagged</h4><ul class="lg-reasons" style="margin:0 0 12px;">' + c.reasons.map((r) => '<li>' + esc(r) + '</li>').join('') + '</ul>';
+  return h;
+}
 function flipThumb(t) {
   t.dataset.face = t.dataset.face === 'back' ? 'front' : 'back';
   t.querySelector('img').src = img(t.dataset.id, 'small', t.dataset.face);
@@ -361,11 +386,9 @@ document.addEventListener('click', (e) => {
   const flip = e.target.closest('.lg-flip');
   if (flip) { e.preventDefault(); e.stopPropagation(); flipThumb(flip.closest('.lg-thumb')); return; }
   const t = e.target.closest('.lg-thumb');
-  if (t && t.dataset.id) { openLb(t); return; }
-  if (e.target.id === 'lg-lb' || e.target.id === 'lg-lb-close') closeLb();
-  if (e.target.id === 'lg-lb-flip' && lbThumb) { flipThumb(lbThumb); showLb(); }
+  if (t && t.dataset.id) { openCard(t); return; }
 }, true);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { hideZoom(); if (!$('lg-lb').hidden) closeLb(); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideZoom(); });
 
 $('lg-result').addEventListener('click', (e) => {
   const find = e.target.closest('.lg-find');

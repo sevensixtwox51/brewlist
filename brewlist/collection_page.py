@@ -5,6 +5,7 @@ scripts) so this module doesn't import it; the page fetches /collection/data onc
 """
 
 from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
+from .cardbox import CARDBOX_CHART_JS, CARDBOX_CSS, CARDBOX_HTML, CARDBOX_LIGHTBOX_END_JS, CARDBOX_LIGHTBOX_JS
 from .clearable import CLEARABLE_CSS, CLEARABLE_JS
 from .searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
 
@@ -166,108 +167,7 @@ table.br-list { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
 .br-list .ty { color: var(--text-dim); }
 .ins-card .worth { display: block; margin-top: 3px; font-size: 0.74rem; color: var(--owned); font-weight: 600; font-variant-numeric: tabular-nums; }
 .ins-card .worth small { color: var(--text-dim); font-weight: 400; }
-.br-lb { display: none; position: fixed; inset: 0; z-index: 350; background: rgba(8, 6, 4, 0.86); align-items: center; justify-content: center; padding: 3vh 16px; }
-.br-lb.show { display: flex; }
-.br-lb-panel { position: relative; display: flex; flex-wrap: nowrap; gap: 32px; align-items: flex-start; width: min(1240px, 100%); max-height: 94vh; overflow: auto; background: var(--bg-elevated); border: 1px solid var(--card-border); border-radius: 16px; padding: 28px 36px; box-shadow: var(--shadow); }
-/* The card is as big as the window allows: its height fills the panel (94vh less padding), its width follows at 5:7. The panel has a fixed width, so it
-   cannot shrink to fit its text and flip a card between side-by-side and stacked (A.I.M. Labs vs A.I.M. Synthoids did). */
-.br-lb-art { position: relative; flex: 0 0 auto; width: min(calc((94vh - 64px) * 5 / 7), 52vw); }
-@media (max-width: 760px) { .br-lb-panel { flex-wrap: wrap; width: auto; max-width: 100%; } .br-lb-art { width: min(380px, 70vw); } }
-/* The card is held in the hand: it tilts toward the pointer in 3D, its shadow slides the other way, and a glare sweeps
-   across it (a rainbow band too when the printing is a foil) as the angle changes. */
-.br-lb-art { perspective: 1300px; }
-.br-tilt { position: relative; border-radius: 4.8%; transform-style: preserve-3d; transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(var(--sc, 1));
-  box-shadow: var(--sh, 0 6px 26px rgba(0,0,0,0.6)); transition: transform 0.55s cubic-bezier(.2,.8,.2,1), box-shadow 0.55s cubic-bezier(.2,.8,.2,1); will-change: transform; }
-.br-tilt.live { transition: transform 0.07s linear, box-shadow 0.07s linear; }
-.br-tilt img { display: block; width: 100%; aspect-ratio: 5 / 7; border-radius: 4.8%; background: var(--bg); }
-.br-glare { position: absolute; inset: 0; border-radius: 4.8%; overflow: hidden; pointer-events: none; opacity: var(--go, 0); transition: opacity 0.4s ease; }
-.br-glare::before { content: ""; position: absolute; inset: 0; background: radial-gradient(farthest-corner circle at var(--gx, 50%) var(--gy, 50%), rgba(255,255,255,0.5) 0%, rgba(255,255,255,0.14) 30%, transparent 60%); mix-blend-mode: soft-light; }
-.br-glare::after { content: ""; position: absolute; inset: 0; opacity: 0; mix-blend-mode: color-dodge;
-  background: linear-gradient(115deg, transparent 18%, rgba(255,0,150,0.55) 32%, rgba(255,220,0,0.5) 42%, rgba(0,255,190,0.5) 52%, rgba(0,150,255,0.55) 62%, transparent 78%);
-  background-size: 280% 280%; background-position: var(--gx, 50%) var(--gy, 50%); }
-.br-tilt.holo .br-glare::after { opacity: 0.55; }
-@media (prefers-reduced-motion: reduce) { .br-tilt, .br-tilt.live { transition: none; } }
-/* Surge foil: fine streaks slanting up to the right, painted through static/surge_strokes.png (made by
-   scripts/make_surge_strokes.py). The streaks stay where they are and the colors stay where they are; what moves is
-   which streaks are lit: three bands at different angles and speeds slide across the card, so a patch of streaks glows
-   and fades as one passes. On a tile they slide by themselves; in the lightbox a script moves them (see sgDrive): on their
-   own, or by the pointer while the card is being wiggled. */
-@property --o { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
-.br-surge { position: absolute; inset: 0; border-radius: 4.8%; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 0.4s ease; }
-.br-tilt.surge .br-surge, .pic .br-surge { opacity: 1; }
-.br-surge > i { position: absolute; inset: 0; mix-blend-mode: screen; --o: 0%;
-  background: linear-gradient(180deg, #ff4f9a, #ff9f1a, #ffe14d, #5dff7a, #26d9ff, #3d7bff, #9b5cff, #ff4f9a) 0 0 / 100% 100%;
-  -webkit-mask-image: url(/static/surge_strokes.png), var(--band); mask-image: url(/static/surge_strokes.png), var(--band);
-  -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
-  -webkit-mask-composite: source-in; mask-composite: intersect; }
-.br-surge > i:nth-child(1) { opacity: 0.85; animation: br-surge-1 8s linear infinite;
-  --band: repeating-linear-gradient(115deg, transparent var(--o), #000 calc(var(--o) + 14%), transparent calc(var(--o) + 28%), transparent calc(var(--o) + 80%)); }
-.br-surge > i:nth-child(2) { opacity: 0.6; background-position: 0 60%; animation: br-surge-2 13s linear infinite;
-  --band: repeating-linear-gradient(62deg, transparent var(--o), #000 calc(var(--o) + 22%), transparent calc(var(--o) + 46%), transparent calc(var(--o) + 100%)); }
-.br-surge > i:nth-child(3) { opacity: 0.5; background-position: 0 30%; animation: br-surge-3 19s linear infinite reverse;
-  --band: repeating-linear-gradient(160deg, transparent var(--o), #000 calc(var(--o) + 18%), transparent calc(var(--o) + 36%), transparent calc(var(--o) + 70%)); }
-@keyframes br-surge-1 { to { --o: 80%; } }
-@keyframes br-surge-2 { to { --o: 100%; } }
-@keyframes br-surge-3 { to { --o: 70%; } }
-.br-tilt .br-surge > i { animation: none; }  /* the lightbox's bands are moved from script */
-.br-tilt.surge.holo .br-glare::after { opacity: 0; }  /* a surge foil has its own colors instead of the rainbow band */
-@media (prefers-reduced-motion: reduce) { .br-surge > i { animation: none; } }
-.br-lb-art .flip { position: absolute; top: 10px; right: 10px; z-index: 2; width: 32px; height: 32px; border-radius: 999px; border: 1px solid var(--card-border); background: rgba(0,0,0,0.7); color: var(--text); cursor: pointer; font-size: 1rem; }
-.br-lb-art .flip:hover { color: var(--accent); border-color: var(--accent); }
-.br-lb-info { flex: 1 1 300px; min-width: 260px; }
-.br-lb-info h3 { font-family: var(--serif); font-weight: 600; font-size: 1.6rem; color: var(--accent); margin: 0 0 2px; }
-.br-lb-info .ty { color: var(--text-dim); font-size: 0.9rem; }
-.br-lb-info .sum { margin: 10px 0 14px; font-size: 0.95rem; }
-.br-lb-info .sum b { color: var(--owned); font-variant-numeric: tabular-nums; }
-.br-lb-info h4 { margin: 0 0 8px; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-dim); font-weight: 600; }
-.br-pr { display: grid; grid-template-columns: 46px 1fr auto; gap: 4px 12px; align-items: center; width: 100%; text-align: left; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--card-border); border-radius: 10px; padding: 7px 10px; margin: 0 0 7px; cursor: pointer; }
-.br-pr:hover { border-color: var(--accent); }
-.br-pr.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bg)); }
-.br-pr img { width: 46px; aspect-ratio: 5 / 7; border-radius: 4px; background: var(--bg-elevated); display: block; grid-column: 1; grid-row: 1 / span 2; }
-.br-pr .nm { grid-column: 2; grid-row: 1; align-self: end; font-weight: 600; font-size: 0.88rem; }
-.br-pr .sub { grid-column: 2; grid-row: 2; align-self: start; color: var(--text-dim); font-size: 0.78rem; }
-.br-pr .px { grid-column: 3; grid-row: 1 / span 2; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--owned); font-size: 0.92rem; }
-.br-pr .px small { display: block; color: var(--text-dim); font-weight: 400; font-size: 0.72rem; }
-.br-pr .tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent); font-size: 0.68rem; font-weight: 700; }
-.br-lb-close { position: absolute; top: 8px; right: 12px; background: none; border: none; color: var(--text-dim); font-size: 1.7rem; line-height: 1; cursor: pointer; z-index: 3; }
-.br-lb-close:hover { color: var(--accent); }
-/* price history: the chart, the change chips, the Insights panel */
-.ph { position: relative; }
-.ph svg { display: block; width: 100%; height: auto; overflow: visible; }
-.ph .ph-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.ph .ph-area { fill: var(--accent); opacity: 0.1; }
-.ph .ph-grid { stroke: var(--card-border); stroke-width: 1; }
-.ph .ph-ax { fill: var(--text-dim); font-size: 11px; }
-.ph .ph-cur { stroke: var(--text-dim); stroke-width: 1; stroke-dasharray: 3 3; }
-.ph .ph-dot { fill: var(--accent); stroke: var(--bg-elevated); stroke-width: 2; }
-.ph .ph-paid { stroke: var(--owned); stroke-width: 1.5; stroke-dasharray: 5 4; opacity: 0.85; }
-.ph .ph-paidtx { fill: var(--owned); font-size: 10px; }
-.ph .ph-addln { stroke: var(--text-dim); stroke-width: 1; stroke-dasharray: 2 3; }
-.ph .ph-addpt { fill: var(--owned); stroke: var(--bg-elevated); stroke-width: 2; }
-.ph-lots { margin: 8px 0 0; padding: 0; list-style: none; font-size: 0.8rem; color: var(--text-dim); }
-.ph-lots li { padding: 1px 0; } .ph-lots b { color: var(--text); font-weight: 600; }
-.ph-tip { position: absolute; top: 0; pointer-events: none; background: rgba(0,0,0,0.85); border: 1px solid var(--card-border); border-radius: 8px; padding: 3px 8px; font-size: 0.78rem; white-space: nowrap; display: none; z-index: 2; }
-.ph-tip b { color: var(--accent); font-variant-numeric: tabular-nums; }
-.chg { font-variant-numeric: tabular-nums; font-weight: 600; }
-.chg.up { color: var(--owned); } .chg.dn { color: #ff8a7a; } .chg.flat { color: var(--text-dim); }
-.ph-info { cursor: help; color: var(--text-dim); font-size: 0.85em; margin-left: 4px; font-family: var(--sans, inherit); font-weight: 400; }
-.ph-info:hover { color: var(--accent); }
-.ph-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
-.ph-chip { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 10px; padding: 6px 12px; font-size: 0.85rem; }
-.ph-chip small { display: block; color: var(--text-dim); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; }
-.ph-movers { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 14px; }
-.ph-movers h3 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-dim); margin: 0 0 6px; font-weight: 600; }
-.ph-movers a { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 0.88rem; color: var(--text); text-decoration: none; cursor: pointer; }
-.ph-movers a:hover span:first-child { color: var(--accent); }
-.ph-note { color: var(--text-dim); font-size: 0.8rem; margin: 10px 0 0; }
-.ph-progress { height: 6px; background: var(--card-border); border-radius: 999px; overflow: hidden; margin: 10px 0 4px; }
-.ph-progress i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
-.br-hist { margin-top: 16px; }
-@media (max-width: 700px) { .ph-movers { grid-template-columns: 1fr; } }
-.br-lb-nav { position: fixed; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border-radius: 12px; border: 1px solid var(--card-border); background: rgba(0,0,0,0.55); color: var(--text); font-size: 1.8rem; cursor: pointer; z-index: 351; }
-.br-lb-nav:hover { color: var(--accent); border-color: var(--accent); }
-.br-lb-nav.prev { left: 14px; } .br-lb-nav.next { right: 14px; }
-#br-results .ins-card[data-i], #br-results tr[data-i] { cursor: pointer; }
+""" + CARDBOX_CSS + """#br-results .ins-card[data-i], #br-results tr[data-i] { cursor: pointer; }
 /* Foil printings get the same hover shimmer as the compare report's tiles: a soft rainbow glow that follows the pointer. */
 .pic.foil { --mx: 50%; --my: 50%; isolation: isolate; }
 .pic.foil::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; border-radius: 6.5%; background: radial-gradient(circle at var(--mx) var(--my), rgba(255,255,255,0.22) 0%, rgba(120,200,255,0.14) 25%, rgba(255,80,220,0.12) 45%, transparent 70%); mix-blend-mode: soft-light; opacity: 0; transition: opacity 0.7s ease; }
@@ -382,16 +282,7 @@ COLLECTION_BODY = """
   </div>
   <div id="ins-tip" role="tooltip"></div>
   <div id="ins-zoom"><img alt=""></div>
-  <div class="br-lb" id="br-lb" role="dialog" aria-modal="true" aria-label="Card">
-    <button type="button" class="br-lb-nav prev" id="br-lb-prev" aria-label="Previous card">&lsaquo;</button>
-    <button type="button" class="br-lb-nav next" id="br-lb-next" aria-label="Next card">&rsaquo;</button>
-    <div class="br-lb-panel">
-      <button type="button" class="br-lb-close" id="br-lb-close" aria-label="Close">&times;</button>
-      <div class="br-lb-art"><div class="br-tilt" id="br-tilt"><img id="br-lb-img" alt=""><div class="br-glare"></div><div class="br-surge"><i></i><i></i><i></i></div></div><button type="button" class="flip" id="br-lb-flip" title="Show the other face" hidden>&#8635;</button></div>
-      <div class="br-lb-info" id="br-lb-info"></div>
-    </div>
-  </div>
-  <div class="ins-modal" id="ins-modal" role="dialog" aria-modal="true" aria-label="Cards">
+""" + CARDBOX_HTML + """  <div class="ins-modal" id="ins-modal" role="dialog" aria-modal="true" aria-label="Cards">
     <div class="ins-modal-panel">
       <div class="ins-modal-head">
         <h3 id="ins-modal-title"></h3>
@@ -722,65 +613,7 @@ const money = (n) => '$' + Number(n || 0).toLocaleString(undefined, { minimumFra
 const PAGE = 96;
 
 // what one copy is worth: a single figure, or the range when the printings you hold differ (a foil and a regular copy)
-const chgTxt = (v) => (v > 0 ? '+' : (v < 0 ? '\u2212' : '')) + money(Math.abs(v));
-const chgCls = (v) => v > 0.004 ? 'up' : (v < -0.004 ? 'dn' : 'flat');
-const chgHtml = (v) => v == null ? '<span class="chg flat">\u2014</span>' : '<span class="chg ' + chgCls(v) + '">' + chgTxt(v) + '</span>';
-// A line chart of dated values with a hover readout. phChart returns the markup; phWire(el, dates, vals, W, H, marks) makes it respond to the pointer.
-// marks (optional): { paid: [prices you paid], added: [dates you added copies] } -- a dashed line per price paid, a flag where a copy was added.
-function phGeom(dates, vals, W, H, marks) {
-  W = W || 640; H = H || 180;
-  const n = vals.length, L = W < 400 ? 40 : 52, R = 10, T = 14, B = 22;
-  const lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
-  // every price you paid gets its line, even one far from the price range or from before the chart starts (the chart widens to hold it)
-  const paid = (marks && marks.paid) || [];
-  const all = vals.concat(paid), lo2 = Math.min.apply(null, all), hi2 = Math.max.apply(null, all);
-  const span = (hi2 - lo2) || Math.max(hi2 * 0.1, 0.01), y0 = Math.max(0, lo2 - span * 0.1), y1 = hi2 + span * 0.1;
-  return { W, H, n, L, R, T, B, y0, y1, paid,
-    X: (i) => L + (W - L - R) * i / (n - 1), Y: (v) => T + (H - T - B) * (1 - (v - y0) / (y1 - y0)) };
-}
-function phChart(dates, vals, W, H, marks) {
-  if (vals.length < 2) return '<div class="ins-empty" style="padding:14px;">Not enough days of history yet.</div>';
-  const g = phGeom(dates, vals, W, H, marks), n = g.n;
-  const pts = vals.map((v, i) => g.X(i).toFixed(1) + ',' + g.Y(v).toFixed(1));
-  const lab = (v) => '$' + (v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(2));
-  let grid = '';
-  for (let k = 0; k < 3; k++) { const v = g.y0 + (g.y1 - g.y0) * k / 2, y = g.Y(v).toFixed(1); grid += '<line class="ph-grid" x1="' + g.L + '" x2="' + (g.W - g.R) + '" y1="' + y + '" y2="' + y + '"/><text class="ph-ax" x="' + (g.L - 6) + '" y="' + (Number(y) + 4) + '" text-anchor="end">' + lab(v) + '</text>'; }
-  const dl = (d) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  let extra = '';
-  g.paid.forEach((v) => { const y = g.Y(v).toFixed(1); extra += '<line class="ph-paid" x1="' + g.L + '" x2="' + (g.W - g.R) + '" y1="' + y + '" y2="' + y + '"/><text class="ph-paidtx" x="' + (g.L + 4) + '" y="' + (Number(y) - 4) + '">paid ' + lab(v) + '</text>'; });
-  // a flag where a copy was added: on its dashed price-paid line on that day (on the price line itself when there is no line to sit on)
-  ((marks && marks.addedInfo) || []).forEach((a) => {
-    const i = dates.indexOf(a.date); if (i < 0) return;
-    const x = g.X(i).toFixed(1), y = (a.paid != null && g.paid.indexOf(a.paid) >= 0 ? g.Y(a.paid) : g.Y(vals[i])).toFixed(1);
-    extra += '<line class="ph-addln" x1="' + x + '" x2="' + x + '" y1="' + y + '" y2="' + (g.H - g.B) + '"/><circle class="ph-addpt" cx="' + x + '" cy="' + y + '" r="4.5"/>';
-  });
-  return '<div class="ph"><svg viewBox="0 0 ' + g.W + ' ' + g.H + '" role="img" aria-label="Price history">' + grid
-    + '<path class="ph-area" d="M' + pts[0] + ' L' + pts.join(' L') + ' L' + g.X(n - 1).toFixed(1) + ',' + (g.H - g.B) + ' L' + g.L + ',' + (g.H - g.B) + ' Z"/>'
-    + extra + '<polyline class="ph-line" points="' + pts.join(' ') + '"/>'
-    + '<text class="ph-ax" x="' + g.L + '" y="' + (g.H - 4) + '">' + dl(dates[0]) + '</text><text class="ph-ax" x="' + (g.W - g.R) + '" y="' + (g.H - 4) + '" text-anchor="end">' + dl(dates[n - 1]) + '</text>'
-    + '<line class="ph-cur" y1="' + g.T + '" y2="' + (g.H - g.B) + '" style="display:none"/><circle class="ph-dot" r="4" style="display:none"/></svg><div class="ph-tip"></div></div>';
-}
-function phWire(el, dates, vals, W, H, marks) {
-  const box = el.querySelector('.ph'); if (!box || vals.length < 2) return;
-  const svg = box.querySelector('svg'), cur = svg.querySelector('.ph-cur'), dot = svg.querySelector('.ph-dot'), tip = box.querySelector('.ph-tip');
-  const g = phGeom(dates, vals, W, H, marks);
-  const added = {}; ((marks && marks.addedInfo) || []).forEach((a) => { (added[a.date] = added[a.date] || []).push(a); });
-  const off = () => { cur.style.display = dot.style.display = tip.style.display = 'none'; };
-  box.addEventListener('pointerleave', off);
-  box.addEventListener('pointermove', (e) => {
-    const r = svg.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width * g.W;
-    const i = Math.max(0, Math.min(g.n - 1, Math.round((fx - g.L) / (g.W - g.L - g.R) * (g.n - 1))));
-    const x = g.X(i), y = g.Y(vals[i]);
-    cur.setAttribute('x1', x); cur.setAttribute('x2', x); dot.setAttribute('cx', x); dot.setAttribute('cy', y);
-    cur.style.display = dot.style.display = ''; tip.style.display = 'block';  // the tip is display:none in the stylesheet, so '' would leave it hidden
-    const when = added[dates[i]];
-    tip.innerHTML = new Date(dates[i] + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) + ' · <b>' + money(vals[i]) + '</b>'
-      + (when ? '<br>You added ' + when.map((a) => '×' + a.q + (a.paid != null ? ' (paid ' + money(a.paid) + ' each)' : '')).join(', ') : '');
-    const px = x / g.W * r.width, tw = tip.offsetWidth;
-    tip.style.left = Math.max(0, Math.min(r.width - tw, px - tw / 2)) + 'px';
-  });
-}
-const eachTxt = (c) => c.top == null ? '—' : (c.top === c.low ? money(c.top) : money(c.low) + '–' + money(c.top));
+""" + CARDBOX_CHART_JS + r"""const eachTxt = (c) => c.top == null ? '—' : (c.top === c.low ? money(c.top) : money(c.low) + '–' + money(c.top));
 // the tile shows one printing (the best one you own); it shimmers when that printing is a foil
 const shownIsFoil = (c) => { const x = (c.pr || []).find((p) => p.id === c.id); return x ? x.f > 0 : c.foil > 0; };
 // Sorted by date added, a card is shown as the printing you added last (not your best one): that is the one the date is about.
@@ -987,127 +820,13 @@ brEl('br-reset').addEventListener('click', (e) => {
 brEl('br-results').addEventListener('click', (e) => { if (e.target.closest('#br-more')) { BR.shown += PAGE; brRender(); } });
 attachZoom(brEl('br-results'));
 attachFoil(brEl('br-results'));
-// A surge foil's bands in the lightbox. On their own they slide at their own speeds; wiggle the card and the pointer moves
-// them instead: right or down plays them forward, left or up backward, and a moment after the pointer stops they carry on.
-const SG = { phase: [0, 0.37, 0.71], auto: [1 / 8, 1 / 13, -1 / 19], gain: [1, 0.8, -1.2], range: [80, 100, 70], last: 0, moved: -1e9, raf: 0 };
-function sgDraw() {
-  brEl('br-tilt').querySelectorAll('.br-surge > i').forEach((el, k) => el.style.setProperty('--o', (((SG.phase[k] % 1) + 1) % 1 * SG.range[k]).toFixed(2) + '%'));
-}
-function sgTick(now) {
-  SG.raf = 0;
-  if (!brEl('br-lb').classList.contains('show') || !brEl('br-tilt').classList.contains('surge')) return;  // closed, or another printing
-  const dt = Math.min(0.1, (now - SG.last) / 1000); SG.last = now;
-  const hands = Math.min(1, Math.max(0, (now - SG.moved - 150) / 450));  // 0 while it is being moved, easing back to 1
-  SG.phase = SG.phase.map((p, k) => p + SG.auto[k] * dt * hands);
-  sgDraw(); SG.raf = requestAnimationFrame(sgTick);
-}
-function sgStart() { if (noMotion || SG.raf) { return; } SG.last = performance.now(); SG.raf = requestAnimationFrame(sgTick); }
-function sgWiggle(travel) { SG.moved = performance.now(); SG.phase = SG.phase.map((p, k) => p + travel * 0.35 * SG.gain[k]); sgDraw(); }
-// the card follows the pointer like it is held in a hand: tilt, a sliding shadow and a moving glare
-const lbArt = brEl('br-lb').querySelector('.br-lb-art'), lbTilt = brEl('br-tilt');
-const noMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-let sgPrev = null;  // where the pointer was last, to know which way it moved
-lbArt.addEventListener('pointermove', (e) => {
-  if (noMotion) return;
-  const r = lbArt.getBoundingClientRect();
-  const nx = Math.max(-1, Math.min(1, (e.clientX - r.left) / r.width * 2 - 1)), ny = Math.max(-1, Math.min(1, (e.clientY - r.top) / r.height * 2 - 1));
-  lbTilt.classList.add('live');
-  const st = lbTilt.style;
-  if (lbTilt.classList.contains('surge')) { if (sgPrev) sgWiggle((nx - sgPrev[0]) + 0.7 * (ny - sgPrev[1])); sgPrev = [nx, ny]; }
-  st.setProperty('--ry', (nx * 14).toFixed(2) + 'deg'); st.setProperty('--rx', (-ny * 14).toFixed(2) + 'deg'); st.setProperty('--sc', '1.02');
-  st.setProperty('--sh', (-nx * 22).toFixed(1) + 'px ' + (-ny * 22 + 14).toFixed(1) + 'px 38px rgba(0,0,0,0.65)');
-  st.setProperty('--gx', ((nx + 1) * 50).toFixed(1) + '%'); st.setProperty('--gy', ((ny + 1) * 50).toFixed(1) + '%'); st.setProperty('--go', '1');
-});
-lbArt.addEventListener('pointerleave', () => {
-  sgPrev = null;
-  lbTilt.classList.remove('live');
-  ['--rx', '--ry', '--sc', '--sh', '--go'].forEach((k) => lbTilt.style.removeProperty(k));
-});
-
-// ---- click a card: a lightbox with every printing of it you own ----
-const LB = { i: -1, p: 0, face: 'front', list: [] };  // list: the cards the lightbox steps through (Browse's listing, or a list of movers)
-const finishName = (f) => f === 2 ? 'Etched' : (f === 1 ? 'Foil' : 'Nonfoil');
-function lbRender() {
-  const c = (LB.list || [])[LB.i]; if (!c) return;
-  const pr = c.pr && c.pr.length ? c.pr : [{ id: c.id, set: (c.sets || [])[0] || '', n: '', f: c.foil ? 1 : 0, q: c.qty, p: c.each }];
-  if (LB.p >= pr.length) LB.p = 0;
-  const cur = pr[LB.p];
-  const img = brEl('br-lb-img');
-  img.src = cardImg(cur.id, LB.face); img.alt = c.name;
-  brEl('br-tilt').classList.toggle('holo', cur.f > 0);
-  const isSurge = cur.f > 0 && BR.surge.has(cur.id);
-  brEl('br-tilt').classList.toggle('surge', isSurge);
-  if (isSurge) { sgDraw(); sgStart(); }
-  const canFlip = FLIPS.includes(c.layout);
-  brEl('br-lb-flip').hidden = !canFlip;
-  const names = (BR.data && BR.data.set_names) || {};
-  const total = c.value != null ? '<b>' + money(c.value) + '</b>' : '<b>no price</b>';
-  brEl('br-lb-info').innerHTML = '<h3>' + esc(c.name) + '</h3><div class="ty">' + esc(c.type_line || '') + '</div>'
-    + (c.rank ? '<div class="ty">EDHREC popularity rank #' + fmt(c.rank) + '</div>' : '')
-    + '<div class="sum">' + c.qty + (c.qty === 1 ? ' copy' : ' copies') + ' · ' + total + (c.unpriced ? ' <span class="ty">(' + c.unpriced + ' unpriced)</span>' : '') + '</div>'
-    + '<h4>' + (pr.length > 1 ? 'Your ' + pr.length + ' printings' : 'Your printing') + '</h4>'
-    + pr.map((x, k) => '<button type="button" class="br-pr' + (k === LB.p ? ' on' : '') + '" data-k="' + k + '">'
-      + '<img loading="lazy" alt="" src="' + smallImg(x.id) + '">'
-      + '<span class="nm">' + esc(names[x.set] || x.set || 'Unknown set') + (x.f ? '<span class="tag">' + (BR.surge.has(x.id) ? 'Surge foil' : finishName(x.f)) + '</span>' : '') + '</span>'
-      + '<span class="px">' + (x.p != null ? money(x.p * x.q) + (x.q > 1 ? '<small>' + money(x.p) + ' each</small>' : '') : '—') + '</span>'
-      + '<span class="sub">' + esc(x.set) + (x.n ? ' #' + esc(x.n) : '') + ' · ×' + x.q + '</span></button>').join('');
-  brEl('br-lb-info').insertAdjacentHTML('beforeend', '<div class="br-hist"><h4>Price history ' + PRICE_INFO + '</h4><div id="br-lb-hist"></div></div>');
-  lbHist(cur);
-  const many = (LB.list || []).length > 1;
-  brEl('br-lb-prev').style.display = brEl('br-lb-next').style.display = many ? '' : 'none';
-}
-const histCache = {};
-function lbHist(cur) {
-  const box = brEl('br-lb-hist'); if (!box) return;
-  if (!(BR.data && BR.data.has_history)) { box.innerHTML = '<p class="ph-note" style="margin:0;">No price history yet. Get it on the Insights tab (\u201cValue over time\u201d).</p>'; return; }
-  const key = cur.id + ':' + cur.f;
-  const show = (d) => {
-    if (brEl('br-lb-hist') !== box) return;  // the lightbox moved on to another card
-    if (!d.dates.length) { box.innerHTML = '<p class="ph-note" style="margin:0;">No history for this printing yet (it appears after the next database refresh).</p>'; return; }
-    const first = d.prices[0], last = d.prices[d.prices.length - 1];
-    const dl = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-    // When you added copies and what you paid (the purchase price and date in your ManaBox export)
-    const lots = (cur.l || []).map((l) => ({ q: l[0], paid: l[1], date: l[2] })).sort((x, y) => (x.date || '').localeCompare(y.date || ''));
-    const paidVals = [...new Set(lots.filter((l) => l.paid != null).map((l) => l.paid))].slice(0, 3);
-    const inRange = lots.filter((l) => l.date && d.dates.indexOf(l.date) >= 0);
-    const marks = { paid: paidVals, added: inRange.map((l) => l.date), addedInfo: inRange };
-    const priced = lots.filter((l) => l.paid != null);
-    const gain = priced.reduce((t, l) => t + l.q * (last - l.paid), 0), cost = priced.reduce((t, l) => t + l.q * l.paid, 0);
-    const lotLine = (l) => 'Added <b>' + (l.date ? new Date(l.date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'on an unknown date') + '</b> · ×' + l.q
-      + (l.paid != null ? ' · paid ' + money(l.paid) + (l.q > 1 ? ' each' : '') : ' · no price recorded')
-      + (l.date && d.dates.indexOf(l.date) < 0 ? (l.date < d.dates[0] ? ' <span title="The chart starts at the set’s release or the first day of history">(before this chart starts)</span>' : '') : '');
-    box.innerHTML = '<div class="ph-chips"><span class="ph-chip"><small>Latest, ' + dl(d.dates[d.dates.length - 1]) + '</small>' + money(last) + '</span><span class="ph-chip"><small>Over ' + d.dates.length + ' days</small>' + chgHtml(last - first) + '</span>'
-      + (priced.length ? '<span class="ph-chip" title="Market value now against the purchase price in your export (' + money(cost) + ' for ' + priced.reduce((t, l) => t + l.q, 0) + ' copies)"><small>Vs. what you paid</small>' + chgHtml(gain) + '</span>' : '') + '</div>'
-      + phChart(d.dates, d.prices, 260, 130, marks)
-      + (lots.length ? '<ul class="ph-lots">' + lots.slice(0, 5).map((l) => '<li>' + lotLine(l) + '</li>').join('') + (lots.length > 5 ? '<li>+ ' + (lots.length - 5) + ' more</li>' : '') + '</ul>' : '');
-    phWire(box, d.dates, d.prices, 260, 130, marks);
-  };
-  if (histCache[key]) { show(histCache[key]); return; }
-  box.innerHTML = '<p class="ph-note" style="margin:0;">Loading\u2026</p><div class="load-bar ind"><i></i></div>';
-  fetch('/collection/history/card?id=' + encodeURIComponent(cur.id) + '&f=' + cur.f + '&s=' + encodeURIComponent(cur.set || '')).then((r) => r.json()).then((d) => { histCache[key] = d; show(d); }).catch(() => { box.innerHTML = ''; });
-}
-function lbOpen(i, list) {
-  LB.list = list || BR.rows || [];
-  hideZoom(); LB.i = i; LB.p = lbStart(); LB.face = 'front'; brEl('br-lb').classList.add('show'); document.body.style.overflow = 'hidden'; lbRender(); }
-// which printing the lightbox starts on: in Browse sorted by date added, the one the tile shows
+""" + CARDBOX_LIGHTBOX_JS + r"""// which printing the lightbox starts on: in Browse sorted by date added, the one the tile shows
 function lbStart() { const c = LB.list[LB.i]; return c && LB.list === BR.rows && shownPr(c) ? Math.max(0, c.pr.indexOf(shownPr(c))) : 0; }
-function lbClose() { brEl('br-lb').classList.remove('show'); document.body.style.overflow = ''; LB.i = -1; }
-function lbStep(d) { const n = (LB.list || []).length; if (!n) return; LB.i = (LB.i + d + n) % n; LB.p = lbStart(); LB.face = 'front'; lbRender(); }
 brEl('br-results').addEventListener('click', (e) => {
   if (e.target.closest('.flip') || e.target.closest('#br-more')) return;
   const t = e.target.closest('[data-i]'); if (t) lbOpen(Number(t.dataset.i));
 });
-brEl('br-lb').addEventListener('click', (e) => { if (e.target === brEl('br-lb')) lbClose(); });
-brEl('br-lb-close').addEventListener('click', lbClose);
-brEl('br-lb-prev').addEventListener('click', () => lbStep(-1));
-brEl('br-lb-next').addEventListener('click', () => lbStep(1));
-brEl('br-lb-flip').addEventListener('click', () => { LB.face = LB.face === 'back' ? 'front' : 'back'; lbRender(); });
-brEl('br-lb-info').addEventListener('click', (e) => { const b = e.target.closest('.br-pr'); if (b) { LB.p = Number(b.dataset.k); LB.face = 'front'; lbRender(); } });
-document.addEventListener('keydown', (e) => {
-  if (!brEl('br-lb').classList.contains('show')) return;
-  if (e.key === 'Escape') lbClose(); else if (e.key === 'ArrowLeft') lbStep(-1); else if (e.key === 'ArrowRight') lbStep(1);
-});
-if (location.hash === '#browse') setView('browse');
+""" + CARDBOX_LIGHTBOX_END_JS + r"""if (location.hash === '#browse') setView('browse');
 
 // Open a card's lightbox (its price history is in there) right where you are on Insights: Browse's own view and filters are not touched.
 // The arrows step through the same list of movers (risers or fallers) the card was clicked in.

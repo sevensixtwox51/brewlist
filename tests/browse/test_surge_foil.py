@@ -28,7 +28,8 @@ with tempfile.TemporaryDirectory() as tmp:
     check("the script remakes it exactly", open(out, "rb").read() == png)
 
 from brewlist import collection_page as page
-source = open(page.__file__, encoding="utf-8").read()
+from brewlist import cardbox  # the lightbox and its foil effects live here now, shared with the Legalizer
+source = open(page.__file__, encoding="utf-8").read() + open(cardbox.__file__, encoding="utf-8").read()
 check("the stylesheet paints through the texture", "mask-image: url(/static/surge_strokes.png)" in source)
 check("the lightbox has a surge layer and marks surge printings", 'class="br-surge"' in source and "classList.toggle('surge'" in source)
 check("tiles of surge printings get the layers", 'class="br-surge"><i></i><i></i><i></i></span>' in source and "BR.surge.has(id)" in source)
