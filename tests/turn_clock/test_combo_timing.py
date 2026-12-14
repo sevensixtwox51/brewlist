@@ -20,13 +20,18 @@ check('with it, never before turn 6, and it still wins', slow and min(slow) >= 6
 from brewlist import fastest as f
 f._STATE.update(game_changers=set())
 f.estimate_deck_bracket = lambda entries: {"cards": {}}
-pair = [{"uses": ["Vito", "Exquisite Blood"]}]
+pair = [{"uses": ["Vito", "Exquisite Blood"], "produces": ["Infinite lifegain", "Each opponent loses the game"]}]
+small_pair = [{"uses": ["Vito", "Exquisite Blood"], "produces": ["Draw the game"]}]
 cmd_card = {"name": "Vito"}
-check('with two-card combos allowed, bracket 3 keeps the pair', f._bracket_problems(cmd_card, [], pair, '3')[1] == set())
+check('bracket 3 leaves out a piece of a two-card combo that loops, locks or wins, whatever the switch says',
+      all(f._bracket_problems(cmd_card, [], pair, '3')[1] == {'exquisite blood'} for f.PAIRS in (True, False)),
+      f._bracket_problems(cmd_card, [], pair, '3'))
+f.PAIRS = True
+check('a pair that only does something small is not a problem at bracket 3', f._bracket_problems(cmd_card, [], small_pair, '3')[1] == set())
+check('with two-card combos allowed, the search with no limits keeps the pair', f._bracket_problems(cmd_card, [], pair, '4+')[1] == set())
 f.PAIRS = False
-check('switched off, a piece is left out at bracket 3 and 4+',
-      all(f._bracket_problems(cmd_card, [], pair, b)[1] == {'exquisite blood'} for b in ('3', '4+')),
-      [f._bracket_problems(cmd_card, [], pair, b) for b in ('3', '4+')])
-check('and those results are filed apart', f.results_path('d', '3', True, False) != f.results_path('d', '3', True, True)
-      and f.results_path('d', '1-2', True, False) == f.results_path('d', '1-2'))
+check('switched off, a piece is left out of the search with no limits', f._bracket_problems(cmd_card, [], pair, '4+')[1] == {'exquisite blood'})
+check('and those results are filed apart', f.results_path('d', '4+', True, False) != f.results_path('d', '4+', True, True)
+      and f.results_path('d', '1-2', True, False) == f.results_path('d', '1-2')
+      and f.results_path('d', '3', True, False) == f.results_path('d', '3', True, True))
 print('FAILURES:', fails or 'none')

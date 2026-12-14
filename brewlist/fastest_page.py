@@ -78,14 +78,14 @@ FASTEST_BODY = """
     <p class="fk-sub">Which deck you can build from your own cards finishes all three opponents soonest. It tries every commander you own, takes a second look at the best ones with your combos, then ranks the top ten as Suggest builds them. That takes minutes. To tune one, press <b>Make this one faster</b> on it: that swaps in other cards you own and takes longer. You can leave the page and come back.</p>
     <p class="fk-sub">Pick a bracket:</p>
     <div class="fk-brackets" id="fk-brackets">
-      <button type="button" data-b="1-2">Bracket 1-2<small>No Game Changers, no two-card combos, no extra turns</small></button>
-      <button type="button" data-b="3">Bracket 3<small>Up to 3 Game Changers, no mass land denial</small></button>
-      <button type="button" data-b="4+">Bracket 4+<small>No limits</small></button>
+      <button type="button" data-b="1-2">Bracket 1-2<small>No Game Changers, no two-card combos that loop, lock or win, at most one extra turn</small></button>
+      <button type="button" data-b="3">Bracket 3<small>Up to 3 Game Changers, none Permanent Fast Mana, no two-card combos that loop, lock or win, at most one extra turn, no mass land denial</small></button>
+      <button type="button" data-b="4+">Bracket 5<small>No limits</small></button>
     </div>
     <label class="fk-blocks"><input type="checkbox" id="fk-blocks" checked> Opponents block
       <small>From turn 4 the player you attack has a few plain creatures that block your biggest attackers; ones that would only die stay home. Untick for the older search where every attacker connects (results are kept separately).</small></label>
     <label class="fk-blocks"><input type="checkbox" id="fk-pairs" checked> Allow two-card combos
-      <small>Off to start in bracket 3: only decks without them are searched. Ticked, decks may hold them, and in bracket 3 they are not played before turn 6. Results are kept separately. Brackets 1&ndash;2 never have them.</small></label>
+      <small>Brackets 1&ndash;3 never have the ones that loop, lock or win, so there is nothing to tick there. In bracket 5 they start ticked; unticked, only decks without them are searched. Results are kept separately.</small></label>
     <div class="fk-run">
       <button type="button" class="btn" id="fk-go">Find my fastest deck</button>
       <button type="button" class="btn ghost small" id="fk-stop" hidden>Stop</button>
@@ -114,9 +114,11 @@ const FLIPS = ['transform', 'modal_dfc'];
 const $ = (id) => document.getElementById(id);
 let bracket = localStorage.getItem('brewlist-fastest-bracket') || '3';
 let blocks = localStorage.getItem('brewlist-fastest-blocks') !== '0';
+const bracketName = (b) => b === '4+' ? '5' : b;    // the search with no limits is saved as "4+"; it is Bracket 5
 const pairsKey = () => 'brewlist-fastest-pairs-' + bracket;    // each bracket remembers its own tick: only 4+ starts with one
 const pairsOn = () => { const said = localStorage.getItem(pairsKey()); return said === null ? bracket === '4+' : said === '1'; };
-const twoCard = () => bracket === '1-2' || pairsOn();    // what the server files the search under
+const noPairs = () => bracket === '1-2' || bracket === '3';    // brackets 1 to 3 bar two-card combos that loop, lock or win
+const twoCard = () => noPairs() || pairsOn();    // what the server files the search under
 let data = null, timer = null, shownKey = '';
 const open = new Set();    // decks whose card list is expanded
 
@@ -171,18 +173,19 @@ function renderResults() {
   if (data.stale && !running) notes += '<p class="fk-note">Your collection or the card database has changed since this was worked out. Search again for an up-to-date answer.</p>';
   if (res.unchecked) notes += '<p class="fk-note">Commander Spellbook could not be asked about the combos in ' + res.unchecked + ' of the decks, so a combo deck may be ranked too low. Search again later for a complete answer.</p>';
   if (!res.finished && !running) notes += '<p class="fk-note">This search was stopped before it finished.</p>';
-  const when = res.finished && res.when ? '<p class="fk-sub">Bracket ' + esc(res.bracket) + (res.blocks === false ? ', opponents never block' : ', opponents block') + (res.two_card === false ? ', no two-card combos' : '') + ', worked out ' + new Date(res.when).toLocaleString() + ': ' + res.buildable + ' of your ' + res.commanders + ' commanders could be built to 100 cards.</p>' : '';
+  const when = res.finished && res.when ? '<p class="fk-sub">Bracket ' + esc(bracketName(res.bracket)) + (res.blocks === false ? ', opponents never block' : ', opponents block') + (res.two_card === false ? ', no two-card combos' : '') + ', worked out ' + new Date(res.when).toLocaleString() + ': ' + res.buildable + ' of your ' + res.commanders + ' commanders could be built to 100 cards.</p>' : '';
   box.innerHTML = notes + when + (res.results.length ? res.results.map(deckHtml).join('') : '<div class="fk-panel"><p class="fk-sub">' + (running ? 'The first decks appear here as they finish.' : 'No deck made it through. Your collection may not fill 100 cards for any commander in this bracket.') + '</p></div>');
 }
 
 function render() {
   document.querySelectorAll('#fk-brackets button').forEach((b) => b.classList.toggle('on', b.dataset.b === bracket));
-  $('fk-pairs').disabled = bracket === '1-2';
-  $('fk-pairs').checked = bracket !== '1-2' && pairsOn();
+  $('fk-pairs').disabled = noPairs();
+  $('fk-pairs').checked = !noPairs() && pairsOn();
+  $('fk-pairs').closest('label').hidden = noPairs();
   if (!data) return;
   const job = data.job, mine = job.running && job.bracket === bracket && job.blocks === blocks && job.two_card === twoCard(), other = job.running && !mine;
   $('fk-go').disabled = job.running || !data.has_collection;
-  $('fk-go').textContent = !data.has_collection ? 'Upload your collection first' : mine ? (job.improving ? 'Swapping one deck…' : 'Searching…') : other ? 'Searching bracket ' + job.bracket + (job.blocks ? '' : ' (open board)') + (job.two_card ? '' : ' (no combos)') + '…' : data.result ? 'Search again' : 'Find my fastest deck';
+  $('fk-go').textContent = !data.has_collection ? 'Upload your collection first' : mine ? (job.improving ? 'Swapping one deck…' : 'Searching…') : other ? 'Searching bracket ' + bracketName(job.bracket) + (job.blocks ? '' : ' (open board)') + (job.two_card ? '' : ' (no combos)') + '…' : data.result ? 'Search again' : 'Find my fastest deck';
   $('fk-stop').hidden = !job.running;
   $('fk-progress').hidden = !job.running && !job.error;
   // while the last decks are being worked on, the bar follows how far along each one is, not just how many are done

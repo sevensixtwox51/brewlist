@@ -22,6 +22,8 @@ import re
 from .brewlist_core import (
     CardEntry,
     OwnedCard,
+    PERMANENT_FAST_MANA,
+    WOTC_BRACKET_FAST_MANA_MAX,
     WOTC_BRACKET_GAME_CHANGER_MAX,
     best_printing,
     budget_alt_data_in_index,
@@ -39,12 +41,16 @@ from .brewlist_core import (
 )
 from .edhrec_data import commander_data_problem, commander_profile, commander_synergy_cards, commander_theme_page
 
-# WOTC_BRACKET_GAME_CHANGER_MAX is keyed 1/2/3 (brackets 1-2 share a cap
-# of 0 per WotC's own rules; 4-5 have no cap at all -- see its definition
-# in brewlist_core.py). "1-2"/"3"/"4+" here match the same three buckets
-# estimate_wotc_bracket() itself reports, since 1-vs-2 and 4-vs-5 aren't
-# distinguishable from a decklist alone.
-_INTENDED_BRACKET_GC_CAP = {"1-2": WOTC_BRACKET_GAME_CHANGER_MAX[2], "3": WOTC_BRACKET_GAME_CHANGER_MAX[3]}
+# WOTC_BRACKET_GAME_CHANGER_MAX is keyed 1-4 (brackets 1 and 2 share a cap of 0 per WotC's own rules; 5 has no cap at
+# all -- see its definition in brewlist_core.py). The intended bracket is "1-2", "3", "4" or "5" (an older saved "4+"
+# means no limits, the same as "5"). Brackets 3 and 4 also cap how many of those Game Changers are Permanent Fast Mana.
+_INTENDED_BRACKET_GC_CAP = {"1-2": WOTC_BRACKET_GAME_CHANGER_MAX[2], "3": WOTC_BRACKET_GAME_CHANGER_MAX[3], "4": WOTC_BRACKET_GAME_CHANGER_MAX[4]}
+_INTENDED_BRACKET_FAST_MANA_CAP = {"1-2": WOTC_BRACKET_FAST_MANA_MAX[2], "3": WOTC_BRACKET_FAST_MANA_MAX[3], "4": WOTC_BRACKET_FAST_MANA_MAX[4]}
+
+
+def _fast_mana_game_changer(name: str, game_changers: set[str]) -> bool:
+    key = normalize_name(name)
+    return key in PERMANENT_FAST_MANA and key in game_changers
 
 # Rough target shape used only to steer which category the fill-the-gaps
 # suggester reaches for next -- not a hard rule, just a heuristic so
@@ -2072,9 +2078,12 @@ def _filter_candidates(
     game_changers = game_changers_in_index() if deck_format == "commander" else set()
     gc_cap = _INTENDED_BRACKET_GC_CAP.get(intended_bracket or "")
     gc_at_cap = False
+    fast_cap = _INTENDED_BRACKET_FAST_MANA_CAP.get(intended_bracket or "")
+    fast_at_cap = False
     if deck_format == "commander" and gc_cap is not None:
         current_gc_count = sum(e.quantity for e in wip_entries if normalize_name(e.name) in game_changers)
         gc_at_cap = current_gc_count >= gc_cap
+        fast_at_cap = sum(e.quantity for e in wip_entries if _fast_mana_game_changer(e.name, game_changers)) >= fast_cap
 
     candidates = []
     for c in owned_view:
@@ -2100,6 +2109,8 @@ def _filter_candidates(
             continue
         if gc_at_cap and normalize_name(c["name"]) in game_changers:
             continue
+        if fast_at_cap and _fast_mana_game_changer(c["name"], game_changers):
+            continue  # the intended bracket allows no more Permanent Fast Mana Game Changers
         if colors_allowed is not None and not set(c["color_identity"]).issubset(colors_allowed):
             continue
         # A classic fetchland's own color_identity is empty (no colored
@@ -2495,7 +2506,7 @@ def suggest_builder_cards(
     2+-card overlap already get -- rather than only ever detecting a
     theme after it emerges on its own.
 
-    `intended_bracket` ("1-2"/"3"/"4+"/None), if given, is purely a self-
+    `intended_bracket` ("1-2"/"3"/"4"/"5"/None; an older "4+" means "5"), if given, is purely a self-
     declared target -- if the WIP deck's Game Changers count is already
     at or above what WotC's own published bracket rules allow for that
     bracket (see WOTC_BRACKET_GAME_CHANGER_MAX), Game Changer candidates
@@ -2548,8 +2559,11 @@ def suggest_builder_cards(
     # this function, closes that gap.
     gc_cap = _INTENDED_BRACKET_GC_CAP.get(intended_bracket or "")
     running_gc_count = 0
+    running_fast_count = 0
+    fast_cap = _INTENDED_BRACKET_FAST_MANA_CAP.get(intended_bracket or "")
     if deck_format == "commander" and gc_cap is not None:
         running_gc_count = sum(e.quantity for e in wip_entries if normalize_name(e.name) in game_changers)
+        running_fast_count = sum(e.quantity for e in wip_entries if _fast_mana_game_changer(e.name, game_changers))
 
     reason_by_name: dict[str, str] = {}
     if deck_format == "commander" and wip_entries and use_combos:   # use_combos=False skips the Commander Spellbook lookup
@@ -2881,11 +2895,13 @@ def suggest_builder_cards(
         if len(combo_first) >= max_suggestions:
             break
         is_gc = normalize_name(c["name"]) in game_changers
-        if gc_cap is not None and is_gc and running_gc_count >= gc_cap:
+        is_fast = _fast_mana_game_changer(c["name"], game_changers)
+        if gc_cap is not None and is_gc and (running_gc_count >= gc_cap or (is_fast and running_fast_count >= fast_cap)):
             continue
         combo_first.append(c)
         if is_gc:
             running_gc_count += 1
+            running_fast_count += is_fast
         if is_own_board_wipe(c):
             running_wipe_count += 1  # a real combo piece wins, but it still counts
         if _is_big(c):
@@ -3256,7 +3272,7 @@ def suggest_builder_cards(
                     if id(candidate) in consumed[role]:
                         continue
                     is_gc = normalize_name(candidate["name"]) in game_changers
-                    if gc_cap is not None and is_gc and running_gc_count >= gc_cap:
+                    if gc_cap is not None and is_gc and (running_gc_count >= gc_cap or (_fast_mana_game_changer(candidate["name"], game_changers) and running_fast_count >= fast_cap)):
                         consumed[role].add(id(candidate))
                         continue  # over the intended bracket's cap
                     if wipe_cap is not None and running_wipe_count >= wipe_cap and is_own_board_wipe(candidate):
@@ -3292,6 +3308,7 @@ def suggest_builder_cards(
             added_counts[role] += 1
             if normalize_name(picked["name"]) in game_changers:
                 running_gc_count += 1
+                running_fast_count += _fast_mana_game_changer(picked["name"], game_changers)
             if is_own_board_wipe(picked):
                 running_wipe_count += 1
             if _is_big(picked):
@@ -3524,7 +3541,8 @@ def suggest_builder_cards(
                 candidate = pool[i]
                 i += 1
                 is_gc = normalize_name(candidate["name"]) in game_changers
-                if gc_cap is not None and is_gc and running_gc_count >= gc_cap:
+                is_fast = _fast_mana_game_changer(candidate["name"], game_changers)
+                if gc_cap is not None and is_gc and (running_gc_count >= gc_cap or (is_fast and running_fast_count >= fast_cap)):
                     continue
                 if wipe_cap is not None and running_wipe_count >= wipe_cap and is_own_board_wipe(candidate):
                     continue
@@ -3534,6 +3552,7 @@ def suggest_builder_cards(
                 taken += 1
                 if is_gc:
                     running_gc_count += 1
+                    running_fast_count += is_fast
                 if is_own_board_wipe(candidate):
                     running_wipe_count += 1
                 if _is_big(candidate):

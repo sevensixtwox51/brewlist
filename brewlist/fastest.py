@@ -39,7 +39,8 @@ from multiprocessing import TimeoutError as NotYet, get_context
 from . import brewlist_core as core
 from .brewlist_core import (
     CardEntry, commander_eligible, estimate_deck_bracket, estimate_wotc_bracket, find_deck_combos, game_changers_in_index,
-    gameplay_data_in_index, load_collection, normalize_name, EXTRA_TURN_LOW_QUANTITY_MAX, WOTC_BRACKET_GAME_CHANGER_MAX,
+    gameplay_data_in_index, load_collection, normalize_name, EXTRA_TURN_LOW_QUANTITY_MAX, PERMANENT_FAST_MANA, WOTC_BRACKET_GAME_CHANGER_MAX,
+    creates_loop_lock_or_win,
 )
 from .deck_builder import (
     _filter_candidates, auto_deck_mix, brew_to_card_entries, card_copy_limit, owned_collection_gameplay_view, suggest_builder_cards,
@@ -48,7 +49,7 @@ from . import deck_builder as builder
 from . import turn_clock as clock
 
 BRACKETS = ("1-2", "3", "4+")
-_RANK = {"1-2": 0, "3": 1, "4+": 2}
+_RANK = {"1-2": 0, "3": 1, "4": 2, "5": 3, "4+": 3}    # "4+" is the search with no limits: Bracket 5
 PAIRS = os.environ.get("BREWLIST_PAIRS") != "0"    # False: no deck with a two-card combo (main's --no-pairs)
 SCREEN_GAMES = 300
 SECOND_LOOK = 40
@@ -69,13 +70,13 @@ _CARD_FIELDS = ("name", "scryfall_id", "type_line", "color_identity", "cmc", "ma
 
 
 def pairs_allowed(bracket: str) -> bool:
-    """Whether the decks searched for may hold a two-card combo."""
-    return PAIRS and bracket != "1-2"
+    """Whether the decks searched for may hold a two-card combo: not in Brackets 1 to 3, which bar the ones that loop, lock or win."""
+    return PAIRS and bracket not in ("1-2", "3")
 
 
 def results_path(data_dir: str, bracket: str, blocks: bool = True, pairs: bool = True) -> str:
     """Where a bracket's results are kept: the search with opponents who block, and the older one where nothing does, each have a file."""
-    return os.path.join(data_dir, f"fastest_{bracket.replace('+', 'plus').replace('-', '')}{'' if blocks else '_open'}{'' if pairs or bracket == '1-2' else '_nopairs'}.json")
+    return os.path.join(data_dir, f"fastest_{bracket.replace('+', 'plus').replace('-', '')}{'' if blocks else '_open'}{'' if bracket == '1-2' or (pairs and bracket != '3') else '_nopairs'}.json")
 
 
 def workers() -> int:
@@ -174,7 +175,8 @@ def _within_game_changers(key: str, cards: list[dict], bracket: str) -> list[dic
     kept = []
     for c in cards:
         if normalize_name(c["name"]) in _STATE["game_changers"]:
-            if left > 0:
+            no_fast_mana = bracket == "3" and normalize_name(c["name"]) in PERMANENT_FAST_MANA    # Bracket 3 allows none of those
+            if left > 0 and not no_fast_mana:
                 left -= 1
             elif basic is not None:
                 basic["quantity"] += c["quantity"]
@@ -337,6 +339,8 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
         if held >= min(owned, limit if limit is not None else owned):
             return False
         if normalize_name(name) in game_changers:
+            if bracket == "3" and normalize_name(name) in PERMANENT_FAST_MANA:
+                return False    # Bracket 3 allows no Game Changer from the Permanent Fast Mana category
             others = sum(1 for i, c in enumerate(deck) if i != at and normalize_name(c["name"]) in game_changers)
             if others + (normalize_name(commander["name"]) in game_changers) >= cap:
                 return False
@@ -446,14 +450,17 @@ def _bracket_problems(commander: dict, entries: list[CardEntry], combos: list[di
     changers = [n for n in flags if n in _STATE["game_changers"]]
     denial = [n for n, f in flags.items() if f.get("massLandDenial")]
     turns = [n for n, f in flags.items() if f.get("extraTurn")]
-    pairs = [c["uses"] for c in combos if len(c.get("uses") or []) <= 2]
-    found = estimate_wotc_bracket(len(changers), bool(pairs), bool(denial), len(turns))
+    pairs = [c["uses"] for c in combos if len(c.get("uses") or []) <= 2 and creates_loop_lock_or_win(c)]
+    fast = [n for n in changers if n in PERMANENT_FAST_MANA]
+    found = estimate_wotc_bracket(len(changers), bool(pairs), bool(denial), len(turns), len(fast))
     bad: set[str] = set()
     if found is not None and _RANK[found[0]] > _RANK[bracket]:
         bad = set(denial)
-        bad |= set(turns if bracket == "1-2" else turns[EXTRA_TURN_LOW_QUANTITY_MAX:])
+        bad |= set(turns[EXTRA_TURN_LOW_QUANTITY_MAX:])
         cap = WOTC_BRACKET_GAME_CHANGER_MAX[2 if bracket == "1-2" else 3]
         bad |= set(changers[cap:])
+        if bracket == "3":
+            bad |= set(fast)
     if not pairs_allowed(bracket):
         cmd = normalize_name(commander["name"])
         for uses in pairs:

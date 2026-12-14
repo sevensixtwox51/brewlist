@@ -218,7 +218,8 @@ Paste a Moxfield or Archidekt link on the Decks page:
 - **Game Changers** and banned/not-legal cards are badged, with header counts
 - A **Combos** panel lists combos you have and ones you're one card from
   (Commander Spellbook), and an **Estimated Bracket** follows WotC's published
-  rules (1-2, 3 or 4+)
+  rules (Bracket 1-2, 3, 4 or 5, updated for WotC's December 14, 2026 Brackets
+  Beta Update)
 
 ![Combos panel](screenshots/combos.png)
 
@@ -402,7 +403,7 @@ so only the first look at one that isn't saved yet needs the internet.
 ## Fastest table kill
 
 The **Fastest table kill** link on the Decks page opens `/fastest`. Pick a
-bracket (1-2, 3, or 4+ with no limits) and it searches for the deck you can
+bracket (1-2, 3, or 5 with no limits) and it searches for the deck you can
 build from your own cards that finishes all three opponents soonest on the
 Turn Clock:
 

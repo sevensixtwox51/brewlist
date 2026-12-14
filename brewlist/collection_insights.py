@@ -515,7 +515,7 @@ def build_insights(owned: dict, owned_rows: list[dict]) -> dict:
         staples.append({"key": k, "label": label, "owned": len(rows), "pool": staple_total[k],
                         "top": [{"name": r["name"], "id": r.get("scryfall_id")} for r in top],
                         "names": [r["name"] for r in top]})
-    staples_info = {"groups": staples, "gc_max": {"1-2": WOTC_BRACKET_GAME_CHANGER_MAX.get(2), "3": WOTC_BRACKET_GAME_CHANGER_MAX.get(3)}}
+    staples_info = {"groups": staples, "gc_max": {"1-2": WOTC_BRACKET_GAME_CHANGER_MAX.get(2), "3": WOTC_BRACKET_GAME_CHANGER_MAX.get(3), "4": WOTC_BRACKET_GAME_CHANGER_MAX.get(4)}}
 
     _mark(8)
     browse = _browse_payload(owned, owned_rows, prices, sets, role_members, theme_members, [r["role"] for r in role_rows], [t["name"] for t in themes], snapshot["value"])

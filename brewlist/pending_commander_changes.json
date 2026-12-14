@@ -1,0 +1,30 @@
+{
+  "announced": "2026-12-14",
+  "note": "Temporary. WotC announced these on the date above; MTGJSON and Scryfall had not updated yet. Applied on top of the card database until the database shows every addition below as a Game Changer, then ignored. Safe to delete after that.",
+  "sources": [
+    "https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-december-14-2026",
+    "https://magic.wizards.com/en/news/announcements/commander-banned-and-restricted-december-14-2026"
+  ],
+  "game_changers_add": [
+    "Griselbrand",
+    "Sylvan Primordial",
+    "Entomb",
+    "Demonic Consultation",
+    "Tainted Pact",
+    "Displacer Kitten",
+    "Mana Drain",
+    "Mox Opal",
+    "Mox Amber",
+    "Gemstone Caverns"
+  ],
+  "game_changers_remove": [
+    "Biorhythm",
+    "Coalition Victory",
+    "Consecrated Sphinx",
+    "Panoptic Mirror"
+  ],
+  "unbanned": [
+    "Griselbrand",
+    "Sylvan Primordial"
+  ]
+}

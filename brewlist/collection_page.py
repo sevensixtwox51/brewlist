@@ -1403,7 +1403,7 @@ function staplesHtml(st) {
   if (!st || !st.groups) return '';
   const gcMax = st.gc_max || {};
   const note = {
-    gc: 'Wizards’ list of cards that raise a deck’s bracket. A Bracket 1-2 deck plays ' + (gcMax['1-2'] === 0 ? 'none' : 'up to ' + gcMax['1-2']) + '; Bracket 3 allows up to ' + gcMax['3'] + '.',
+    gc: 'Wizards’ list of cards that raise a deck’s bracket. A Bracket 1-2 deck plays ' + (gcMax['1-2'] === 0 ? 'none' : 'up to ' + gcMax['1-2']) + '; Bracket 3 allows up to ' + gcMax['3'] + ', none of them Permanent Fast Mana; Bracket 4 allows up to ' + gcMax['4'] + ', at most three of them Permanent Fast Mana.',
     tutor: 'Cards that search for a specific card. Land-fetchers like Cultivate are not counted. This is the same count Analyze uses in its Rule 0 line.',
     fast: 'Mana sources that cost one mana or less (Sol Ring, Moxen, rituals), plus lands that tap for extra mana (Ancient Tomb, Mishra’s Workshop).'
   };

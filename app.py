@@ -2345,12 +2345,13 @@ def render_builder_page(deck_id: str | None = None) -> str:
           <input type="text" id="deck-name" placeholder="Untitled brew">
         </div>
         <div class="field" id="intended-bracket-field">
-          <label for="intended-bracket" title="Optional -- if set, Suggest avoids Game Changers beyond what WotC's own bracket rules allow. Leave as No preference to build freely; the estimated bracket is always shown either way.">Intended bracket</label>
+          <label for="intended-bracket" title="Optional -- if set, Suggest stays within what WotC's bracket rules allow for Game Changers (and, in Brackets 3 and 4, Permanent Fast Mana ones) and leaves out two-card combos in Brackets 1-3. Leave as No preference to build freely; the estimated bracket is always shown either way.">Intended bracket</label>
           <select id="intended-bracket">
             <option value="">No preference (build freely)</option>
-            <option value="1-2">1-2 (Exhibition / Core)</option>
-            <option value="3">3 (Upgraded)</option>
-            <option value="4+">4+ (Optimized / cEDH)</option>
+            <option value="1-2">1-2 (Exhibition / Battlecruiser)</option>
+            <option value="3">3 (Clash)</option>
+            <option value="4">4 (High-Power)</option>
+            <option value="5">5 (Unlimited)</option>
           </select>
         </div>
       </div>
@@ -2705,6 +2706,7 @@ const errorBox = document.getElementById('error-box');
 function showError(message) {{ errorBox.textContent = message; errorBox.style.display = 'block'; }}
 
 document.getElementById('deck-name').value = brew.deck_name;
+if (brew.intended_bracket === '4+') brew.intended_bracket = '5';    // the old "4+" meant no limits, which is Bracket 5 now
 document.getElementById('intended-bracket').value = brew.intended_bracket || '';
 document.getElementById('mix-lands').value = brew.mix_targets.Lands;
 document.getElementById('mix-ramp').value = brew.mix_targets.Ramp;
@@ -6700,7 +6702,7 @@ def fastest_page():
 def fastest_data():
     bracket = request.args.get("bracket", "3")
     blocks = request.args.get("blocks", "1") != "0"
-    two_card = request.args.get("two_card", "1") != "0" or bracket == "1-2"
+    two_card = request.args.get("two_card", "1") != "0" or bracket in ("1-2", "3")
     if bracket not in fastest.BRACKETS:
         abort(400)
     with _FAST_LOCK:
@@ -6747,7 +6749,7 @@ def _fast_launch(bracket: str, blocks: bool, two_card: bool, improving: str | No
 def fastest_improve():
     body = request.get_json(silent=True) or {}
     bracket, key, blocks = body.get("bracket"), body.get("key"), body.get("blocks", True) is not False
-    two_card = body.get("two_card", True) is not False or bracket == "1-2"
+    two_card = body.get("two_card", True) is not False or bracket in ("1-2", "3")
     if bracket not in fastest.BRACKETS:
         abort(400)
     if not any(r["key"] == key for r in (_fast_result(bracket, blocks, two_card) or {}).get("results", [])):
@@ -6764,7 +6766,7 @@ def fastest_improve():
 def fastest_start():
     body = request.get_json(silent=True) or {}
     bracket, blocks = body.get("bracket"), body.get("blocks", True) is not False
-    two_card = body.get("two_card", True) is not False or bracket == "1-2"
+    two_card = body.get("two_card", True) is not False or bracket in ("1-2", "3")
     if bracket not in fastest.BRACKETS:
         abort(400)
     if not os.path.isfile(COLLECTION_PATH):
@@ -6794,7 +6796,7 @@ def fastest_save():
     """Saves one of the search's decks as a brew and says where to open it."""
     body = request.get_json(silent=True) or {}
     bracket, key, blocks = body.get("bracket"), body.get("key"), body.get("blocks", True) is not False
-    two_card = body.get("two_card", True) is not False or bracket == "1-2"
+    two_card = body.get("two_card", True) is not False or bracket in ("1-2", "3")
     if bracket not in fastest.BRACKETS:
         abort(400)
     found = next((r for r in (_fast_result(bracket, blocks, two_card) or {}).get("results", []) if r["key"] == key), None)

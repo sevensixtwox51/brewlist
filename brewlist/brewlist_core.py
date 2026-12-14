@@ -43,7 +43,7 @@ __all__ = [
     "EXTRA_STORE_LABELS", "PICKABLE_STORE_LABELS",
     "commander_legality_in_index", "deck_is_commander_format",
     "find_deck_combos", "estimate_deck_bracket", "download_spellbook_combos", "spellbook_status", "bracket_flags_in_index", "BRACKET_TAG_LABELS", "scryfall_prices_in_index",
-    "estimate_wotc_bracket", "WOTC_BRACKET_LABELS", "deck_wotc_bracket", "BRACKET_RULES_VERSION",
+    "estimate_wotc_bracket", "WOTC_BRACKET_LABELS", "deck_wotc_bracket", "BRACKET_RULES_VERSION", "WOTC_BRACKET_FAST_MANA_MAX", "PERMANENT_FAST_MANA", "creates_loop_lock_or_win", "pending_commander_changes",
     "budget_alt_data_in_index", "BUDGET_ALT_MIN_PRICE",
     "PRICE_INDEX_PATH", "PRICE_INDEX_MAX_AGE_DAYS",
     "categorize", "is_land", "is_typed_land", "shopping_group", "shopping_group_rank",
@@ -1756,7 +1756,12 @@ def commander_legality_in_index(path: str = PRICE_INDEX_PATH) -> dict[str, str]:
     (see rebuild_price_index/ensure_price_index -- call that first to make
     sure the index is actually present/fresh). Empty dict if the index
     doesn't exist or predates this field."""
-    return _hot_index_section("commander_legality", path) or {}
+    found = dict(_hot_index_section("commander_legality", path) or {})
+    if found and path == PRICE_INDEX_PATH:  # announced unbans the database does not show yet
+        for name in pending_commander_changes().get("unbanned") or []:
+            if found.get(normalize_name(name)) == "Banned":
+                found[normalize_name(name)] = "Legal"
+    return found
 
 
 def game_changers_in_index(path: str = PRICE_INDEX_PATH) -> set[str]:
@@ -1765,7 +1770,31 @@ def game_changers_in_index(path: str = PRICE_INDEX_PATH) -> set[str]:
     rebuild_price_index/ensure_price_index -- call that first to make sure
     the index is actually present/fresh). Empty set if the index doesn't
     exist or predates this field."""
-    return set(_hot_index_section("game_changers", path) or [])
+    found = set(_hot_index_section("game_changers", path) or [])
+    if not found or path != PRICE_INDEX_PATH:
+        return found
+    pending = pending_commander_changes()  # WotC's announced changes the database does not show yet
+    return (found | {normalize_name(n) for n in pending.get("game_changers_add") or []}) - {normalize_name(n) for n in pending.get("game_changers_remove") or []}
+
+
+PENDING_CHANGES_PATH = os.path.join(_CORE_DIR, "brewlist", "pending_commander_changes.json")
+
+
+def pending_commander_changes() -> dict:
+    """WotC's announced Game Changers and legality changes that MTGJSON and Scryfall have not caught up with yet
+    (brewlist/pending_commander_changes.json: a dated list with links to the announcements). Empty once the card
+    database already shows every announced addition as a Game Changer: from then on the database is the only source, so a
+    later change by WotC is never fought. Until then each change is applied on top of the database, and a change the
+    database already agrees with does nothing."""
+    try:
+        with open(PENDING_CHANGES_PATH, encoding="utf-8") as f:
+            pending = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    added = {normalize_name(n) for n in pending.get("game_changers_add") or []}
+    if added and added <= set(_hot_index_section("game_changers", PRICE_INDEX_PATH) or []):
+        return {}
+    return pending
 
 
 # --------------------------------------------------------------------------
@@ -2417,7 +2446,6 @@ def find_deck_combos(entries: list[CardEntry], max_almost: int = 8) -> dict | No
 # cards that "regularly" destroy or deny four or more lands per player (Introducing Commander Brackets Beta); Liliana,
 # Dreadhorde General only does it with her -9 ultimate, once, after turns of building up.
 NOT_MASS_LAND_DENIAL = {"liliana, dreadhorde general"}
-BRACKET_RULES_VERSION = 2   # bump when the estimate's rules change, so remembered brackets are worked out again
 
 
 def _local_bracket_flags(entries: list[CardEntry]) -> dict | None:
@@ -2459,62 +2487,70 @@ def estimate_deck_bracket(entries: list[CardEntry], rating: bool = False) -> dic
     return {"tag": data["bracketTag"], "cards": cards}
 
 
-# WotC's own published deck-building rules per bracket (from "Introducing
-# Commander Brackets Beta", magic.wizards.com -- fetched and read directly,
-# not paraphrased from memory):
-#   Bracket 1 (Exhibition) / Bracket 2 (Core): 0 Game Changers, no
-#     intentional two-card infinite combos, no mass land denial. Bracket 1
-#     additionally forbids extra-turn cards outright; Bracket 2 allows them
-#     only "in low quantities". The two brackets aren't otherwise
-#     distinguishable from decklist content alone (the difference is deck
-#     polish/strength, not a rule), so this estimator reports "1-2" rather
-#     than guessing between them.
-#   Bracket 3 (Upgraded): up to 3 Game Changers, no mass land denial, no
-#     *early-game, cheap* two-card combos specifically (a nuance this
-#     estimator can't reliably detect -- see EXTRA_TURN_LOW_QUANTITY_MAX
-#     below), extra-turn cards in low quantities.
-#   Bracket 4 (Optimized) / Bracket 5 (cEDH): no deck-building restrictions
-#     at all. The two are explicitly a playstyle/mindset distinction, not
-#     a rules one -- not detectable from a decklist, so this estimator
-#     reports "4+".
-WOTC_BRACKET_GAME_CHANGER_MAX = {1: 0, 2: 0, 3: 3}
-# WotC's own text says extra-turn cards are fine in "low quantities" for
-# Brackets 2-3 without giving a number -- this is our own reasonable
-# reading of that, not a verified official threshold, and is called out
-# as such wherever it's shown.
-EXTRA_TURN_LOW_QUANTITY_MAX = 2
+# WotC's published deck-building rules per bracket, as of the December 14, 2026 Brackets Beta Update and the Commander
+# format page (magic.wizards.com/en/formats/commander), both read directly, not paraphrased from memory:
+#   Bracket 1 (Exhibition) / Bracket 2 (Battlecruiser): no Game Changers, no intent to take multiple extra turns, no
+#     two-card combos, no mass land denial. The two aren't otherwise distinguishable from a decklist (the difference is
+#     theme and polish, not a rule), so this estimator reports "1-2".
+#   Bracket 3 (Clash): up to 3 Game Changers, none from the Permanent Fast Mana category; the same extra-turn,
+#     two-card-combo and mass-land-denial limits as above.
+#   Bracket 4 (High-Power): up to 6 Game Changers, at most 3 of them Permanent Fast Mana; extra turns and combos are
+#     allowed; no mass land denial.
+#   Bracket 5 (Unlimited): no restrictions. A deck that fits Bracket 4's limits can still be played as a 5 by intent,
+#     which a decklist can't show, so "4" here means "fits Bracket 4 or any bracket above it".
+# Extra turns are judged by intent: "do you intend to take more than one additional turn?" WotC's own rule of thumb is
+# no more than one extra-turn card per deck, which is what the count below uses. Two-card combos and extra turns count
+# only when a deck is built to do them; the estimator can't tell, so it counts every one it finds.
+BRACKET_RULES_VERSION = 3
+WOTC_BRACKET_GAME_CHANGER_MAX = {1: 0, 2: 0, 3: 3, 4: 6}
+WOTC_BRACKET_FAST_MANA_MAX = {1: 0, 2: 0, 3: 0, 4: 3}
+EXTRA_TURN_LOW_QUANTITY_MAX = 1
+# The Game Changers in the "Permanent Fast Mana" category (normalized names), copied from the Commander format page on
+# 2026-12-14. MTGJSON and Scryfall don't carry the categories. Sol Ring is deliberately not one of them.
+PERMANENT_FAST_MANA = frozenset({
+    "serra's sanctum", "gaea's cradle", "ancient tomb", "chrome mox", "gemstone caverns", "grim monolith", "lion's eye diamond",
+    "mana vault", "mishra's workshop", "mox amber", "mox diamond", "mox opal",
+})
 WOTC_BRACKET_LABELS = {
-    "1-2": "Exhibition / Core", "3": "Upgraded", "4+": "Optimized / cEDH",
+    "1-2": "Exhibition / Battlecruiser", "3": "Clash", "4": "High-Power", "5": "Unlimited", "4+": "High-Power / Unlimited",
 }
 
 
 def estimate_wotc_bracket(
-    game_changers_count: int, has_two_card_combo: bool, has_mass_land_denial: bool, extra_turn_count: int
+    game_changers_count: int, has_two_card_combo: bool, has_mass_land_denial: bool, extra_turn_count: int,
+    fast_mana_count: int = 0,
 ) -> tuple[str, str] | None:
-    """Estimates which of WotC's own official Commander Brackets (1-5) a
-    deck fits, straight from their own published deck-building rules (see
-    the constants above) -- a different thing from BRACKET_TAG_LABELS,
-    which is Commander Spellbook's own separate community power/style tag.
-    Every input here is data build_comparison already has (Game Changers
-    count, mass-land-denial/extra-turn flags, and completed combos, all
-    from the same estimate-bracket/find-my-combos Commander Spellbook
-    calls it already makes) -- no extra network request.
+    """The lowest of WotC's Commander Brackets whose published limits (see the notes above) a deck fits, as
+    (short label, name): "1-2", "3", "4" or "5". Every input is data build_comparison already has (Game Changers and how
+    many of them are Permanent Fast Mana, the mass-land-denial and extra-turn flags, and completed combos, all from the
+    Commander Spellbook calls it already makes), so it costs no extra request. Brackets 1 and 2 can't be told apart from a
+    decklist, and a Bracket 4 deck can be played as a 5 by intent."""
+    def label(key):
+        return (key, WOTC_BRACKET_LABELS[key])
 
-    Brackets 1-2 and 4-5 genuinely aren't distinguishable from a decklist
-    alone per WotC's own text (see comment above), so this returns one of
-    three buckets: ("1-2", "Exhibition / Core"), ("3", "Upgraded"), or
-    ("4+", "Optimized / cEDH")."""
     if has_mass_land_denial:
-        return ("4+", WOTC_BRACKET_LABELS["4+"])
-    if game_changers_count == 0 and not has_two_card_combo and extra_turn_count == 0:
-        return ("1-2", WOTC_BRACKET_LABELS["1-2"])
-    if game_changers_count <= WOTC_BRACKET_GAME_CHANGER_MAX[3] and extra_turn_count <= EXTRA_TURN_LOW_QUANTITY_MAX:
-        return ("3", WOTC_BRACKET_LABELS["3"])
-    return ("4+", WOTC_BRACKET_LABELS["4+"])
+        return label("5")
+    if game_changers_count == 0 and not has_two_card_combo and extra_turn_count <= EXTRA_TURN_LOW_QUANTITY_MAX:
+        return label("1-2")
+    if (game_changers_count <= WOTC_BRACKET_GAME_CHANGER_MAX[3] and fast_mana_count <= WOTC_BRACKET_FAST_MANA_MAX[3]
+            and not has_two_card_combo and extra_turn_count <= EXTRA_TURN_LOW_QUANTITY_MAX):
+        return label("3")
+    if game_changers_count <= WOTC_BRACKET_GAME_CHANGER_MAX[4] and fast_mana_count <= WOTC_BRACKET_FAST_MANA_MAX[4]:
+        return label("4")
+    return label("5")
+
+
+_LOOP_LOCK_WIN_RE = re.compile(r"infinite|\block\b|win the game|loses? the game", re.I)
+
+
+def creates_loop_lock_or_win(combo: dict) -> bool:
+    """Whether a combo makes an infinite (or near-infinite) loop, a lock, or wins the game: the kind of two-card combo
+    Brackets 1 to 3 bar. A pair whose only result is something smaller (a draw, a one-off effect) isn't one."""
+    return any(_LOOP_LOCK_WIN_RE.search(p) for p in combo.get("produces") or [])
 
 
 def _has_two_card_combo(combos: dict) -> bool:
-    return any(len(c.get("uses") or []) <= 2 for c in (combos.get("included") or []))
+    return any(len(c.get("uses") or []) <= 2 and creates_loop_lock_or_win(c) for c in (combos.get("included") or []))
 
 
 def deck_wotc_bracket(entries: list[CardEntry]) -> tuple[str, str] | None:
@@ -2533,6 +2569,7 @@ def deck_wotc_bracket(entries: list[CardEntry]) -> tuple[str, str] | None:
         _has_two_card_combo(combos),
         any(f.get("massLandDenial") for f in flags),
         sum(1 for f in flags if f.get("extraTurn")),
+        sum(1 for e in entries if normalize_name(e.name) in game_changers and normalize_name(e.name) in PERMANENT_FAST_MANA),
     )
 
 
@@ -2912,6 +2949,7 @@ def build_comparison(
         price_cache.update(fetch_scryfall_prices_by_id(live_fallback_ids))
 
     game_changers_count = 0
+    fast_mana_count = 0
     game_changers_names: list[str] = []
     banned_count = 0
     # Game Changers/legality are Commander-bracket concepts -- meaningless
@@ -2945,6 +2983,7 @@ def build_comparison(
             e.is_game_changer = normalize_name(e.name) in game_changers
             if e.is_game_changer:
                 game_changers_count += 1
+                fast_mana_count += normalize_name(e.name) in PERMANENT_FAST_MANA
                 game_changers_names.append(e.name)
             e.commander_legality = commander_legality.get(normalize_name(e.name))
             if e.commander_legality and e.commander_legality != "Legal":
@@ -2984,7 +3023,7 @@ def build_comparison(
     extra_turn_count = sum(1 for e in entries if e.extra_turn)
     wotc_bracket = None
     if is_commander_format and bracket_estimate and combos is not None:
-        wotc_bracket = estimate_wotc_bracket(game_changers_count, _has_two_card_combo(combos), has_mass_land_denial, extra_turn_count)
+        wotc_bracket = estimate_wotc_bracket(game_changers_count, _has_two_card_combo(combos), has_mass_land_denial, extra_turn_count, fast_mana_count)
 
     budget_alt = budget_alt_data_in_index()
     gameplay_lookup = gameplay_data_in_index()
@@ -3003,7 +3042,7 @@ def build_comparison(
         "banned_count": banned_count,  # only meaningful when is_commander_format was set
         "combos": combos,  # {"included": [...], "almost_included": [...], "almost_total": N} or None
         "bracket_tag": bracket_estimate["tag"] if bracket_estimate else None,
-        "wotc_bracket": wotc_bracket,  # (short_label, full_name) e.g. ("3", "Upgraded"), or None
+        "wotc_bracket": wotc_bracket,  # (short_label, full_name) e.g. ("3", "Clash"), or None
         "mass_land_denial": has_mass_land_denial,  # only meaningful when is_commander_format was set
         "flags_unknown": bool(is_commander_format and bracket_estimate is None),  # then the two flags aren't "no"
         "mass_land_denial_names": sorted({e.name for e in entries if e.mass_land_denial}),
