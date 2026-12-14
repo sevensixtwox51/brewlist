@@ -219,9 +219,9 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
       + '<div class="hint">A ruler for comparing builds, not a prediction.</div>';
   }
   function resilienceHtml(res) {
-    const baseS = res.baseline, turnText = (s) => s.median_turn ? 'turn ' + s.median_turn : 'rarely';
+    const baseS = res.baseline, killText = (s) => s.median_turn ? 'kills on turn ' + s.median_turn : 'rarely kills';
     const delta = (s) => (s.median_turn && baseS.median_turn) ? (s.median_turn - baseS.median_turn) : null;
-    const rrow = (label, s, tip) => { const d = delta(s), cls = d === null ? 'under' : (d <= 1 ? 'near' : (d <= 2 ? 'over' : 'under')); return row(label, cls, Math.max(4, Math.min(100, s.by_10)), 'kills on ' + turnText(s) + (d ? ' (+' + d + ')' : '') + ' &middot; ' + s.by_10 + '% by turn 10', tip, 210, 220); };
+    const rrow = (label, s, tip) => { const d = delta(s), cls = d === null ? 'under' : (d <= 1 ? 'near' : (d <= 2 ? 'over' : 'under')); return row(label, cls, Math.max(4, Math.min(100, s.by_10)), killText(s) + (d ? ' (+' + d + ')' : '') + ' &middot; ' + s.by_10 + '% by turn 10', tip, 210, 220); };
     const delayTile = (label, s, tip) => { const d = delta(s); return tile(d === null ? 'Rarely' : (d <= 0 ? 'No delay' : '+' + d + (d === 1 ? ' turn' : ' turns')), label, s.by_10 + '% still kill by turn 10', d === null ? 'bad' : (d <= 1 ? 'good' : (d <= 2 ? 'ok' : 'bad')), tip); };
     const wipeDelay = delta(res.wipe);
     const advice = (res.protection + res.recursion === 0)

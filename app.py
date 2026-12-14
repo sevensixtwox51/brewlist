@@ -6307,7 +6307,7 @@ function renderDuel(res) {{
 }}
 function renderResilience(res) {{
   const base = res.baseline;
-  const turnText = (s) => s.median_turn ? 'turn ' + s.median_turn : 'rarely';
+  const killText = (s) => s.median_turn ? 'kills on turn ' + s.median_turn : 'rarely kills';
   const delta = (s) => (s.median_turn && base.median_turn) ? (s.median_turn - base.median_turn) : null;
   const row = (label, s, tip) => {{
     const d = delta(s);
@@ -6315,7 +6315,7 @@ function renderResilience(res) {{
     const width = Math.max(4, Math.min(100, s.by_10));
     return `<div class="shape-row" title="${{escapeHtml(tip)}}"><span class="shape-label" style="min-width:210px;">${{label}}</span>`
       + `<div class="shape-bar-track"><div class="shape-bar ${{cls}}" style="width:${{width}}%"></div></div>`
-      + `<span class="shape-count" style="white-space:nowrap;min-width:220px;">kills on ${{turnText(s)}}${{d ? ' (+' + d + ')' : ''}} &middot; ${{s.by_10}}% by turn 10</span></div>`;
+      + `<span class="shape-count" style="white-space:nowrap;min-width:220px;">${{killText(s)}}${{d ? ' (+' + d + ')' : ''}} &middot; ${{s.by_10}}% by turn 10</span></div>`;
   }};
   const wipeDelay = delta(res.wipe);
   const advice = (res.protection + res.recursion === 0)
