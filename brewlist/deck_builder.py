@@ -55,6 +55,28 @@ def _bars_pair_combo(combo: dict, intended_bracket: str | None) -> bool:
     return intended_bracket in ("1-2", "3") and counts_as_two_card_combo(combo)
 
 
+def _pair_completers(wip_entries: list[CardEntry], intended_bracket: str | None) -> set[str]:
+    """Normalized names of the cards that, added to this deck, would finish a two-card combo that loops, locks or wins: the cards
+    to keep out of every Brackets 1-2 and 3 pick. Empty for other brackets, or when the combo list isn't available."""
+    if intended_bracket not in ("1-2", "3") or not wip_entries:
+        return set()
+    try:
+        combos = find_deck_combos(wip_entries)
+    except Exception:  # noqa: BLE001 -- no Commander Spellbook data: nothing to filter on
+        return set()
+    out: set[str] = set()
+    for combo in (combos or {}).get("almost_included") or []:
+        if counts_as_two_card_combo(combo):
+            out.update(normalize_name(n) for n in combo.get("missing") or [])
+    return out
+
+
+def _without_pair_completers(candidates: list[dict], barred: set[str]) -> list[dict]:
+    if not barred:
+        return candidates
+    return [c for c in candidates if normalize_name(c["name"]) not in barred and normalize_name(c["name"].split(" // ")[0]) not in barred]
+
+
 def _fast_mana_game_changer(name: str, game_changers: set[str]) -> bool:
     key = normalize_name(name)
     return key in PERMANENT_FAST_MANA and key in game_changers
@@ -2252,6 +2274,7 @@ def suggest_replacements(
         left_out |= {f for c in owned_view for f in _dfc_faces(c["name"])}
         pool = full_card_pool_gameplay_view(gameplay, left_out)
     candidates = _filter_candidates(wip_entries, pool, deck_format, target_format, commander_color_identity, intended_bracket, excluded_set_codes, excluded_card_names)
+    candidates = _without_pair_completers(candidates, _pair_completers(wip_entries, intended_bracket))   # Brackets 1-2/3: nothing that finishes a two-card combo
     if not candidates:
         return []
     budget_alt = budget_alt_data_in_index()
@@ -2375,6 +2398,7 @@ def new_card_upgrades(
     candidates = [c for c in _filter_candidates(wip_entries, owned_view, "commander", target_format, commander_color_identity,
                                                 intended_bracket, excluded_set_codes, excluded_card_names)
                   if normalize_name(c["name"]) in new_names and not _is_basic_land_card(c)]
+    candidates = _without_pair_completers(candidates, _pair_completers(wip_entries, intended_bracket))
     out["fit"] = len(candidates)
     if not candidates:
         return out
@@ -2562,6 +2586,9 @@ def suggest_builder_cards(
     max_suggestions = min(max_suggestions, remaining)
 
     candidates = _filter_candidates(wip_entries, owned_view, deck_format, target_format, commander_color_identity, intended_bracket, excluded_set_codes, excluded_card_names)
+    # Brackets 1-2 and 3 allow no two-card loop/lock/win combo: keep out any card that would finish one with a card already in the deck
+    barred_pairs = _pair_completers(wip_entries, intended_bracket) if use_combos else set()
+    candidates = _without_pair_completers(candidates, barred_pairs)
     if not candidates:
         return []
     game_changers = game_changers_in_index() if deck_format == "commander" else set()
@@ -3538,6 +3565,7 @@ def suggest_builder_cards(
             wip_entries, full_pool, deck_format, target_format, commander_color_identity,
             intended_bracket, excluded_set_codes, excluded_card_names,
         )
+        unowned_candidates = _without_pair_completers(unowned_candidates, barred_pairs)
         for c in unowned_candidates:
             unowned_by_role.setdefault(role_of(c["name"], c["category"]), []).append(c)
         if fit_weights and fit_thresholds:

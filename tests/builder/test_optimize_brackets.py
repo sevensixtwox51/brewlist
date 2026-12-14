@@ -45,4 +45,11 @@ check("Bracket 3: a lock-only pair still is (only a softer warning)", "Piece G" 
 check("Bracket 1-2: the two-card combo is not offered", "Piece B" not in offered("1-2"))
 check("Bracket 4: the two-card combo is offered", "Piece B" in offered("4"))
 check("no bracket picked: the two-card combo is offered", "Piece B" in offered(None))
+# the same rule for every pick Suggest makes: cards that would finish a two-card combo are kept out of its pool
+check("pair completers are found for Bracket 3", db._pair_completers(wip, "3") == {"piece b"}, db._pair_completers(wip, "3"))
+check("and for Bracket 1-2", db._pair_completers(wip, "1-2") == {"piece b"})
+check("not for Bracket 4, 5 or no bracket", all(db._pair_completers(wip, b) == set() for b in ("4", "5", None)))
+pool = [cand("Piece B"), cand("Piece E"), dict(cand("Piece Z // Other"), name="Piece B // Other Face")]
+check("they are dropped from a pool, a double-faced card by its front face too", [c["name"] for c in db._without_pair_completers(pool, {"piece b"})] == ["Piece E"])
+check("an empty set leaves the pool alone", db._without_pair_completers(pool, set()) == pool)
 print("FAILURES:", fails or "none")
