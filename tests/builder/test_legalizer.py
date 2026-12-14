@@ -36,14 +36,14 @@ check("Bracket 5 asks for nothing more", all(p["must"] for p in r5["problems"]) 
 # -- the bracket's limits
 gcs = deck("Krenko, Mob Boss", [("Mountain", 30), ("Mox Opal", 1), ("Chrome Mox", 1), ("Mana Vault", 1), ("Gamble", 1), ("Jeska's Will", 1), ("Wheel of Fortune", 1)])
 r3 = lg.check_deck(gcs, "3")
-check("Bracket 3 allows no Permanent Fast Mana, and says how many to cut", any(g["kind"] == "fast_mana" and g["need"] == 3 for g in r3["groups"]), r3["groups"])
+check("Bracket 3 allows no Permanent Fast Mana, so each one has to go (not a suggestion)",
+      any(g["kind"] == "fast_mana" and g["need"] == 3 for g in r3["groups"]) and all(problem(r3, n)["must"] for n in ("Mox Opal", "Chrome Mox", "Mana Vault")), r3["groups"])
 check("each of those cards says why", all("fast_mana" in kinds(r3, n) for n in ("Mox Opal", "Chrome Mox", "Mana Vault")))
-check("the most popular cards are not the suggested cuts when fewer need to go",
-      sum(1 for p in r3["problems"] if p["suggested_cut"]) >= 3)
+check("the Game Changer limit leaves out the fast mana that has to go anyway: 2 of 3 left here is fine", not any(g["kind"] == "game_changers" for g in r3["groups"]), r3["groups"])
 r4 = lg.check_deck(gcs, "4")
 check("Bracket 4 allows three of them, so five Game Changers here are fine", not r4["groups"] and r4["legal"], r4["groups"])
 r12 = lg.check_deck(gcs, "1-2")
-check("Bracket 1-2 allows no Game Changers at all", any(g["kind"] == "game_changers" for g in r12["groups"]))
+check("Bracket 1-2 allows no Game Changers at all, so each has to go", any(g["kind"] == "game_changers" for g in r12["groups"]) and problem(r12, "Gamble")["must"])
 
 turns = deck("Krenko, Mob Boss", [("Mountain", 30), ("Time Warp", 1), ("Temporal Manipulation", 1), ("Walk the Aeons", 1), ("Armageddon", 1)])
 rt = lg.check_deck(turns, "5")
@@ -53,6 +53,21 @@ check("two extra-turn cards are over Bracket 3's limit of one", any(g["kind"] ==
 rl = lg.check_deck(deck("Mangara, the Diplomat", [("Plains", 30), ("Armageddon", 1)]), "4")
 check("mass land denial is flagged below Bracket 5", "land_denial" in kinds(rl, "Armageddon"), rl["problems"])
 check("and fine in Bracket 5", not lg.check_deck(deck("Mangara, the Diplomat", [("Plains", 30), ("Armageddon", 1)]), "5")["problems"])
+
+# the suggested cut is the card that turns up least in decks of this commander
+four = deck("Kenrith, the Returned King", [("Mountain", 30), ("Gamble", 1), ("Jeska's Will", 1), ("Rhystic Study", 1), ("Underworld Breach", 1)])
+real_fit = lg.commander_synergy_cards
+lg.commander_synergy_cards = lambda name: {"gamble": {"num_decks": 500}, "jeska's will": {"num_decks": 40}, "rhystic study": {"num_decks": 900}, "underworld breach": {"num_decks": 300}}
+rf = lg.check_deck(four, "3")
+cut = [p["name"] for p in rf["problems"] if p["suggested_cut"]]
+check("the one suggested cut is the Game Changer least played with this commander", cut == ["Jeska's Will"], (cut, rf["groups"]))
+check("and it says where that comes from", any("EDHREC" in n for n in rf["notes"]))
+def offline(name):
+    raise OSError("no network")
+lg.commander_synergy_cards = offline
+ro = lg.check_deck(four, "3")
+check("offline it still suggests one (by overall popularity)", sum(1 for p in ro["problems"] if p["suggested_cut"]) == 1 and not ro["notes"])
+lg.commander_synergy_cards = real_fit
 
 # a card that has to go anyway is not counted against a limit
 mixed = deck("Krenko, Mob Boss", [("Mountain", 30), ("Mana Drain", 1), ("Entomb", 1), ("Gamble", 1), ("Jeska's Will", 1)])

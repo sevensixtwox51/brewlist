@@ -2,10 +2,11 @@
 card, and options to replace it from your own collection or with popular cards to buy.
 
 Two kinds of problem:
-  * must go, in any bracket: banned or not legal in Commander, outside the commander's colors, more copies than the format allows;
+  * must go: banned or not legal in Commander, outside the commander's colors, more copies than the format allows, and anything a
+    bracket allows none of (Permanent Fast Mana in Bracket 3, every Game Changer in Bracket 1-2);
   * over the bracket's limits (Brackets 1 to 4): too many Game Changers or Permanent Fast Mana ones, mass land denial, more than
     one extra-turn card, a two-card combo that loops, locks or wins. For the limits that are counts (Game Changers, extra turns)
-    you choose which cards go, and the cards that look least popular are marked as the suggested cuts.
+    you choose which cards go, and the cards that turn up least in decks of the commander (EDHREC) are marked as the suggested cuts.
 
 Everything is checked locally (the card database, the Commander Spellbook data on disk), so changing the bracket and checking again
 is instant. The page keeps the deck, so a new bracket never needs the link again.
@@ -18,6 +19,7 @@ from .brewlist_core import (
     normalize_name,
 )
 from .deck_builder import card_copy_limit
+from .edhrec_data import commander_synergy_cards
 
 BRACKETS = ("1-2", "3", "4", "5")
 # What each bracket allows (WotC, Dec 14 2026): Game Changers, how many of those are Permanent Fast Mana, extra-turn cards,
@@ -74,6 +76,20 @@ def check_deck(cards: list[dict], bracket: str) -> dict:
     colors = set().union(*(set(e.color_identity) for e in commanders)) if commanders else None
     notes: list[str] = []
 
+    # which card of a group to suggest cutting: the one that shows up least in decks of this commander (EDHREC), then the least popular overall
+    fit: dict[str, int] = {}
+    for e in commanders:
+        try:
+            for key, row in commander_synergy_cards(e.name).items():
+                fit[key] = max(fit.get(key, 0), int(row.get("num_decks") or 0))
+        except Exception:  # noqa: BLE001 -- offline: the overall ranking alone
+            pass
+
+    def cut_key(e: CardEntry) -> tuple:
+        """Larger = cut first."""
+        seen = fit.get(normalize_name(e.name), fit.get(normalize_name(e.name.split(" // ")[0]), 0)) if fit else 0
+        return (-seen, _popularity_rank(e.name, gameplay))
+
     problems: dict[str, dict] = {}
 
     def flag(entry: CardEntry, kind: str, text: str, must: bool, group: str | None = None) -> None:
@@ -127,14 +143,17 @@ def check_deck(cards: list[dict], bracket: str) -> dict:
         if estimate is None:
             notes.append("Mass land denial and extra turns couldn't be checked (the Commander Spellbook data isn't available).")
 
-    def add_group(kind: str, title: str, text: str, members: list[CardEntry], need: int, why: str) -> None:
+    def add_group(kind: str, title: str, text: str, members: list[CardEntry], need: int, why: str, required: bool = False) -> None:
         names = []
         for e in members:
-            flag(e, kind, why, False, kind)
+            flag(e, kind, why, required, kind)   # a limit of none: every one of them has to go, there is nothing to choose
             names.append(e.name)
+        if required:
+            groups.append({"kind": kind, "title": title, "need": len(members), "cards": names, "covered": False, "text": text})
+            return
         already = sum(1 for e in members if problems[normalize_name(e.name)]["suggested_cut"])   # cut for another limit, so it counts here too
         fresh = [e for e in members if not problems[normalize_name(e.name)]["suggested_cut"]]
-        for e in sorted(fresh, key=lambda e: _popularity_rank(e.name, gameplay), reverse=True)[:max(0, need - already)]:
+        for e in sorted(fresh, key=cut_key, reverse=True)[:max(0, need - already)]:
             problems[normalize_name(e.name)]["suggested_cut"] = True
         covered = already >= need
         groups.append({"kind": kind, "title": title, "need": need, "cards": names, "covered": covered,
@@ -155,8 +174,9 @@ def check_deck(cards: list[dict], bracket: str) -> dict:
             allowed = limits["fast_mana"]
             need = len(fast) - allowed
             what = "no Game Changers from the Permanent Fast Mana category" if allowed == 0 else f"up to {_plural(allowed, 'Game Changer')} from the Permanent Fast Mana category"
-            add_group("fast_mana", "Permanent Fast Mana", f"{label} allows {what}; this deck has {len(fast)}. Cut at least {need}.", fast, need,
-                      f"Permanent Fast Mana (a Game Changer category): {label} allows {'none' if allowed == 0 else 'up to ' + str(allowed)}.")
+            add_group("fast_mana", "Permanent Fast Mana", f"{label} allows {what}; this deck has {len(fast)}. " + ("All of them have to go." if allowed == 0 else f"Cut at least {need}."), fast, need,
+                      f"Permanent Fast Mana (a Game Changer category): {label} allows {'none' if allowed == 0 else 'up to ' + str(allowed)}.", required=allowed == 0)
+    gc_cards = [e for e in gc_all if not leaving(e)]   # the Permanent Fast Mana that has to go is not counted again below
     if limits["game_changers"] is not None:
         total = len(gc_cards) + commander_gc
         if total > limits["game_changers"]:
@@ -165,8 +185,8 @@ def check_deck(cards: list[dict], bracket: str) -> dict:
             what = "no Game Changers" if allowed == 0 else f"up to {allowed} Game Changers"
             extra = " (your commander is one of them)" if commander_gc else ""
             after = " once the cards that have to go anyway are gone" if len(gc_all) > len(gc_cards) else ""
-            add_group("game_changers", "Game Changers", f"{label} allows {what}; this deck has {total}{extra}{after}. Cut at least {need}.", gc_cards, min(need, len(gc_cards)),
-                      f"A Game Changer: {label} allows {'none' if allowed == 0 else 'up to ' + str(allowed)}.")
+            add_group("game_changers", "Game Changers", f"{label} allows {what}; this deck has {total}{extra}{after}. " + ("All of them have to go." if allowed == 0 else f"Cut at least {need}."), gc_cards, min(need, len(gc_cards)),
+                      f"A Game Changer: {label} allows {'none' if allowed == 0 else 'up to ' + str(allowed)}.", required=allowed == 0)
     if flags is not None:
         if not limits["land_denial"]:
             for e in mainboard:
@@ -208,10 +228,12 @@ def check_deck(cards: list[dict], bracket: str) -> dict:
             for pair in left:
                 for key in pair:
                     counts[key] = counts.get(key, 0) + 1
-            pick = max(counts, key=lambda k: (counts[k], _popularity_rank(problems[k]["name"], gameplay)))
+            pick = max(counts, key=lambda k: (counts[k], cut_key(by_name[k])))
             problems[pick]["suggested_cut"] = True
             left = [p for p in left if pick not in p]
 
+    if fit and any(p["suggested_cut"] for p in problems.values()):
+        notes.append(f"Suggested cuts are the cards that turn up least in {' / '.join(e.name for e in commanders)} decks on EDHREC.")
     ordered = sorted(problems.values(), key=lambda p: (not p["must"], not p["suggested_cut"], p["name"]))
     return {
         "bracket": bracket, "bracket_name": bracket_name(bracket), "legal": not ordered,

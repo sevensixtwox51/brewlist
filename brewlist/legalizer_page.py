@@ -131,8 +131,8 @@ function render() {
             : '<p class="lg-verdict ok">&#10003; Nothing in this deck breaks the rules for ' + esc(c.bracket_name) + '.</p>';
   if (c.notes.length) html += '<p class="lg-notes">' + c.notes.map(esc).join(' ') + '</p>';
   if (c.groups.length) html += '<ul class="lg-limits">' + c.groups.map((g) => '<li class="' + (g.covered ? 'covered' : '') + '"><b>' + esc(g.title) + '.</b> ' + esc(g.text) + '</li>').join('') + '</ul>';
-  if (must.length) html += '<h3 style="margin:16px 0 0;font-size:1rem;">Has to go, in any bracket</h3><div class="lg-cards">' + must.map(cardHtml).join('') + '</div>';
-  if (rest.length) html += '<h3 style="margin:16px 0 0;font-size:1rem;">Over ' + esc(c.bracket_name.split(' (')[0]) + '&rsquo;s limits</h3><p class="lg-sub" style="margin:2px 0 0;">Pick which cards go; the ones marked are the least popular, so the easiest to lose.</p><div class="lg-cards">' + rest.map(cardHtml).join('') + '</div>';
+  if (must.length) html += '<h3 style="margin:16px 0 0;font-size:1rem;">Has to go</h3><p class="lg-sub" style="margin:2px 0 0;">Not allowed at all, or not allowed in this bracket (a limit of none), so there is nothing to choose.</p><div class="lg-cards">' + must.map(cardHtml).join('') + '</div>';
+  if (rest.length) html += '<h3 style="margin:16px 0 0;font-size:1rem;">Over ' + esc(c.bracket_name.split(' (')[0]) + '&rsquo;s limits</h3><p class="lg-sub" style="margin:2px 0 0;">Pick which cards go. The ones marked are the suggestion: the cards that turn up least in decks of this commander.</p><div class="lg-cards">' + rest.map(cardHtml).join('') + '</div>';
   if (swaps.length) {
     html += '<div class="lg-swaps"><b>Swaps so far</b><ul>' + swaps.map((s) => '<li>' + esc(s.out) + ' &rarr; ' + esc(s.inn) + '</li>').join('') + '</ul>'
       + '<div class="lg-actions"><button type="button" class="btn small" id="lg-copy">Copy updated decklist</button><button type="button" class="btn small ghost" id="lg-reset">Undo all swaps</button><span class="lg-empty" id="lg-copied"></span></div></div>';

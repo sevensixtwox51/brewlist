@@ -494,12 +494,14 @@ The **Legalizer** tab takes a Moxfield or Archidekt link, like Compare does, and
 a bracket (1-2, 3, 4 or 5), and lists what in the deck isn't legal, with the reason
 on each card:
 
-- **Has to go, in any bracket:** banned or not legal in Commander, outside the
-  commander's colors, more copies than the format allows.
+- **Has to go:** banned or not legal in Commander, outside the commander's
+  colors, more copies than the format allows, and anything the bracket allows
+  none of (Permanent Fast Mana in Bracket 3, every Game Changer in Bracket 1-2).
 - **Over the bracket's limits:** too many Game Changers, Permanent Fast Mana
   Game Changers, more than one extra-turn card, mass land denial, or a two-card
   combo that loops, locks or wins. For the limits that are counts you choose which
-  cards go, and the least popular ones are marked as the suggested cuts. A card
+  cards go, and the ones that turn up least in decks of your commander on EDHREC
+  are marked as the suggested cuts. A card
   that has to go anyway isn't counted against a limit.
 
 Each flagged card has **Find replacements**: cards you own that do the same job
