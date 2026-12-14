@@ -8,7 +8,7 @@ Pure presentation. app.py supplies the shared page shell (style, header, footer,
 import json
 
 from .cardbox import CARDBOX_CHART_JS, CARDBOX_CSS, CARDBOX_HTML, CARDBOX_LIGHTBOX_END_JS, CARDBOX_LIGHTBOX_JS
-from .legalizer import LIMITS, bracket_rules
+from .legalizer import BRACKET_COLUMNS, LIMITS, bracket_rules
 from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
 
 LEGALIZER_STYLE = LANDSCAPE_CSS + CARDBOX_CSS + """
@@ -28,20 +28,31 @@ LEGALIZER_STYLE = LANDSCAPE_CSS + CARDBOX_CSS + """
 .lg-brackets button:disabled { opacity:0.6; cursor:default; }
 .lg-info { display:inline-block; margin-left:8px; width:20px; height:20px; line-height:20px; text-align:center; border-radius:50%; border:1px solid var(--card-border); color:var(--text-dim); font-size:0.8rem; vertical-align:middle; }
 .lg-info:hover, .lg-info:focus-visible { color:var(--accent); border-color:var(--accent); outline:none; }
-#lg-rules { position:fixed; inset:0; z-index:700; background:rgba(0,0,0,0.78); display:flex; align-items:center; justify-content:center; padding:20px; }
+#lg-rules { position:fixed; inset:0; z-index:700; background:rgba(0,0,0,0.78); display:flex; align-items:center; justify-content:center; padding:10px 20px; }
 #lg-rules[hidden] { display:none; }
-.lg-rules-box { position:relative; width:min(640px, 100%); max-height:88vh; overflow:auto; background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:14px; padding:20px 24px 22px; }
-.lg-rules-box h2 { margin:0 0 4px; font-family:var(--serif); font-size:1.3rem; }
+.lg-rules-box { position:relative; width:min(1180px, 100%); max-height:95vh; overflow:auto; background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:14px; padding:14px 24px 10px; line-height:1.35; }
+.lg-rules-box h2 { margin:0 0 2px; font-family:var(--serif); font-size:1.3rem; }
 .lg-rules-close { position:absolute; top:10px; right:12px; width:32px; height:32px; border-radius:50%; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-size:1.2rem; line-height:1; cursor:pointer; }
 .lg-rules-close:hover { color:var(--accent); border-color:var(--accent); }
-.lg-rules-tabs { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 12px; }
-.lg-rules-tabs button { padding:4px 12px; border-radius:999px; border:1px solid var(--card-border); background:var(--bg); color:var(--text-dim); font:inherit; font-size:0.82rem; cursor:pointer; }
-.lg-rules-tabs button.on { color:var(--text); border-color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, var(--bg)); }
-.lg-rule { display:grid; grid-template-columns:150px minmax(0, 1fr); gap:4px 14px; padding:9px 0; border-top:1px solid var(--card-border); }
-.lg-rule b { font-weight:600; } .lg-rule .lim { display:block; margin-top:2px; font-size:0.74rem; color:var(--accent); text-transform:uppercase; letter-spacing:0.04em; }
-.lg-rule p { margin:0; font-size:0.9rem; color:var(--text-dim); }
-.lg-rules-notes { margin:12px 0 0; padding:0 0 0 18px; color:var(--text-dim); font-size:0.8rem; }
-@media (max-width:560px) { .lg-rule { grid-template-columns:1fr; } }
+.lg-always { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px 18px; margin:6px 0 6px; padding:6px 14px; border:1px solid var(--card-border); border-radius:10px; }
+.lg-always b { font-size:0.84rem; margin-right:6px; } .lg-always span { font-size:0.78rem; color:var(--text-dim); }
+.lg-always h3 { grid-column:1 / -1; margin:0; font-size:0.74rem; font-weight:600; color:var(--text-dim); text-transform:uppercase; letter-spacing:0.06em; }
+table.lg-matrix { width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; }
+.lg-matrix th, .lg-matrix td { padding:4px 12px; text-align:left; vertical-align:top; border-top:1px solid var(--card-border); }
+.lg-matrix thead th { border-top:0; vertical-align:bottom; cursor:pointer; font-weight:600; }
+.lg-matrix .num { color:var(--accent); margin-right:2px; }
+.lg-matrix tr.soft td.exp { font-size:0.76rem; font-weight:400; color:var(--text-dim); }
+.lg-matrix tr.soft th.rule { font-size:0.82rem; color:var(--text-dim); font-weight:600; }
+.lg-matrix tr.unless th.rule { color:var(--accent); font-size:0.78rem; text-transform:uppercase; letter-spacing:0.05em; }
+.lg-matrix tr.unless td { font-size:0.78rem; font-weight:400; color:var(--text-dim); }
+.lg-matrix th.rule { width:30%; cursor:default; font-weight:600; }
+.lg-matrix th.rule span { display:block; margin-top:2px; font-weight:400; font-size:0.78rem; color:var(--text-dim); }
+.lg-matrix td { font-size:1rem; font-weight:600; }
+.lg-matrix td.no { color:#ff8a7a; } .lg-matrix td.yes { color:var(--owned); } .lg-matrix td.mid { color:var(--accent); }
+.lg-matrix .pick { background:color-mix(in srgb, var(--accent) 12%, transparent); }
+.lg-matrix thead th.pick { border-radius:10px 10px 0 0; box-shadow:inset 0 2px 0 var(--accent); }
+.lg-rules-notes { margin:6px 0 0; padding:0 0 0 18px; color:var(--text-dim); font-size:0.78rem; }
+@media (max-width:820px) { .lg-always { grid-template-columns:1fr 1fr; } .lg-matrix th.rule { width:42%; } .lg-matrix th, .lg-matrix td { padding:7px 6px; } }
 .lg-again { color:var(--text-dim); font-size:0.78rem; margin:4px 0 0; }
 .lg-verdict { font-size:1.05rem; margin:0 0 6px; }
 .lg-verdict.ok { color:var(--owned); }
@@ -351,18 +362,29 @@ $('lg-go').addEventListener('click', async () => {
 });
 $('lg-url').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('lg-go').click(); });
 // ---------- the rules of a bracket, in a popup ----------
+const limitClass = (v) => (v === 'none' ? 'no' : (v === 'allowed' || v === 'no limit' ? 'yes' : 'mid'));
+const cap = (v) => v.charAt(0).toUpperCase() + v.slice(1);
+// All five brackets side by side, like Wizards' one-page graphic; the bracket you opened it from is highlighted.
 function showRules(key) {
-  const r = BRACKET_RULES[key]; if (!r) return;
-  $('lg-rules-body').innerHTML = '<h2>' + esc(r.name) + '</h2><p class="lg-empty" style="margin:0;">Everything the Legalizer checks for this bracket.</p>'
-    + '<div class="lg-rules-tabs">' + ['1-2', '3', '4', '5'].map((k) => '<button type="button" data-rules="' + esc(k) + '"' + (k === key ? ' class="on"' : '') + '>Bracket ' + esc(k) + '</button>').join('') + '</div>'
-    + r.rules.map((x) => '<div class="lg-rule"><div><b>' + esc(x.label) + '</b><span class="lim">' + esc(x.limit) + '</span></div><p>' + esc(x.text) + '</p></div>').join('')
-    + '<ul class="lg-rules-notes">' + r.notes.map((n) => '<li>' + esc(n) + '</li>').join('') + '</ul>';
+  const first = BRACKET_RULES['3'].rules;
+  const fixed = first.filter((x) => x.limit === 'always'), rows = first.filter((x) => x.limit !== 'always');
+  const pick = (c) => (c.key === key ? ' pick' : '');
+  const notes = [...new Set(Object.keys(BRACKET_RULES).flatMap((k) => BRACKET_RULES[k].notes))];
+  const cols = (fn) => BRACKET_COLUMNS.map(fn).join('');
+  $('lg-rules-body').innerHTML = '<h2>Commander bracket rules</h2><p class="lg-empty" style="margin:0;">Everything the Legalizer checks, for every bracket. ' + esc(BRACKET_RULES[key].name) + ' is highlighted; click a heading to highlight another.</p>'
+    + '<div class="lg-always"><h3>In every bracket</h3>' + fixed.map((x) => '<div><b>' + esc(x.label) + '</b><span>' + esc(x.about) + '</span></div>').join('') + '</div>'
+    + '<table class="lg-matrix"><thead><tr><th class="rule"></th>' + cols((c) => '<th data-rules="' + esc(c.key) + '" class="' + pick(c).trim() + '"><span class="num">' + c.number + '</span> ' + esc(c.name) + '</th>') + '</tr></thead><tbody>'
+    + '<tr class="soft"><th class="rule" scope="row">Players expect<span>and the turns of setup before losing</span></th>' + cols((c) => '<td class="exp' + pick(c) + '">' + esc(c.expect) + '<br><b>' + esc(c.turns) + (c.turns === 'any turn' ? '' : ' turns') + '</b></td>') + '</tr>'
+    + '<tr class="unless"><th class="rule" scope="row" colspan="1">Unless agreed upon</th><td colspan="5">The deck rules below are baseline expectations the table can change by agreement.</td></tr>'
+    + rows.map((x) => '<tr><th class="rule" scope="row">' + esc(x.label) + '<span>' + esc(x.about) + '</span></th>'
+      + cols((c) => { const v = BRACKET_RULES[c.key].rules.find((y) => y.label === x.label).limit; return '<td class="' + limitClass(v) + pick(c) + '">' + esc(cap(v)) + '</td>'; }) + '</tr>').join('')
+    + '</tbody></table><ul class="lg-rules-notes">' + notes.map((n) => '<li>' + esc(n) + '</li>').join('') + '</ul>';
   $('lg-rules').hidden = false; hideZoom();
 }
 const closeRules = () => { $('lg-rules').hidden = true; };
 $('lg-rules').addEventListener('click', (e) => {
   if (e.target.id === 'lg-rules' || e.target.id === 'lg-rules-close') { closeRules(); return; }
-  const t = e.target.closest('.lg-rules-tabs button'); if (t) showRules(t.dataset.rules);
+  const t = e.target.closest('.lg-matrix thead th[data-rules]'); if (t) showRules(t.dataset.rules);   // click a column heading to highlight that bracket
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('lg-rules').hidden) closeRules(); });
 $('lg-brackets').addEventListener('keydown', (e) => {
@@ -458,6 +480,7 @@ document.querySelectorAll('#lg-brackets button').forEach((b) => b.classList.togg
 
 def render_legalizer_page(page_style: str, header_html: str, footer_html: str, shared_scripts: str) -> str:
     rules_json = json.dumps({b: bracket_rules(b) for b in LIMITS}).replace("</", "<\\/")
+    columns_json = json.dumps(BRACKET_COLUMNS).replace("</", "<\\/")
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -476,6 +499,7 @@ def render_legalizer_page(page_style: str, header_html: str, footer_html: str, s
 </main>
 <script>
 const BRACKET_RULES = {rules_json};
+const BRACKET_COLUMNS = {columns_json};
 {LEGALIZER_SCRIPT}
 {shared_scripts}
 </script>

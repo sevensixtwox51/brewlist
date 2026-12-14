@@ -33,49 +33,50 @@ LIMITS = {
 BRACKET_TITLES = {"1-2": "Bracket 1-2", "3": "Bracket 3", "4": "Bracket 4", "5": "Bracket 5"}
 
 
+# What each rule means, the same in every bracket (the limit itself differs and comes from LIMITS).
+_RULE_ABOUT = {
+    "Legal in Commander": "No banned or illegal cards.",
+    "Commander": "A legendary creature, or allowed by text.",
+    "Color identity": "Inside your commander's colors.",
+    "Copies": "One of each, except basics and exceptions.",
+    "Game Changers": "Cards on WotC's Game Changers list. A commander that is one counts.",
+    "Permanent Fast Mana": f"Fast mana that stays out (Mox Diamond, Mana Vault, Ancient Tomb... WotC lists {len(PERMANENT_FAST_MANA)}). Each also counts as a Game Changer.",
+    "Extra turns": "Intentional extra turns. The Legalizer reads this as one extra-turn card.",
+    "Two-card combos": "A pair that loops, locks or wins. A lock-only pair shows as \u201cWorth a look\u201d, not illegal.",
+    "Mass land denial": "Armageddon, Ravages of War, Jokulhaups and the like.",
+}
+
+# The five columns of WotC's one-page Commander Brackets graphic (Beta, Dec 14 2026). Exhibition and Battlecruiser have the same
+# deck rules, so both use the "1-2" limits. `expect` is a short paraphrase of "Players expect"; `turns` is its "turns of setup before losing".
+BRACKET_COLUMNS = [
+    {"number": 1, "name": "Exhibition", "key": "1-2", "turns": "about 9", "expect": "Flexible rules, the \u201crule of cool\u201d; thematic decks over power."},
+    {"number": 2, "name": "Battlecruiser", "key": "1-2", "turns": "about 8", "expect": "Low-pressure, proactive games; telegraphed, incremental wins."},
+    {"number": 3, "name": "Clash", "key": "3", "turns": "about 7", "expect": "Dynamic, splashy games: consistent plans, regular disruption."},
+    {"number": 4, "name": "High-Power", "key": "4", "turns": "about 5", "expect": "Explosive, powerful games; abrupt wins from little or no board."},
+    {"number": 5, "name": "Unlimited", "key": "5", "turns": "any turn", "expect": "Fast, intricate games with thin margins; no deck restrictions."},
+]
+
+
 def bracket_rules(bracket: str) -> dict:
-    """Every rule the Legalizer checks for one bracket, in plain words, built from the same LIMITS the checker uses so the two can't
-    drift apart: {"name", "rules": [{"label", "text", "limit"}], "notes": [...]}. `limit` is what the rule allows ("none", "up to 3",
-    "no limit"...), shown as the short tag."""
+    """Every rule the Legalizer checks for one bracket, built from the same LIMITS the checker uses so the popup and the checker can't
+    drift apart: {"name", "rules": [{"label", "limit", "about"}], "notes": [...]}. `limit` is the short value shown in the table
+    ("none", "up to 3", "no limit", "always"...); `about` says what the rule means and is the same for every bracket."""
     limits = LIMITS[bracket]
     gc, fm, et = limits["game_changers"], limits["fast_mana"], limits["extra_turns"]
-    rules = [
-        {"label": "Legal in Commander", "limit": "always", "text": "No card that is banned or not legal in Commander."},
-        {"label": "Commander", "limit": "always", "text": "The commander has to be a legendary creature, or a card whose text lets it be your commander."},
-        {"label": "Color identity", "limit": "always", "text": "Every card has to fit inside your commander's colors."},
-        {"label": "Copies", "limit": "always", "text": "One copy of each card, except basic lands and cards that say a deck can hold more (Relentless Rats, Seven Dwarves, and so on)."},
+    values = [
+        ("Legal in Commander", "always"), ("Commander", "always"), ("Color identity", "always"), ("Copies", "always"),
+        ("Game Changers", "no limit" if gc is None else ("none" if gc == 0 else f"up to {gc}")),
+        ("Permanent Fast Mana", "no limit" if fm is None else ("none" if fm == 0 else f"up to {fm}")),
+        ("Extra turns", "no limit" if et is None else "one card"),
+        ("Two-card combos", "allowed" if limits["pairs"] else "none"),
+        ("Mass land denial", "allowed" if limits["land_denial"] else "none"),
     ]
-    if gc is None:
-        rules.append({"label": "Game Changers", "limit": "no limit", "text": "Any number of Game Changers."})
-    elif gc == 0:
-        rules.append({"label": "Game Changers", "limit": "none", "text": "No Game Changers. Every card on WotC's Game Changers list is out, Permanent Fast Mana included."})
-    else:
-        rules.append({"label": "Game Changers", "limit": f"up to {gc}", "text": f"At most {_plural(gc, 'Game Changer')}. Your commander counts if it is one."})
-    if fm is None:
-        rules.append({"label": "Permanent Fast Mana", "limit": "no limit", "text": "Allowed without a limit."})
-    elif fm == 0:
-        rules.append({"label": "Permanent Fast Mana", "limit": "none", "text": f"None. Permanent Fast Mana is the Game Changer category of fast mana that stays on the battlefield (Mox Diamond, Mana Vault, Ancient Tomb, Gaea's Cradle and the rest of WotC's list of {len(PERMANENT_FAST_MANA)}). It also counts as a Game Changer."})
-    else:
-        rules.append({"label": "Permanent Fast Mana", "limit": f"up to {fm}", "text": f"At most {fm} of your Game Changers can be Permanent Fast Mana."})
-    if et is None:
-        rules.append({"label": "Extra turns", "limit": "no limit", "text": "Allowed without a limit."})
-    else:
-        rules.append({"label": "Extra turns", "limit": "one card", "text": "No intent to take more than one extra turn. WotC's rule of thumb is one extra-turn card, so the Legalizer asks you to cut any beyond the first."})
-    if limits["pairs"]:
-        rules.append({"label": "Two-card combos", "limit": "allowed", "text": "Two-card combos are allowed."})
-    else:
-        rules.append({"label": "Two-card combos", "limit": "none", "text": "No two-card combo that creates a loop, a lock or a win. A pair that only makes a lock (no infinite loop, no win) is shown as \u201cWorth a look\u201d and isn't counted as illegal."})
-    if limits["land_denial"]:
-        rules.append({"label": "Mass land denial", "limit": "allowed", "text": "Allowed."})
-    else:
-        rules.append({"label": "Mass land denial", "limit": "none", "text": "No mass land denial (Armageddon, Ravages of War, Jokulhaups and the like: cards that destroy or sacrifice lands for the whole table)."})
     notes = [
-        "Source: Wizards of the Coast's Brackets Beta update of December 14, 2026 and the Commander format page.",
-        "Combos come from Commander Spellbook, kept on this computer (Update Combos on the Setup page refreshes them). Game Changers and legality come from the card database.",
+        "Source: Wizards of the Coast's Commander Brackets graphic (Beta, December 14, 2026) and the Commander format page. Combos: Commander Spellbook. Game Changers and legality: the card database.",
     ]
     if bracket == "5":
-        notes.append("A deck that fits Bracket 4's limits can still be played as a Bracket 5 by intent, which a decklist can't show.")
-    return {"name": bracket_name(bracket), "rules": rules, "notes": notes}
+        notes.append("A deck that fits Bracket 4's limits can still be played as a 5 by intent, which a decklist can't show.")
+    return {"name": bracket_name(bracket), "rules": [{"label": k, "limit": v, "about": _RULE_ABOUT[k]} for k, v in values], "notes": notes}
 
 
 def bracket_name(bracket: str) -> str:
