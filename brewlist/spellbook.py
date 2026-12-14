@@ -195,3 +195,30 @@ def find_combos(path: str, have: Counter, commanders: set, identity: set) -> tup
         return None
     finally:
         db.close()
+
+
+def pair_partners(path: str, key: str, identity: set, commanders: set) -> list[tuple[str, list]] | None:
+    """The two-card combos `key` is in, as [(the other card's key, what the combo produces)], for a deck of this color identity and
+    these commanders; None when there is no saved copy to ask."""
+    db = _open(path)
+    if not db:
+        return None
+    try:
+        out = []
+        ids = [n for (n,) in db.execute("SELECT combo FROM uses WHERE card = ?", (key,))]
+        for i in range(0, len(ids), 500):
+            part = ids[i:i + 500]
+            for (data,) in db.execute(f"SELECT data FROM combos WHERE n IN ({','.join('?' * len(part))})", part):
+                combo = json.loads(data)
+                if len(combo["pieces"]) != 2 or not set(combo["colors"]) <= identity:
+                    continue
+                if any(cmd and k not in commanders for _, k, _, cmd, _ in combo["pieces"]):
+                    continue
+                others = [k for _, k, _, _, _ in combo["pieces"] if k != key]
+                if len(others) == 1:
+                    out.append((others[0], combo["produces"]))
+        return out
+    except (sqlite3.Error, ValueError, KeyError):
+        return None
+    finally:
+        db.close()

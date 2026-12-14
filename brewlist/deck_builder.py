@@ -32,6 +32,7 @@ from .brewlist_core import (
     colors_produced,
     counts_as_two_card_combo,
     find_deck_combos,
+    pair_partners,
     game_changers_in_index,
     gameplay_data_in_index,
     normalize_name,
@@ -61,7 +62,7 @@ def _pair_completers(wip_entries: list[CardEntry], intended_bracket: str | None)
     if intended_bracket not in ("1-2", "3") or not wip_entries:
         return set()
     try:
-        combos = find_deck_combos(wip_entries)
+        combos = find_deck_combos(wip_entries, max_almost=1_000_000)   # every one-card-away combo, not just the 8 most popular
     except Exception:  # noqa: BLE001 -- no Commander Spellbook data: nothing to filter on
         return set()
     out: set[str] = set()
@@ -69,6 +70,37 @@ def _pair_completers(wip_entries: list[CardEntry], intended_bracket: str | None)
         if counts_as_two_card_combo(combo):
             out.update(normalize_name(n) for n in combo.get("missing") or [])
     return out
+
+
+class _PairGuard:
+    """Keeps one batch of picks from adding both halves of a two-card loop/lock/win combo in Brackets 1-2 and 3: `blocked(card)` says
+    whether taking it would pair up with a card already taken this batch; `took(card)` records a pick. Cards already in the deck
+    are handled by _pair_completers; this is for cards that are both new, which no deck-based lookup can see."""
+
+    def __init__(self, wip_entries: list[CardEntry], intended_bracket: str | None, enabled: bool = True):
+        self.entries = wip_entries
+        self.on = enabled and intended_bracket in ("1-2", "3")
+        self.taken: set[str] = set()
+        self._partners: dict[str, set[str]] = {}
+
+    @staticmethod
+    def _key(name: str) -> str:
+        return normalize_name(name.split(" // ")[0])
+
+    def blocked(self, card: dict) -> bool:
+        if not self.on or not self.taken:
+            return False
+        key = self._key(card["name"])
+        if key not in self._partners:
+            try:
+                self._partners[key] = {self._key(n) for n in pair_partners(card["name"], self.entries)}
+            except Exception:  # noqa: BLE001 -- no combo data: nothing to guard against
+                self._partners[key] = set()
+        return bool(self._partners[key] & self.taken)
+
+    def took(self, card: dict) -> None:
+        if self.on:
+            self.taken.add(self._key(card["name"]))
 
 
 def _without_pair_completers(candidates: list[dict], barred: set[str]) -> list[dict]:
@@ -2589,6 +2621,7 @@ def suggest_builder_cards(
     # Brackets 1-2 and 3 allow no two-card loop/lock/win combo: keep out any card that would finish one with a card already in the deck
     barred_pairs = _pair_completers(wip_entries, intended_bracket) if use_combos else set()
     candidates = _without_pair_completers(candidates, barred_pairs)
+    pair_guard = _PairGuard(wip_entries, intended_bracket, enabled=use_combos)   # ...and no two picks in this batch that pair up with each other
     if not candidates:
         return []
     game_changers = game_changers_in_index() if deck_format == "commander" else set()
@@ -2945,6 +2978,9 @@ def suggest_builder_cards(
         is_fast = _fast_mana_game_changer(c["name"], game_changers)
         if gc_cap is not None and is_gc and (running_gc_count >= gc_cap or (is_fast and running_fast_count >= fast_cap)):
             continue
+        if pair_guard.blocked(c):
+            continue
+        pair_guard.took(c)
         combo_first.append(c)
         if is_gc:
             running_gc_count += 1
@@ -3322,6 +3358,9 @@ def suggest_builder_cards(
                     if gc_cap is not None and is_gc and (running_gc_count >= gc_cap or (_fast_mana_game_changer(candidate["name"], game_changers) and running_fast_count >= fast_cap)):
                         consumed[role].add(id(candidate))
                         continue  # over the intended bracket's cap
+                    if pair_guard.blocked(candidate):
+                        consumed[role].add(id(candidate))
+                        continue  # would pair up with a card already picked in this batch (Brackets 1-2 and 3)
                     if wipe_cap is not None and running_wipe_count >= wipe_cap and is_own_board_wipe(candidate):
                         consumed[role].add(id(candidate))
                         continue  # enough symmetric wipes for this kind of deck already
@@ -3352,6 +3391,7 @@ def suggest_builder_cards(
             if curve_target is not None and role != "Lands":
                 running_curve[_bucket(picked)] += 1
             ordered.append(picked)
+            pair_guard.took(picked)
             added_counts[role] += 1
             if normalize_name(picked["name"]) in game_changers:
                 running_gc_count += 1
@@ -3458,6 +3498,8 @@ def suggest_builder_cards(
                 _c, made, tapped = item
                 if tapped and tapped_lands >= _TAPPED_LAND_CAP:
                     continue
+                if pair_guard.blocked(_c):
+                    continue
                 if lands_gap - 1 < _basics_floor(1 if _BASIC_FETCH_RE.search(_c.get("oracle_text") or "") else 0):
                     continue  # this swap would leave too few basics for the fetch lands
                 gain = sum(1 for col in made if sources[col] < _target(col)) - 1  # net of the basic it replaces
@@ -3469,6 +3511,7 @@ def suggest_builder_cards(
             chosen, made, tapped = best[1]
             fixer_pool.remove(best[1])
             ordered.append(chosen)
+            pair_guard.took(chosen)
             theme_reason_by_name[normalize_name(chosen["name"])] = (
                 "fixes " + ", ".join(_COLOR_NAME[col] for col in sorted(made)) + " mana: your deck is short of sources for those colors"
                 + (" (enters tapped)" if tapped else ""))
@@ -3592,10 +3635,13 @@ def suggest_builder_cards(
                 is_fast = _fast_mana_game_changer(candidate["name"], game_changers)
                 if gc_cap is not None and is_gc and (running_gc_count >= gc_cap or (is_fast and running_fast_count >= fast_cap)):
                     continue
+                if pair_guard.blocked(candidate):
+                    continue
                 if wipe_cap is not None and running_wipe_count >= wipe_cap and is_own_board_wipe(candidate):
                     continue
                 if big_cap is not None and running_big_count >= big_cap and _is_big(candidate):
                     continue
+                pair_guard.took(candidate)
                 unowned_picks.append((candidate, role))
                 taken += 1
                 if is_gc:
@@ -3950,6 +3996,7 @@ def optimize_builder_combos(
     used_add_names: set[str] = set()
     used_remove_names: set[str] = set()
     proposals = []
+    pair_guard = _PairGuard(wip_entries, intended_bracket)   # two proposals must not add both halves of a two-card combo
     for combo in almost:
         missing_name = combo["missing"][0]
         nm = normalize_name(missing_name)
@@ -3958,6 +4005,8 @@ def optimize_builder_combos(
         add_card = candidates_by_name.get(nm)
         if not add_card:
             continue  # not owned, not legal, or wrong colors -- nothing to propose
+        if pair_guard.blocked(add_card):
+            continue
         add_role = role_of(add_card["name"], add_card["category"])
         cut_pool = sorted(
             (
@@ -3974,6 +4023,7 @@ def optimize_builder_combos(
             continue  # no safe filler to cut in this role -- skip, don't force a cross-role cut
         cut = cut_pool[0]
         used_add_names.add(nm)
+        pair_guard.took(add_card)
         used_remove_names.add(normalize_name(cut.name))
         proposals.append({
             "add": {

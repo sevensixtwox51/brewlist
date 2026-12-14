@@ -43,7 +43,7 @@ __all__ = [
     "EXTRA_STORE_LABELS", "PICKABLE_STORE_LABELS",
     "commander_legality_in_index", "deck_is_commander_format",
     "find_deck_combos", "estimate_deck_bracket", "download_spellbook_combos", "spellbook_status", "bracket_flags_in_index", "BRACKET_TAG_LABELS", "scryfall_prices_in_index",
-    "estimate_wotc_bracket", "WOTC_BRACKET_LABELS", "deck_wotc_bracket", "BRACKET_RULES_VERSION", "WOTC_BRACKET_FAST_MANA_MAX", "PERMANENT_FAST_MANA", "is_lock_only", "counts_as_two_card_combo", "creates_loop_lock_or_win", "pending_commander_changes",
+    "estimate_wotc_bracket", "WOTC_BRACKET_LABELS", "deck_wotc_bracket", "BRACKET_RULES_VERSION", "WOTC_BRACKET_FAST_MANA_MAX", "PERMANENT_FAST_MANA", "is_lock_only", "counts_as_two_card_combo", "pair_partners", "creates_loop_lock_or_win", "pending_commander_changes",
     "budget_alt_data_in_index", "BUDGET_ALT_MIN_PRICE",
     "PRICE_INDEX_PATH", "PRICE_INDEX_MAX_AGE_DAYS",
     "categorize", "is_land", "is_typed_land", "shopping_group", "shopping_group_rank",
@@ -2319,6 +2319,23 @@ def _find_saved_combos(entries: list[CardEntry], max_almost: int, path: str) -> 
     included, almost = found
     return {"included": [shaped(c, False) for c in included], "almost_included": [shaped(c, True) for c in almost[:max_almost]],
             "almost_total": len(almost)}
+
+
+def pair_partners(name: str, entries: list[CardEntry]) -> set[str]:
+    """Normalized names of the cards that make a two-card combo (one that loops, locks or wins) with `name`, for a deck like `entries`
+    (its commander's colors, and its commanders). Empty when the saved combo list isn't there: no per-card lookup is made online."""
+    if not os.path.exists(SPELLBOOK_DB_PATH):
+        return set()
+    gameplay = gameplay_data_in_index()
+    commanders, commander_colors, all_colors = set(), set(), set()
+    for e in entries:
+        colors = (gameplay.get(normalize_name(e.name)) or {}).get("color_identity") or e.color_identity or []
+        all_colors |= set(colors)
+        if e.section == "commander":
+            commanders.add(_combo_card_key(e.name))
+            commander_colors |= set(colors)
+    found = spellbook.pair_partners(SPELLBOOK_DB_PATH, _combo_card_key(name), commander_colors if commanders else all_colors, commanders)
+    return {other for other, produces in (found or []) if counts_as_two_card_combo({"uses": [name, other], "produces": produces})}
 
 
 def _commander_spellbook_post(endpoint: str, payload: dict, timeout: float = 15) -> dict | None:
