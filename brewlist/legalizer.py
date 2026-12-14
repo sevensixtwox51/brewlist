@@ -40,7 +40,7 @@ _RULE_ABOUT = {
     "Color identity": "Inside your commander's colors.",
     "Copies": "One of each, except basics and exceptions.",
     "Game Changers": "Cards on WotC's Game Changers list. A commander that is one counts.",
-    "Permanent Fast Mana": f"Fast mana that stays out (Mox Diamond, Mana Vault, Ancient Tomb... WotC lists {len(PERMANENT_FAST_MANA)}). Each also counts as a Game Changer.",
+    "Permanent Fast Mana": f"Part of the Game Changer count, not on top of it: Mox Diamond, Mana Vault, Ancient Tomb... (WotC lists {len(PERMANENT_FAST_MANA)}).",
     "Extra turns": "Intentional extra turns. The Legalizer reads this as one extra-turn card.",
     "Two-card combos": "A pair that loops, locks or wins. A lock-only pair shows as \u201cWorth a look\u201d, not illegal.",
     "Mass land denial": "Armageddon, Ravages of War, Jokulhaups and the like.",
@@ -231,6 +231,8 @@ def check_deck(cards: list[dict], bracket: str) -> dict:
             allowed = limits["game_changers"]
             need = total - allowed
             what = "no Game Changers" if allowed == 0 else f"up to {allowed} Game Changers"
+            if allowed and limits["fast_mana"]:
+                what += f", at most {limits['fast_mana']} of them Permanent Fast Mana"   # the fast mana limit sits inside the Game Changer limit
             extra = " (your commander is one of them)" if commander_gc else ""
             after = " once the cards that have to go anyway are gone" if len(gc_all) > len(gc_cards) else ""
             add_group("game_changers", "Game Changers", f"{label} allows {what}; this deck has {total}{extra}{after}. " + ("All of them have to go." if allowed == 0 else f"Cut at least {need}."), gc_cards, min(need, len(gc_cards)),

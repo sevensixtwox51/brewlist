@@ -48,6 +48,8 @@ table.lg-matrix { width:100%; border-collapse:separate; border-spacing:0; table-
 .lg-matrix th.rule { width:30%; cursor:default; font-weight:600; }
 .lg-matrix th.rule span { display:block; margin-top:2px; font-weight:400; font-size:0.78rem; color:var(--text-dim); }
 .lg-matrix td { font-size:1rem; font-weight:600; }
+.lg-matrix td small { display:block; margin-top:1px; font-size:0.72rem; font-weight:400; color:var(--text-dim); }
+.lg-matrix tr.sub th.rule { padding-left:26px; }
 .lg-matrix td.no { color:#ff8a7a; } .lg-matrix td.yes { color:var(--owned); } .lg-matrix td.mid { color:var(--accent); }
 .lg-matrix .pick { background:color-mix(in srgb, var(--accent) 12%, transparent); }
 .lg-matrix thead th.pick { border-radius:10px 10px 0 0; box-shadow:inset 0 2px 0 var(--accent); }
@@ -376,8 +378,18 @@ function showRules(key) {
     + '<table class="lg-matrix"><thead><tr><th class="rule"></th>' + cols((c) => '<th data-rules="' + esc(c.key) + '" class="' + pick(c).trim() + '"><span class="num">' + c.number + '</span> ' + esc(c.name) + '</th>') + '</tr></thead><tbody>'
     + '<tr class="soft"><th class="rule" scope="row">Players expect<span>and the turns of setup before losing</span></th>' + cols((c) => '<td class="exp' + pick(c) + '">' + esc(c.expect) + '<br><b>' + esc(c.turns) + (c.turns === 'any turn' ? '' : ' turns') + '</b></td>') + '</tr>'
     + '<tr class="unless"><th class="rule" scope="row" colspan="1">Unless agreed upon</th><td colspan="5">The deck rules below are baseline expectations the table can change by agreement.</td></tr>'
-    + rows.map((x) => '<tr><th class="rule" scope="row">' + esc(x.label) + '<span>' + esc(x.about) + '</span></th>'
-      + cols((c) => { const v = BRACKET_RULES[c.key].rules.find((y) => y.label === x.label).limit; return '<td class="' + limitClass(v) + pick(c) + '">' + esc(cap(v)) + '</td>'; }) + '</tr>').join('')
+    + rows.map((x) => {
+      const fm = x.label === 'Permanent Fast Mana', gcRow = x.label === 'Game Changers';
+      return '<tr' + (fm ? ' class="sub"' : '') + '><th class="rule" scope="row">' + (fm ? '&#8627; Of those, ' : '') + esc(fm ? 'Permanent Fast Mana' : x.label) + '<span>' + esc(x.about) + '</span></th>'
+        + cols((c) => {
+          const lim = (label) => BRACKET_RULES[c.key].rules.find((y) => y.label === label).limit;
+          const v = lim(x.label); let text = cap(v), extra = '';
+          if (fm && v === 'none') text = 'None of them';
+          if (fm && v.startsWith('up to')) text = cap(v) + ' of them';
+          if (gcRow && v.startsWith('up to')) { const f = lim('Permanent Fast Mana'); extra = '<small>' + (f === 'none' ? 'none of them Permanent Fast Mana' : esc(f) + ' of them Permanent Fast Mana') + '</small>'; }
+          return '<td class="' + limitClass(v) + pick(c) + '">' + esc(text) + extra + '</td>';
+        }) + '</tr>';
+    }).join('')
     + '</tbody></table><ul class="lg-rules-notes">' + notes.map((n) => '<li>' + esc(n) + '</li>').join('') + '</ul>';
   $('lg-rules').hidden = false; hideZoom();
 }
