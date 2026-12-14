@@ -64,6 +64,7 @@ _SINGLES = (
     (re.compile(r"(?:target opponent|each opponent|target player) sacrifices (?:a|an) (?:\w+ )?creature"), "edict"),
     (re.compile(r"(?:deals damage equal to its power to|fights) (?:up to one )?(?:other |another )?target creature(?: or planeswalker)? (?:you don't control|an opponent controls)"), "bite"),
     (re.compile(r"target creature has base power and toughness 0/0"), "exile"),
+    (re.compile(r"gain control of (?:up to one )?(?:other |another )?target (?:non\w+ |monocolored )?(?:creature|permanent|nonland permanent)(?: an opponent controls| you don't control| that player controls)?(?: with (?:mana value|power) (?:\d+|x) or less)?(?:\.|$)"), "steal"),
 )
 _EACH_EDICT_RE = re.compile(r"each player sacrifices (?:a|an) (?:\w+ )?creature")
 # "As an additional cost to cast ~, sacrifice a creature [or pay {4}]" / "pay X life" / "behold a Dragon or pay {1}": the price the referee has to be able to meet
@@ -160,6 +161,11 @@ def read_answer(name: str, type_line: str, oracle: str, mana_cost: str = "") -> 
                 limit = re.search(rx_limit, ln)
                 if limit:
                     single[key] = int(limit.group(1))
+            if mode == "steal":
+                if re.search(r"untap (?:that|it)|sacrifice it|until end of turn", ln):
+                    continue  # control for a turn, then sacrificed (Slave of Bolas)
+                if "mana value x or less" in ln:
+                    single.update(max_mv=_ASSUMED_X, extra=_ASSUMED_X)
             if "its controller gains life equal to its power" in ln:
                 single["life_back"] = True
             found["single"] = single
@@ -270,6 +276,18 @@ class Seat:
         for c in sorted(self.foe.side.creatures, key=self.foe.value, reverse=True)[:max(0, n)]:
             c.setdefault("cant_block", set()).update(range(turn, turn + span))
 
+    def _steal(self, c) -> None:
+        """Gain control of one of the other side's creatures for good: it leaves their board (it doesn't die: nothing triggers) and a
+        creature of the same size, type and keywords joins this one, too new to attack unless it has haste. (Its own abilities aren't
+        played here, only the body; and its counters count as plain size.)"""
+        foe = self.foe
+        words = foe.side.keywords_of(c)
+        power, tough = c["power"] + c.get("counters", 0), c["tough"] + c.get("counters", 0)
+        foe._take(c, "exile")
+        self.side.take_control(power, tough, c["subtypes"], bool(c["ds"]), words)
+        foe.stats["removed"] += 1
+        self.stats["stolen"] += 1
+
     def foe_discards(self, n: int, how: str = "choice") -> None:
         """The other side throws `n` cards away from hand (`how`: they choose, it is random, or half their hand). They keep what wins:
         removal and wipes, then the cards that cost the most, and let go of a spare land first."""
@@ -303,6 +321,8 @@ class Seat:
                 return True
             if skip and set(skip) & set(c["subtypes"]):
                 return False
+            if how == "steal" and (foe.perm_of(c) or {}).get("commander"):
+                return False  # a commander stays theirs here
             if spare_legendary:
                 perm = foe.perm_of(c)
                 if perm and "Legendary" in (perm["card"].get("type_line") or ""):
@@ -312,6 +332,9 @@ class Seat:
         with self.at_once():
             for c in chosen:
                 if any(c is x for x in foe.side.creatures):
+                    if how == "steal":
+                        self._steal(c)
+                        continue
                     foe._take(c, "sacrifice" if how == "sacrifice" else "destroy" if how in ("damage", "shrink") else how)
                     foe.stats["removed"] += 1
 
@@ -512,6 +535,9 @@ class Seat:
             return
         if how.get("life_back"):
             foe.side.gain_life(foe.side.power_of(target))
+        if how["mode"] == "steal":
+            self._steal(target)
+            return
         foe._take(target, "destroy" if how["mode"] in ("damage", "shrink", "bite", "destroy") else "sacrifice" if how["mode"] == "edict" else how["mode"])
         foe.stats["removed"] += 1
         if how.get("each") and self.side.creatures:  # "each player sacrifices a creature": you too

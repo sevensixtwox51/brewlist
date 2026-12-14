@@ -150,6 +150,27 @@ big_foes = entries([('Mountain', 38), ('Shivan Dragon', 30), ('Inferno Titan', 3
 with_saga = duel.simulate_duel(saga_deck, big_foes, games=60)
 without_saga = duel.simulate_duel(plain_deck, big_foes, games=60)
 check('Binding the Old Gods destroys one of theirs as its first chapter', with_saga['their_removed'] > without_saga['their_removed'] + 0.3, (with_saga['their_removed'], without_saga['their_removed']))
+# gaining control: their creature leaves their board without dying, and one of the same size joins this one
+a, b, (x,), (y1, y2) = board([(2, 2)], [(3, 3, ('flying',)), (1, 1)])
+a.kill(1, 'steal')
+mine_now = [c for c in a.side.creatures if c is not x]
+check('control of their best creature moves to this side', not alive(b, y1) and alive(b, y2) and len(mine_now) == 1, (len(mine_now),))
+check('with its size and keywords', mine_now and mine_now[0]['power'] == 3 and mine_now[0]['tough'] == 3 and 'flying' in mine_now[0]['kw'])
+check('too new to attack this turn', mine_now and mine_now[0]['ready'] > 0)
+check('it is not a death, and counts as theirs removed and ours stolen', b.stats['removed'] == 1 and a.stats['stolen'] == 1 and b.stats['blocked_deaths'] == 0)
+a, b, (x,), (y,) = board([(2, 2)], [(3, 3, ('hexproof',))])
+a.kill(1, 'steal')
+check('hexproof stops it', alive(b, y) and len(a.side.creatures) == 1)
+# the cards that do it: a creature that does it as it enters, and a spell
+thief = duel._prepared(entries([('Island', 38), ('Agent of Treachery', 30), ('Dominate', 31)], 'Isamaru, Hound of Konda'))
+foes = duel._prepared(entries([('Mountain', 38), ('Shivan Dragon', 30), ('Inferno Titan', 31)], 'Kenrith, the Returned King'))
+took_over = []
+original_steal = duel.Seat._steal
+duel.Seat._steal = lambda self, c: (took_over.append(c['power']), original_steal(self, c))[1]
+for i in range(30):
+    duel.play_duel(thief, foes, random.Random(i), i % 2 == 0)
+duel.Seat._steal = original_steal
+check('Agent of Treachery and Dominate take their creatures', len(took_over) > 5, len(took_over))
 # an opponent-discard card takes real cards out of their hand
 rotters = duel._prepared(entries([('Swamp', 38), ('Mind Rot', 31), ('Ravenous Rats', 30)], 'Gix, Yawgmoth Praetor'))
 hoarders = duel._prepared(entries([('Mountain', 38), ('Terminate', 30), ('Shivan Dragon', 31)], 'Kenrith, the Returned King'))

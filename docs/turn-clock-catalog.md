@@ -341,7 +341,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | How many of those were Blood (Glass-Cast Heart asks for thirteen) | `blood_made` | Voldaren Epicure; Glass-Cast Heart | cheap_batch |
 | One creature grows by the cards in hand and gets through (Kang Dynasty III) | `hand_pump` | Kang Dynasty | cheap_batch |
 | Some of their creatures can't block this turn (Summon: Kujata I and II) | `no_block` | Summon: Kujata | cheap_batch |
-| What an ability does to the other side's creatures (destroy, exile, damage, shrink, tap with or without a stun counter, bounce, sacrifice): a duel plays it on their real board; the goldfish has none | `foe_hit` | Constrictor Sage | catalog |
+| What an ability does to the other side's creatures (destroy, exile, damage, shrink, tap with or without a stun counter, bounce, sacrifice, gain control for good: a duel moves a body of the same size to the other side; control for a turn or only while a source stays is not read yet): a duel plays it on their real board; the goldfish has none | `foe_hit` | Constrictor Sage | catalog |
 | What an ability makes the other side throw away from hand (a card they choose, a random one, half their hand; "unless" and "may" versions left out): a duel takes the cards out of their real hand, keeping their removal; the goldfish has no opponent hand | `foe_discard` | Ravenous Rats | catalog |
 | Discard, draw two, and the discarded card's mana value as damage (Summon: Kujata III) | `fire` | Summon: Kujata | cheap_batch |
 | Artifact spells cost {1} less this turn (Armor Wars II) | `art_discount` | Armor Wars | cheap_batch |

@@ -860,6 +860,7 @@ _FOE_RULES = (  # what a spell or ability does to the creatures of the other sid
     (re.compile(r"tap (?:up to )?(one or two|one|two|three)? ?(?:other )?target (?:non\w+ )?creatures?(?! you control| you own)(?: an opponent controls| you don't control| that player controls)?"), "tap"),
     (re.compile(r"return (?:up to (one|two) )?(?:other )?target (?:nonland permanent|creature)s?(?! you control| you own)(?: an opponent controls| you don't control| that player controls)?(?: with mana value \d+ or less)? to (?:its|their) owners?'?s?'? hands?"), "bounce"),
     (re.compile(r"(?:target|each) opponent sacrifices (a|an|one|two|three)(?: nontoken)? (?:creature|permanent)"), "sacrifice"),
+    (re.compile(r"gain control of (?:up to (one|two) )?(?:other |another )?target (?:nonland permanent|permanent|creature)s?(?! you control| you own| with)(?: an opponent controls| you don't control| that player controls)?(?: with [^.]*)?\.?$"), "steal"),
 )
 
 
@@ -885,6 +886,8 @@ def _foe_hits(text: str) -> list:
             span = 2 if how == "tap" and "stun counter" in sentence else 1
             if how == "tap" and sentence[:hit.start()].endswith("untap "):
                 continue
+            if how == "steal" and re.search(r"until end of turn|as long as|remains|\bif\b|\bunless\b|\bwith\b|monocolored", sentence):
+                continue  # control for a turn, or only while something else stays, or only some creatures: not read yet
             found.append((count, how, amount, span))
             break
     return found
@@ -17508,6 +17511,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         link.bind(SimpleNamespace(
             creatures=creatures, permanents=permanents, table=table, yard=yard, commander=commander, equipment=equipment,
             power_of=power_of, strike_of=strike_of, toughness_of=toughness_of, keywords_of=keywords_of, remove_creature=remove_creature, discard=discard,
+            take_control=lambda power, tough, subtypes, ds, kw: creatures.append({"power": power, "subtypes": set(subtypes), "ds": ds, "ready": token_ready(turn_now), "bonus": 0, "counters": 0, "token": True,
+                                                                                 "decayed": False, "tough": tough, "kw": frozenset(kw), "born": turn_now}),
             gain_life=gain_life, lose_life=pay_life, pay_for=pay_for, cast_cost=cost_of, on_spell_cast=on_spell_cast, refresh=refresh,
             they_lost=they_lost, they_sacrificed=they_sacrificed, steals=lambda: bool(hive("tergrid")), sac_payoff=lambda: bool(hive("tergrid") or hive("harkonnen")), together=together, new_turn=flip_deaths.clear,
             make_tokens=make_tokens, bring_back=lambda card: (yard.remove(card), deal_each(resolve(card, turn_now))),
