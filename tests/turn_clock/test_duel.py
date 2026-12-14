@@ -97,4 +97,13 @@ dragons = [('Mountain', 38), ('Shivan Dragon', 30), ('Inferno Titan', 31)]
 with_half = run([('Swamp', 38), ('Murderous Rider // Swift End', 30), ('Grizzly Bears', 31)], dragons, games=60, cmd='Isamaru, Hound of Konda', their_cmd='Kenrith, the Returned King')
 without = run([('Swamp', 38), ('Grizzly Bears', 61)], dragons, games=60, cmd='Isamaru, Hound of Konda', their_cmd='Kenrith, the Returned King')
 check('the removal half of an Adventure card is cast', with_half['removed'] > without['removed'] + 0.5, (with_half['removed'], without['removed']))
+# a card another card put into the hand has no name: choosing answers must not trip over it (it broke a Harkonnen deck's duels)
+a, b = seats([('Mountain', 99)], [('Mountain', 99)])
+a.side.table.hand.append({"kind": "spell", "mv": 1, "pips": {}, "devo": {}, "type_line": "Token", "permanent": True})
+put(b, 'b0', 3, 3)
+try:
+    a.answers(1, a.side.held())
+    check('a nameless card in hand does not break choosing answers', True)
+except Exception as e:  # noqa: BLE001
+    check('a nameless card in hand does not break choosing answers', False, repr(e))
 print('FAILURES:', fails or 'none')

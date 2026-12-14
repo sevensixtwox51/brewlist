@@ -445,7 +445,7 @@ class Seat:
         side, foe = self.side, self.foe
         for whole, half in [(c, h) for c in list(side.table.hand) for h in (False, True)]:  # each card as itself, then as its other half
             card = whole
-            answer = self.answer_cards.get(whole.get("name") + (_HALF if half else ""))
+            answer = self.answer_cards.get((whole.get("name") or "") + (_HALF if half else ""))  # (a card made by another card has no name)
             if half and not whole.get("answer_side"):
                 continue  # the creature waiting in exile has had its other half
             if half and answer:  # cast as its other half: that half's cost and type, the card itself goes where the half sends it
