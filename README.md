@@ -507,7 +507,7 @@ on each card:
 Each flagged card has **Find replacements**: cards you own that do the same job
 and fit the commander and the bracket, and popular cards to buy with the price and
 store link. Hover any card picture to enlarge it, click it for the same lightbox as Browse (the card follows your pointer, foil and surge-foil effects, the printings you own with what each is worth, and the price history with what you paid), and
-use the flip button on a double-faced card. A card you don't own says so and shows the cheapest store price instead. A pair of cards that only makes a lock (no infinite loop, no win) shows under **Worth a look** as a softer warning: it isn't counted as illegal and nothing has to be cut. **Swap in** puts one into the list and checks again; each swap in the list has its
+use the flip button on a double-faced card. A card you don't own says so and shows the cheapest store price instead. Each bracket button has an ⓘ that opens a popup with every rule the Legalizer checks for that bracket (built from the same limits the checker uses), with tabs to read the other brackets. A pair of cards that only makes a lock (no infinite loop, no win) shows under **Worth a look** as a softer warning: it isn't counted as illegal and nothing has to be cut. **Swap in** puts one into the list and checks again; each swap in the list has its
 own **Undo** and **Change** (take that swap back and pick another card), so the
 others stay; **Copy updated
 decklist** gives you the text to paste back into Moxfield or Archidekt, and

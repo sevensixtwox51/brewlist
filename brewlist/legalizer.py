@@ -33,6 +33,51 @@ LIMITS = {
 BRACKET_TITLES = {"1-2": "Bracket 1-2", "3": "Bracket 3", "4": "Bracket 4", "5": "Bracket 5"}
 
 
+def bracket_rules(bracket: str) -> dict:
+    """Every rule the Legalizer checks for one bracket, in plain words, built from the same LIMITS the checker uses so the two can't
+    drift apart: {"name", "rules": [{"label", "text", "limit"}], "notes": [...]}. `limit` is what the rule allows ("none", "up to 3",
+    "no limit"...), shown as the short tag."""
+    limits = LIMITS[bracket]
+    gc, fm, et = limits["game_changers"], limits["fast_mana"], limits["extra_turns"]
+    rules = [
+        {"label": "Legal in Commander", "limit": "always", "text": "No card that is banned or not legal in Commander."},
+        {"label": "Commander", "limit": "always", "text": "The commander has to be a legendary creature, or a card whose text lets it be your commander."},
+        {"label": "Color identity", "limit": "always", "text": "Every card has to fit inside your commander's colors."},
+        {"label": "Copies", "limit": "always", "text": "One copy of each card, except basic lands and cards that say a deck can hold more (Relentless Rats, Seven Dwarves, and so on)."},
+    ]
+    if gc is None:
+        rules.append({"label": "Game Changers", "limit": "no limit", "text": "Any number of Game Changers."})
+    elif gc == 0:
+        rules.append({"label": "Game Changers", "limit": "none", "text": "No Game Changers. Every card on WotC's Game Changers list is out, Permanent Fast Mana included."})
+    else:
+        rules.append({"label": "Game Changers", "limit": f"up to {gc}", "text": f"At most {_plural(gc, 'Game Changer')}. Your commander counts if it is one."})
+    if fm is None:
+        rules.append({"label": "Permanent Fast Mana", "limit": "no limit", "text": "Allowed without a limit."})
+    elif fm == 0:
+        rules.append({"label": "Permanent Fast Mana", "limit": "none", "text": f"None. Permanent Fast Mana is the Game Changer category of fast mana that stays on the battlefield (Mox Diamond, Mana Vault, Ancient Tomb, Gaea's Cradle and the rest of WotC's list of {len(PERMANENT_FAST_MANA)}). It also counts as a Game Changer."})
+    else:
+        rules.append({"label": "Permanent Fast Mana", "limit": f"up to {fm}", "text": f"At most {fm} of your Game Changers can be Permanent Fast Mana."})
+    if et is None:
+        rules.append({"label": "Extra turns", "limit": "no limit", "text": "Allowed without a limit."})
+    else:
+        rules.append({"label": "Extra turns", "limit": "one card", "text": "No intent to take more than one extra turn. WotC's rule of thumb is one extra-turn card, so the Legalizer asks you to cut any beyond the first."})
+    if limits["pairs"]:
+        rules.append({"label": "Two-card combos", "limit": "allowed", "text": "Two-card combos are allowed."})
+    else:
+        rules.append({"label": "Two-card combos", "limit": "none", "text": "No two-card combo that creates a loop, a lock or a win. A pair that only makes a lock (no infinite loop, no win) is shown as \u201cWorth a look\u201d and isn't counted as illegal."})
+    if limits["land_denial"]:
+        rules.append({"label": "Mass land denial", "limit": "allowed", "text": "Allowed."})
+    else:
+        rules.append({"label": "Mass land denial", "limit": "none", "text": "No mass land denial (Armageddon, Ravages of War, Jokulhaups and the like: cards that destroy or sacrifice lands for the whole table)."})
+    notes = [
+        "Source: Wizards of the Coast's Brackets Beta update of December 14, 2026 and the Commander format page.",
+        "Combos come from Commander Spellbook, kept on this computer (Update Combos on the Setup page refreshes them). Game Changers and legality come from the card database.",
+    ]
+    if bracket == "5":
+        notes.append("A deck that fits Bracket 4's limits can still be played as a Bracket 5 by intent, which a decklist can't show.")
+    return {"name": bracket_name(bracket), "rules": rules, "notes": notes}
+
+
 def bracket_name(bracket: str) -> str:
     return f"{BRACKET_TITLES[bracket]} ({WOTC_BRACKET_LABELS[bracket]})"
 

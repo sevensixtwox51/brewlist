@@ -5,7 +5,10 @@ Pure presentation. app.py supplies the shared page shell (style, header, footer,
 (/legalizer/load, /legalizer/check, /legalizer/options); legalizer.py does the checking.
 """
 
+import json
+
 from .cardbox import CARDBOX_CHART_JS, CARDBOX_CSS, CARDBOX_HTML, CARDBOX_LIGHTBOX_END_JS, CARDBOX_LIGHTBOX_JS
+from .legalizer import LIMITS, bracket_rules
 from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
 
 LEGALIZER_STYLE = LANDSCAPE_CSS + CARDBOX_CSS + """
@@ -23,6 +26,22 @@ LEGALIZER_STYLE = LANDSCAPE_CSS + CARDBOX_CSS + """
 .lg-brackets button:hover { border-color:var(--accent); }
 .lg-brackets button.on { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, var(--bg)); }
 .lg-brackets button:disabled { opacity:0.6; cursor:default; }
+.lg-info { display:inline-block; margin-left:8px; width:20px; height:20px; line-height:20px; text-align:center; border-radius:50%; border:1px solid var(--card-border); color:var(--text-dim); font-size:0.8rem; vertical-align:middle; }
+.lg-info:hover, .lg-info:focus-visible { color:var(--accent); border-color:var(--accent); outline:none; }
+#lg-rules { position:fixed; inset:0; z-index:700; background:rgba(0,0,0,0.78); display:flex; align-items:center; justify-content:center; padding:20px; }
+#lg-rules[hidden] { display:none; }
+.lg-rules-box { position:relative; width:min(640px, 100%); max-height:88vh; overflow:auto; background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:14px; padding:20px 24px 22px; }
+.lg-rules-box h2 { margin:0 0 4px; font-family:var(--serif); font-size:1.3rem; }
+.lg-rules-close { position:absolute; top:10px; right:12px; width:32px; height:32px; border-radius:50%; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-size:1.2rem; line-height:1; cursor:pointer; }
+.lg-rules-close:hover { color:var(--accent); border-color:var(--accent); }
+.lg-rules-tabs { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 12px; }
+.lg-rules-tabs button { padding:4px 12px; border-radius:999px; border:1px solid var(--card-border); background:var(--bg); color:var(--text-dim); font:inherit; font-size:0.82rem; cursor:pointer; }
+.lg-rules-tabs button.on { color:var(--text); border-color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, var(--bg)); }
+.lg-rule { display:grid; grid-template-columns:150px minmax(0, 1fr); gap:4px 14px; padding:9px 0; border-top:1px solid var(--card-border); }
+.lg-rule b { font-weight:600; } .lg-rule .lim { display:block; margin-top:2px; font-size:0.74rem; color:var(--accent); text-transform:uppercase; letter-spacing:0.04em; }
+.lg-rule p { margin:0; font-size:0.9rem; color:var(--text-dim); }
+.lg-rules-notes { margin:12px 0 0; padding:0 0 0 18px; color:var(--text-dim); font-size:0.8rem; }
+@media (max-width:560px) { .lg-rule { grid-template-columns:1fr; } }
 .lg-again { color:var(--text-dim); font-size:0.78rem; margin:4px 0 0; }
 .lg-verdict { font-size:1.05rem; margin:0 0 6px; }
 .lg-verdict.ok { color:var(--owned); }
@@ -113,15 +132,16 @@ LEGALIZER_BODY = """
     <div id="lg-bracket-box" hidden>
       <p class="lg-sub" style="margin:12px 0 4px;">Bracket:</p>
       <div class="lg-brackets" id="lg-brackets">
-        <button type="button" data-b="1-2">Bracket 1-2<small>No Game Changers, one extra turn at most, no two-card combos that loop, lock or win, no mass land denial</small></button>
-        <button type="button" data-b="3">Bracket 3<small>Up to 3 Game Changers (none Permanent Fast Mana), same extra-turn, combo and land rules</small></button>
-        <button type="button" data-b="4">Bracket 4<small>Up to 6 Game Changers, up to 3 of them Permanent Fast Mana, no mass land denial</small></button>
-        <button type="button" data-b="5">Bracket 5<small>No limits: only what the format itself bans</small></button>
+        <button type="button" data-b="1-2">Bracket 1-2<span class="lg-info" role="button" tabindex="0" data-rules="1-2" title="Show every rule for Bracket 1-2" aria-label="Show every rule for Bracket 1-2">&#9432;</span><small>No Game Changers, one extra turn at most, no two-card combos that loop, lock or win, no mass land denial</small></button>
+        <button type="button" data-b="3">Bracket 3<span class="lg-info" role="button" tabindex="0" data-rules="3" title="Show every rule for Bracket 3" aria-label="Show every rule for Bracket 3">&#9432;</span><small>Up to 3 Game Changers (none Permanent Fast Mana), same extra-turn, combo and land rules</small></button>
+        <button type="button" data-b="4">Bracket 4<span class="lg-info" role="button" tabindex="0" data-rules="4" title="Show every rule for Bracket 4" aria-label="Show every rule for Bracket 4">&#9432;</span><small>Up to 6 Game Changers, up to 3 of them Permanent Fast Mana, no mass land denial</small></button>
+        <button type="button" data-b="5">Bracket 5<span class="lg-info" role="button" tabindex="0" data-rules="5" title="Show every rule for Bracket 5" aria-label="Show every rule for Bracket 5">&#9432;</span><small>No limits: only what the format itself bans</small></button>
       </div>
       <p class="lg-again">Picking another bracket checks the same deck again from the original list (swaps you made are cleared).</p>
     </div>
   </div>
   <div id="lg-result"></div>
+  <div id="lg-rules" hidden role="dialog" aria-modal="true" aria-label="Bracket rules"><div class="lg-rules-box"><button type="button" class="lg-rules-close" id="lg-rules-close" aria-label="Close">&times;</button><div id="lg-rules-body"></div></div></div>
   <div id="lg-print"></div>
   <div id="lg-zoom"><img alt=""></div>
 """ + CARDBOX_HTML + """"""
@@ -330,7 +350,28 @@ $('lg-go').addEventListener('click', async () => {
   $('lg-go').disabled = false; $('lg-go').textContent = 'Load deck';
 });
 $('lg-url').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('lg-go').click(); });
+// ---------- the rules of a bracket, in a popup ----------
+function showRules(key) {
+  const r = BRACKET_RULES[key]; if (!r) return;
+  $('lg-rules-body').innerHTML = '<h2>' + esc(r.name) + '</h2><p class="lg-empty" style="margin:0;">Everything the Legalizer checks for this bracket.</p>'
+    + '<div class="lg-rules-tabs">' + ['1-2', '3', '4', '5'].map((k) => '<button type="button" data-rules="' + esc(k) + '"' + (k === key ? ' class="on"' : '') + '>Bracket ' + esc(k) + '</button>').join('') + '</div>'
+    + r.rules.map((x) => '<div class="lg-rule"><div><b>' + esc(x.label) + '</b><span class="lim">' + esc(x.limit) + '</span></div><p>' + esc(x.text) + '</p></div>').join('')
+    + '<ul class="lg-rules-notes">' + r.notes.map((n) => '<li>' + esc(n) + '</li>').join('') + '</ul>';
+  $('lg-rules').hidden = false; hideZoom();
+}
+const closeRules = () => { $('lg-rules').hidden = true; };
+$('lg-rules').addEventListener('click', (e) => {
+  if (e.target.id === 'lg-rules' || e.target.id === 'lg-rules-close') { closeRules(); return; }
+  const t = e.target.closest('.lg-rules-tabs button'); if (t) showRules(t.dataset.rules);
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('lg-rules').hidden) closeRules(); });
+$('lg-brackets').addEventListener('keydown', (e) => {
+  const i = e.target.closest && e.target.closest('.lg-info');
+  if (i && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); showRules(i.dataset.rules); }
+});
 $('lg-brackets').addEventListener('click', (e) => {
+  const info = e.target.closest('.lg-info');
+  if (info) { e.preventDefault(); e.stopPropagation(); showRules(info.dataset.rules); return; }   // the mark opens the rules; it doesn't pick the bracket
   const b = e.target.closest('button'); if (!b || !deck || busy) return;
   bracket = b.dataset.b; localStorage.setItem('brewlist-legalizer-bracket', bracket);
   work = copyOf(deck.cards); swaps = []; note = ''; opened.clear();
@@ -416,6 +457,7 @@ document.querySelectorAll('#lg-brackets button').forEach((b) => b.classList.togg
 
 
 def render_legalizer_page(page_style: str, header_html: str, footer_html: str, shared_scripts: str) -> str:
+    rules_json = json.dumps({b: bracket_rules(b) for b in LIMITS}).replace("</", "<\\/")
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -433,6 +475,7 @@ def render_legalizer_page(page_style: str, header_html: str, footer_html: str, s
   {footer_html}
 </main>
 <script>
+const BRACKET_RULES = {rules_json};
 {LEGALIZER_SCRIPT}
 {shared_scripts}
 </script>

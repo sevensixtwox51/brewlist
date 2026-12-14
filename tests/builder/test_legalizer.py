@@ -129,6 +129,12 @@ check("the page has a Save as PDF plan: a print view that shows only the plan", 
 check("every card picture can be hovered, clicked for the lightbox and flipped when it has two faces", all(t in html for t in ("lg-thumb", "lg-zoom", "br-lb", "lg-flip", "FLIPS", "bwUpright")))
 # the lightbox is the Browse one (shared code in cardbox.py): tilt, foil and surge effects, what you own, the price history chart
 check("the page shows the warnings and puts them in the PDF plan", "Worth a look" in html and "lg-soft" in html)
+# the rules popup on each bracket button is built from the same limits the checker uses
+rules = {b: {r["label"]: r for r in lg.bracket_rules(b)["rules"]} for b in lg.LIMITS}
+check("the popup lists every rule for each bracket", all(len(rules[b]) == 9 for b in rules), {b: list(rules[b]) for b in rules})
+check("its limits match the checker", rules["3"]["Game Changers"]["limit"] == "up to 3" and rules["3"]["Permanent Fast Mana"]["limit"] == "none" and rules["4"]["Permanent Fast Mana"]["limit"] == "up to 3"
+      and rules["1-2"]["Game Changers"]["limit"] == "none" and rules["5"]["Mass land denial"]["limit"] == "allowed" and rules["4"]["Two-card combos"]["limit"] == "allowed" and rules["3"]["Two-card combos"]["limit"] == "none")
+check("the page carries the rules and the info marks", 'const BRACKET_RULES = {"1-2"' in html and html.count('class="lg-info"') == 4 and "lg-rules" in html)
 check("the lightbox is the shared Browse one, with tilt, foil, ownership and price history", all(t in html for t in ("br-lb", "br-tilt", "br-surge", "sgWiggle", "lbHist", "phChart", "/collection/browse", "Not in your collection", "Your printing")) and "lg-lb" not in html)
 dfc = lg.check_deck(deck("Kenrith, the Returned King", [("Mountain", 30), ("Tergrid, God of Fright // Tergrid's Lantern", 1), ("Gamble", 1), ("Jeska's Will", 1), ("Rhystic Study", 1)]), "3")
 check("a double-faced card comes with its layout so the page can show Flip", problem(dfc, "Tergrid, God of Fright // Tergrid's Lantern") and problem(dfc, "Tergrid, God of Fright // Tergrid's Lantern")["layout"] in ("transform", "modal_dfc"), dfc["problems"])
