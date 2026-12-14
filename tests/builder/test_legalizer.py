@@ -82,6 +82,11 @@ if core.spellbook_status():
     check("a two-card combo that loops is flagged for both pieces in Bracket 3", "pair" in kinds(rp, "Isochron Scepter") and "pair" in kinds(rp, "Dramatic Reversal"), rp["problems"])
     check("and allowed in Bracket 4", not lg.check_deck(pairs, "4")["groups"])
     # a combo that needs more than its two cards says so (Spellbook's prerequisites), so it isn't taken for a sure thing
+    # a pair that only makes a lock (no infinite loop, no win) is a softer warning: shown, but not illegal and nothing to cut
+    soft = lg.check_deck(deck("Atraxa, Praetors' Voice", [("Glacial Chasm", 1), ("Icetill Explorer", 1)]), "3")
+    check("a lock-only pair is a warning, not a problem", len(soft["warnings"]) == 1 and not problem(soft, "Glacial Chasm") and not problem(soft, "Icetill Explorer") and not soft["groups"], soft)
+    check("its text says it can't win", "can't win" in soft["warnings"][0]["text"] and len(soft["warnings"][0]["cards"]) == 2)
+    check("a pair that loops is still a problem with no warning", not rp["warnings"])
     cond = lg.check_deck(deck("Ojer Axonil, Deepest Might // Temple of Power", [("Mountain", 30), ("Pyrohemia", 1)]), "3")
     pyro = problem(cond, "Pyrohemia")
     check("a conditional two-card combo shows what else has to be true", pyro and any("Only works if" in r["text"] and "indestructible" in r["text"] for r in pyro["reasons"]), pyro)
@@ -121,6 +126,7 @@ html = page.get_data(as_text=True)
 check("the page has a Save as PDF plan: a print view that shows only the plan", all(t in html for t in ('id="lg-print"', "@media print", "printPlan", "Save as PDF", "Shopping list", "Updated decklist")))
 check("every card picture can be hovered, clicked for the lightbox and flipped when it has two faces", all(t in html for t in ("lg-thumb", "lg-zoom", "br-lb", "lg-flip", "FLIPS", "bwUpright")))
 # the lightbox is the Browse one (shared code in cardbox.py): tilt, foil and surge effects, what you own, the price history chart
+check("the page shows the warnings and puts them in the PDF plan", "Worth a look" in html and "lg-soft" in html)
 check("the lightbox is the shared Browse one, with tilt, foil, ownership and price history", all(t in html for t in ("br-lb", "br-tilt", "br-surge", "sgWiggle", "lbHist", "phChart", "/collection/browse", "Not in your collection", "Your printing")) and "lg-lb" not in html)
 dfc = lg.check_deck(deck("Kenrith, the Returned King", [("Mountain", 30), ("Tergrid, God of Fright // Tergrid's Lantern", 1), ("Gamble", 1), ("Jeska's Will", 1), ("Rhystic Study", 1)]), "3")
 check("a double-faced card comes with its layout so the page can show Flip", problem(dfc, "Tergrid, God of Fright // Tergrid's Lantern") and problem(dfc, "Tergrid, God of Fright // Tergrid's Lantern")["layout"] in ("transform", "modal_dfc"), dfc["problems"])

@@ -13,6 +13,8 @@ is instant. The page keeps the deck, so a new bracket never needs the link again
 """
 from __future__ import annotations
 
+import re
+
 from .brewlist_core import (
     PERMANENT_FAST_MANA, WOTC_BRACKET_LABELS, CardEntry, categorize, commander_eligible, commander_legality_in_index,
     creates_loop_lock_or_win, estimate_deck_bracket, find_deck_combos, game_changers_in_index, gameplay_data_in_index,
@@ -59,6 +61,14 @@ def _popularity_rank(name: str, gameplay: dict) -> float:
     return float(rank) if rank else 10 ** 9
 
 
+# A pair whose only result is a "Lock" (no infinite loop, no win) is a softer case: it stalls or protects but doesn't end the game.
+_ENDS_THE_GAME_RE = re.compile(r"infinite|win the game|loses? the game", re.I)
+
+
+def _lock_only(combo: dict) -> bool:
+    return not any(_ENDS_THE_GAME_RE.search(str(p)) for p in combo.get("produces") or [])
+
+
 def check_deck(cards: list[dict], bracket: str) -> dict:
     """What is not legal in `cards` ([{"name", "quantity", "section"}], commanders with section "commander") for `bracket`.
 
@@ -75,6 +85,7 @@ def check_deck(cards: list[dict], bracket: str) -> dict:
     mainboard = [e for e in entries if e.section != "commander"]
     colors = set().union(*(set(e.color_identity) for e in commanders)) if commanders else None
     notes: list[str] = []
+    warnings: list[dict] = []   # worth a look, but they don't make the deck illegal and nothing has to be cut
 
     # which card of a group to suggest cutting: the one that shows up least in decks of this commander (EDHREC), then the least popular overall
     fit: dict[str, int] = {}
@@ -217,6 +228,13 @@ def check_deck(cards: list[dict], bracket: str) -> dict:
                 continue    # a piece that has to go anyway breaks the combo
             results = ", ".join(str(p) for p in (combo.get("produces") or [])[:3])
             pair = " + ".join(e.name for e in members)
+            conditions = [t.strip() for t in str(combo.get("notes") or "").split("\n") if t.strip()]
+            if _lock_only(combo):
+                extra = (" Only works if: " + " ".join(t if t.endswith(".") else t + "." for t in conditions[:3])) if conditions else ""
+                warnings.append({"kind": "lock", "title": "A lock, but not a win", "cards": [
+                    {"name": e.name, "scryfall_id": e.scryfall_id, "layout": (gameplay.get(normalize_name(e.name)) or {}).get("layout"), "type_line": e.type_line} for e in members],
+                    "text": f"{pair} make a lock ({results}). Commander Spellbook counts that as a lock, which {label} doesn't allow, but it can't win the game or loop forever, so it is left for you to judge.{extra}"})
+                continue
             # what Commander Spellbook says has to be true besides the two cards (a third piece, your life total...): shown so a
             # combo that needs more than it looks like is not taken for a sure thing
             conditions = [t.strip() for t in str(combo.get("notes") or "").split("\n") if t.strip()]
@@ -244,7 +262,7 @@ def check_deck(cards: list[dict], bracket: str) -> dict:
         "bracket": bracket, "bracket_name": bracket_name(bracket), "legal": not ordered,
         "deck": {"cards": sum(e.quantity for e in entries), "commanders": [e.name for e in commanders], "colors": sorted(colors) if colors is not None else None,
                  "game_changers": len(gc_cards) + commander_gc},
-        "problems": ordered, "groups": groups, "notes": notes,
+        "problems": ordered, "groups": groups, "warnings": warnings, "notes": notes,
     }
 
 

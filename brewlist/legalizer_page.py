@@ -66,6 +66,12 @@ LEGALIZER_STYLE = LANDSCAPE_CSS + CARDBOX_CSS + """
 #lg-zoom img { display:block; width:100%; border-radius:14px; }
 #lg-zoom:has(img.land) { width:430px; }
 #lg-print { display:none; }
+.lg-soft { margin:14px 0 0; padding:10px 14px; border:1px dashed var(--card-border); border-radius:10px; }
+.lg-soft h3 { margin:0; font-size:1rem; }
+.lg-soft-item { display:flex; gap:12px; align-items:center; margin:8px 0; }
+.lg-soft-item p { margin:0; font-size:0.9rem; color:var(--text-dim); }
+.lg-soft-pics { display:flex; gap:6px; flex:0 0 auto; }
+.lg-soft-pics > .lg-thumb { width:56px; }
 @media print {
   @page { margin:14mm; }
   html, body { background:#fff !important; color:#111 !important; }
@@ -190,6 +196,7 @@ function render() {
             : '<p class="lg-verdict ok">&#10003; Nothing in this deck breaks the rules for ' + esc(c.bracket_name) + '.</p>';
   html += '<div class="lg-actions"><button type="button" class="btn small" id="lg-pdf" title="Opens your browser\u2019s print window: choose Save as PDF">Save as PDF</button><span class="lg-empty">A one-page plan of the deck, the bracket and your swaps.</span></div>';
   if (c.notes.length) html += '<p class="lg-notes">' + c.notes.map(esc).join(' ') + '</p>';
+  if ((c.warnings || []).length) html += '<div class="lg-soft"><h3>Worth a look</h3><p class="lg-empty" style="margin:2px 0 8px;">Not counted as illegal, and nothing here has to be cut.</p>' + c.warnings.map((w) => '<div class="lg-soft-item" data-lbgroup="1"><span class="lg-soft-pics">' + w.cards.map((x) => thumb(x.scryfall_id, x.layout, x.name, { type_line: x.type_line })).join('') + '</span><p>' + esc(w.text) + '</p></div>').join('') + '</div>';
   if (c.groups.length) html += '<ul class="lg-limits">' + c.groups.map((g) => '<li class="' + (g.covered ? 'covered' : '') + '"><b>' + esc(g.title) + '.</b> ' + esc(g.text) + '</li>').join('') + '</ul>';
   if (must.length) html += '<h3 style="margin:16px 0 0;font-size:1rem;">Has to go</h3><p class="lg-sub" style="margin:2px 0 0;">Not allowed at all, or not allowed in this bracket (a limit of none), so there is nothing to choose.</p><div class="lg-cards" data-lbgroup="1">' + must.map(cardHtml).join('') + '</div>';
   if (rest.length) html += '<h3 style="margin:16px 0 0;font-size:1rem;">Over ' + esc(c.bracket_name.split(' (')[0]) + '&rsquo;s limits</h3><p class="lg-sub" style="margin:2px 0 0;">Pick which cards go. The ones marked are the suggestion: the cards that turn up least in decks of this commander.</p><div class="lg-cards" data-lbgroup="1">' + rest.map(cardHtml).join('') + '</div>';
@@ -287,6 +294,7 @@ function planHtml() {
     h += '<h2>Shopping list</h2><table><tr><th>Card</th><th>Store</th><th>Price</th></tr>' + buys.map((s) => '<tr><td>' + esc(s.inn) + '</td><td>' + (s.store ? link(s.url, s.store) : '') + '</td><td>' + (s.price != null ? '$' + s.price.toFixed(2) : 'no price') + '</td></tr>').join('') + '</table>'
       + '<p class="total">About $' + total.toFixed(2) + (unpriced ? ' (+ ' + unpriced + ' without a price)' : '') + '</p><p class="small">Prices come from the card database on this computer and move; check the store before you buy.</p>';
   }
+  if ((c.warnings || []).length) h += '<h2>Worth a look (not counted as illegal)</h2><ul>' + c.warnings.map((w) => '<li>' + esc(w.text) + '</li>').join('') + '</ul>';
   if (n) {
     h += '<h2>Still not legal</h2>' + (c.groups.length ? '<ul>' + c.groups.map((g) => '<li><b>' + esc(g.title) + '.</b> ' + esc(g.text) + '</li>').join('') + '</ul><p class="small">The cards involved:</p>' : '') + '<ul>' + c.problems.map((p) => '<li><b>' + esc(p.name) + '</b>: ' + p.reasons.map((r) => esc(r.text)).join(' ') + '</li>').join('') + '</ul>';
   }
