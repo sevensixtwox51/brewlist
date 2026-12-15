@@ -118,7 +118,8 @@ from brewlist.collection_insights import browse_cards, get_insights, cards_for, 
 from brewlist.collection_health import CHEAP_MAX, FIX_MAX_RANK, cheap_fixes, compute_health, pack_decks, viable_in_order
 from brewlist.matchups import analyze_matchups
 from brewlist.landscape import LANDSCAPE_CSS, LANDSCAPE_JS
-from brewlist.tilt import TILT_CSS, TILT_JS
+from brewlist.cardbox import CARDBOX_CSS, CARDBOX_HTML
+from brewlist.thumb_lightbox import THUMB_LIGHTBOX_JS
 from brewlist.clearable import CLEARABLE_CSS, CLEARABLE_JS
 from brewlist.searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
 from brewlist.matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
@@ -1610,13 +1611,6 @@ body:not(.compact) .builder-tile .tile-icon-stack { grid-area:stack; }
 }
 .card-thumb.small { width: 32px; height: 44px; border-radius: 3.5px; }
 .thumb-wrap { position:relative; display:inline-flex; flex-shrink:0; line-height:0; }
-.lightbox { position:fixed; inset:0; z-index:400; background:rgba(0,0,0,0.82); display:flex; align-items:center; justify-content:center; padding:20px; }
-.lightbox[hidden] { display:none; }
-.lightbox-box { position:relative; display:flex; flex-direction:column; align-items:center; gap:12px; }
-#lightbox-img { max-height:86vh; max-width:94vw; width:auto; height:auto; border-radius:4.7%; box-shadow:0 10px 40px rgba(0,0,0,0.7); background:var(--card-border); cursor:default; }
-.lightbox-close { position:absolute; top:-14px; right:-14px; width:32px; height:32px; border-radius:50%; border:1px solid var(--card-border); background:var(--bg-elevated); color:var(--text); font-size:1.2rem; line-height:1; cursor:pointer; z-index:2; }
-.lightbox-close:hover, .lightbox-flip:hover { color:var(--accent); border-color:var(--accent); }
-.lightbox-flip { padding:6px 14px; border-radius:8px; border:1px solid var(--card-border); background:var(--bg-elevated); color:var(--text); font-size:0.85rem; cursor:pointer; }
 .thumb-wrap .flip-btn {
   position:absolute; right:-5px; bottom:-5px; width:18px; height:18px; padding:0;
   border-radius:50%; border:1px solid var(--card-border); background:var(--bg-elevated); color:var(--text);
@@ -2266,6 +2260,21 @@ def _recategorized(cards: list | None) -> list:
     return [{**c, "category": categorize(c["type_line"])} if c.get("type_line") else c for c in cards or []]
 
 
+# What the Deck Builder's card pictures tell the lightbox (see thumb_lightbox.py): each picture carries its card's name and type line.
+BUILDER_LIGHTBOX_JS = r"""// ---- what the builder's card pictures tell the lightbox ----
+function lbThumbInfo(img) {
+  return { name: img.dataset.name || '', id: thumbId(img), layout: img.dataset.backFull ? 'transform' : '', type_line: img.dataset.type || '',
+           ownedQty: 0, offer: null, face: img.dataset.showingBack === '1' ? 'back' : 'front' };
+}
+function lbScope(img) {     // the cards of the list this picture is in, in the order shown
+  const list = img.closest('#collection-grid, #deck-list, #suggestions-panel, #replace-popup, .buy-popup, #sample-hand-cards');
+  return list ? [...list.querySelectorAll('img.card-thumb')] : [img];
+}
+// not the guided wizard, where a click on a picture selects the card
+function lbClickable(img) { return !!img.closest('.builder-tile, .deck-row, .commander-slot, #suggestions-panel, .buy-popup, #replace-popup, #sample-hand-cards'); }
+"""
+
+
 def render_builder_page(deck_id: str | None = None) -> str:
     brew = load_project(deck_id) if deck_id else {}
     if deck_id and brew.get("type") != "brew":
@@ -2315,18 +2324,12 @@ def render_builder_page(deck_id: str | None = None) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
 <title>Brewlist -- Deck Builder</title>
-<style>{PAGE_STYLE}{BUILDER_STYLE}{MATCHUPS_CSS}{TOKENS_CSS}{LANDSCAPE_CSS}{TILT_CSS}{CLEARABLE_CSS}{SEARCH_SYNTAX_CSS}</style>
+<style>{PAGE_STYLE}{BUILDER_STYLE}{MATCHUPS_CSS}{TOKENS_CSS}{LANDSCAPE_CSS}{CARDBOX_CSS}{CLEARABLE_CSS}{SEARCH_SYNTAX_CSS}</style>
 </head>
 <body>
 <img id="hover-preview" alt="">
 <div id="fast-tip" role="tooltip"></div>
-<div id="card-lightbox" class="lightbox" hidden>
-  <div class="lightbox-box">
-    <button type="button" class="lightbox-close" id="lightbox-close" title="Close (Esc)">&times;</button>
-    <img id="lightbox-img" alt="Card image">
-    <button type="button" class="lightbox-flip" id="lightbox-flip" title="Show the other face" hidden>&#8635; Flip</button>
-  </div>
-</div>
+{CARDBOX_HTML}
 <main class="builder">
   <div class="page-header">
     <div>
@@ -2905,17 +2908,19 @@ function manaCostPipsHtml(manaCost) {{
   ).join('') + '</span>';
 }}
 
-function thumbHtml(scryfallId, cssClass, layout) {{
+// card (optional): the card object, so the lightbox knows whose picture it is (name and type line).
+function thumbHtml(scryfallId, cssClass, layout, card) {{
   const small = scryfallImg(scryfallId, 'small');
   const full = scryfallImg(scryfallId, 'normal');
   if (!small) return `<div class="${{cssClass}}"></div>`;
+  const who = card ? ` data-name="${{escapeHtml(card.name || '')}}" data-type="${{escapeHtml(card.type_line || '')}}"` : '';
   if (FLIP_LAYOUTS.includes(layout) || flippableIds.has(scryfallId)) {{
     return `<span class="thumb-wrap">`
       + `<img class="${{cssClass}}" src="${{small}}" data-full="${{full}}" data-front-small="${{small}}" data-front-full="${{full}}" `
-      + `data-back-small="${{scryfallImg(scryfallId, 'small', 'back')}}" data-back-full="${{scryfallImg(scryfallId, 'normal', 'back')}}" alt="" loading="lazy" decoding="async">`
+      + `data-back-small="${{scryfallImg(scryfallId, 'small', 'back')}}" data-back-full="${{scryfallImg(scryfallId, 'normal', 'back')}}"${{who}} alt="" loading="lazy" decoding="async">`
       + `<button type="button" class="flip-btn" title="Show the other face">&#8635;</button></span>`;
   }}
-  return `<img class="${{cssClass}}" src="${{small}}" data-full="${{full}}" alt="" loading="lazy" decoding="async">`;
+  return `<img class="${{cssClass}}" src="${{small}}" data-full="${{full}}"${{who}} alt="" loading="lazy" decoding="async">`;
 }}
 
 // Capture phase on purpose: tiles, rows and wizard cards all have their own
@@ -2935,59 +2940,9 @@ document.addEventListener('click', (e) => {{
   if (hoverPreview && hoverPreview.classList.contains('show')) hoverPreview.src = thumb.dataset.full;
 }}, true);
 
-// Lightbox: the hover preview is too small to read a card's rules text, so
-// clicking a card image opens it large. Capture phase for the same reason as
-// the flip button -- the image sits inside tiles/rows with their own click
-// actions. Only for the collection grid and the deck panel (tiles, deck rows,
-// commander slot, Quick suggest / Optimize results) -- not the guided wizard,
-// where an image click selects the card.
-const lightbox = document.getElementById('card-lightbox');
-const lightboxImg = document.getElementById('lightbox-img');
-const lightboxFlip = document.getElementById('lightbox-flip');
-let lightboxThumb = null;
-function largeUrl(url) {{ return url ? url.replace('/normal/', '/large/') : url; }}
-function showLightboxFace() {{
-  const back = lightboxThumb.dataset.showingBack === '1';
-  lightboxImg.src = largeUrl(back ? lightboxThumb.dataset.backFull : (lightboxThumb.dataset.frontFull || lightboxThumb.dataset.full));
-}}
-function openLightbox(thumb) {{
-  if (!thumb || !(thumb.dataset.frontFull || thumb.dataset.full)) return;
-  lightboxThumb = thumb;
-  lightboxFlip.hidden = !thumb.dataset.backFull;
-  showLightboxFace();
-  bwLb.setFoil(!!thumb.closest('.builder-tile.foil'));  // a foil gets the rainbow band as the card tilts
-  if (hoverPreview) hoverPreview.classList.remove('show');
-  lightbox.hidden = false;
-}}
-function closeLightbox() {{
-  bwLb.reset();
-  lightbox.hidden = true;
-  lightboxImg.removeAttribute('src');
-  lightboxThumb = null;
-}}
-function flipLightbox() {{
-  if (!lightboxThumb || !lightboxThumb.dataset.backFull) return;
-  const showingBack = lightboxThumb.dataset.showingBack === '1';
-  lightboxThumb.src = showingBack ? lightboxThumb.dataset.frontSmall : lightboxThumb.dataset.backSmall;
-  lightboxThumb.dataset.full = showingBack ? lightboxThumb.dataset.frontFull : lightboxThumb.dataset.backFull;
-  lightboxThumb.dataset.showingBack = showingBack ? '0' : '1';
-  showLightboxFace();
-}}
-document.addEventListener('click', (e) => {{
-  if (!lightbox.hidden) {{
-    if (e.target.closest('#lightbox-flip') || e.target === lightboxImg) {{ e.stopPropagation(); flipLightbox(); return; }}
-    if (e.target.closest('#lightbox-close') || e.target === lightbox) {{ e.stopPropagation(); closeLightbox(); }}
-    return;
-  }}
-  const img = e.target.closest('img.card-thumb');
-  if (!img || !img.closest('.builder-tile, .deck-row, .commander-slot, #suggestions-panel, .buy-popup, #replace-popup')) return;  // not in the guided wizard, where an image click selects the card
-  e.preventDefault();
-  e.stopPropagation();
-  openLightbox(img);
-}}, true);
-document.addEventListener('keydown', (e) => {{
-  if (e.key === 'Escape' && !lightbox.hidden) {{ e.stopPropagation(); e.preventDefault(); closeLightbox(); }}
-}}, true);
+// Lightbox: clicking a card picture opens the Browse cards lightbox (thumb_lightbox.py): the card held in the hand, the
+// printings you own with their value, the price history, and the arrow keys to step through the section it is in.
+{BUILDER_LIGHTBOX_JS}{THUMB_LIGHTBOX_JS}
 
 // Instant tooltips. The browser's own title tooltip waits about a second before showing
 // and that delay cannot be changed, so on this page every [title] is shown by this small
@@ -3032,14 +2987,12 @@ document.getElementById('collection-grid').addEventListener('mousemove', (e) => 
 
 {LANDSCAPE_JS}
 const hoverPreview = document.getElementById('hover-preview');
-bwUpright(hoverPreview); bwUpright(document.getElementById('lightbox-img'));
-{TILT_JS}
+bwUpright(hoverPreview); bwUpright(document.getElementById('br-lb-img'));
 {CLEARABLE_JS}
 {FOCAL_JS}
 {SEARCH_SYNTAX_JS}
 ['search', 'tag-input'].forEach(id => bwClearable(document.getElementById(id)));
 bwSearch.help(document.getElementById('search'));
-const bwLb = bwTiltArt(document.getElementById('lightbox-img'));
 // On a slow connection the full-size image takes a while, and sweeping the mouse over
 // tiles used to start a download for every tile passed -- the one you stopped on waited
 // in line behind them. Now: the thumbnail already on screen (blurry, but instant) shows
@@ -3873,7 +3826,7 @@ function renderCommanderSlot() {{
   const art = scryfallImg(brew.commander.scryfall_id, 'art_crop');
   const stripe = identityColors(brew.commander.color_identity).map(c => `<span style="background:${{MANA_HEX[c]}}"></span>`).join('');
   wrap.innerHTML = `<div class="commander-slot commander-banner" data-full="${{scryfallImg(brew.commander.scryfall_id, 'normal') || ''}}"${{art ? ` style="--cb-art:url('${{art}}')"` : ''}}>`
-    + `<span class="commander-info">${{thumbHtml(brew.commander.scryfall_id, 'card-thumb small', layoutFor(brew.commander))}}<span><span class="cb-label">Commander</span><span class="cb-name">${{escapeHtml(brew.commander.name)}}</span>${{colorIconsHtml(brew.commander.color_identity)}}</span></span>`
+    + `<span class="commander-info">${{thumbHtml(brew.commander.scryfall_id, 'card-thumb small', layoutFor(brew.commander), brew.commander)}}<span><span class="cb-label">Commander</span><span class="cb-name">${{escapeHtml(brew.commander.name)}}</span>${{colorIconsHtml(brew.commander.color_identity)}}</span></span>`
     + `<span class="cb-stripe">${{stripe}}</span></div>`;
   const actions = Object.assign(document.createElement('span'), {{ className: 'cb-actions' }});
   actions.appendChild(Object.assign(document.createElement('button'), {{
@@ -3912,7 +3865,7 @@ function renderDeckList() {{
       const deckFillerBadge = c.filler
         ? `<span class="filler-badge" title="${{FILLER_TIP}}${{escapeHtml(c.fill_note ? ' ' + c.fill_note : (c.fill_role ? ' Picked to fill ' + c.fill_role + '.' : ''))}}">Slot filler</span>`
         : '';
-      row.innerHTML = `<span class="row-name">${{thumbHtml(c.scryfall_id, 'card-thumb small', layoutFor(c))}}<span>${{c.name}}</span>${{colorIconsHtml(c.color_identity)}}${{deckFillerBadge}}</span>`;
+      row.innerHTML = `<span class="row-name">${{thumbHtml(c.scryfall_id, 'card-thumb small', layoutFor(c), c)}}<span>${{c.name}}</span>${{colorIconsHtml(c.color_identity)}}${{deckFillerBadge}}</span>`;
       const deckPill = row.querySelector('.filler-badge');
       if (deckPill && c.fill_role) {{
         deckPill.classList.add('filler-link');
@@ -3981,7 +3934,7 @@ function openReplacePopup(btn, card) {{
       replacePopup.innerHTML = '<h5>Suggested replacements</h5>' +
         data.replacements.map((r, i) => `
           <div class="replace-item" data-i="${{i}}" data-full="${{scryfallImg(r.scryfall_id, 'normal') || ''}}">
-            ${{thumbHtml(r.scryfall_id, 'card-thumb small', layoutFor(r))}}
+            ${{thumbHtml(r.scryfall_id, 'card-thumb small', layoutFor(r), r)}}
             <div><div>${{r.name}}</div><div class="reason">${{r.reason}}</div></div>
           </div>`).join('');
       placePopup(replacePopup, btn, 260);
@@ -4121,7 +4074,7 @@ function drawSampleHand() {{
     const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
   }}
   document.getElementById('sample-hand-cards').innerHTML =
-    pool.slice(0, 7).map(c => thumbHtml(c.scryfall_id, 'sample-hand-thumb card-thumb')).join('');
+    pool.slice(0, 7).map(c => thumbHtml(c.scryfall_id, 'sample-hand-thumb card-thumb', undefined, c)).join('');
 }}
 
 // Adding a batch of cards (Add All, the guided picker) used to re-render the whole builder once per card -- about
@@ -4216,7 +4169,7 @@ function ciStripeHtml(card) {{
   return '<span class="ci-stripe" style="background:' + bg + '" aria-hidden="true"></span>';
 }}
 function thumbColHtml(card, category) {{
-  const thumb = thumbHtml(card.scryfall_id, 'card-thumb', card.layout);
+  const thumb = thumbHtml(card.scryfall_id, 'card-thumb', card.layout, card);
   const chip = completenessChipHtml(card, category);
   return chip ? '<div class="thumb-col">' + thumb + chip + '</div>' : thumb;
 }}
@@ -4672,7 +4625,7 @@ function openBuyPopup(anchor, suggestion, getPools) {{
         ? '<a class="buy-price" href="' + escapeHtml(c.price_url) + '" target="_blank" rel="noopener" title="Buy this card' + (c.price_set ? ' (' + c.price_set + ' printing)' : '') + '">' + price + ' &rarr;</a>'
         : '<span class="buy-price">' + price + '</span>';
       return '<div class="buy-item" data-full="' + (scryfallImg(c.scryfall_id, 'normal') || '') + '">'
-        + thumbHtml(c.scryfall_id, 'card-thumb small', c.layout)
+        + thumbHtml(c.scryfall_id, 'card-thumb small', c.layout, c)
         + '<span class="buy-text"><b>' + escapeHtml(c.name) + '</b><span class="reason">' + escapeHtml(c.reason || '') + '</span></span>'
         + buy + '</div>';
     }}).join('');
@@ -5035,7 +4988,7 @@ suggestBtn.addEventListener('click', () => {{
                 ? `<a class="unowned-badge" href="${{s.price_url}}" target="_blank" rel="noopener" title="Buy this card${{s.price_set ? ' (' + s.price_set + ' printing)' : ''}}">Not owned${{priceText}}</a>`
                 : `<span class="unowned-badge">Not owned${{priceText}}</span>`)
             : '';
-          row.innerHTML = `<span class="row-name">${{thumbHtml(s.scryfall_id, 'card-thumb small', s.layout)}}<span>${{s.name}}${{adjustableCopies(s) ? ' ' + copiesStepperHtml(s, '', 'row-copies') : (s.quantity > 1 ? ' <b>&times;' + s.quantity + '</b>' : '')}} ${{colorIconsHtml(s.color_identity)}}${{priceBadge}}${{fillerBadgeHtml(s)}}<div class="reason">${{s.reason}}</div></span></span>`;
+          row.innerHTML = `<span class="row-name">${{thumbHtml(s.scryfall_id, 'card-thumb small', s.layout, s)}}<span>${{s.name}}${{adjustableCopies(s) ? ' ' + copiesStepperHtml(s, '', 'row-copies') : (s.quantity > 1 ? ' <b>&times;' + s.quantity + '</b>' : '')}} ${{colorIconsHtml(s.color_identity)}}${{priceBadge}}${{fillerBadgeHtml(s)}}<div class="reason">${{s.reason}}</div></span></span>`;
           const fillerPill = row.querySelector('.filler-badge');
           if (fillerPill) {{
             fillerPill.classList.add('filler-link');
@@ -5134,7 +5087,7 @@ function renderSwapProposals(panel, data) {{
     // own Combo Reference section already uses.
     const producesText = (p.produces && p.produces.length) ? ` &rarr; ${{p.produces.join(', ')}}` : '';
     const detailsLink = p.url ? ` <a href="${{p.url}}" target="_blank" rel="noopener">(details)</a>` : '';
-    row.innerHTML = `<span class="row-name">${{thumbHtml(p.add.scryfall_id, 'card-thumb small', p.add.layout)}}<span>+ ${{p.add.name}} ${{colorIconsHtml(p.add.color_identity)}}<div class="reason">${{p.reason}}${{producesText}} &mdash; cuts ${{p.remove.name}}${{detailsLink}}</div></span></span>`;
+    row.innerHTML = `<span class="row-name">${{thumbHtml(p.add.scryfall_id, 'card-thumb small', p.add.layout, p.add)}}<span>+ ${{p.add.name}} ${{colorIconsHtml(p.add.color_identity)}}<div class="reason">${{p.reason}}${{producesText}} &mdash; cuts ${{p.remove.name}}${{detailsLink}}</div></span></span>`;
     const applyBtn = Object.assign(document.createElement('button'), {{
       className: 'btn ghost small', textContent: 'Apply',
       onclick: () => {{
@@ -5261,7 +5214,7 @@ function renderMaybeboard() {{
     row.className = 'suggestion-row';
     row.dataset.full = scryfallImg(c.scryfall_id, 'normal') || '';
     const replacesNote = c.replaces ? ` &mdash; could replace ${{escapeHtml(c.replaces)}}` : '';
-    row.innerHTML = `<span class="row-name">${{thumbHtml(c.scryfall_id, 'card-thumb small', layoutFor(c))}}<span>${{escapeHtml(c.name)}} ${{colorIconsHtml(c.color_identity)}}<div class="reason">${{escapeHtml(c.reason)}}${{replacesNote}}</div></span></span>`;
+    row.innerHTML = `<span class="row-name">${{thumbHtml(c.scryfall_id, 'card-thumb small', layoutFor(c), c)}}<span>${{escapeHtml(c.name)}} ${{colorIconsHtml(c.color_identity)}}<div class="reason">${{escapeHtml(c.reason)}}${{replacesNote}}</div></span></span>`;
     const addBtn = Object.assign(document.createElement('button'), {{
       className: 'btn ghost tile-icon-btn', textContent: '+', title: 'Add to deck',
       onclick: () => {{
@@ -5536,7 +5489,7 @@ function synTileHtml(c) {{
   const owned = collectionIndex[normalizeName(c.name)];
   const inDeck = !!findCard(c.name);
   return '<div class="syn-tile' + (inDeck ? ' in-deck' : '') + '" data-name="' + escapeHtml(c.name) + '" data-full="' + (scryfallImg(c.scryfall_id, 'normal') || '') + '">'
-    + thumbHtml(c.scryfall_id, 'card-thumb syn-img', c.layout)
+    + thumbHtml(c.scryfall_id, 'card-thumb syn-img', c.layout, c)
     + '<div class="syn-name">' + escapeHtml(c.name) + '</div>'
     + '<div class="syn-reason">' + escapeHtml(c.reason) + '</div>'
     + '<button type="button" class="btn ghost small syn-add"' + (inDeck || !owned ? ' disabled' : '') + '>' + (inDeck ? '\u2713 In deck' : '+ Add') + '</button></div>';
