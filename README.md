@@ -508,7 +508,9 @@ Each flagged card has **Find replacements**: cards you own that do the same job
 and fit the commander and the bracket, and popular cards to buy with the price and
 store link. The swaps follow the way your deck is built: the Legalizer works out which of the
 ways EDHREC lists your commander being played (Wheels, Lifegain, Group Slug...) your cards
-belong to, and ranks cards that fit that build, and share tags with your other cards, first.
+belong to, and ranks cards that fit that build, and share tags with your other cards, first. The reason says in plain words what
+they share ("makes opponents lose life (19 of your cards)"); Scryfall's own tag names are translated where their
+meaning is certain (`brewlist/tag_wording.py`) and otherwise shown as they are.
 The first look at a commander fetches those pages from EDHREC (kept after that); if EDHREC
 can't be reached the swaps come from the commander's most common build. Hover any card picture to enlarge it, click it for the same lightbox as Browse (the card follows your pointer, foil and surge-foil effects, the printings you own with what each is worth, and the price history with what you paid), and
 use the flip button on a double-faced card. A card you don't own says so and shows the cheapest store price instead. Each bracket button has an ⓘ that opens a popup that lays all five brackets side by side like Wizards' one-page graphic (what players expect, then each rule's limit per bracket), built from the same limits the checker uses, with the bracket you opened it from highlighted; click a heading to highlight another. A pair of cards that only makes a lock (no infinite loop, no win) shows under **Worth a look** as a softer warning: it isn't counted as illegal and nothing has to be cut. **Swap in** puts one into the list and checks again; each swap in the list has its

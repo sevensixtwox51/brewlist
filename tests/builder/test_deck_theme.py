@@ -89,7 +89,7 @@ db.budget_alt_data_in_index = lambda: {"groups": {t: [(n,) for n in m] for t, m 
                                        "tag_labels": {"big": "big mana", "egg": "egg"}, "tag_by_name": {}}
 db._filter_candidates = lambda *a, **k: [cand(n) for n in ("Swap One", "Swap Two", "Swap Three", "Swap Egg")]
 reasons = {r["name"]: r["reason"] for r in db.suggest_replacements("Target", "Creatures", deck, [], "commander", None, None, match_deck_theme=True)}
-check("a tag four of the deck's cards carry is named, with the count", 'matches your deck on "big mana" (4 of your cards)' in reasons.get("Swap One", ""), reasons)
+check("a tag four of the deck's cards carry is named, with the count", 'matches your deck on big mana (4 of your cards)' in reasons.get("Swap One", ""), reasons)
 check("a tag only one card carries is not a reason", "egg" not in reasons.get("Swap Egg", ""), reasons)
 
 import inspect

@@ -41,6 +41,7 @@ from .brewlist_core import (
     prices_data_in_index,
     scryfall_prices_in_index,
 )
+from .tag_wording import is_noise, plain_tag
 from .edhrec_data import commander_data_problem, commander_profile, commander_synergy_cards, commander_theme_page
 
 # WOTC_BRACKET_GAME_CHANGER_MAX is keyed 1-4 (brackets 1 and 2 share a cap of 0 per WotC's own rules; 5 has no cap at
@@ -2429,7 +2430,7 @@ def suggest_replacements(
                 tag_cards[t] = tag_cards.get(t, 0) + 1
         for t in tags_by_name.get(normalize_name(commander_entry.name), ()) if commander_entry else ():
             tag_cards[t] = tag_cards.get(t, 0) + 2
-        fit_weights = {t: w for t, w in fit_weights.items() if tag_cards.get(t, 0) >= _FIT_MIN_TAG_CARDS}
+        fit_weights = {t: w for t, w in fit_weights.items() if tag_cards.get(t, 0) >= _FIT_MIN_TAG_CARDS and not is_noise(tag_labels.get(t, t))}
         scored = {normalize_name(c["name"]): _fit_score(normalize_name(c["name"]), fit_weights, fit_groups) for c in same_role}
         positives = sorted(v[0] for v in scored.values() if v[0] > 0)
         if len(positives) >= 3:
@@ -2437,7 +2438,7 @@ def suggest_replacements(
             for nm, (score, shared) in scored.items():
                 if score > 0:
                     fit_tier[nm] = 1 + (score >= cuts[0]) + (score >= cuts[1])
-                    fit_why[nm] = " and ".join(f'"{tag_labels.get(x, x)}" ({tag_cards[x]} of your cards)' for x in shared)
+                    fit_why[nm] = " and ".join(f'{plain_tag(tag_labels.get(x, x))} ({tag_cards[x]} of your cards)' for x in shared)
 
     def rank_key(c: dict):
         nm = normalize_name(c["name"])
@@ -2455,7 +2456,7 @@ def suggest_replacements(
         reason = (
             synergy_reason
             or fit_reason
-            or (f'shares the "{tag_label}" role with {target_name}' if shares_tag and tag_label else None)
+            or (f'shares the "{plain_tag(tag_label)}" role with {target_name}' if shares_tag and tag_label else None)
             or f'fills the same {target_role} role as {target_name}'
         )
         results.append({
@@ -2824,7 +2825,7 @@ def suggest_builder_cards(
             for c in candidates:
                 tag_id = tag_by_name.get(normalize_name(c["name"]))
                 if tag_id in deck_theme_tags:
-                    label = preferred_label_override.get(tag_id) or tag_labels.get(tag_id, tag_id)
+                    label = preferred_label_override.get(tag_id) or plain_tag(tag_labels.get(tag_id, tag_id))
                     count = deck_theme_tags[tag_id]
                     if count == -1:
                         reason = f'matches your chosen "{label}" theme'
@@ -3166,7 +3167,7 @@ def suggest_builder_cards(
             t = _tier_of(score)
             if t:
                 fit_tier[nm] = t
-                fit_why[nm] = ", ".join(tag_labels.get(x, x) for x in shared)
+                fit_why[nm] = ", ".join(plain_tag(l) for l in (tag_labels.get(x, x) for x in shared) if not is_noise(l))
         for pool in role_candidates.values():
             pool.sort(key=rank_key)
 
@@ -3692,7 +3693,7 @@ def suggest_builder_cards(
                         t = 0 if score <= 0 else 1 + (score >= fit_thresholds[0]) + (score >= fit_thresholds[1])
                         if t:
                             fit_tier[nm] = t
-                            fit_why[nm] = ", ".join(tag_labels.get(x, x) for x in shared)
+                            fit_why[nm] = ", ".join(plain_tag(l) for l in (tag_labels.get(x, x) for x in shared) if not is_noise(l))
         for role, pool in unowned_by_role.items():
             pool.sort(key=rank_key)
     if gameplay and has_gap:
