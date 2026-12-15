@@ -3474,6 +3474,9 @@ header {{
   width: 60px;
   height: 84px;
 }}
+.commander-pic {{ position: relative; display: inline-flex; line-height: 0; }}
+.commander-pic .hand-star {{ position: absolute; top: 3px; left: 4px; z-index: 3; color: var(--accent); font-size: 0.9rem; line-height: 1; text-shadow: 0 0 3px #000, 0 0 6px #000; pointer-events: none; }}
+.commander-pic .br-surge {{ opacity: 1; }}
 header h1 {{
   margin: 0 0 4px;
   font-family: var(--serif);
@@ -5151,6 +5154,11 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
             return f'<span class="thumb-wrap surge-on">{img}<span class="br-surge"><i></i><i></i><i></i></span></span>'
         return img
 
+    # A foil in the opening hand and in the commander picture wears the same star and, for a surge foil, the same moving bands as everywhere else.
+    _all_cards = [r for cards in buckets.values() for r in cards]
+    def _hand_foil(r) -> bool:
+        return bool(r.owned_is_foil if r.shortfall == 0 and r.owned_is_foil is not None else r.entry.is_foil)
+    hand_surge_ids = surge_foil_ids({_display_scryfall_id(r) for r in _all_cards if _display_scryfall_id(r) and _hand_foil(r)})
     commanders = [r for cards in buckets.values() for r in cards if r.entry.section == "commander"]
     commander_thumbs_html = "".join(
         # No name= here on purpose -- this decorative header strip isn't
@@ -5158,7 +5166,11 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         # a flip button here would mis-position against the viewport
         # instead of the thumbnail. The main card grid below is where
         # flipping actually matters anyway.
-        _thumb_html(_display_scryfall_id(r), css_class="card-thumb commander-thumb") for r in commanders
+        '<span class="commander-pic">'
+        + _thumb_html(_display_scryfall_id(r), css_class="card-thumb commander-thumb", surge=bool(_hand_foil(r) and _display_scryfall_id(r) in hand_surge_ids))
+        + ('<span class="hand-star" title="Foil">&#10022;</span>' if _hand_foil(r) else "")
+        + "</span>"
+        for r in commanders
     )
 
     hero_banner_html = ""
@@ -5249,10 +5261,6 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         if categorize(r.entry.type_line) in ("Lands", "Basic Lands")
     )
     avg_lands_in_hand = (7 * land_count / library_size) if library_size else 0.0
-    # A foil in the hand wears the same star and, for a surge foil, the same moving bands as everywhere else.
-    def _hand_foil(r) -> bool:
-        return bool(r.owned_is_foil if r.shortfall == 0 and r.owned_is_foil is not None else r.entry.is_foil)
-    hand_surge_ids = surge_foil_ids({_display_scryfall_id(r) for r in library_results if _display_scryfall_id(r) and _hand_foil(r)})
     sample_hand_pool = [
         {
             "name": r.entry.name,
