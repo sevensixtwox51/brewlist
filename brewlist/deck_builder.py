@@ -2270,6 +2270,7 @@ def list_theme_options(
     return options
 
 
+_FIT_MIN_TAG_CARDS = 4      # a swap only counts as fitting the deck through a tag at least this many of the deck's cards carry
 _THEME_PROBE_MAX = 6        # deck types of one commander looked at when working out which way a deck is built
 _THEME_MIN_SCORE = 0.5      # how far above the average deck type a deck must sit on its best type to be called that type...
 _THEME_MIN_LEAD = 0.25      # ...and by how much ahead of the next best, or it is left as "no clear theme"
@@ -2415,10 +2416,20 @@ def suggest_replacements(
     fit_groups = budget_alt.get("groups") or {}
     fit_tier: dict[str, int] = {}
     fit_why: dict[str, str] = {}
+    tag_cards: dict[str, int] = {}   # how many of the deck's own cards carry each tag
     if match_deck_theme and deck_format == "commander" and fit_groups:
         deck_cards = [normalize_name(e.name) for e in wip_entries if e.section != "commander" and normalize_name(e.name) != normalize_name(target_name)
                       and "Land" not in (e.type_line or "")]
         fit_weights = _fit_weights(deck_cards, commander_entry.name if commander_entry else None, fit_groups, tag_labels)
+        # A tag counts as what the deck is about only if at least _FIT_MIN_TAG_CARDS of its cards carry it (the commander counts as two): a
+        # tag one or two cards happen to have ("egg": artifacts you sacrifice to draw; "per-player") says nothing about the deck.
+        tags_by_name, _sizes = _card_tag_index(fit_groups)
+        for nm in deck_cards:
+            for t in tags_by_name.get(nm, ()):
+                tag_cards[t] = tag_cards.get(t, 0) + 1
+        for t in tags_by_name.get(normalize_name(commander_entry.name), ()) if commander_entry else ():
+            tag_cards[t] = tag_cards.get(t, 0) + 2
+        fit_weights = {t: w for t, w in fit_weights.items() if tag_cards.get(t, 0) >= _FIT_MIN_TAG_CARDS}
         scored = {normalize_name(c["name"]): _fit_score(normalize_name(c["name"]), fit_weights, fit_groups) for c in same_role}
         positives = sorted(v[0] for v in scored.values() if v[0] > 0)
         if len(positives) >= 3:
@@ -2426,7 +2437,7 @@ def suggest_replacements(
             for nm, (score, shared) in scored.items():
                 if score > 0:
                     fit_tier[nm] = 1 + (score >= cuts[0]) + (score >= cuts[1])
-                    fit_why[nm] = ", ".join(tag_labels.get(x, x) for x in shared)
+                    fit_why[nm] = " and ".join(f'"{tag_labels.get(x, x)}" ({tag_cards[x]} of your cards)' for x in shared)
 
     def rank_key(c: dict):
         nm = normalize_name(c["name"])
@@ -2440,11 +2451,7 @@ def suggest_replacements(
         nm = normalize_name(c["name"])
         shares_tag = target_tag is not None and tag_by_name.get(nm) == target_tag
         synergy_reason = _synergy_reason(synergy_by_name.get(nm), (edhrec_view["deck_type"] or {}).get("value"))
-        theme_name = (deck_theme or {}).get("value")
-        fit_reason = (
-            f"shares {fit_why[nm]} with your cards" + (f", a fit for your {theme_name} build" if theme_name else "")
-            if fit_tier.get(nm) and fit_why.get(nm) else None
-        )
+        fit_reason = f"matches your deck on {fit_why[nm]}" if fit_tier.get(nm) and fit_why.get(nm) else None
         reason = (
             synergy_reason
             or fit_reason

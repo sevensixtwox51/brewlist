@@ -72,6 +72,26 @@ check("a build the player chose is kept", swaps(match_deck_theme=True, edhrec_th
 db.detect_deck_theme = lambda *a, **k: (_ for _ in ()).throw(OSError("offline"))
 check("if EDHREC can't be reached the swaps still come, from the usual build", swaps(match_deck_theme=True) == [None], swaps(match_deck_theme=True))
 
+
+# a swap's "fit" reason names a tag only when several of the deck's own cards carry it
+def cand(n):
+    return {"name": n, "scryfall_id": n, "category": "Creatures", "type_line": "Creature", "color_identity": [], "cmc": 2, "mana_cost": "{1}",
+            "set_code": "t", "collector_number": "1"}
+
+
+db.detect_deck_theme = lambda *a, **k: None
+db.edhrec_commander_view = lambda name, theme=None: {"synergy_data": {}, "profile": {}, "deck_type": None}
+db._card_role = lambda *a, **k: "Synergy"
+db.game_changers_in_index = lambda: set()
+db.gameplay_data_in_index = lambda: {}
+tag_members = {"big": ["life a", "life b", "life c", "staple", "swap one", "swap two", "swap three"], "egg": ["life a", "swap egg"]}
+db.budget_alt_data_in_index = lambda: {"groups": {t: [(n,) for n in m] for t, m in tag_members.items()},
+                                       "tag_labels": {"big": "big mana", "egg": "egg"}, "tag_by_name": {}}
+db._filter_candidates = lambda *a, **k: [cand(n) for n in ("Swap One", "Swap Two", "Swap Three", "Swap Egg")]
+reasons = {r["name"]: r["reason"] for r in db.suggest_replacements("Target", "Creatures", deck, [], "commander", None, None, match_deck_theme=True)}
+check("a tag four of the deck's cards carry is named, with the count", 'matches your deck on "big mana" (4 of your cards)' in reasons.get("Swap One", ""), reasons)
+check("a tag only one card carries is not a reason", "egg" not in reasons.get("Swap Egg", ""), reasons)
+
 import inspect
 check("the Legalizer asks for theme matching", "match_deck_theme=True" in inspect.getsource(lg.replacement_options))
 print("FAILURES:", fails or "none")
