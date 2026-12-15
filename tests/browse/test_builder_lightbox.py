@@ -32,6 +32,10 @@ check("a popup under the lightbox is not closed by it", "e.key === 'Escape' && b
 check("landscape cards are turned upright once landscape.js is there", "bwUpright(document.getElementById('br-lb-img'))" in page)
 
 check("a surge foil's picture gets the moving bands (as in Browse)", "surgeIds.has(scryfallId)" in page and 'class="br-surge"' in page)
+check("a card is a foil when the printing it shows is one you own as a foil (deck, suggestions, pickers carry no finish)",
+      "function isFoilCard(scryfallId, card)" in page and "foilIds = new Set(collection.filter(" in page)
+check("the foil star is drawn on deck rows, suggestion rows, the replace popup and the commander banner",
+      page.count("foilMarkHtml(") >= 8, page.count("foilMarkHtml("))
 check("the surge foil layer is shown on a thumb", ".thumb-wrap .br-surge { opacity:1; }" in page)
 
 node = shutil.which("node")

@@ -37,6 +37,22 @@ check("a card opens on the printing its tile shows and the face it shows", "func
 check("a saved copy of the report (no app to ask) still opens cards", "location.protocol.indexOf('http') !== 0" in REPORT_LIGHTBOX_JS)
 check("its stylesheet is in the report", REPORT_LIGHTBOX_CSS in page)
 
+# A surge foil's picture gets the moving bands, a plain foil's does not, and the flip button still finds its picture.
+SID = "98c6c15b-6267-4c5b-a61d-50a49b4cb906"
+PLAIN = "11111111-2222-4333-8444-555555555555"
+foils = [core.CardEntry(name="Endless Sands", quantity=1, type_line="Land", is_foil=True, section="mainboard", scryfall_id=SID),
+         core.CardEntry(name="Sol Ring", quantity=1, type_line="Artifact", is_foil=True, section="mainboard", scryfall_id=PLAIN)]
+names2, buckets2, totals2 = core.build_comparison(foils, {}, ignore_basics=False, is_commander_format=False)
+real_surge = core.surge_foil_ids
+core.surge_foil_ids = lambda ids: {i for i in ids if i == SID}
+try:
+    page2 = core.render_html("Foils", "", "t2", names2, buckets2, totals2, overrides_endpoint="/api/overrides/t2", is_commander_format=False)
+finally:
+    core.surge_foil_ids = real_surge
+check("a surge foil's picture is wrapped with the moving bands", page2.count('<span class="thumb-wrap surge-on">') == 1 and 'class="br-surge"' in page2, page2.count("thumb-wrap surge-on"))
+check("a plain foil's is not", page2.count('<span class="br-surge">') == 1 and PLAIN in page2, page2.count('<span class="br-surge">'))
+check("the flip button looks inside a wrapper for its picture", "classList.contains('thumb-wrap')" in page2)
+
 # The page's script must still parse: the report is built with str.format, which turns a stray brace into a broken page.
 node = shutil.which("node")
 if node:

@@ -37,7 +37,7 @@ __all__ = [
     "CardEntry", "CardResult", "OwnedPrinting", "OwnedCard",
     "parse_deck_ref", "deck_key", "split_deck_key", "fetch_deck", "extract_entries",
     "normalize_name", "find_collection_candidates", "load_collection", "load_overrides",
-    "fetch_scryfall_prices_by_id", "price_for_printing", "select_used_printings", "check_image_versions",
+    "fetch_scryfall_prices_by_id", "price_for_printing", "select_used_printings", "check_image_versions", "cached_image_version",
     "printing_info_fetch_running", "printing_progress", "flavor_names_in_cache", "surge_foil_ids", "ensure_printing_info", "colors_produced", "price_index_age_days", "price_index_built_at", "token_prices_in_index", "rebuild_price_index", "rebuild_price_index_isolated", "download_spellbook_combos_isolated", "ensure_price_index", "game_changers_in_index",
     "load_store_prefs", "save_store_prefs", "active_price_stores", "best_offer", "STORE_LABELS", "STORE_DISPLAY_NAMES", "update_from_git",
     "EXTRA_STORE_LABELS", "PICKABLE_STORE_LABELS",
@@ -4147,6 +4147,9 @@ body.gallery .card {{ padding: 0; gap: 0; background: none; box-shadow: none; bo
 body.gallery .card:hover {{ box-shadow: none; }}
 body.gallery .card-main {{ display: block; }}
 body.gallery .thumb-wrap {{ display: block; }}
+.thumb-wrap {{ position: relative; display: inline-flex; flex-shrink: 0; line-height: 0; }}
+.thumb-wrap .br-surge {{ opacity: 1; }}
+body.compact .thumb-wrap {{ display: none; }}
 body.gallery .card .card-thumb {{ display: block; width: 100%; height: auto; aspect-ratio: 488 / 680; border-radius: 4.75% / 3.4%; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }}
 body.gallery .card:hover .card-thumb {{ transform: translateY(-4px) scale(1.04); box-shadow: 0 14px 26px rgba(0,0,0,0.55), 0 0 0 2px var(--accent); }}
 body.gallery .card.missing .card-thumb {{ outline: 2px solid var(--missing); outline-offset: -2px; filter: saturate(0.75); }}
@@ -4683,7 +4686,8 @@ document.body.addEventListener('click', (e) => {{
   if (!btn) return;
   e.preventDefault();
   e.stopPropagation();
-  const thumb = btn.previousElementSibling;
+  let thumb = btn.previousElementSibling;
+  if (thumb && thumb.classList.contains('thumb-wrap')) thumb = thumb.querySelector('img');   // a surge foil's picture sits in a wrapper
   if (!thumb) return;
   const showingBack = thumb.dataset.showingBack === '1';
   thumb.src = showingBack ? thumb.dataset.frontSmall : thumb.dataset.backSmall;
@@ -5117,7 +5121,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
     # (previously not captured at all -- see gameplay_by_name).
     _DFC_LAYOUTS = ("transform", "modal_dfc")
 
-    def _thumb_html(scryfall_id: str | None, css_class: str = "card-thumb", name: str = "") -> str:
+    def _thumb_html(scryfall_id: str | None, css_class: str = "card-thumb", name: str = "", surge: bool = False) -> str:
         img_url = scryfall_image_url(scryfall_id, size="normal")
         thumb_url = scryfall_image_url(scryfall_id, size="small")
         if not thumb_url:
@@ -5133,10 +5137,14 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
                 f'data-back-full="{html.escape(back_full)}" alt="" loading="lazy" decoding="async">'
                 f'<button type="button" class="flip-btn" title="Show the other face">&#8635;</button>'
             )
-        return (
+        img = (
             f'<img class="{css_class}" src="{html.escape(thumb_url)}" '
             f'data-full="{html.escape(img_url)}" alt="" loading="lazy" decoding="async">'
         )
+        if surge:
+            # A surge foil's picture gets the same moving bands as in Browse and the lightbox (cardbox.py's .br-surge).
+            return f'<span class="thumb-wrap surge-on">{img}<span class="br-surge"><i></i><i></i><i></i></span></span>'
+        return img
 
     commanders = [r for cards in buckets.values() for r in cards if r.entry.section == "commander"]
     commander_thumbs_html = "".join(
@@ -5410,6 +5418,12 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
             )
         return note_html + '<div class="prices">' + pills_html + '</div>'
 
+    # Which of the foils shown are surge foils (promo types cached from Scryfall, see surge_foil_ids).
+    surge_ids = surge_foil_ids({
+        _display_scryfall_id(r) for cards in buckets.values() for r in cards
+        if _display_scryfall_id(r) and (r.owned_is_foil if r.shortfall == 0 and r.owned_is_foil is not None else r.entry.is_foil)
+    })
+
     bucket_blocks = []
     for bucket in bucket_names:
         cards = buckets[bucket]
@@ -5475,7 +5489,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
                     for p in mana_pips
                 ) + '</span>'
 
-            thumb_html = _thumb_html(_display_scryfall_id(r), name=e.name)
+            thumb_html = _thumb_html(_display_scryfall_id(r), name=e.name, surge=bool(is_foil and _display_scryfall_id(r) in surge_ids))
             # Same image URL the inner .card-thumb img already carries in
             # its own data-full -- duplicated onto the outer tile too, so
             # Compact view (where .card-thumb is display:none, see

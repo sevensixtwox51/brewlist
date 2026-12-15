@@ -62,6 +62,8 @@ path = f"/img/small/front/9/8/{sid}.jpg"
 with tempfile.TemporaryDirectory() as tmp:
     A.IMAGE_CACHE_DIR = tmp
     A.urllib.request.urlopen = fake_urlopen
+    real_known = A.cached_image_version
+    A.cached_image_version = lambda s: ""   # no version known for it (the real file would say, for this printing)
     try:
         client = A.app.test_client()
         a = client.get(path)
@@ -72,6 +74,7 @@ with tempfile.TemporaryDirectory() as tmp:
         bad = client.get(path + "?12ab")
         files = sorted(os.listdir(os.path.join(tmp, "small", "front")))
     finally:
+        A.cached_image_version = real_known
         A.urllib.request.urlopen, A.IMAGE_CACHE_DIR = real_open, real_dir
 check("all of them are served", [r.status_code for r in (a, b, c, d, e)] == [200] * 5, [r.status_code for r in (a, b, c, d, e)])
 check("each version is a file of its own", files == [f"{sid}.jpg", f"{sid}_1796805556.jpg", f"{sid}_1799999999.jpg"], files)
@@ -79,6 +82,36 @@ check("a version is asked of Scryfall too", urls == [f"https://cards.scryfall.io
 check("the address with ?v= and the bare one share a file", e.data == b.data)
 check("a bare version served with ?r=1 is the same picture", c.data == b.data)
 check("anything else after the ? is not a version", bad.status_code == 200 and len(urls) == 3)
+
+# ---- a page that doesn't send a version still gets the current picture ----
+def failing_urlopen(req, timeout=None):
+    raise A.urllib.error.URLError("offline")
+
+real_version = A.cached_image_version
+with tempfile.TemporaryDirectory() as tmp:
+    A.IMAGE_CACHE_DIR = tmp
+    A.urllib.request.urlopen = fake_urlopen
+    urls.clear()
+    try:
+        client = A.app.test_client()
+        A.cached_image_version = lambda s: ""
+        plain_untracked = client.get(path)                      # nothing known: as always, kept for a month
+        A.cached_image_version = lambda s: "555"
+        plain_tracked = client.get(path)                         # a version is known: that file, checked back on
+        explicit = client.get(path + "?555")                     # the page asked for it: kept for a month
+        A.cached_image_version = lambda s: "666"
+        A.urllib.request.urlopen = failing_urlopen               # the new version can't be fetched (offline)
+        fallback = client.get(path)
+        files = sorted(os.listdir(os.path.join(tmp, "small", "front")))
+    finally:
+        A.cached_image_version = real_version
+        A.urllib.request.urlopen, A.IMAGE_CACHE_DIR = real_open, real_dir
+check("with no version known the plain address is kept for a month", "max-age=2592000" in plain_untracked.headers["Cache-Control"], plain_untracked.headers["Cache-Control"])
+check("with one known, the plain address gets that version's file", f"{sid}_555.jpg" in files and urls[-1].endswith("?555"), (files, urls))
+check("...and the browser is told to check back", plain_tracked.headers["Cache-Control"] == "no-cache", plain_tracked.headers["Cache-Control"])
+check("a page that sent the version still keeps it for a month", "max-age=2592000" in explicit.headers["Cache-Control"], explicit.headers["Cache-Control"])
+check("the same picture either way", plain_tracked.data == explicit.data)
+check("offline, the picture from before the version was known beats none", fallback.status_code == 200 and fallback.data == plain_untracked.data, fallback.status_code)
 
 # ---- fetching a printing's info keeps its release date (into a file of the test's own, never the real cache) ----
 import json

@@ -42,6 +42,7 @@ from brewlist.brewlist_core import (
     commander_eligible,
     scryfall_image_versions,
     check_image_versions,
+    cached_image_version,
     BUCKET_ORDER,
     PICKABLE_STORE_LABELS,
     STORE_DISPLAY_NAMES,
@@ -2886,6 +2887,11 @@ function normalizeName(name) {{ return name.normalize('NFKD').replace(NAME_MARKS
 let imageVersions = {{}};
 // Printings that are surge foils (their picture gets the same moving bands as in Browse and the lightbox).
 let surgeIds = new Set();
+// Printings you own as a foil. The deck, the suggestions and the pickers carry only a picture id, not the finish, so a card
+// is a foil when the printing it shows is one of these (a card from the collection carries its own flag as well).
+let foilIds = new Set();
+function isFoilCard(scryfallId, card) {{ return !!((card && card.foil) || (scryfallId && foilIds.has(scryfallId))); }}
+function foilMarkHtml(scryfallId, card) {{ return isFoilCard(scryfallId, card) ? '<span class="foil-tag" title="Foil">\u2726</span>' : ''; }}
 function scryfallImg(scryfallId, size, face) {{
   if (!scryfallId) return null;
   const v = imageVersions[scryfallId];
@@ -2936,7 +2942,7 @@ function thumbHtml(scryfallId, cssClass, layout, card) {{
   const small = scryfallImg(scryfallId, 'small');
   const full = scryfallImg(scryfallId, 'normal');
   if (!small) return `<div class="${{cssClass}}"></div>`;
-  const surge = !!(card && card.foil && surgeIds.has(scryfallId));
+  const surge = isFoilCard(scryfallId, card) && surgeIds.has(scryfallId);
   const surgeLayer = surge ? '<span class="br-surge"><i></i><i></i><i></i></span>' : '';
   const who = card ? ` data-name="${{escapeHtml(card.name || '')}}" data-type="${{escapeHtml(card.type_line || '')}}"` : '';
   if (FLIP_LAYOUTS.includes(layout) || flippableIds.has(scryfallId)) {{
@@ -3852,7 +3858,7 @@ function renderCommanderSlot() {{
   const art = scryfallImg(brew.commander.scryfall_id, 'art_crop');
   const stripe = identityColors(brew.commander.color_identity).map(c => `<span style="background:${{MANA_HEX[c]}}"></span>`).join('');
   wrap.innerHTML = `<div class="commander-slot commander-banner" data-full="${{scryfallImg(brew.commander.scryfall_id, 'normal') || ''}}"${{art ? ` style="--cb-art:url('${{art}}')"` : ''}}>`
-    + `<span class="commander-info">${{thumbHtml(brew.commander.scryfall_id, 'card-thumb small', layoutFor(brew.commander), brew.commander)}}<span><span class="cb-label">Commander</span><span class="cb-name">${{escapeHtml(brew.commander.name)}}</span>${{colorIconsHtml(brew.commander.color_identity)}}</span></span>`
+    + `<span class="commander-info">${{thumbHtml(brew.commander.scryfall_id, 'card-thumb small', layoutFor(brew.commander), brew.commander)}}<span><span class="cb-label">Commander</span><span class="cb-name">${{escapeHtml(brew.commander.name)}}${{foilMarkHtml(brew.commander.scryfall_id, brew.commander)}}</span>${{colorIconsHtml(brew.commander.color_identity)}}</span></span>`
     + `<span class="cb-stripe">${{stripe}}</span></div>`;
   const actions = Object.assign(document.createElement('span'), {{ className: 'cb-actions' }});
   actions.appendChild(Object.assign(document.createElement('button'), {{
@@ -3891,7 +3897,7 @@ function renderDeckList() {{
       const deckFillerBadge = c.filler
         ? `<span class="filler-badge" title="${{FILLER_TIP}}${{escapeHtml(c.fill_note ? ' ' + c.fill_note : (c.fill_role ? ' Picked to fill ' + c.fill_role + '.' : ''))}}">Slot filler</span>`
         : '';
-      row.innerHTML = `<span class="row-name">${{thumbHtml(c.scryfall_id, 'card-thumb small', layoutFor(c), c)}}<span>${{c.name}}</span>${{colorIconsHtml(c.color_identity)}}${{deckFillerBadge}}</span>`;
+      row.innerHTML = `<span class="row-name">${{thumbHtml(c.scryfall_id, 'card-thumb small', layoutFor(c), c)}}<span>${{c.name}}${{foilMarkHtml(c.scryfall_id, c)}}</span>${{colorIconsHtml(c.color_identity)}}${{deckFillerBadge}}</span>`;
       const deckPill = row.querySelector('.filler-badge');
       if (deckPill && c.fill_role) {{
         deckPill.classList.add('filler-link');
@@ -3961,7 +3967,7 @@ function openReplacePopup(btn, card) {{
         data.replacements.map((r, i) => `
           <div class="replace-item" data-i="${{i}}" data-full="${{scryfallImg(r.scryfall_id, 'normal') || ''}}">
             ${{thumbHtml(r.scryfall_id, 'card-thumb small', layoutFor(r), r)}}
-            <div><div>${{r.name}}</div><div class="reason">${{r.reason}}</div></div>
+            <div><div>${{r.name}}${{foilMarkHtml(r.scryfall_id, r)}}</div><div class="reason">${{r.reason}}</div></div>
           </div>`).join('');
       placePopup(replacePopup, btn, 260);
       replacePopup.querySelectorAll('.replace-item').forEach(item => {{
@@ -4130,6 +4136,7 @@ fetch('/builder/collection-data')
     collection.forEach(c => {{ collectionIndex[normalizeName(c.name)] = c; }});
     imageVersions = data.image_versions || {{}};
     surgeIds = new Set(data.surge || []);
+    foilIds = new Set(collection.filter(c => c.foil && c.scryfall_id).map(c => c.scryfall_id));
     (data.flip_names || []).forEach(n => flipNames.add(n));
     for (const c of (data.cards || [])) if (c.scryfall_id && FLIP_LAYOUTS.includes(c.layout)) flippableIds.add(c.scryfall_id);
     annotateFilterCounts();
@@ -5015,7 +5022,7 @@ suggestBtn.addEventListener('click', () => {{
                 ? `<a class="unowned-badge" href="${{s.price_url}}" target="_blank" rel="noopener" title="Buy this card${{s.price_set ? ' (' + s.price_set + ' printing)' : ''}}">Not owned${{priceText}}</a>`
                 : `<span class="unowned-badge">Not owned${{priceText}}</span>`)
             : '';
-          row.innerHTML = `<span class="row-name">${{thumbHtml(s.scryfall_id, 'card-thumb small', s.layout, s)}}<span>${{s.name}}${{adjustableCopies(s) ? ' ' + copiesStepperHtml(s, '', 'row-copies') : (s.quantity > 1 ? ' <b>&times;' + s.quantity + '</b>' : '')}} ${{colorIconsHtml(s.color_identity)}}${{priceBadge}}${{fillerBadgeHtml(s)}}<div class="reason">${{s.reason}}</div></span></span>`;
+          row.innerHTML = `<span class="row-name">${{thumbHtml(s.scryfall_id, 'card-thumb small', s.layout, s)}}<span>${{s.name}}${{foilMarkHtml(s.scryfall_id, s)}}${{adjustableCopies(s) ? ' ' + copiesStepperHtml(s, '', 'row-copies') : (s.quantity > 1 ? ' <b>&times;' + s.quantity + '</b>' : '')}} ${{colorIconsHtml(s.color_identity)}}${{priceBadge}}${{fillerBadgeHtml(s)}}<div class="reason">${{s.reason}}</div></span></span>`;
           const fillerPill = row.querySelector('.filler-badge');
           if (fillerPill) {{
             fillerPill.classList.add('filler-link');
@@ -5114,7 +5121,7 @@ function renderSwapProposals(panel, data) {{
     // own Combo Reference section already uses.
     const producesText = (p.produces && p.produces.length) ? ` &rarr; ${{p.produces.join(', ')}}` : '';
     const detailsLink = p.url ? ` <a href="${{p.url}}" target="_blank" rel="noopener">(details)</a>` : '';
-    row.innerHTML = `<span class="row-name">${{thumbHtml(p.add.scryfall_id, 'card-thumb small', p.add.layout, p.add)}}<span>+ ${{p.add.name}} ${{colorIconsHtml(p.add.color_identity)}}<div class="reason">${{p.reason}}${{producesText}} &mdash; cuts ${{p.remove.name}}${{detailsLink}}</div></span></span>`;
+    row.innerHTML = `<span class="row-name">${{thumbHtml(p.add.scryfall_id, 'card-thumb small', p.add.layout, p.add)}}<span>+ ${{p.add.name}}${{foilMarkHtml(p.add.scryfall_id, p.add)}} ${{colorIconsHtml(p.add.color_identity)}}<div class="reason">${{p.reason}}${{producesText}} &mdash; cuts ${{p.remove.name}}${{detailsLink}}</div></span></span>`;
     const applyBtn = Object.assign(document.createElement('button'), {{
       className: 'btn ghost small', textContent: 'Apply',
       onclick: () => {{
@@ -5241,7 +5248,7 @@ function renderMaybeboard() {{
     row.className = 'suggestion-row';
     row.dataset.full = scryfallImg(c.scryfall_id, 'normal') || '';
     const replacesNote = c.replaces ? ` &mdash; could replace ${{escapeHtml(c.replaces)}}` : '';
-    row.innerHTML = `<span class="row-name">${{thumbHtml(c.scryfall_id, 'card-thumb small', layoutFor(c), c)}}<span>${{escapeHtml(c.name)}} ${{colorIconsHtml(c.color_identity)}}<div class="reason">${{escapeHtml(c.reason)}}${{replacesNote}}</div></span></span>`;
+    row.innerHTML = `<span class="row-name">${{thumbHtml(c.scryfall_id, 'card-thumb small', layoutFor(c), c)}}<span>${{escapeHtml(c.name)}}${{foilMarkHtml(c.scryfall_id, c)}} ${{colorIconsHtml(c.color_identity)}}<div class="reason">${{escapeHtml(c.reason)}}${{replacesNote}}</div></span></span>`;
     const addBtn = Object.assign(document.createElement('button'), {{
       className: 'btn ghost tile-icon-btn', textContent: '+', title: 'Add to deck',
       onclick: () => {{
@@ -5517,7 +5524,7 @@ function synTileHtml(c) {{
   const inDeck = !!findCard(c.name);
   return '<div class="syn-tile' + (inDeck ? ' in-deck' : '') + '" data-name="' + escapeHtml(c.name) + '" data-full="' + (scryfallImg(c.scryfall_id, 'normal') || '') + '">'
     + thumbHtml(c.scryfall_id, 'card-thumb syn-img', c.layout, c)
-    + '<div class="syn-name">' + escapeHtml(c.name) + '</div>'
+    + '<div class="syn-name">' + escapeHtml(c.name) + foilMarkHtml(c.scryfall_id, c) + '</div>'
     + '<div class="syn-reason">' + escapeHtml(c.reason) + '</div>'
     + '<button type="button" class="btn ghost small syn-add"' + (inDeck || !owned ? ' disabled' : '') + '>' + (inDeck ? '\u2713 In deck' : '+ Add') + '</button></div>';
 }}
@@ -8719,9 +8726,18 @@ def card_image(size, face, a, b, sid):
     if (size not in _IMG_SIZES or face not in ("front", "back") or not _IMG_ID_RE.match(sid)
             or a != sid[0] or b != sid[1] or (version and not re.fullmatch(r"\d{1,14}", version))):
         abort(404)
-    path = os.path.join(IMAGE_CACHE_DIR, size, face, sid + (f"_{version}" if version else "") + ".jpg")
+    # A page that doesn't know about versions (most of them) asks for the plain address; the version Brewlist last found for
+    # this printing is used anyway, so every page shows the same, current picture. The browser is told to check back
+    # (a cheap "not modified" answer) instead of keeping that address for a month, since the answer can change.
+    implicit = False
+    if not version:
+        version = cached_image_version(sid)
+        implicit = bool(version)
+    base = os.path.join(IMAGE_CACHE_DIR, size, face, sid)
+    path = f"{base}_{version}.jpg" if version else f"{base}.jpg"
     if not os.path.isfile(path):
         url = f"{SCRYFALL_IMG_HOST}{size}/{face}/{a}/{b}/{sid}.jpg" + (f"?{version}" if version else "")
+        failure = None
         try:
             with _IMG_UPSTREAM:
                 req = urllib.request.Request(url, headers={"User-Agent": "brewlist/1.0 (personal use)"})
@@ -8729,22 +8745,33 @@ def card_image(size, face, a, b, sid):
                     ctype = resp.headers.get("Content-Type", "")
                     data = resp.read(8_000_001)
         except urllib.error.HTTPError as e:
-            return Response(status=404 if e.code == 404 else 502, headers={"Cache-Control": "no-store"})
+            failure = 404 if e.code == 404 else 502
         except (urllib.error.URLError, TimeoutError, OSError):
-            return Response(status=502, headers={"Cache-Control": "no-store"})  # offline and not cached yet
-        if not ctype.startswith("image/") or not data or len(data) > 8_000_000:
-            return Response(status=502, headers={"Cache-Control": "no-store"})
-        try:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            tmp = f"{path}.{uuid.uuid4().hex}.tmp"
-            with open(tmp, "wb") as f:
-                f.write(data)
-            os.replace(tmp, path)
-        except OSError:
-            return Response(data, mimetype=ctype.split(";")[0], headers={"Cache-Control": "no-store"})
+            failure = 502  # offline and not cached yet
+        else:
+            if not ctype.startswith("image/") or not data or len(data) > 8_000_000:
+                failure = 502
+        if failure:
+            if implicit and os.path.isfile(f"{base}.jpg"):
+                path = f"{base}.jpg"  # the picture before the version was known beats no picture
+            else:
+                return Response(status=failure, headers={"Cache-Control": "no-store"})
+        else:
+            try:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                tmp = f"{path}.{uuid.uuid4().hex}.tmp"
+                with open(tmp, "wb") as f:
+                    f.write(data)
+                os.replace(tmp, path)
+            except OSError:
+                return Response(data, mimetype=ctype.split(";")[0], headers={"Cache-Control": "no-store"})
     if request.args.get("r") == "1" and face == "front" and size in _IMG_DIMS and _printing_is_sideways(sid):
-        return Response(_turned_upright_svg(path, size), mimetype="image/svg+xml", headers={"Cache-Control": "public, max-age=2592000"})
-    return send_file(path, mimetype="image/jpeg", max_age=60 * 60 * 24 * 30)
+        return Response(_turned_upright_svg(path, size), mimetype="image/svg+xml",
+                        headers={"Cache-Control": "no-cache" if implicit else "public, max-age=2592000"})
+    resp = send_file(path, mimetype="image/jpeg", max_age=0 if implicit else 60 * 60 * 24 * 30)
+    if implicit:
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 @app.after_request
