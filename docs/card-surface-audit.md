@@ -53,4 +53,6 @@ Legend: yes = has it, **NO** = missing and should have it, - = does not apply or
 
 Done 2026-12-15 (third pass): the sample hand, in the builder and in the compare report, and the report's commander picture show the star on foils and the moving bands on surge foils.
 
-Still open: report surge bands are not drawn on double-faced cards; Matchups pills and Insights tooltips stay hover-only on purpose.
+Done 2026-12-15 (fourth pass): the report draws a double-faced surge foil's bands too (over either face; the flip button still sits beside the picture).
+
+Still open: Matchups pills and Insights tooltips stay hover-only on purpose.

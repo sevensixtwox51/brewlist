@@ -71,10 +71,29 @@ finally:
 strip = page3[page3.index('<span class="commander-pic">'):page3.index('<div class="header-title">')]
 check("the commander's picture in the header has the star and the surge bands", "hand-star" in strip and "br-surge" in strip, strip[:300])
 
+# A double-faced surge foil gets the bands too, the flip button stays a sibling of the picture's wrapper (the flip handler looks
+# at the element before it), and the sample hand puts the button right after the picture for the same reason.
+DFC = "Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel"
+DSID = "33333333-2222-4333-8444-555555555555"
+dfc_entries = [core.CardEntry(name=DFC, quantity=1, type_line="Legendary Creature", is_foil=True, section="mainboard", scryfall_id=DSID)]
+n4, b4, t4 = core.build_comparison(dfc_entries, {}, ignore_basics=False, is_commander_format=False)
+real_gp = core.gameplay_data_in_index
+core.gameplay_data_in_index = lambda: {core.normalize_name(DFC): {"layout": "transform"}}
+core.surge_foil_ids = lambda ids: {i for i in ids if i == DSID}
+try:
+    page4 = core.render_html("Dfc", "", "t4", n4, b4, t4, overrides_endpoint="/api/overrides/t4", is_commander_format=False)
+finally:
+    core.surge_foil_ids = real_surge
+    core.gameplay_data_in_index = real_gp
+tile = re.search(r'<span class="thumb-wrap surge-on"><img[^>]*data-back-small[^>]*>.*?</span></span><button type="button" class="flip-btn"', page4, re.S)
+check("a double-faced surge foil's picture has the bands and its flip button right after the wrapper", tile is not None)
+hand_js = page4[page4.index("const backFull"):page4.index("const drawHandBtn")]
+check("in a drawn hand the flip button follows the picture, before the star and bands", hand_js.index("flip-btn") < hand_js.index("+ surge + star"))
+
 # The page's script must still parse: the report is built with str.format, which turns a stray brace into a broken page.
 node = shutil.which("node")
 if node:
-    scripts = re.findall(r"<script>(.*?)</script>", page + page2 + page3, re.S)
+    scripts = re.findall(r"<script>(.*?)</script>", page + page2 + page3 + page4, re.S)
     with tempfile.TemporaryDirectory() as tmp:
         ok = True
         for k, body in enumerate(scripts):

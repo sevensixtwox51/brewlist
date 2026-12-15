@@ -4527,8 +4527,8 @@ function drawSampleHand() {{
         + `<img class="sample-hand-thumb card-thumb" src="${{small}}" data-full="${{full}}" `
         + `data-front-small="${{small}}" data-front-full="${{full}}" data-back-small="${{backSmall}}" `
         + `data-back-full="${{backFull}}" alt="${{c.name}}" loading="lazy">`
-        + surge + star
         + `<button type="button" class="flip-btn" title="Show the other face">&#8635;</button>`
+        + surge + star
         + `</div>`;
     }}
     return `<div class="sample-hand-card"><img class="sample-hand-thumb card-thumb" src="${{small}}" data-full="${{full}}" alt="${{c.name}}" loading="lazy">${{surge}}${{star}}</div>`;
@@ -5138,13 +5138,16 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         if layout in _DFC_LAYOUTS:
             back_thumb = thumb_url.replace("/front/", "/back/")
             back_full = img_url.replace("/front/", "/back/")
-            return (
+            dfc_img = (
                 f'<img class="{css_class}" src="{html.escape(thumb_url)}" '
                 f'data-full="{html.escape(img_url)}" data-front-small="{html.escape(thumb_url)}" '
                 f'data-front-full="{html.escape(img_url)}" data-back-small="{html.escape(back_thumb)}" '
                 f'data-back-full="{html.escape(back_full)}" alt="" loading="lazy" decoding="async">'
-                f'<button type="button" class="flip-btn" title="Show the other face">&#8635;</button>'
             )
+            if surge:
+                # The bands lie over the picture whichever face shows; the flip button stays beside the wrapper, where it was.
+                dfc_img = f'<span class="thumb-wrap surge-on">{dfc_img}<span class="br-surge"><i></i><i></i><i></i></span></span>'
+            return dfc_img + '<button type="button" class="flip-btn" title="Show the other face">&#8635;</button>'
         img = (
             f'<img class="{css_class}" src="{html.escape(thumb_url)}" '
             f'data-full="{html.escape(img_url)}" alt="" loading="lazy" decoding="async">'
