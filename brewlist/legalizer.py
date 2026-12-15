@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from .brewlist_core import (
     PERMANENT_FAST_MANA, WOTC_BRACKET_LABELS, CardEntry, categorize, commander_eligible, commander_legality_in_index,
-    creates_loop_lock_or_win, estimate_deck_bracket, find_deck_combos, game_changers_in_index, gameplay_data_in_index, is_lock_only,
+    creates_loop_lock_or_win, deck_wotc_bracket, estimate_deck_bracket, find_deck_combos, game_changers_in_index, gameplay_data_in_index, is_lock_only,
     normalize_name,
 )
 from .deck_builder import card_copy_limit
@@ -81,6 +81,17 @@ def bracket_rules(bracket: str) -> dict:
 
 def bracket_name(bracket: str) -> str:
     return f"{BRACKET_TITLES[bracket]} ({WOTC_BRACKET_LABELS[bracket]})"
+
+
+def measure_bracket(cards: list[dict]) -> dict | None:
+    """The lowest bracket this deck fits, by the same limits check_deck uses: {"key": "1-2"/"3"/"4"/"5", "name": "Bracket 3 (Clash)"}.
+    None when it can't be said (no card database or Game Changers list, or no way to read the combos). Brackets 1 and 2 can't be told
+    apart from a list, and a deck that fits Bracket 4 can still be played as a 5."""
+    try:
+        found = deck_wotc_bracket(_entries(cards, gameplay_data_in_index()))
+    except Exception:  # noqa: BLE001 -- measuring is a nicety: the page falls back to the bracket the player last picked
+        return None
+    return {"key": found[0], "name": bracket_name(found[0])} if found and found[0] in BRACKET_TITLES else None
 
 
 def _plural(n: int, word: str) -> str:

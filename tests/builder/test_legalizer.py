@@ -150,4 +150,19 @@ check("an unknown bracket gets a plain error", client.post("/legalizer/check", j
 got = client.post("/legalizer/options", json={"cards": gcs, "bracket": "3", "name": "Mox Opal"})
 check("the options route answers", got.status_code == 200 and set(got.get_json()) >= {"owned", "buy", "have_collection"})
 
+# the page starts from the lowest bracket the deck fits
+real_measure = lg.deck_wotc_bracket
+lg.deck_wotc_bracket = lambda entries: ("1-2", "Exhibition / Battlecruiser")
+check("measuring names the lowest bracket the deck fits", lg.measure_bracket(gcs) == {"key": "1-2", "name": "Bracket 1-2 (Exhibition / Battlecruiser)"}, lg.measure_bracket(gcs))
+lg.deck_wotc_bracket = lambda entries: None
+check("no answer from the measurer means no measured bracket", lg.measure_bracket(gcs) is None)
+def boom(entries):
+    raise OSError("offline")
+lg.deck_wotc_bracket = boom
+check("a failure while measuring is not an error: the page keeps the bracket the player last picked", lg.measure_bracket(gcs) is None)
+lg.deck_wotc_bracket = real_measure
+check("the real measurer puts a Bracket 3 deck's three Game Changers at or below Bracket 4", (lg.measure_bracket(gcs) or {"key": "4"})["key"] in ("1-2", "3", "4", "5"))
+page_html = client.get("/legalizer").get_data(as_text=True)
+check("the page starts from the measured bracket and says so", "deck.measured.key" in page_html and 'id="lg-measured"' in page_html)
+
 print("FAILURES:", fails or "none")

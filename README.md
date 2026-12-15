@@ -492,7 +492,8 @@ a way that looks wrong, it may well be.
 
 The **Legalizer** tab takes a Moxfield or Archidekt link, like Compare does, and
 a bracket (1-2, 3, 4 or 5), and lists what in the deck isn't legal, with the reason
-on each card:
+on each card. When a deck loads, the Legalizer measures it first and starts on the lowest
+bracket the deck fits (and says so); pick another bracket to see what it would take:
 
 - **Has to go:** banned or not legal in Commander, outside the commander's
   colors, more copies than the format allows, and anything the bracket allows

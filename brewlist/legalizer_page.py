@@ -150,6 +150,7 @@ LEGALIZER_BODY = """
         <button type="button" data-b="4">Bracket 4<span class="lg-info" role="button" tabindex="0" data-rules="4" title="Show every rule for Bracket 4" aria-label="Show every rule for Bracket 4">&#9432;</span><small>Up to 6 Game Changers, up to 3 of them Permanent Fast Mana, no mass land denial</small></button>
         <button type="button" data-b="5">Bracket 5<span class="lg-info" role="button" tabindex="0" data-rules="5" title="Show every rule for Bracket 5" aria-label="Show every rule for Bracket 5">&#9432;</span><small>No limits: only what the format itself bans</small></button>
       </div>
+      <p class="lg-again" id="lg-measured" hidden></p>
       <p class="lg-again">Picking another bracket checks the same deck again from the original list (swaps you made are cleared).</p>
     </div>
   </div>
@@ -203,6 +204,9 @@ function renderDeckLine() {
   $('lg-deck').hidden = false;
   $('lg-deck').innerHTML = '<b>' + (deck.url ? '<a href="' + esc(deck.url) + '" target="_blank" rel="noopener noreferrer">' + esc(deck.name) + '</a>' : esc(deck.name)) + '</b> <small>' + n + ' cards' + (cmd ? ', commander ' + esc(cmd) : ', no commander found') + '</small>';
   $('lg-bracket-box').hidden = false;
+  const m = $('lg-measured');
+  m.hidden = !deck.measured;
+  if (deck.measured) m.textContent = 'Measured: this deck fits ' + deck.measured.name + ', the lowest bracket whose limits it stays inside' + (deck.measured.key === '1-2' ? ' (Brackets 1 and 2 can\u2019t be told apart from a list)' : '') + (deck.measured.key === '1-2' ? '.' : '. Pick a lower one to see what it would take to get there.');
   document.querySelectorAll('#lg-brackets button').forEach((b) => { b.classList.toggle('on', b.dataset.b === bracket); b.disabled = busy; });
 }
 
@@ -357,6 +361,7 @@ $('lg-go').addEventListener('click', async () => {
   try {
     deck = await post('/legalizer/load', { url });
     work = copyOf(deck.cards); swaps = []; opened.clear(); last = null;
+    if (deck.measured) bracket = deck.measured.key;   // start from the lowest bracket the deck fits (a pick of your own still sticks)
     await check();
     loadBrowse();
   } catch (e) { say(e.message); }

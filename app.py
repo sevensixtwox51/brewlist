@@ -81,7 +81,7 @@ from brewlist.synergy import deck_synergy_packages
 from brewlist.turn_clock import hold_early_combos, simulate_resilience, simulate_turn_clock
 from brewlist import fastest
 from brewlist.fastest_page import render_fastest_page
-from brewlist.legalizer import check_deck, replacement_options
+from brewlist.legalizer import check_deck, measure_bracket, replacement_options
 from brewlist.legalizer_page import render_legalizer_page
 from brewlist.sitenav import site_nav
 from brewlist import duel
@@ -6722,7 +6722,7 @@ def legalizer_load():
     url = f"https://archidekt.com/decks/{deck_id}" if source == "archidekt" else deck.get("publicUrl", f"https://moxfield.com/decks/{deck_id}")
     cards = [{"name": e.name, "quantity": e.quantity, "section": "commander" if e.section == "commander" else "mainboard"}
              for e in entries if e.section in ("commander", "mainboard")]
-    return jsonify(name=deck.get("name", deck_id), url=url, cards=cards)
+    return jsonify(name=deck.get("name", deck_id), url=url, cards=cards, measured=measure_bracket(cards))
 
 
 def _legalizer_deck(body: dict) -> tuple[list[dict], str]:
