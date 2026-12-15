@@ -7,6 +7,7 @@ scripts) so this module doesn't import it; the page fetches /collection/data onc
 from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
 from .cardbox import CARDBOX_CHART_JS, CARDBOX_CSS, CARDBOX_HTML, CARDBOX_LIGHTBOX_END_JS, CARDBOX_LIGHTBOX_JS
 from .clearable import CLEARABLE_CSS, CLEARABLE_JS
+from .formatjs import FORMAT_JS
 from .searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
 
 COLLECTION_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + """
@@ -308,13 +309,11 @@ COLLECTION_BODY = """
   </div>
 """
 
-COLLECTION_SCRIPT = LANDSCAPE_JS + CLEARABLE_JS + SEARCH_SYNTAX_JS + r"""
+COLLECTION_SCRIPT = LANDSCAPE_JS + CLEARABLE_JS + SEARCH_SYNTAX_JS + FORMAT_JS + r"""
 ['br-q', 'ins-modal-filter'].forEach(id => bwClearable(document.getElementById(id)));
 bwSearch.help(document.getElementById('br-q'));
 
 const MANA_HEX = { W: '#e8dfb8', U: '#4a90c8', B: '#8d7aa0', R: '#d1553a', G: '#4f9a5a', M: '#e9c46a', C: '#9b9689' };
-const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmt = (n) => Number(n || 0).toLocaleString();
 const icon = (k) => (k === 'M' || k === 'C') ? '' : '<img src="/static/mana/' + k + '.svg" alt="' + k + '">';
 const smallImg = (id) => 'https://cards.scryfall.io/small/front/' + id[0] + '/' + id[1] + '/' + id + '.jpg';
 // The hover card used by every clickable element: one instant tooltip (the browser's own title tooltips are slow and unreliable here).
@@ -611,7 +610,6 @@ document.addEventListener('click', hideTip, true);
 const brEl = (id) => document.getElementById(id);
 const BR = { data: null, loaded: false, loading: false, q: '', cat: '', role: '', theme: '', pips: { W: 0, U: 0, B: 0, R: 0, G: 0 }, colorless: false, exact: true,
   sets: new Set(), surge: new Set(), pmin: null, pmax: null, foil: false, cmdr: false, sort: 'each', desc: true, view: 'cards', shown: 96 };
-const money = (n) => '$' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const PAGE = 96;
 
 // what one copy is worth: a single figure, or the range when the printings you hold differ (a foil and a regular copy)

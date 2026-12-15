@@ -70,6 +70,7 @@ CARDBOX_CSS = """.br-lb { display: none; position: fixed; inset: 0; z-index: 350
 .br-pr .sub { grid-column: 2; grid-row: 2; align-self: start; color: var(--text-dim); font-size: 0.78rem; }
 .br-pr .px { grid-column: 3; grid-row: 1 / span 2; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--owned); font-size: 0.92rem; }
 .br-pr .px small { display: block; color: var(--text-dim); font-weight: 400; font-size: 0.72rem; }
+.br-pr .star { margin-left: 6px; color: var(--accent); font-size: 0.9em; }
 .br-pr .tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent); font-size: 0.68rem; font-weight: 700; }
 .br-lb-close { position: absolute; top: 8px; right: 12px; background: none; border: none; color: var(--text-dim); font-size: 1.7rem; line-height: 1; cursor: pointer; z-index: 3; }
 .br-lb-close:hover { color: var(--accent); }
@@ -245,7 +246,7 @@ function lbRender() {
     + (have ? '<h4>' + (pr.length > 1 ? 'Your ' + pr.length + ' printings' : 'Your printing') + '</h4>' : '')
     + (have ? pr : []).map((x, k) => '<button type="button" class="br-pr' + (k === LB.p ? ' on' : '') + '" data-k="' + k + '">'
       + '<img loading="lazy" alt="" src="' + smallImg(x.id) + '">'
-      + '<span class="nm">' + esc(names[x.set] || x.set || 'Unknown set') + (x.f ? '<span class="tag">' + (BR.surge.has(x.id) ? 'Surge foil' : finishName(x.f)) + '</span>' : '') + '</span>'
+      + '<span class="nm">' + esc(names[x.set] || x.set || 'Unknown set') + (x.f ? (BR.surge.has(x.id) || x.f === 2 ? '<span class="tag">&#10022; ' + (BR.surge.has(x.id) ? 'Surge foil' : finishName(x.f)) + '</span>' : '<span class="star" title="Foil">&#10022;</span>') : '') + '</span>'
       + '<span class="px">' + (x.p != null ? money(x.p * x.q) + (x.q > 1 ? '<small>' + money(x.p) + ' each</small>' : '') : '—') + '</span>'
       + '<span class="sub">' + esc(x.set) + (x.n ? ' #' + esc(x.n) : '') + ' · ×' + x.q + '</span></button>').join('');
   if (have) {

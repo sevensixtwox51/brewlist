@@ -5,7 +5,7 @@ Both pages are made of small card pictures (img.card-thumb) rather than card row
 lightbox. THUMB_LIGHTBOX_JS goes into the page's own script, which must already have hoverPreview, cancelHoverLoad() and
 scryfallImg(id, size, face), and which provides (function declarations, so their position doesn't matter):
 
-  lbThumbInfo(img)   what the picture knows of its card: {name, id, layout, type_line, ownedQty, offer: {price, store} | null, face}
+  lbThumbInfo(img)   what the picture knows of its card: {name, id, layout, type_line, ownedQty, offer: {price, store, url} | null, reasons, face}
   lbScope(img)       the pictures the lightbox steps through (the section the picture is in), in the order shown
   lbClickable(img)   whether a click on this picture opens the lightbox (the guided wizard uses a click to select a card)
 
@@ -14,12 +14,10 @@ app to ask, and the card then shows without the printings you own. Not run throu
 """
 
 from .cardbox import CARDBOX_CHART_JS, CARDBOX_LIGHTBOX_END_JS, CARDBOX_LIGHTBOX_JS
+from .formatjs import FORMAT_JS
 
-_PROVIDES_JS = r"""// ---- the card lightbox is the Browse one (cardbox.py); this is what it asks the page for ----
+_PROVIDES_JS = FORMAT_JS + r"""// ---- the card lightbox is the Browse one (cardbox.py); this is what it asks the page for ----
 const brEl = (id) => document.getElementById(id);
-const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmt = (n) => Number(n || 0).toLocaleString();
-const money = (n) => '$' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const FLIPS = ['transform', 'modal_dfc'];     // cards with a back face to show
 const cardImg = (id, face) => scryfallImg(id, 'large', face);
 const smallImg = (id) => scryfallImg(id, 'small');
@@ -42,8 +40,8 @@ const SCRYFALL_ID = /\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 function thumbId(img) { const m = SCRYFALL_ID.exec(img.dataset.frontFull || img.dataset.full || img.currentSrc || img.src || ''); return m ? m[1] : ''; }
 function rowFor(info) {
   const k = info.name.toLowerCase(), have = BR.byName[k] || BR.byName[k.split(' // ')[0]];
-  if (have) return Object.assign({}, have, { layout: have.layout || info.layout, want: info.id, offer: info.offer });
-  return { name: info.name, id: info.id, layout: info.layout, type_line: info.type_line, qty: info.ownedQty || 0, pr: [], value: null, rank: null, offer: info.offer, want: info.id };
+  if (have) return Object.assign({}, have, { layout: have.layout || info.layout, want: info.id, offer: info.offer, reasons: info.reasons });
+  return { name: info.name, id: info.id, layout: info.layout, type_line: info.type_line, qty: info.ownedQty || 0, pr: [], value: null, rank: null, offer: info.offer, want: info.id, reasons: info.reasons };
 }
 let lbInfos = [], brLoad = null;
 function loadBrowse() {
@@ -67,10 +65,15 @@ function openCard(img) {
     if (brEl('br-lb').classList.contains('show') && LB.i >= 0) { const cur = lbInfos[LB.i]; BR.rows = lbInfos.map(rowFor); LB.list = BR.rows; if (cur) LB.i = Math.max(0, lbInfos.indexOf(cur)); LB.p = lbStart(); lbRender(); }
   });
 }
-// a card you don't own says what it costs at the cheapest store
+// a card you don't own says what it costs at the cheapest store (a link when the page knows the listing); a page may add more with lbMore(card)
 function lbExtra(c) {
-  if (c.qty > 0 || !c.offer) return '';
-  return '<div class="sum" style="margin-top:-6px;">Cheapest: <b>' + money(c.offer.price) + '</b>' + (c.offer.store ? ' at ' + esc(c.offer.store) : '') + '</div>';
+  let h = '';
+  if (c.qty === 0 && c.offer) {
+    const store = c.offer.store ? esc(c.offer.store) : '', link = c.offer.url && c.offer.url.startsWith('https://');
+    h += '<div class="sum" style="margin-top:-6px;">Cheapest: <b>' + money(c.offer.price) + '</b>' + (c.offer.store || link ? ' at ' + (link ? '<a href="' + esc(c.offer.url) + '" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">' + (store || 'the store') + '</a>' : store) : '') + '</div>';
+  }
+  if (typeof lbMore === 'function') h += lbMore(c) || '';
+  return h;
 }
 // Your collection is fetched the first time the pointer is over a card picture, so it is usually there by the time one is clicked.
 document.addEventListener('mouseover', function warm(e) {

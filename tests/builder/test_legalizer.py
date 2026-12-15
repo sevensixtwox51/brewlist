@@ -126,7 +126,7 @@ page = client.get("/legalizer")
 check("the page is there, with the tab lit", page.status_code == 200 and 'aria-current="page">Legalizer</a>' in page.get_data(as_text=True))
 html = page.get_data(as_text=True)
 check("the page has a Save as PDF plan: a print view that shows only the plan", all(t in html for t in ('id="lg-print"', "@media print", "printPlan", "Save as PDF", "Shopping list", "Updated decklist")))
-check("every card picture can be hovered, clicked for the lightbox and flipped when it has two faces", all(t in html for t in ("lg-thumb", "lg-zoom", "br-lb", "lg-flip", "FLIPS", "bwUpright")))
+check("every card picture can be hovered, clicked for the lightbox and flipped when it has two faces", all(t in html for t in ("cardPic(", "cp-zoom", "br-lb", "cp-flip", "FLIPS", "bwUpright")) and "lg-thumb" not in html and "lg-zoom" not in html)
 # the lightbox is the Browse one (shared code in cardbox.py): tilt, foil and surge effects, what you own, the price history chart
 check("the page shows the warnings and puts them in the PDF plan", "Worth a look" in html and "lg-soft" in html)
 # the rules popup on each bracket button is built from the same limits the checker uses

@@ -42,3 +42,13 @@ Legend: yes = has it, **NO** = missing and should have it, - = does not apply or
 
 1. The `/img/` route uses the version Brewlist last found for a printing when a page does not send one (browser told to check back), so every page shows the current picture. Pages that send the version are unchanged.
 2. Foil is resolved from the printing shown (`foilIds`) in the builder, so deck rows, suggestions, the replace popup and the commander banner get the star and the surge bands; the report's tiles get the surge bands (server side).
+
+## Done 2026-12-15 (second pass: steps 3 to 5)
+
+3. New `brewlist/cardpic.py`: one card picture (hover zoom, flip button, foil star/shimmer/surge bands, `/img/` address, click opens the Browse lightbox). Fastest table kill and Commander research now use it, so both gain the lightbox, foil marks and the shared flip. Commander research's deck cards also gain a flip and show their cheapest price in the lightbox. A page-owned zoom box (`#fk-zoom`, `#rs-zoom`, `#lg-zoom`) and flip button (`fk-flip`, `lg-flip`) no longer exist.
+4. The Legalizer drops its own lightbox glue and uses `thumb_lightbox.py` through the shared picture; its "Why it is flagged" and "Cheapest ... at (store link)" lines are now `lbMore` and part of the shared `lbExtra`. Its swap button is the builder's round ⇄ button.
+5. `brewlist/formatjs.py`: one `esc`, `fmt` and `money` for Collection, Legalizer, Fastest, Research and the lightbox. Commander research now shows $1,234.56 like everywhere else.
+6. The lightbox printings list shows a plain foil as the star (Etched and Surge foil keep a word beside the star).
+7. New `/collection/finishes` route (foil and surge printing ids) so a page that only knows a picture id can still mark foils.
+
+Still open: builder sample hand and report commander/sample hand have no star or shimmer; report surge bands are not drawn on double-faced cards; Matchups pills and Insights tooltips stay hover-only on purpose.

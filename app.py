@@ -7021,6 +7021,21 @@ def collection_commander_ideas():
     return jsonify(ci=ci, commanders=commanders)
 
 
+@app.route("/collection/finishes", methods=["GET"])
+def collection_finishes():
+    """The printings you own as a foil (or etched foil), and which of those are surge foils: what a page needs to mark a card picture
+    as a foil (the star, the shimmer, a surge foil's moving bands) when all it knows of the card is a picture id. Small, so a page
+    can ask for it as it opens. Cached on the collection file's date; the surge lookup is the cached Scryfall promo types."""
+    if not os.path.isfile(COLLECTION_PATH):
+        return jsonify(foil=[], surge=[])
+    try:
+        owned = load_collection(COLLECTION_PATH)
+    except ValueError:
+        return jsonify(foil=[], surge=[])
+    foil = sorted({p.scryfall_id for oc in owned.values() for p in oc.printings if p.scryfall_id and (p.foil or p.etched)})
+    return jsonify(foil=foil, surge=sorted(surge_foil_ids(foil)))
+
+
 @app.route("/collection/browse", methods=["GET"])
 def collection_browse_data():
     """Every card you own with the facts the Browse cards view filters, sorts and adds up on the page."""

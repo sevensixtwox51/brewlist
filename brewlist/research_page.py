@@ -4,12 +4,16 @@ what that build is weak to.
 Pure presentation for research.py's numbers. app.py supplies the shared page shell (style, header, footer, scripts) and
 the routes the page calls; the Matchups panel is drawn with the code shared with Analyze (matchups_ui.py).
 """
+from .cardbox import CARDBOX_CSS, CARDBOX_HTML
+from .cardpic import CARDPIC_CSS, CARDPIC_HTML, CARDPIC_JS
+from .formatjs import FORMAT_JS
 from .matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
+from .thumb_lightbox import THUMB_LIGHTBOX_JS
 
 from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
 from .clearable import CLEARABLE_CSS, CLEARABLE_JS
 
-RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + """
+RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + CARDBOX_CSS + CARDPIC_CSS + """
 .stat-tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin:0 0 16px; }
 .stat-tile { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:10px; padding:12px 14px 13px; min-width:0; }
 .stat-value { font-family:var(--serif); font-size:1.9rem; font-weight:600; line-height:1.05; color:var(--accent); font-variant-numeric:tabular-nums; }
@@ -26,14 +30,15 @@ RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + """
 .rs-results { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:14px; }
 .rs-tile { cursor:pointer; position:relative; min-width:0; border:2px solid transparent; border-radius:12px; padding:5px 5px 7px; }
 .rs-tile:hover { border-color:var(--accent); }
-.rs-tile img { width:100%; aspect-ratio:5/7; display:block; border-radius:6.5%; background:var(--bg); box-shadow:0 2px 10px rgba(0,0,0,0.5); }
+.rs-tile .cp-pic img { box-shadow:0 2px 10px rgba(0,0,0,0.5); }
 .rs-tile .nm { font-size:0.82rem; font-weight:600; margin-top:6px; line-height:1.2; }
 .rs-tile .meta { font-size:0.72rem; color:var(--text-dim); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-.rs-tile .meta img { width:14px; height:14px; aspect-ratio:auto; box-shadow:none; display:inline-block; }
+.rs-tile .meta img { width:14px; height:14px; display:inline-block; }
 .rs-badge { font-size:0.68rem; font-weight:700; padding:1px 7px; border-radius:999px; border:1px solid currentColor; }
 .rs-badge.own { color:var(--owned); } .rs-badge.no { color:var(--text-dim); }
 .rs-banner { display:flex; gap:20px; align-items:flex-start; flex-wrap:wrap; margin:0 0 18px; }
-.rs-banner img.big { width:220px; border-radius:7%; box-shadow:0 6px 22px rgba(0,0,0,0.6); background:var(--bg); }
+.rs-banner > .cp { width:220px; flex:0 0 auto; }
+.rs-banner .cp-pic img { box-shadow:0 6px 22px rgba(0,0,0,0.6); }
 .rs-banner .info { flex:1 1 320px; min-width:0; }
 .rs-banner h1 { font-family:var(--serif); font-size:1.9rem; margin:0 0 4px; }
 .rs-banner .meta { color:var(--text-dim); font-size:0.9rem; display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
@@ -49,17 +54,14 @@ RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + """
 .rs-tabs button.on { background:color-mix(in srgb, var(--accent) 16%, var(--bg)); color:var(--accent); font-weight:600; }
 .rs-cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(128px, 1fr)); gap:12px; }
 .rs-card { position:relative; min-width:0; }
-.rs-card img { width:100%; aspect-ratio:5/7; display:block; border-radius:6.5%; background:var(--bg); box-shadow:0 2px 8px rgba(0,0,0,0.5); }
-.rs-card.miss img { opacity:0.8; }
+.rs-card .cp-pic img { box-shadow:0 2px 8px rgba(0,0,0,0.5); }
+.rs-card.miss .cp-pic img { opacity:0.8; }
 .rs-card .nm { font-size:0.74rem; font-weight:600; margin-top:5px; line-height:1.2; }
 .rs-card .sub { font-size:0.68rem; color:var(--text-dim); }
-.rs-card .pic { position:relative; }
+.rs-card .cp-star { position:absolute; right:6px; top:6px; margin:0; padding:0 6px; border-radius:999px; background:rgba(0,0,0,0.8); z-index:3; }
 .rs-card .pill { position:absolute; left:6px; bottom:6px; background:rgba(0,0,0,0.78); color:var(--text); font-weight:600; font-size:0.68rem; padding:1px 7px; border-radius:999px; }
 .rs-card .price { display:inline-block; margin-top:2px; font-size:0.72rem; font-weight:600; color:var(--gold); }
 .rs-loading { color:var(--text-dim); padding:26px 0; text-align:center; }
-#rs-zoom { position:fixed; z-index:500; display:none; pointer-events:none; width:300px; border-radius:14px; box-shadow:0 10px 34px rgba(0,0,0,0.75); background:#000; }
-#rs-zoom.show { display:block; }
-#rs-zoom img { display:block; width:100%; border-radius:14px; }
 """
 
 RESEARCH_BODY = """
@@ -80,22 +82,17 @@ RESEARCH_BODY = """
         <option value="unowned">Ones I don't own</option>
       </select>
     </div>
-    <div id="rs-results" class="rs-results"></div>
+    <div id="rs-results" class="rs-results" data-cp-noclick></div>
   </div>
   <div id="rs-detail"></div>
-  <div id="rs-zoom"><img alt=""></div>
-"""
+""" + CARDBOX_HTML + CARDPIC_HTML
 
-RESEARCH_SCRIPT = LANDSCAPE_JS + CLEARABLE_JS + r"""
+RESEARCH_SCRIPT = LANDSCAPE_JS + CLEARABLE_JS + CARDPIC_JS + THUMB_LIGHTBOX_JS + r"""
 bwClearable(document.getElementById('rs-search'));
 
-const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const escapeHtml = esc;
-const fmt = (n) => Number(n).toLocaleString();
-const imgUrl = (id, size, face) => id ? 'https://cards.scryfall.io/' + (size || 'normal') + '/' + (face || 'front') + '/' + id[0] + '/' + id[1] + '/' + id + '.jpg' : '';
-const muImg = (id) => imgUrl(id, 'normal');
+const muImg = (id) => cpUrl(id, 'normal');
 const icons = (ci) => (ci || []).map((c) => '<img src="/static/mana/' + c + '.svg" alt="' + c + '">').join('');
-const money = (n) => '$' + Number(n).toFixed(2);
 
 __MATCHUPS_JS__
 
@@ -108,9 +105,9 @@ const deckCache = {};
 
 // ---------- finding a commander ----------
 function tileHtml(c) {
-  return '<div class="rs-tile" data-name="' + esc(c.name) + '" data-full="' + esc(imgUrl(c.id, 'normal')) + '">'
-    + '<img loading="lazy" alt="' + esc(c.name) + '" src="' + imgUrl(c.id, 'normal') + '">'
-    + '<div class="nm">' + esc(c.name) + '</div>'
+  return '<div class="rs-tile" data-name="' + esc(c.name) + '">'
+    + cardPic(c.id, { name: c.name, layout: c.layout })
+    + '<div class="nm">' + esc(c.name) + cpStar(c.id) + '</div>'
     + '<div class="meta">' + icons(c.color_identity) + (c.rank ? '<span title="Rank as a commander, ' + WINDOW_LABEL[windowEl.value] + '">#' + fmt(c.rank) + '</span>' : '<span title="Not played as a commander in this period">unranked</span>')
     + '<span class="rs-badge ' + (c.owned ? 'own' : 'no') + '">' + (c.owned ? '&#10003; Owned' : 'Not owned') + '</span></div></div>';
 }
@@ -127,13 +124,13 @@ let searchTimer = null;
 searchEl.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 200); });
 scopeEl.addEventListener('change', runSearch);
 windowEl.addEventListener('change', runSearch);
-resultsEl.addEventListener('click', (e) => { const t = e.target.closest('.rs-tile'); if (t) chooseCommander(t.dataset.name); });
-changeBtn.addEventListener('click', () => { selected = null; deckSeq++; detailEl.innerHTML = ''; pickEl.style.display = ''; changeBtn.style.display = 'none'; hideZoom(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+resultsEl.addEventListener('click', (e) => { if (e.target.closest('.cp-flip')) return; const t = e.target.closest('.rs-tile'); if (t) chooseCommander(t.dataset.name); });
+changeBtn.addEventListener('click', () => { selected = null; deckSeq++; detailEl.innerHTML = ''; pickEl.style.display = ''; changeBtn.style.display = 'none'; cpHide(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 
 // ---------- one commander ----------
 function chooseCommander(name) {
   const mine = ++deckSeq;
-  pickEl.style.display = 'none'; changeBtn.style.display = ''; hideZoom();
+  pickEl.style.display = 'none'; changeBtn.style.display = ''; cpHide();
   detailEl.innerHTML = '<div class="rs-loading">Looking up ' + esc(name) + '&hellip; (the first look at a commander that isn’t saved yet needs the internet)<div class="load-bar ind"><i></i></div></div>';
   window.scrollTo({ top: 0 });
   fetch('/research/commander?name=' + encodeURIComponent(name) + '&window=' + windowEl.value).then((r) => r.json()).then((d) => {
@@ -151,8 +148,8 @@ function renderCommander(d) {
     ? '<div class="rs-archs">' + d.archetypes.map((a) => '<button type="button" class="rs-arch" data-slug="' + esc(a.slug) + '" title="' + esc(a.share_title) + '">' + esc(a.value) + '<small>' + esc(a.share_label) + '</small></button>').join('') + '</div>'
     : '<p class="rs-sub">' + esc(d.problem || 'EDHREC has no deck types for this commander.') + '</p>';
   detailEl.innerHTML =
-    '<div class="rs-banner"><img class="big" data-full="' + esc(imgUrl(c.id, 'normal')) + '" alt="' + esc(c.name) + '" src="' + imgUrl(c.id, 'normal') + '">'
-    + '<div class="info"><h1>' + esc(c.name) + '</h1>'
+    '<div class="rs-banner">' + cardPic(c.id, { name: c.name, layout: c.layout, size: 'normal', info: { type_line: c.type_line } })
+    + '<div class="info"><h1>' + esc(c.name) + cpStar(c.id) + '</h1>'
     + '<div class="meta">' + icons(c.color_identity) + '<span>' + esc(c.type_line || '') + '</span>' + (c.rank ? '<span>#' + fmt(c.rank) + ' commander on EDHREC (' + WINDOW_LABEL[windowEl.value] + ')</span>' : '<span>Not ranked as a commander in this period</span>') + own + '</div>'
     + '<div class="rs-section" style="margin:6px 0 0;"><h2>How people build it</h2><p class="rs-sub">EDHREC’s deck types for this commander, most played first, with each one’s share of all its tags (many decks have none). Pick one.</p>' + archs + '</div></div></div>'
     + '<div id="rs-deck"></div>';
@@ -193,8 +190,9 @@ function chooseArchetype(slug) {
   }).catch(() => { if (mine === deckSeq) deckEl.innerHTML = '<div class="rs-pick"><p>Could not reach the server.</p></div>'; });
 }
 function cardTile(c, missing) {
-  return '<div class="rs-card' + (missing ? ' miss' : '') + '" data-full="' + esc(imgUrl(c.id, 'normal')) + '"><div class="pic"><img loading="lazy" alt="' + esc(c.name) + '" src="' + imgUrl(c.id, 'normal') + '">'
-    + '<span class="pill">' + c.inclusion + '% of decks</span></div><div class="nm">' + esc(c.name) + '</div>'
+  return '<div class="rs-card' + (missing ? ' miss' : '') + '">'
+    + cardPic(c.id, { name: c.name, layout: c.layout, cls: 'pic', info: { type_line: c.type_line, ownedQty: missing ? 0 : 1, offer: missing && c.price != null ? { price: c.price } : null }, extra: '<span class="pill">' + c.inclusion + '% of decks</span>' + cpStar(c.id) })
+    + '<div class="nm">' + esc(c.name) + '</div>'
     + (missing ? (c.price != null ? '<span class="price">' + money(c.price) + '</span>' : '<span class="sub">no price found</span>') : '<span class="sub">&#10003; you own it</span>') + '</div>';
 }
 function renderDeck(d) {
@@ -215,7 +213,7 @@ function renderDeck(d) {
     + cmdTile + '</div>'
     + '<p class="rs-sub" style="margin:-6px 0 14px;"><b>Why two percentages?</b> The first is &ldquo;do I own the famous recipe?&rdquo; The last is &ldquo;can I still make a good deck with what I own?&rdquo; You can miss a lot of the famous cards and still build a good version, so the last one is usually higher.</p>'
     + '<div class="rs-tabs"><button type="button" class="on" data-tab="miss">Missing (' + miss.length + ')</button><button type="button" data-tab="have">You own (' + have.length + ')</button></div>'
-    + '<div class="rs-cards" id="rs-cardlist">' + (miss.length ? miss.map((x) => cardTile(x, true)).join('') : '<p class="rs-sub">You own every card in the typical list.</p>') + '</div></div>'
+    + '<div class="rs-cards" id="rs-cardlist" data-lbgroup="1">' + (miss.length ? miss.map((x) => cardTile(x, true)).join('') : '<p class="rs-sub">You own every card in the typical list.</p>') + '</div></div>'
     + '<div class="rs-section"><h2>Weaknesses and strengths of this build</h2><p class="rs-sub">Worked out from the typical list above. Handy if someone keeps beating you with this commander: the pills marked &#10003; are cards you already own that you could add to a deck of yours. Hover any pill to see the card.</p>'
     + '<div id="rs-matchups">' + muRender(d.matchups, { deckWord: 'this build', intro: 'Cards that punish this build.' }) + '</div></div>';
   loadBuildable(selected.commander.name, archetype);
@@ -226,24 +224,6 @@ function renderDeck(d) {
     document.getElementById('rs-cardlist').innerHTML = list.length ? list.map((x) => cardTile(x, showMiss)).join('') : '<p class="rs-sub">' + (showMiss ? 'You own every card in the typical list.' : 'You own none of them yet.') + '</p>';
   }));
 }
-
-// ---------- hover: enlarge any card ----------
-const zoomEl = document.getElementById('rs-zoom'), zoomImg = zoomEl.querySelector('img');
-bwUpright(zoomImg);
-let zoomSrc = null;
-function hideZoom() { zoomSrc = null; zoomEl.classList.remove('show'); }
-document.addEventListener('mousemove', (e) => {
-  const t = e.target.closest ? e.target.closest('[data-full]') : null;
-  if (!t || !t.dataset.full) { if (zoomSrc) hideZoom(); return; }
-  if (t.dataset.full !== zoomSrc) { zoomSrc = t.dataset.full; zoomImg.src = zoomSrc; zoomEl.classList.add('show'); }
-  const pad = 22, w = 300, h = zoomEl.offsetHeight || 420;
-  let x = e.clientX + pad, y = e.clientY - h / 2;
-  if (x + w > window.innerWidth - 8) x = e.clientX - w - pad;
-  y = Math.max(8, Math.min(y, window.innerHeight - h - 8));
-  zoomEl.style.left = Math.max(8, x) + 'px'; zoomEl.style.top = y + 'px';
-});
-document.addEventListener('scroll', hideZoom, true);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideZoom(); });
 
 // An opposing-commander pill (here or in Analyze) opens that commander; here it switches in place.
 detailEl.addEventListener('click', (e) => {

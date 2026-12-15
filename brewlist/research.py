@@ -55,7 +55,7 @@ def _rank_of(row: dict, window: str) -> int | None:
 
 def _card_for(row: dict, owned_ids: dict[str, str], window: str = "2years") -> dict:
     front = _front(row["name"])
-    return {"name": row["name"], "id": owned_ids.get(front) or row.get("scryfall_id"), "color_identity": row.get("color_identity") or [],
+    return {"name": row["name"], "id": owned_ids.get(front) or row.get("scryfall_id"), "layout": row.get("layout"), "color_identity": row.get("color_identity") or [],
             "rank": _rank_of(row, window), "owned": front in owned_ids}
 
 
@@ -133,7 +133,7 @@ def typical_deck(name: str, theme_slug: str, owned_ids: dict[str, str]) -> dict:
         tl = row.get("type_line") or ""
         if "Basic" in tl:
             continue
-        entry = {"name": row["name"], "id": row.get("scryfall_id"), "type_line": tl, "cmc": row.get("cmc") or 0,
+        entry = {"name": row["name"], "id": row.get("scryfall_id"), "layout": row.get("layout"), "type_line": tl, "cmc": row.get("cmc") or 0,
                  "inclusion": round(100 * (c.get("num_decks") or 0) / total_decks), "decks": c.get("num_decks") or 0}
         (lands if "Land" in tl else nonland).append(entry)
     nonland.sort(key=lambda e: -e["decks"])
@@ -146,7 +146,7 @@ def typical_deck(name: str, theme_slug: str, owned_ids: dict[str, str]) -> dict:
     deck = nonland[:99 - land_total] + lands[:nonbasic_n]
     basics = 99 - len(deck)
 
-    result = {"commander": {"name": cmd_row["name"], "id": cmd_row.get("scryfall_id")},
+    result = {"commander": {"name": cmd_row["name"], "id": cmd_row.get("scryfall_id"), "layout": cmd_row.get("layout")},
               "cards": deck, "basics": max(0, basics), "total_decks": total_decks,
               "avg_creatures": page.get("avg_creatures"), "avg_planeswalkers": page.get("avg_planeswalkers"),
               "matchups": analyze_matchups([{"name": e["name"]} for e in deck], {"name": cmd_row["name"]}, owned_ids)}

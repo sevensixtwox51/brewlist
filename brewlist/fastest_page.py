@@ -3,9 +3,12 @@ builder.
 
 Pure presentation. app.py supplies the shared page shell (style, header, footer, scripts) and the routes the page calls.
 """
+from .cardbox import CARDBOX_CSS, CARDBOX_HTML
+from .cardpic import CARDPIC_CSS, CARDPIC_HTML, CARDPIC_JS
 from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
+from .thumb_lightbox import THUMB_LIGHTBOX_JS
 
-FASTEST_STYLE = LANDSCAPE_CSS + """
+FASTEST_STYLE = LANDSCAPE_CSS + CARDBOX_CSS + CARDPIC_CSS + """
 .fk-back { margin: 8px 0 16px; }
 .fk-panel { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:12px; padding:16px 18px 18px; margin-bottom:18px; }
 .fk-panel h2 { font-family:var(--serif); font-weight:600; font-size:1.3rem; color:var(--accent); margin:0 0 6px; }
@@ -63,12 +66,7 @@ a.fk-pop:hover { color:var(--accent); }
 .fk-card { position:relative; min-width:0; }
 .fk-card img { width:100%; aspect-ratio:5/7; display:block; border-radius:6.5%; background:var(--bg); }
 .fk-card .qty { position:absolute; left:6px; bottom:6px; background:rgba(0,0,0,0.8); font-size:0.72rem; font-weight:700; padding:1px 7px; border-radius:999px; }
-.fk-flip { position:absolute; top:7%; right:7%; z-index:2; width:28px; height:28px; border-radius:999px; border:1px solid var(--card-border); background:rgba(0,0,0,0.78); color:var(--text); cursor:pointer; padding:0; font-size:0.95rem; line-height:1; }
-.fk-flip:hover { color:var(--accent); border-color:var(--accent); }
-#fk-zoom { position:fixed; z-index:500; display:none; pointer-events:none; width:300px; border-radius:14px; box-shadow:0 10px 34px rgba(0,0,0,0.75); background:#000; }
-#fk-zoom.show { display:block; }
-#fk-zoom img { display:block; width:100%; border-radius:14px; }
-#fk-zoom:has(img.land) { width:430px; }
+.fk-card .cp-star { position:absolute; left:6px; top:6px; margin:0; padding:0 6px; border-radius:999px; background:rgba(0,0,0,0.8); z-index:3; }
 @media (max-width: 560px) { .fk-art { margin:0 auto; } }
 """
 
@@ -104,13 +102,9 @@ FASTEST_BODY = """
     </details>
   </div>
   <div id="fk-results"></div>
-  <div id="fk-zoom"><img alt=""></div>
-"""
+""" + CARDBOX_HTML + CARDPIC_HTML
 
-FASTEST_SCRIPT = LANDSCAPE_JS + r"""
-const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const imgUrl = (id, face) => id ? 'https://cards.scryfall.io/normal/' + (face || 'front') + '/' + id[0] + '/' + id[1] + '/' + id + '.jpg' : '';
-const FLIPS = ['transform', 'modal_dfc'];
+FASTEST_SCRIPT = LANDSCAPE_JS + CARDPIC_JS + THUMB_LIGHTBOX_JS + r"""
 const $ = (id) => document.getElementById(id);
 let bracket = localStorage.getItem('brewlist-fastest-bracket') || '3';
 let blocks = localStorage.getItem('brewlist-fastest-blocks') !== '0';
@@ -122,12 +116,13 @@ const twoCard = () => noPairs() || pairsOn();    // what the server files the se
 let data = null, timer = null, shownKey = '';
 const open = new Set();    // decks whose card list is expanded
 
+// A card picture is cardPic (cardpic.py): hover to enlarge, click for the Browse lightbox (it steps through the deck), a Flip button when
+// it has two faces, and the foil effects of a printing you own as a foil.
 function pic(card, cls, extra) {
-  const flip = card.scryfall_id && FLIPS.includes(card.layout) ? '<button type="button" class="fk-flip" title="Show the other face">&#8635;</button>' : '';
-  return '<div class="' + cls + '" data-id="' + esc(card.scryfall_id || '') + '" data-face="front"><img loading="lazy" alt="' + esc(card.name) + '" src="' + imgUrl(card.scryfall_id) + '">' + flip + (extra || '') + '</div>';
+  return cardPic(card.scryfall_id, { name: card.name, layout: card.layout, size: 'normal', cls, tag: 'div', info: { type_line: card.type_line }, extra: (extra || '') + cpStar(card.scryfall_id) });
 }
 function chips(names, cards) {
-  return names.map((n) => '<span class="fk-chip" data-id="' + esc((cards[n] || {}).scryfall_id || '') + '" data-face="front">' + esc(n) + '</span>').join('');
+  return names.map((n) => '<span class="fk-chip" data-cp-id="' + esc((cards[n] || {}).scryfall_id || '') + '" data-cp-face="front">' + esc(n) + '</span>').join('');
 }
 const turn = (t) => t == null ? 'after 12' : 'turn ' + t;
 function stat(value, label) { return '<div class="fk-stat"><b>' + esc(value) + '</b><span>' + esc(label) + '</span></div>'; }
@@ -156,7 +151,7 @@ function deckHtml(r, i) {
   const done = r.stuck && r.added.length ? '<p class="fk-line fk-sub">The last round found no faster swap.</p>' : '';
   const isOpen = open.has(r.key);
   const list = isOpen ? '<div class="fk-cards">' + r.cards.map((card) => pic(card, 'fk-card', card.quantity > 1 ? '<span class="qty">&times;' + card.quantity + '</span>' : '')).join('') + '</div>' : '';
-  return '<div class="fk-deck" data-key="' + esc(r.key) + '">' + pic(r.commander, 'fk-art', under)
+  return '<div class="fk-deck" data-lbgroup="1" data-key="' + esc(r.key) + '">' + pic(r.commander, 'fk-art', under)
     + '<div class="fk-body"><h3><span class="fk-rank">#' + (i + 1) + '</span>' + esc(r.commander.name) + '</h3><div class="fk-tags">' + tags.join('') + '</div>'
     + '<div class="fk-stats">' + stat(c.table_by_8 + '%', 'whole table dead by turn 8') + stat(c.table_by_10 + '%', 'whole table dead by turn 10')
     + stat(turn(c.table_median), 'typical game: table dead') + stat(turn(c.first_median), 'typical game: first opponent dead') + '</div>'
@@ -240,12 +235,6 @@ $('fk-go').addEventListener('click', async () => {
 $('fk-stop').addEventListener('click', async () => { try { await post('/fastest/stop'); } catch (e) { alert(e.message); } shownKey = ''; refresh(); });
 
 $('fk-results').addEventListener('click', async (e) => {
-  const flip = e.target.closest('.fk-flip');
-  if (flip) {
-    const box = flip.parentElement, face = box.dataset.face === 'back' ? 'front' : 'back';
-    box.dataset.face = face; box.querySelector('img').src = imgUrl(box.dataset.id, face); hideZoom();
-    return;
-  }
   const btn = e.target.closest('[data-act]');
   if (!btn) return;
   const key = btn.closest('.fk-deck').dataset.key;
@@ -260,24 +249,6 @@ $('fk-results').addEventListener('click', async (e) => {
   catch (err) { alert(err.message); btn.disabled = false; }
 });
 
-// ---------- hover: enlarge any card ----------
-const zoomEl = $('fk-zoom'), zoomImg = zoomEl.querySelector('img');
-bwUpright(zoomImg);
-let zoomSrc = null;
-function hideZoom() { zoomSrc = null; zoomEl.classList.remove('show'); }
-document.addEventListener('mousemove', (e) => {
-  const t = e.target.closest && !e.target.closest('.fk-flip') ? e.target.closest('[data-id]') : null;
-  if (!t || !t.dataset.id) { if (zoomSrc) hideZoom(); return; }
-  const src = imgUrl(t.dataset.id, t.dataset.face);
-  if (src !== zoomSrc) { zoomSrc = src; zoomImg.src = src; zoomEl.classList.add('show'); }
-  const pad = 22, w = zoomEl.offsetWidth || 300, h = zoomEl.offsetHeight || 420;
-  let x = e.clientX + pad, y = e.clientY - h / 2;
-  if (x + w > window.innerWidth - 8) x = e.clientX - w - pad;
-  y = Math.max(8, Math.min(y, window.innerHeight - h - 8));
-  zoomEl.style.left = Math.max(8, x) + 'px'; zoomEl.style.top = y + 'px';
-});
-document.addEventListener('scroll', hideZoom, true);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideZoom(); });
 render();
 refresh();
 """

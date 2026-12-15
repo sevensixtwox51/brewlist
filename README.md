@@ -837,6 +837,8 @@ The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and
 | `brewlist/price_history.py` | Keeps the daily price history of the printings you own (from MTGJSON) and works out the value-over-time series and card price changes. |
 | `brewlist/searchsyntax.py` | The Scryfall-style search language (`t:`, `o:`, `mv`, `c:`, `id:`, `s:`, `is:`, `-`, `or`) and the **?** examples popover shared by the builder and Browse. |
 | `brewlist/clearable.py` | The × inside the search boxes (builder, Browse, Research) that clears what was typed. |
+| `brewlist/cardpic.py` | The shared card picture for the Legalizer, Fastest table kill and Commander research: hover to enlarge, a Flip button on two-faced cards, a click that opens the Browse lightbox, the foil star, shimmer and a surge foil's moving bands (from `/collection/finishes`). |
+| `brewlist/formatjs.py` | `esc`, `fmt` and `money` ($1,234.56) written once for every page script. |
 | `brewlist/analysis_ui.py` | The full analysis in the compare report: draws the builder's Analyze checks (from the same `/builder/*` endpoints) for the compared deck. |
 | `brewlist/applog.py` | The local log (`data/app.log`): server errors, request timings, and errors the browser reports. |
 | `brewlist/focal.py` | Frames commander art in banners and deck tiles: a quarter of the way down, sideways on the part that stands out, or wherever you clicked with Adjust art. |
