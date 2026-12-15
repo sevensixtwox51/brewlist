@@ -41,6 +41,7 @@ from brewlist.brewlist_core import (
     PRICE_INDEX_PATH,
     commander_eligible,
     scryfall_image_versions,
+    check_image_versions,
     BUCKET_ORDER,
     PICKABLE_STORE_LABELS,
     STORE_DISPLAY_NAMES,
@@ -882,6 +883,14 @@ def render_setup_page(error: str | None = None) -> str:
       </div>
       <div id="combo-download-label" class="hint" style="display:none;margin-top:8px;"></div>
     </div>
+    <div class="card-part">
+      <label>Card pictures</label>
+      <div class="hint" style="margin-top:-8px;margin-bottom:8px;">Scryfall sometimes replaces a new card's picture (a photo of a foil gets swapped for a cleaner scan). Brewlist looks for that once a day on its own for cards released in the last 60 days; this does it now.</div>
+      <div class="btn-row">
+        <button type="button" class="btn ghost small" id="pictures-check-btn">&#128444; Check for new card pictures</button>
+      </div>
+      <div id="pictures-check-label" class="hint" style="display:none;margin-top:8px;"></div>
+    </div>
   </div>
   <div class="card" id="continue-card" style="text-align:center;">
     <a href="/decks" class="btn" style="display:block;">Continue to Decks &rarr;</a>
@@ -1033,6 +1042,18 @@ comboBtn.addEventListener('click', () => {{
     .then(r => r.json())
     .then(data => {{ if (data.error) comboFailed(data.error); else pollCombos(data.job_id); }})
     .catch(() => comboFailed('Could not reach the server.'));
+}});
+
+const picturesBtn = document.getElementById('pictures-check-btn');
+const picturesLabel = document.getElementById('pictures-check-label');
+picturesBtn.addEventListener('click', () => {{
+  picturesBtn.disabled = true;
+  picturesLabel.style.display = 'block';
+  picturesLabel.textContent = 'Asking Scryfall\u2026';
+  fetch('/images/check', {{ method: 'POST' }})
+    .then(r => r.json())
+    .then(data => {{ picturesLabel.textContent = data.error || data.text; picturesBtn.disabled = false; }})
+    .catch(() => {{ picturesLabel.textContent = 'Could not reach the server.'; picturesBtn.disabled = false; }});
 }});
 
 const checkUpdatesBtn = document.getElementById('check-updates-btn');
@@ -8470,6 +8491,35 @@ def builder_report_start():
     ).start()
 
     return jsonify(job_id=job_id)
+
+
+@app.route("/images/check", methods=["POST"])
+def images_check():
+    """Setup's "Check for new card pictures" button: the once-a-day picture check (see scryfall_image_versions), now. Asks Scryfall
+    for the current version of every recently released printing you own; a page loaded afterwards gets any replaced picture."""
+    if not os.path.isfile(COLLECTION_PATH):
+        return jsonify(error="No ManaBox collection on file yet -- upload your export first."), 400
+    try:
+        owned = load_collection(COLLECTION_PATH)
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    printings = [(p.scryfall_id, p.set_code) for oc in owned.values() for p in oc.printings]
+    result = check_image_versions(printings)
+    gp = gameplay_data_in_index()
+    names = {p.scryfall_id: (gp.get(nm) or {}).get("name") or nm for nm, oc in owned.items() for p in oc.printings}
+    changed = sorted({names.get(sid, sid) for sid in result["changed"]})
+    if result["offline"] and not result["checked"]:
+        text = "Couldn't reach Scryfall. Check your internet connection and try again."
+    else:
+        text = f"Checked {result['checked']:,} recently released cards you own. "
+        if changed:
+            shown = ", ".join(changed[:8]) + (f" and {len(changed) - 8} more" if len(changed) > 8 else "")
+            text += f"New picture on Scryfall for {len(changed):,}: {shown}. You'll see {'it' if len(changed) == 1 else 'them'} the next time you open a page."
+        else:
+            text += "No new pictures since the last check."
+        if result["offline"]:
+            text += " Scryfall stopped answering partway through; try again for the rest."
+    return jsonify(text=text, checked=result["checked"], changed=changed, offline=result["offline"])
 
 
 @app.route("/price-index/refresh", methods=["POST"])

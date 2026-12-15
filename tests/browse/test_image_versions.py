@@ -98,4 +98,47 @@ with tempfile.TemporaryDirectory() as tmp:
         core.PRINTING_INFO_PATH, core.urllib.request.urlopen = real_path, real_urlopen
         core._printing_info_cache.update(mtime=None, data={})
 check("a fetched printing keeps its own release date", stored.get(NEW, {}).get("rel") == "2026-11-30", stored)
+# ---- the "check for new card pictures" button: the daily check, now ----
+OTHER = "5" * 8 + "-5555-5555-5555-" + "5" * 12
+with tempfile.TemporaryDirectory() as tmp:
+    vpath = os.path.join(tmp, "v.json")
+    json.dump({NEW: {"v": "100", "t": 1}, OTHER: {"v": "200", "t": 1}}, open(vpath, "w"))
+    def fake_fetch(ids, path, budget=None):   # Scryfall now reports a new version for NEW and the same one for OTHER
+        cache = json.load(open(path))
+        cache.update({NEW: {"v": "101", "t": 2}, OTHER: {"v": "200", "t": 2}})
+        json.dump(cache, open(path, "w"))
+        return []
+    real = (core.sets_data_in_index, core._read_printing_info, core._fetch_image_versions)
+    core.sets_data_in_index = lambda *a, **k: {"FDN": {"release_date": (today - dt.timedelta(days=20)).isoformat()}}
+    core._read_printing_info = lambda: {NEW: {"rel": (today - dt.timedelta(days=15)).isoformat()}}
+    core._fetch_image_versions = fake_fetch
+    try:
+        result = core.check_image_versions([(NEW, "SLD"), (OTHER, "FDN"), (OLD, "SLD")], path=vpath)
+        core._fetch_image_versions = lambda ids, path, budget=None: ids   # Scryfall doesn't answer
+        offline = core.check_image_versions([(NEW, "SLD")], path=vpath)
+    finally:
+        core.sets_data_in_index, core._read_printing_info, core._fetch_image_versions = real
+check("it looks up the recent printings and no others", result["checked"] == 2, result)
+check("it says which pictures Scryfall has replaced", result["changed"] == [NEW], result)
+check("it says when Scryfall couldn't be reached", offline == {"checked": 0, "changed": [], "offline": True}, offline)
+
+# the endpoint's words
+from brewlist.brewlist_core import OwnedCard, OwnedPrinting
+owned = {"endless sands": OwnedCard(total=1, printings=[OwnedPrinting(scryfall_id=NEW, foil=True, etched=False, quantity=1, set_code="SLD")])}
+real = (A.COLLECTION_PATH, A.load_collection, A.check_image_versions)
+with tempfile.NamedTemporaryFile(suffix=".csv") as fh:
+    A.COLLECTION_PATH, A.load_collection = fh.name, lambda path: owned
+    try:
+        client = A.app.test_client()
+        A.check_image_versions = lambda printings: {"checked": 3, "changed": [NEW], "offline": False}
+        changed = client.post("/images/check").get_json()
+        A.check_image_versions = lambda printings: {"checked": 3, "changed": [], "offline": False}
+        same = client.post("/images/check").get_json()
+        A.check_image_versions = lambda printings: {"checked": 0, "changed": [], "offline": True}
+        down = client.post("/images/check").get_json()
+    finally:
+        A.COLLECTION_PATH, A.load_collection, A.check_image_versions = real
+check("a replaced picture is named", "Checked 3" in changed["text"] and "New picture on Scryfall for 1" in changed["text"] and changed["changed"], changed)
+check("nothing new says so", "No new pictures" in same["text"], same)
+check("no connection says so", "Couldn't reach Scryfall" in down["text"], down)
 print("FAILURES:", failures or "none")

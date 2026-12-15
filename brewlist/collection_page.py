@@ -11,8 +11,10 @@ from .searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
 
 COLLECTION_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + """
 .stat-tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin:0 0 18px; }
-.stat-tile { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:10px; padding:12px 14px 13px; min-width:0; }
-.stat-value { font-family:var(--serif); font-size:2rem; font-weight:600; line-height:1.05; color:var(--accent); font-variant-numeric:tabular-nums; }
+.stat-tile { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:10px; padding:12px 14px 13px; min-width:0; container-type:inline-size; }
+/* The number is as big as its tile allows (every tile in a row is the same width, so they all get the same size): a figure like
+   $10,826.00 is about 5.5 em wide, so it is sized from the tile's width and never runs out of the box. */
+.stat-value { font-family:var(--serif); font-size:2rem; font-size:clamp(1.3rem, 17cqi, 2rem); font-weight:600; line-height:1.05; color:var(--accent); font-variant-numeric:tabular-nums; white-space:nowrap; }
 .stat-label { margin-top:5px; font-size:0.7rem; text-transform:uppercase; letter-spacing:0.07em; color:var(--text-dim); }
 .stat-sub { margin-top:2px; font-size:0.74rem; color:var(--text-dim); line-height:1.3; }
 .ins-back { margin: 8px 0 16px; }

@@ -37,7 +37,7 @@ __all__ = [
     "CardEntry", "CardResult", "OwnedPrinting", "OwnedCard",
     "parse_deck_ref", "deck_key", "split_deck_key", "fetch_deck", "extract_entries",
     "normalize_name", "find_collection_candidates", "load_collection", "load_overrides",
-    "fetch_scryfall_prices_by_id", "price_for_printing", "select_used_printings",
+    "fetch_scryfall_prices_by_id", "price_for_printing", "select_used_printings", "check_image_versions",
     "printing_info_fetch_running", "printing_progress", "flavor_names_in_cache", "surge_foil_ids", "ensure_printing_info", "colors_produced", "price_index_age_days", "price_index_built_at", "token_prices_in_index", "rebuild_price_index", "rebuild_price_index_isolated", "download_spellbook_combos_isolated", "ensure_price_index", "game_changers_in_index",
     "load_store_prefs", "save_store_prefs", "active_price_stores", "best_offer", "STORE_LABELS", "STORE_DISPLAY_NAMES", "update_from_git",
     "EXTRA_STORE_LABELS", "PICKABLE_STORE_LABELS",
@@ -1878,6 +1878,42 @@ def _refresh_image_versions_async(ids: list[str], path: str) -> None:
     threading.Thread(target=_run, daemon=True).start()
 
 
+def _recent_printing_ids(printings: list[tuple[str, str]]) -> set[str]:
+    """The (scryfall_id, set_code) printings whose picture is still likely to be replaced on Scryfall: released within
+    IMAGE_VERSION_RECENT_DAYS by the set's release date or by the card's own. Secret Lair is one set dated 2019, and each drop's
+    cards are new for weeks after it comes out; the card's own date is known once its printing info has been fetched (see
+    ensure_printing_info)."""
+    import datetime as _dt
+    sets = sets_data_in_index()
+    info = _read_printing_info()
+    cutoff = (_dt.date.today() - _dt.timedelta(days=IMAGE_VERSION_RECENT_DAYS)).isoformat()
+    return {
+        sid for sid, code in printings
+        if sid and max((sets.get((code or "").upper()) or {}).get("release_date", ""), (info.get(sid) or {}).get("rel", "")) >= cutoff
+    }
+
+
+def check_image_versions(printings: list[tuple[str, str]], path: str = IMAGE_VERSIONS_PATH) -> dict:
+    """The daily picture check, now: asks Scryfall for the current version of every recent printing (see _recent_printing_ids)
+    whatever the cache says about how fresh it is. Returns {"checked": how many were looked up, "changed": the ids whose
+    picture Scryfall has replaced since the last check, "offline": True when Scryfall couldn't be reached for some}. A page
+    loaded afterwards asks for the new version and so gets the new picture (see card_image in app.py)."""
+    ids = sorted(_recent_printing_ids(printings))
+    try:
+        with open(path, encoding="utf-8") as f:
+            before = json.load(f)
+    except (OSError, ValueError):
+        before = {}
+    left = _fetch_image_versions(ids, path) if ids else []
+    try:
+        with open(path, encoding="utf-8") as f:
+            after = json.load(f)
+    except (OSError, ValueError):
+        after = {}
+    changed = [sid for sid in ids if (before.get(sid) or {}).get("v") and (after.get(sid) or {}).get("v") not in ("", None, (before.get(sid) or {}).get("v"))]
+    return {"checked": len(ids) - len(left), "changed": changed, "offline": bool(left)}
+
+
 def scryfall_image_versions(printings: list[tuple[str, str]], path: str = IMAGE_VERSIONS_PATH) -> dict[str, str]:
     """{scryfall_id: version} for the given (scryfall_id, set_code) printings
     that belong to sets released within IMAGE_VERSION_RECENT_DAYS. Never raises
@@ -1887,15 +1923,7 @@ def scryfall_image_versions(printings: list[tuple[str, str]], path: str = IMAGE_
     the background."""
     import datetime as _dt
     import time as _time
-    sets = sets_data_in_index()
-    info = _read_printing_info()
-    cutoff = (_dt.date.today() - _dt.timedelta(days=IMAGE_VERSION_RECENT_DAYS)).isoformat()
-    # Recent by the set's release date or by the card's own: Secret Lair is one set dated 2019, and each drop's cards are new
-    # for weeks after it comes out. The card's own date is known once its printing info has been fetched (see ensure_printing_info).
-    recent = {
-        sid for sid, code in printings
-        if sid and max((sets.get((code or "").upper()) or {}).get("release_date", ""), (info.get(sid) or {}).get("rel", "")) >= cutoff
-    }
+    recent = _recent_printing_ids(printings)
     if not recent:
         return {}
 

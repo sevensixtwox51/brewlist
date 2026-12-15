@@ -752,6 +752,11 @@ Spellbook can't be reached. The image cache grows as you browse (roughly
 15 KB per small card image, 100 KB per full-size one); delete the
 `data/image_cache/` folder any time to clear it.
 
+Scryfall sometimes replaces a new card's picture (a photo of a foil Secret Lair
+card swapped for a cleaner scan). Brewlist looks for that once a day on its own
+for cards released in the last 60 days, and **Check for new card pictures** on
+the Setup page does it right away and names the cards whose picture changed.
+
 ## The log
 
 Brewlist keeps a small log at `data/app.log` (about 1 MB, the last three
