@@ -31,6 +31,9 @@ check("every list is a section to step through", "#collection-grid, #deck-list, 
 check("a popup under the lightbox is not closed by it", "e.key === 'Escape' && brEl('br-lb').classList.contains('show')" in THUMB_LIGHTBOX_JS and "brEl('br-lb').addEventListener('click', (e) => e.stopPropagation())" in THUMB_LIGHTBOX_JS)
 check("landscape cards are turned upright once landscape.js is there", "bwUpright(document.getElementById('br-lb-img'))" in page)
 
+check("a surge foil's picture gets the moving bands (as in Browse)", "surgeIds.has(scryfallId)" in page and 'class="br-surge"' in page)
+check("the surge foil layer is shown on a thumb", ".thumb-wrap .br-surge { opacity:1; }" in page)
+
 node = shutil.which("node")
 if node:
     scripts = re.findall(r"<script>(.*?)</script>", page, re.S)

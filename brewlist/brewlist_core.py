@@ -2109,7 +2109,7 @@ _printing_fetch_lock = threading.Lock()
 _printing_fetch_running = False
 
 
-def ensure_printing_info_async(scryfall_ids) -> None:
+def ensure_printing_info_async(scryfall_ids, need_pt: bool = False) -> None:
     """Start fetching any missing printing art data on a background thread and
     return immediately -- the first run needs ~10 Scryfall requests, which
     must not hold up the page. Printings are picked up as the cache fills, on
@@ -2117,7 +2117,7 @@ def ensure_printing_info_async(scryfall_ids) -> None:
     global _printing_fetch_running
     ids = list(scryfall_ids)
     cache = _read_printing_info()
-    if not any(sid and _printing_info_missing(cache, sid, need_rel=True) for sid in ids):
+    if not any(sid and _printing_info_missing(cache, sid, need_pt=need_pt, need_rel=True) for sid in ids):
         return
     with _printing_fetch_lock:
         if _printing_fetch_running:
@@ -2127,7 +2127,7 @@ def ensure_printing_info_async(scryfall_ids) -> None:
     def _work():
         global _printing_fetch_running
         try:
-            while ensure_printing_info(ids, max_fetch=150, need_rel=True):
+            while ensure_printing_info(ids, max_fetch=150, need_pt=need_pt, need_rel=True):
                 pass
         finally:
             with _printing_fetch_lock:

@@ -1631,6 +1631,7 @@ body:not(.compact) .builder-tile .tile-icon-stack { grid-area:stack; }
 }
 .card-thumb.small { width: 32px; height: 44px; border-radius: 3.5px; }
 .thumb-wrap { position:relative; display:inline-flex; flex-shrink:0; line-height:0; }
+.thumb-wrap .br-surge { opacity:1; }
 .thumb-wrap .flip-btn {
   position:absolute; right:-5px; bottom:-5px; width:18px; height:18px; padding:0;
   border-radius:50%; border:1px solid var(--card-border); background:var(--bg-elevated); color:var(--text);
@@ -2883,6 +2884,8 @@ function normalizeName(name) {{ return name.normalize('NFKD').replace(NAME_MARKS
 // supplies the version number Scryfall's API reports (see
 // scryfall_image_versions), which selects the current file.
 let imageVersions = {{}};
+// Printings that are surge foils (their picture gets the same moving bands as in Browse and the lightbox).
+let surgeIds = new Set();
 function scryfallImg(scryfallId, size, face) {{
   if (!scryfallId) return null;
   const v = imageVersions[scryfallId];
@@ -2933,13 +2936,16 @@ function thumbHtml(scryfallId, cssClass, layout, card) {{
   const small = scryfallImg(scryfallId, 'small');
   const full = scryfallImg(scryfallId, 'normal');
   if (!small) return `<div class="${{cssClass}}"></div>`;
+  const surge = !!(card && card.foil && surgeIds.has(scryfallId));
+  const surgeLayer = surge ? '<span class="br-surge"><i></i><i></i><i></i></span>' : '';
   const who = card ? ` data-name="${{escapeHtml(card.name || '')}}" data-type="${{escapeHtml(card.type_line || '')}}"` : '';
   if (FLIP_LAYOUTS.includes(layout) || flippableIds.has(scryfallId)) {{
     return `<span class="thumb-wrap">`
       + `<img class="${{cssClass}}" src="${{small}}" data-full="${{full}}" data-front-small="${{small}}" data-front-full="${{full}}" `
       + `data-back-small="${{scryfallImg(scryfallId, 'small', 'back')}}" data-back-full="${{scryfallImg(scryfallId, 'normal', 'back')}}"${{who}} alt="" loading="lazy" decoding="async">`
-      + `<button type="button" class="flip-btn" title="Show the other face">&#8635;</button></span>`;
+      + `<button type="button" class="flip-btn" title="Show the other face">&#8635;</button>${{surgeLayer}}</span>`;
   }}
+  if (surge) return `<span class="thumb-wrap surge-on"><img class="${{cssClass}}" src="${{small}}" data-full="${{full}}"${{who}} alt="" loading="lazy" decoding="async">${{surgeLayer}}</span>`;
   return `<img class="${{cssClass}}" src="${{small}}" data-full="${{full}}"${{who}} alt="" loading="lazy" decoding="async">`;
 }}
 
@@ -4123,6 +4129,7 @@ fetch('/builder/collection-data')
     collectionIndex = {{}};
     collection.forEach(c => {{ collectionIndex[normalizeName(c.name)] = c; }});
     imageVersions = data.image_versions || {{}};
+    surgeIds = new Set(data.surge || []);
     (data.flip_names || []).forEach(n => flipNames.add(n));
     for (const c of (data.cards || [])) if (c.scryfall_id && FLIP_LAYOUTS.includes(c.layout)) flippableIds.add(c.scryfall_id);
     annotateFilterCounts();
@@ -7305,7 +7312,9 @@ def builder_collection_data():
     multi_ids = [p.scryfall_id for oc in owned.values() if len(oc.printings) > 1 for p in oc.printings]
     cards = owned_collection_gameplay_view(owned, gameplay_data_in_index())
     # Also look up the printing each card is shown with, for its flavor name (searchable: "Chekov" finds Tatyova's Star Trek printing).
-    ensure_printing_info_async(multi_ids + [c.get("scryfall_id") for c in cards])
+    # Which of the foils shown are surge foils (promo types, cached after the first look; like the art data it fills in in the background).
+    foil_ids = [c.get("scryfall_id") for c in cards if c.get("foil") and c.get("scryfall_id")]
+    ensure_printing_info_async(multi_ids + [c.get("scryfall_id") for c in cards] + foil_ids, need_pt=True)
     flavor = flavor_names_in_cache()
     for c in cards:
         c["flavor_name"] = flavor.get(c.get("scryfall_id")) or ""
@@ -7317,7 +7326,7 @@ def builder_collection_data():
     # shows up (an unowned suggestion, a saved deck) and not only when it's in the collection.
     flip_names = sorted({(g.get("name") or "").lower().split(" // ")[0] for g in gameplay_data_in_index().values()
                          if g.get("layout") in ("transform", "modal_dfc")})
-    return jsonify(cards=cards, image_versions=image_versions, flip_names=flip_names)
+    return jsonify(cards=cards, image_versions=image_versions, flip_names=flip_names, surge=sorted(surge_foil_ids(foil_ids)))
 
 
 @app.route("/builder/tags", methods=["GET"])
