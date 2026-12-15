@@ -2621,13 +2621,16 @@ def price_for_printing(scryfall_prices: dict, printing: OwnedPrinting) -> float 
 
 
 def select_used_printings(
-    owned_card: OwnedCard, owned_used: int, prefer_foil: bool
+    owned_card: OwnedCard, owned_used: int, prefer_foil: bool, want_id: str | None = None
 ) -> tuple[list[tuple[OwnedPrinting, int]], int]:
     """Pick which specific owned printings cover the `owned_used` copies that
-    go into this deck, preferring the finish the decklist wants first. Returns
+    go into this deck. First the exact printing the decklist names (`want_id`,
+    in the finish it wants), so a card you own just as the deck lists it shows
+    and counts as that very card; then the finish the decklist wants. Returns
     (picks, remainder) where remainder is copies not covered by any printing
     that has a Scryfall ID on file (e.g. a row that failed to match on import)."""
-    printings = sorted(owned_card.printings, key=lambda p: (p.foil != prefer_foil, -printing_art_score(p.scryfall_id)))
+    printings = sorted(owned_card.printings, key=lambda p: (not (want_id and p.scryfall_id == want_id and p.foil == prefer_foil),
+                                                            p.foil != prefer_foil, -printing_art_score(p.scryfall_id)))
     remaining = owned_used
     picks: list[tuple[OwnedPrinting, int]] = []
     for p in printings:
@@ -2934,13 +2937,13 @@ def build_comparison(
         picks: list[tuple[OwnedPrinting, int]] = []
         remainder = 0
         if owned_card and owned_used:
-            picks, remainder = select_used_printings(owned_card, owned_used, prefer_foil=e.is_foil)
+            picks, remainder = select_used_printings(owned_card, owned_used, prefer_foil=e.is_foil, want_id=e.scryfall_id)
             needed_ids.update(p.scryfall_id for p, _ in picks)
 
         if owned_card and reserved_qty:  # price the reserved copies too (they are worth something if un-reserved)
             held = min(reserved_qty, max(0, e.quantity - owned_used), owned_card.total)
             if held:
-                needed_ids.update(p.scryfall_id for p, _ in select_used_printings(owned_card, held, prefer_foil=e.is_foil)[0])
+                needed_ids.update(p.scryfall_id for p, _ in select_used_printings(owned_card, held, prefer_foil=e.is_foil, want_id=e.scryfall_id)[0])
 
         per_entry.append((e, have, shortfall, owned_used, picks, remainder, reserved_qty))
 
@@ -3167,7 +3170,7 @@ def build_comparison(
         if held_back:
             oc = owned_collection.get(normalize_name(e.name))
             if oc and oc.printings:
-                for printing, qty in select_used_printings(oc, min(held_back, oc.total), prefer_foil=e.is_foil)[0]:
+                for printing, qty in select_used_printings(oc, min(held_back, oc.total), prefer_foil=e.is_foil, want_id=e.scryfall_id)[0]:
                     price = price_for_printing(price_cache.get(printing.scryfall_id) or {}, printing)
                     if price is not None:
                         reserved_value += price * qty
