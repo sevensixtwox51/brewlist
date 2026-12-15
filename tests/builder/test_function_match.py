@@ -50,7 +50,7 @@ db.game_changers_in_index = lambda: set()
 db.gameplay_data_in_index = lambda: {}
 db.budget_alt_data_in_index = lambda: {"groups": groups, "tag_labels": labels, "tag_by_name": {}}
 db.edhrec_commander_view = lambda name, theme=None: {
-    "synergy_data": {"popular pick": {"synergy": 0.6, "num_decks": 900}, "another pick": {"synergy": 0.3, "num_decks": 500}, "grim tutor": {"synergy": 0.0, "num_decks": 10}},
+    "synergy_data": {"popular pick": {"synergy": 0.6, "num_decks": 900}, "another pick": {"synergy": 0.3, "num_decks": 500}, "grim tutor": {"synergy": 0.2, "num_decks": 10}},
     "profile": {}, "deck_type": None}
 
 
@@ -62,6 +62,16 @@ check("without function matching the better-liked cards lead and the tutor isn't
 got = db.suggest_replacements("Demonic Tutor", "Sorceries", deck, [], "commander", None, None, match_function=True)
 check("with it, the tutor leads", [r["name"] for r in got][:1] == ["Grim Tutor"], [r["name"] for r in got])
 check("and says why", got and "same job as Demonic Tutor" in got[0]["reason"] and "tutor to hand" in got[0]["reason"], got[0]["reason"] if got else None)
+
+check("the EDHREC figure stays in the reason next to the shared job", got and "synerg" in got[0]["reason"].lower(), got[0]["reason"] if got else None)
+
+# cards that are merely alike (no shared job) do not outrank cards EDHREC backs
+tag_alike = {"x": ["demonic tutor", "alike card"], "y": ["demonic tutor", "alike card"], "z": ["demonic tutor", "alike card"]}
+db.budget_alt_data_in_index = lambda: {"groups": {**{t: [(n,) for n in m] for t, m in tag_alike.items()}}, "tag_labels": {"x": "plain a", "y": "plain b", "z": "plain c"}, "tag_by_name": {}}
+db._filter_candidates = lambda *a, **k: [cand("Popular Pick", "Sorceries"), cand("Alike Card", "Sorceries")]
+db._card_role = lambda *a, **k: "Synergy"
+got = [r["name"] for r in db.suggest_replacements("Demonic Tutor", "Sorceries", deck, [], "commander", None, None, match_function=True)]
+check("a card that only shares plain tags does not jump ahead of an EDHREC-backed one", got[:1] == ["Popular Pick"], got)
 
 import inspect
 from brewlist import legalizer as lg

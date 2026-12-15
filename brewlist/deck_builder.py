@@ -2311,7 +2311,7 @@ def _function_match(target: str, names: list[str], groups: dict, tag_labels: dic
             tier[nm] = 2 + sim
             why[nm] = " and ".join(plain_tag(tag_labels.get(t, t)) for t in shared_jobs[:2])
         elif sim >= _FUNCTION_MIN_SIM:
-            tier[nm] = 1 + sim
+            tier[nm] = 1 + min(sim, 0.99)   # stays under 2: only a shared job tag puts a card in the same-job tier
     return tier, why
 
 
@@ -2498,7 +2498,7 @@ def suggest_replacements(
     def rank_key(c: dict):
         nm = normalize_name(c["name"])
         shares_tag = target_tag is not None and tag_by_name.get(nm) == target_tag
-        return (-int(func_tier.get(nm, 0) * 4) / 4, voltron_commander and _hits_own_board(c, nm, symmetric_wipes, one_sided_wipes), nm not in staple_names, -inclusion_by_name.get(nm, 0.0) if nm in staple_names else 0.0, -synergy_by_name.get(nm, 0.0), -fit_tier.get(nm, 0), nm not in edhrec_tracked_names, not shares_tag, nm not in game_changers, _costly_filler(c, target_role), _cantrip_filler(c, target_role), _rank_octave(c), min(_effective_cmc(c), 6), _overall_rank(c), c["name"])
+        return (-int(func_tier.get(nm, 0) * 4) / 4 if func_tier.get(nm, 0) >= 2 else 0, voltron_commander and _hits_own_board(c, nm, symmetric_wipes, one_sided_wipes), nm not in staple_names, -inclusion_by_name.get(nm, 0.0) if nm in staple_names else 0.0, -synergy_by_name.get(nm, 0.0), -fit_tier.get(nm, 0), nm not in edhrec_tracked_names, not shares_tag, nm not in game_changers, _costly_filler(c, target_role), _cantrip_filler(c, target_role), _rank_octave(c), min(_effective_cmc(c), 6), _overall_rank(c), c["name"])
 
     same_role.sort(key=rank_key)
     tag_label = tag_labels.get(target_tag) if target_tag else None
@@ -2510,7 +2510,8 @@ def suggest_replacements(
         fit_reason = f"matches your deck on {fit_why[nm]}" if fit_tier.get(nm) and fit_why.get(nm) else None
         func_reason = f"does the same job as {target_name}: {func_why[nm]}" if func_tier.get(nm, 0) >= 2 and func_why.get(nm) else None
         reason = (
-            func_reason
+            (f"{func_reason}; {synergy_reason}" if func_reason and synergy_reason else None)
+            or func_reason
             or synergy_reason
             or fit_reason
             or (f'shares the "{plain_tag(tag_label)}" role with {target_name}' if shares_tag and tag_label else None)
