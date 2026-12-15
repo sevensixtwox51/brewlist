@@ -1601,8 +1601,7 @@ body::after {
 .builder-tile.foil:hover::before { opacity:1; }
 .builder-tile.foil > * { position:relative; z-index:1; }
 .foil-tag {
-  display:inline-block; margin-left:6px; padding:1px 6px; border-radius:999px; font-size:0.65rem;
-  text-transform:uppercase; letter-spacing:0.03em; color:var(--text-dim); background:var(--card-border);
+  display:inline-block; margin-left:5px; font-size:0.9em; line-height:1; color:var(--accent);
   vertical-align:middle; font-weight:400;
 }
 .tile-corner-actions { display:flex; align-items:flex-end; gap:4px; flex-shrink:0; align-self:flex-start; }
@@ -3774,7 +3773,7 @@ function renderGrid() {{
       ${{ciStripeHtml(card)}}
       ${{thumbColHtml(card, category)}}
       <div class="tile-body">
-        <div class="name"><span class="name-text">${{card.name}}</span>${{card.foil ? '<span class="foil-tag">Foil</span>' : ''}}</div>
+        <div class="name"><span class="name-text">${{card.name}}</span>${{card.foil ? '<span class="foil-tag" title="Foil">✦</span>' : ''}}</div>
         ${{card.flavor_name ? '<div class="flavor-name" title="The name printed on this card (a crossover or flavor name) -- search finds both names">' + escapeHtml(card.flavor_name) + '</div>' : ''}}
         <div class="meta">${{card.type_line || 'Unknown type'}} &middot; CMC ${{card.cmc}} &middot; own ${{card.quantity}}</div>
         ${{warnHtml}}

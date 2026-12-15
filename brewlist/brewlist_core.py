@@ -3796,6 +3796,7 @@ body:not(.compact) .trend {{ font-size: 0.62rem; }}
   height: 14px;
   display: block;
 }}
+.foil-star {{ color: var(--accent); font-size: 0.95rem; line-height: 1; }}
 .badge {{
   font-size: 0.65rem;
   text-transform: uppercase;
@@ -5436,7 +5437,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
                 # rather than blending into the pill behind it.
                 commander_sticker_html = '<span class="commander-sticker" title="Commander">&#128081;</span>'
             if is_foil:
-                badges += '<span class="badge">Foil</span>'
+                badges += '<span class="foil-star" title="Foil">&#10022;</span>'
             if e.is_game_changer:
                 badges += (
                     '<a class="badge game-changer" target="_blank" rel="noopener noreferrer" '
