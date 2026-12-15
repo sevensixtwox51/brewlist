@@ -10,7 +10,7 @@ def check(what, ok, detail=""):
         failures.append(what)
 
 
-for key, label in (("decks", "Decks"), ("collection", "Collection Insights"), ("research", "Commander Research"), ("fastest", "Fastest Table Kill"), ("legalizer", "Legalizer")):
+for key, label in (("decks", "Decks"), ("collection", "Collection"), ("research", "Commander Research"), ("fastest", "Fastest Table Kill"), ("legalizer", "Legalizer")):
     page = site_nav(key)
     check(f"{key}: exactly one tab is lit", page.count('class="on"') == 1, page.count('class="on"'))
     check(f"{key}: the lit tab is {label}", f'aria-current="page">{label}</a>' in page)

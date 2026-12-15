@@ -53,7 +53,7 @@ if it differs). The first visit fills these in one at a time (from the
 [downloaded combo list](#combo-list) when you have it, otherwise by sending each
 deck's card names to Commander Spellbook); after that they're remembered, and
 worked out again when you change a deck or after a month. Past the launch screen, every page has the same row of tabs under the title:
-**Decks**, **Collection Insights**, **Commander Research** and **Fastest Table Kill**, with the
+**Decks**, **Collection**, **Commander Research** and **Fastest Table Kill**, with the
 page you are on lit, and a gear at the right end that goes back to the launch screen (the
 collection and settings).
 The app is dark by default and switches to light with your system.

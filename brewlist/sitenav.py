@@ -1,4 +1,4 @@
-"""The row of tabs along the top of every page past the launch screen: Decks, Collection Insights, Commander Research,
+"""The row of tabs along the top of every page past the launch screen: Decks, Collection, Commander Research,
 Fastest Table Kill and Legalizer, with the page you are on lit, and a gear at the right end that goes back to the launch screen (the
 collection and settings).
 
@@ -10,7 +10,7 @@ import html
 
 TABS = (
     ("decks", "/decks", "Decks", "Your saved decks, comparing a decklist, and building a new one"),
-    ("collection", "/collection", "Collection Insights", "Where your collection is deep and where it is thin"),
+    ("collection", "/collection", "Collection", "Where your collection is deep and where it is thin"),
     ("research", "/research", "Commander Research", "Pick any commander: how it's built, what you own of it, and what it's weak to"),
     ("fastest", "/fastest", "Fastest Table Kill", "Which deck from your cards finishes the whole table soonest, in the bracket you pick"),
     ("legalizer", "/legalizer", "Legalizer", "Paste a deck link: what isn't legal for the bracket you pick, and what could replace it"),
