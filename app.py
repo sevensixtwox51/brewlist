@@ -8654,7 +8654,10 @@ def _turned_upright_svg(jpeg_path: str, size: str) -> bytes:
 
 @app.route("/img/<size>/<face>/<a>/<b>/<sid>.jpg", methods=["GET"])
 def card_image(size, face, a, b, sid):
-    version = request.args.get("v", "")
+    # The version Scryfall reports for a recently changed picture arrives as "?1796805556" (the pages append it to the
+    # image address, see scryfall_image_versions) or as "?v=1796805556"; each version is cached as a file of its own, so
+    # a replaced picture is fetched again instead of the old copy being served for good.
+    version = request.args.get("v", "") or next((k for k, v in request.args.items() if v == "" and re.fullmatch(r"\d{1,14}", k)), "")
     if (size not in _IMG_SIZES or face not in ("front", "back") or not _IMG_ID_RE.match(sid)
             or a != sid[0] or b != sid[1] or (version and not re.fullmatch(r"\d{1,14}", version))):
         abort(404)

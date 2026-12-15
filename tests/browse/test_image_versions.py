@@ -1,0 +1,101 @@
+"""Card pictures: a replaced picture is fetched again (the version Scryfall reports selects the cached file), and a card from a
+recent Secret Lair drop is watched for replacement even though the set itself is dated 2019."""
+import datetime as dt
+import io
+import os
+import sys
+import tempfile
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+sys.path.insert(0, ROOT)
+failures = []
+
+
+def check(what, ok, detail=""):
+    print("ok  " if ok else "FAIL", what, "" if ok else detail)
+    if not ok:
+        failures.append(what)
+
+
+import app as A
+from brewlist import brewlist_core as core
+
+# ---- which printings are looked up for a new picture ----
+today = dt.date.today()
+NEW, OLD, UNKNOWN, NORMAL_SET = ("1" * 8 + "-1111-1111-1111-" + "1" * 12, "2" * 8 + "-2222-2222-2222-" + "2" * 12,
+                                 "3" * 8 + "-3333-3333-3333-" + "3" * 12, "4" * 8 + "-4444-4444-4444-" + "4" * 12)
+asked = []
+real = (core.sets_data_in_index, core._read_printing_info, core._fetch_image_versions, core._refresh_image_versions_async)
+core.sets_data_in_index = lambda *a, **k: {"SLD": {"release_date": "2019-12-02"}, "FDN": {"release_date": (today - dt.timedelta(days=20)).isoformat()}}
+core._read_printing_info = lambda: {NEW: {"rel": (today - dt.timedelta(days=15)).isoformat()}, OLD: {"rel": "2022-05-01"}}
+core._fetch_image_versions = lambda ids, path, budget=None: asked.extend(ids) or []
+core._refresh_image_versions_async = lambda ids, path: None
+try:
+    with tempfile.TemporaryDirectory() as tmp:
+        core.scryfall_image_versions([(NEW, "SLD"), (OLD, "SLD"), (UNKNOWN, "SLD"), (NORMAL_SET, "FDN")], path=os.path.join(tmp, "v.json"))
+finally:
+    core.sets_data_in_index, core._read_printing_info, core._fetch_image_versions, core._refresh_image_versions_async = real
+check("a Secret Lair card released this month is looked up", NEW in asked, asked)
+check("an older Secret Lair card is not", OLD not in asked, asked)
+check("one whose release date isn't known yet isn't, until it is (the set says 2019)", UNKNOWN not in asked, asked)
+check("a card from a recently released set still is", NORMAL_SET in asked, asked)
+
+# ---- the card's own release date is kept, and asked for only when a caller wants it ----
+check("a printing cached before dates were kept is fetched again for them", core._printing_info_missing({NEW: {"fn": ""}}, NEW, need_rel=True))
+check("...but not otherwise", not core._printing_info_missing({NEW: {"fn": ""}}, NEW))
+check("one with its date is complete", not core._printing_info_missing({NEW: {"fn": "", "rel": "2026-11-30"}}, NEW, need_rel=True))
+
+# ---- the picture route: the version selects the cached file ----
+class FakeResponse(io.BytesIO):
+    headers = {"Content-Type": "image/jpeg"}
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+
+urls = []
+def fake_urlopen(req, timeout=None):
+    urls.append(req.full_url)
+    return FakeResponse(b"\xff\xd8 picture for " + req.full_url.encode())
+
+real_open, real_dir = A.urllib.request.urlopen, A.IMAGE_CACHE_DIR
+sid = "98c6c15b-6267-4c5b-a61d-50a49b4cb906"
+path = f"/img/small/front/9/8/{sid}.jpg"
+with tempfile.TemporaryDirectory() as tmp:
+    A.IMAGE_CACHE_DIR = tmp
+    A.urllib.request.urlopen = fake_urlopen
+    try:
+        client = A.app.test_client()
+        a = client.get(path)
+        b = client.get(path + "?1796805556")
+        c = client.get(path + "?1796805556&r=1")
+        d = client.get(path + "?1799999999")
+        e = client.get(path + "?v=1796805556")
+        bad = client.get(path + "?12ab")
+        files = sorted(os.listdir(os.path.join(tmp, "small", "front")))
+    finally:
+        A.urllib.request.urlopen, A.IMAGE_CACHE_DIR = real_open, real_dir
+check("all of them are served", [r.status_code for r in (a, b, c, d, e)] == [200] * 5, [r.status_code for r in (a, b, c, d, e)])
+check("each version is a file of its own", files == [f"{sid}.jpg", f"{sid}_1796805556.jpg", f"{sid}_1799999999.jpg"], files)
+check("a version is asked of Scryfall too", urls == [f"https://cards.scryfall.io/small/front/9/8/{sid}.jpg", f"https://cards.scryfall.io/small/front/9/8/{sid}.jpg?1796805556", f"https://cards.scryfall.io/small/front/9/8/{sid}.jpg?1799999999"], urls)
+check("the address with ?v= and the bare one share a file", e.data == b.data)
+check("a bare version served with ?r=1 is the same picture", c.data == b.data)
+check("anything else after the ? is not a version", bad.status_code == 200 and len(urls) == 3)
+
+# ---- fetching a printing's info keeps its release date (into a file of the test's own, never the real cache) ----
+import json
+class ScryfallReply(io.BytesIO):
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+card = {"id": NEW, "border_color": "borderless", "full_art": False, "frame_effects": ["inverted"], "lang": "en", "promo_types": ["sldbonus"], "released_at": "2026-11-30"}
+real_path, real_urlopen, real_sleep = core.PRINTING_INFO_PATH, core.urllib.request.urlopen, core.time.sleep if hasattr(core, "time") else None
+with tempfile.TemporaryDirectory() as tmp:
+    core.PRINTING_INFO_PATH = os.path.join(tmp, "printing_info.json")
+    core._printing_info_cache.update(mtime=None, data={})
+    core.urllib.request.urlopen = lambda req, timeout=None: ScryfallReply(json.dumps({"data": [card]}).encode())
+    try:
+        core.ensure_printing_info([NEW])
+        stored = json.load(open(core.PRINTING_INFO_PATH))
+    finally:
+        core.PRINTING_INFO_PATH, core.urllib.request.urlopen = real_path, real_urlopen
+        core._printing_info_cache.update(mtime=None, data={})
+check("a fetched printing keeps its own release date", stored.get(NEW, {}).get("rel") == "2026-11-30", stored)
+print("FAILURES:", failures or "none")

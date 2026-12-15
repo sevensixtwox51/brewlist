@@ -1888,10 +1888,13 @@ def scryfall_image_versions(printings: list[tuple[str, str]], path: str = IMAGE_
     import datetime as _dt
     import time as _time
     sets = sets_data_in_index()
+    info = _read_printing_info()
     cutoff = (_dt.date.today() - _dt.timedelta(days=IMAGE_VERSION_RECENT_DAYS)).isoformat()
+    # Recent by the set's release date or by the card's own: Secret Lair is one set dated 2019, and each drop's cards are new
+    # for weeks after it comes out. The card's own date is known once its printing info has been fetched (see ensure_printing_info).
     recent = {
         sid for sid, code in printings
-        if sid and (sets.get((code or "").upper()) or {}).get("release_date", "") >= cutoff
+        if sid and max((sets.get((code or "").upper()) or {}).get("release_date", ""), (info.get(sid) or {}).get("rel", "")) >= cutoff
     }
     if not recent:
         return {}
@@ -1990,12 +1993,13 @@ def best_printing(printings: list, prices: dict | None = None) -> "OwnedPrinting
     )[1]
 
 
-def _printing_info_missing(cache: dict, sid: str, need_pt: bool = False) -> bool:
+def _printing_info_missing(cache: dict, sid: str, need_pt: bool = False, need_rel: bool = False) -> bool:
     """True when a printing still needs fetching: never seen, or cached before flavor names were kept (a looked-up printing
-    with no "fn" key), or, when need_pt, cached before promo types ("pt": surge foil and the like) were kept. A printing
-    Scryfall didn't know is cached as {} and not asked about again."""
+    with no "fn" key), or, when need_pt, cached before promo types ("pt": surge foil and the like) were kept, or, when
+    need_rel, cached before the card's own release date ("rel") was kept. A printing Scryfall didn't know is cached as {}
+    and not asked about again."""
     entry = cache.get(sid)
-    return entry is None or (bool(entry) and ("fn" not in entry or (need_pt and "pt" not in entry)))
+    return entry is None or (bool(entry) and ("fn" not in entry or (need_pt and "pt" not in entry) or (need_rel and "rel" not in entry)))
 
 
 def printing_info_fetch_running() -> bool:
@@ -2021,7 +2025,7 @@ def printing_progress() -> dict:
     return dict(_printing_progress)
 
 
-def ensure_printing_info(scryfall_ids, max_fetch: int = 450, need_pt: bool = False) -> int:
+def ensure_printing_info(scryfall_ids, max_fetch: int = 450, need_pt: bool = False, need_rel: bool = False) -> int:
     """Fetch and cache art data for printings not seen yet (Scryfall's
     75-per-request collection endpoint). At most `max_fetch` ids per call so a
     first load stays quick -- the rest are picked up on the next one. Network
@@ -2029,7 +2033,7 @@ def ensure_printing_info(scryfall_ids, max_fetch: int = 450, need_pt: bool = Fal
     ids were fetched."""
     import time as _time
     cache = dict(_read_printing_info())
-    need = [sid for sid in dict.fromkeys(scryfall_ids) if sid and _printing_info_missing(cache, sid, need_pt)][:max_fetch]
+    need = [sid for sid in dict.fromkeys(scryfall_ids) if sid and _printing_info_missing(cache, sid, need_pt, need_rel)][:max_fetch]
     fetched = 0
     if need:
         _printing_progress.update(running=True, done=0, total=len(need))
@@ -2053,6 +2057,7 @@ def ensure_printing_info(scryfall_ids, max_fetch: int = 450, need_pt: bool = Fal
                 "fe": card.get("frame_effects") or [], "l": card.get("lang"),
                 "fn": card.get("flavor_name") or "",   # the crossover name ("Chekov, Young Wayfinder" on a Tatyova)
                 "pt": card.get("promo_types") or [],   # "surgefoil", "boosterfun", ...
+                "rel": card.get("released_at") or "",  # when this card came out (a Secret Lair drop's date, not the set's 2019)
             }
         for sid in chunk:
             cache.setdefault(sid, {})  # not found: remember, don't ask again
@@ -2084,7 +2089,7 @@ def ensure_printing_info_async(scryfall_ids) -> None:
     global _printing_fetch_running
     ids = list(scryfall_ids)
     cache = _read_printing_info()
-    if not any(sid and _printing_info_missing(cache, sid) for sid in ids):
+    if not any(sid and _printing_info_missing(cache, sid, need_rel=True) for sid in ids):
         return
     with _printing_fetch_lock:
         if _printing_fetch_running:
@@ -2094,7 +2099,7 @@ def ensure_printing_info_async(scryfall_ids) -> None:
     def _work():
         global _printing_fetch_running
         try:
-            while ensure_printing_info(ids, max_fetch=150):
+            while ensure_printing_info(ids, max_fetch=150, need_rel=True):
                 pass
         finally:
             with _printing_fetch_lock:
