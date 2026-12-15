@@ -2270,6 +2270,37 @@ def list_theme_options(
     return options
 
 
+_THEME_PROBE_MAX = 6        # deck types of one commander looked at when working out which way a deck is built
+_THEME_MIN_SCORE = 0.5      # how far above the average deck type a deck must sit on its best type to be called that type...
+_THEME_MIN_LEAD = 0.25      # ...and by how much ahead of the next best, or it is left as "no clear theme"
+
+
+def detect_deck_theme(commander_name: str, deck_names: set[str], profile: dict | None = None) -> dict | None:
+    """Which of the ways EDHREC lists a commander being built this deck follows: {"slug", "value", "score"}, or None when no type
+    is clearly the deck's (or EDHREC lists fewer than two). For each of the _THEME_PROBE_MAX most-played types, every card the deck
+    holds counts by how much more often decks of that type play it than the average of the types looked at (its share of that
+    type's decks minus the average share): a staple every type plays scores about zero everywhere, a card one type is built around
+    scores high on that type only. Pages are cached, so only the first look at a commander reaches the network."""
+    themes = ((profile or commander_profile(commander_name)).get("themes") or [])[:_THEME_PROBE_MAX]
+    rates: dict[str, dict[str, float]] = {}
+    for theme in themes:
+        page = commander_theme_page(commander_name, theme.get("slug") or "") or {}
+        cards = page.get("cards") or {}
+        total = page.get("num_decks") or max((v.get("num_decks") or 0 for v in cards.values()), default=0)
+        if total and cards:
+            rates[theme["slug"]] = {n: (v.get("num_decks") or 0) / total for n, v in cards.items()}
+    if len(rates) < 2:
+        return None
+    names = {n.split(" // ")[0] for n in deck_names} | set(deck_names)
+    mean = {n: sum(r.get(n, 0.0) for r in rates.values()) / len(rates) for n in names}
+    scores = sorted(((sum(r.get(n, 0.0) - mean[n] for n in names), slug) for slug, r in rates.items()), reverse=True)
+    (best, slug), runner_up = scores[0], scores[1][0]
+    if best < _THEME_MIN_SCORE or best - runner_up < _THEME_MIN_LEAD:
+        return None
+    value = next((t.get("value") for t in themes if t.get("slug") == slug), None)
+    return {"slug": slug, "value": value, "score": round(best, 2)}
+
+
 def suggest_replacements(
     target_name: str,
     target_category: str,
@@ -2284,6 +2315,7 @@ def suggest_replacements(
     edhrec_theme: str | None = None,
     intended_bracket: str | None = None,
     buy: bool = False,
+    match_deck_theme: bool = False,
 ) -> list[dict]:
     """Owned, legal, color-correct cards that could swap in for
     target_name -- restricted to the same role it fills (see _card_role:
@@ -2298,7 +2330,9 @@ def suggest_replacements(
     local/instant.
 
     `intended_bracket` keeps the picks inside that bracket's Game Changer and Permanent Fast Mana limits. `buy`: pick from
-    every card there is that you do not own (`owned_view` then only says what to leave out), for a "popular, to buy" list."""
+    every card there is that you do not own (`owned_view` then only says what to leave out), for a "popular, to buy" list.
+    `match_deck_theme`: work out which way EDHREC lists the commander being built this deck follows (unless `edhrec_theme` names one)
+    and rank swaps that share Oracle Tags with the deck's own cards above ones that only rank well for the commander in general."""
     pool = owned_view
     if buy:
         gameplay = gameplay_data_in_index()
@@ -2332,6 +2366,13 @@ def suggest_replacements(
     commander_entry = next((e for e in wip_entries if e.section == "commander"), None)
     inclusion_by_name: dict[str, float] = {}
     edhrec_view = {"synergy_data": {}, "profile": {}, "deck_type": None}
+    deck_theme = None
+    if deck_format == "commander" and commander_entry and match_deck_theme and not edhrec_theme:
+        try:
+            deck_theme = detect_deck_theme(commander_entry.name, {normalize_name(e.name) for e in wip_entries if e.section != "commander"})
+        except Exception:  # noqa: BLE001 -- EDHREC unreachable: the commander's usual build is used
+            deck_theme = None
+        edhrec_theme = (deck_theme or {}).get("slug")
     if deck_format == "commander" and commander_entry:
         edhrec_view = edhrec_commander_view(commander_entry.name, edhrec_theme)
         edhrec_view["synergy_data"] = _alias_dfc_synergy(edhrec_view["synergy_data"], (c["name"] for c in owned_view))
@@ -2369,10 +2410,28 @@ def suggest_replacements(
     ) if deck_format == "commander" else ("neutral", frozenset(), frozenset())
     voltron_commander = wipe_stance == "averse"
 
+    # What the deck is about, read off its own cards (the card being swapped out left out, the commander counted triple).
+    fit_weights: dict[str, float] = {}
+    fit_groups = budget_alt.get("groups") or {}
+    fit_tier: dict[str, int] = {}
+    fit_why: dict[str, str] = {}
+    if match_deck_theme and deck_format == "commander" and fit_groups:
+        deck_cards = [normalize_name(e.name) for e in wip_entries if e.section != "commander" and normalize_name(e.name) != normalize_name(target_name)
+                      and "Land" not in (e.type_line or "")]
+        fit_weights = _fit_weights(deck_cards, commander_entry.name if commander_entry else None, fit_groups, tag_labels)
+        scored = {normalize_name(c["name"]): _fit_score(normalize_name(c["name"]), fit_weights, fit_groups) for c in same_role}
+        positives = sorted(v[0] for v in scored.values() if v[0] > 0)
+        if len(positives) >= 3:
+            cuts = [positives[len(positives) // 2], positives[int(len(positives) * 0.85)]]
+            for nm, (score, shared) in scored.items():
+                if score > 0:
+                    fit_tier[nm] = 1 + (score >= cuts[0]) + (score >= cuts[1])
+                    fit_why[nm] = ", ".join(tag_labels.get(x, x) for x in shared)
+
     def rank_key(c: dict):
         nm = normalize_name(c["name"])
         shares_tag = target_tag is not None and tag_by_name.get(nm) == target_tag
-        return (voltron_commander and _hits_own_board(c, nm, symmetric_wipes, one_sided_wipes), nm not in staple_names, -inclusion_by_name.get(nm, 0.0) if nm in staple_names else 0.0, -synergy_by_name.get(nm, 0.0), nm not in edhrec_tracked_names, not shares_tag, nm not in game_changers, _costly_filler(c, target_role), _cantrip_filler(c, target_role), _rank_octave(c), min(_effective_cmc(c), 6), _overall_rank(c), c["name"])
+        return (voltron_commander and _hits_own_board(c, nm, symmetric_wipes, one_sided_wipes), nm not in staple_names, -inclusion_by_name.get(nm, 0.0) if nm in staple_names else 0.0, -synergy_by_name.get(nm, 0.0), -fit_tier.get(nm, 0), nm not in edhrec_tracked_names, not shares_tag, nm not in game_changers, _costly_filler(c, target_role), _cantrip_filler(c, target_role), _rank_octave(c), min(_effective_cmc(c), 6), _overall_rank(c), c["name"])
 
     same_role.sort(key=rank_key)
     tag_label = tag_labels.get(target_tag) if target_tag else None
@@ -2381,8 +2440,14 @@ def suggest_replacements(
         nm = normalize_name(c["name"])
         shares_tag = target_tag is not None and tag_by_name.get(nm) == target_tag
         synergy_reason = _synergy_reason(synergy_by_name.get(nm), (edhrec_view["deck_type"] or {}).get("value"))
+        theme_name = (deck_theme or {}).get("value")
+        fit_reason = (
+            f"shares {fit_why[nm]} with your cards" + (f", a fit for your {theme_name} build" if theme_name else "")
+            if fit_tier.get(nm) and fit_why.get(nm) else None
+        )
         reason = (
             synergy_reason
+            or fit_reason
             or (f'shares the "{tag_label}" role with {target_name}' if shares_tag and tag_label else None)
             or f'fills the same {target_role} role as {target_name}'
         )

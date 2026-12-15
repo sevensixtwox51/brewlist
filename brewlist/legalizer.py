@@ -366,7 +366,7 @@ def replacement_options(cards: list[dict], bracket: str, name: str, owned_view: 
     for key, buy in (("owned", False), ("buy", True)):
         found = suggest_replacements(
             target.name, categorize(target.type_line), deck, owned_view, "commander", None, commander_color_identity=colors,
-            limit=limit * 3, intended_bracket=intended, buy=buy,
+            limit=limit * 3, intended_bracket=intended, buy=buy, match_deck_theme=True,
         )
         out[key] = _clean(found, deck, target.name, bracket, gameplay)[:limit]
     for c in out["owned"] + out["buy"]:
