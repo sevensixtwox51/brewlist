@@ -3936,6 +3936,8 @@ a.badge:hover {{ text-decoration: underline; }}
 .sample-hand-cards {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }}
 .sample-hand-thumb {{ width: 100px; height: 140px; border-radius: 6px; object-fit: cover; background: var(--card-border); cursor: zoom-in; }}
 .sample-hand-card {{ position: relative; width: 100px; height: 140px; }}
+.sample-hand-card .br-surge {{ opacity: 1; border-radius: 6px; }}
+.sample-hand-card .hand-star {{ position: absolute; top: 4px; left: 5px; z-index: 3; color: var(--accent); font-size: 1rem; line-height: 1; text-shadow: 0 0 3px #000, 0 0 6px #000; pointer-events: none; }}
 .sample-hand-card .flip-btn {{ top: auto; bottom: 4px; left: 4px; }}
 .sample-hand-actions {{ display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }}
 
@@ -4513,6 +4515,8 @@ function drawSampleHand() {{
     const small = scryfallImg(c.scryfall_id, 'small', undefined, c.v);
     const full = scryfallImg(c.scryfall_id, 'normal', undefined, c.v);
     if (!small) return `<div class="sample-hand-card"><div class="sample-hand-thumb" title="${{c.name}}"></div></div>`;
+    const star = c.foil ? '<span class="hand-star" title="Foil">&#10022;</span>' : '';
+    const surge = c.surge ? '<span class="br-surge"><i></i><i></i><i></i></span>' : '';
     if (DFC_LAYOUTS.includes(c.layout)) {{
       const backSmall = scryfallImg(c.scryfall_id, 'small', 'back', c.v);
       const backFull = scryfallImg(c.scryfall_id, 'normal', 'back', c.v);
@@ -4520,10 +4524,11 @@ function drawSampleHand() {{
         + `<img class="sample-hand-thumb card-thumb" src="${{small}}" data-full="${{full}}" `
         + `data-front-small="${{small}}" data-front-full="${{full}}" data-back-small="${{backSmall}}" `
         + `data-back-full="${{backFull}}" alt="${{c.name}}" loading="lazy">`
+        + surge + star
         + `<button type="button" class="flip-btn" title="Show the other face">&#8635;</button>`
         + `</div>`;
     }}
-    return `<div class="sample-hand-card"><img class="sample-hand-thumb card-thumb" src="${{small}}" data-full="${{full}}" alt="${{c.name}}" loading="lazy"></div>`;
+    return `<div class="sample-hand-card"><img class="sample-hand-thumb card-thumb" src="${{small}}" data-full="${{full}}" alt="${{c.name}}" loading="lazy">${{surge}}${{star}}</div>`;
   }}).join('');
   container.querySelectorAll('.card-thumb[data-full]').forEach(bindHoverPreview);
 }}
@@ -5244,12 +5249,18 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         if categorize(r.entry.type_line) in ("Lands", "Basic Lands")
     )
     avg_lands_in_hand = (7 * land_count / library_size) if library_size else 0.0
+    # A foil in the hand wears the same star and, for a surge foil, the same moving bands as everywhere else.
+    def _hand_foil(r) -> bool:
+        return bool(r.owned_is_foil if r.shortfall == 0 and r.owned_is_foil is not None else r.entry.is_foil)
+    hand_surge_ids = surge_foil_ids({_display_scryfall_id(r) for r in library_results if _display_scryfall_id(r) and _hand_foil(r)})
     sample_hand_pool = [
         {
             "name": r.entry.name,
             "scryfall_id": _display_scryfall_id(r),
             "v": cached_image_version(_display_scryfall_id(r)),
             "layout": (gameplay.get(normalize_name(r.entry.name)) or {}).get("layout", ""),
+            "foil": _hand_foil(r),
+            "surge": _hand_foil(r) and _display_scryfall_id(r) in hand_surge_ids,
         }
         for r in library_results for _ in range(r.entry.quantity)
     ]

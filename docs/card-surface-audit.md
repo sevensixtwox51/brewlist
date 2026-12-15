@@ -51,4 +51,6 @@ Legend: yes = has it, **NO** = missing and should have it, - = does not apply or
 6. The lightbox printings list shows a plain foil as the star (Etched and Surge foil keep a word beside the star).
 7. New `/collection/finishes` route (foil and surge printing ids) so a page that only knows a picture id can still mark foils.
 
-Still open: builder sample hand and report commander/sample hand have no star or shimmer; report surge bands are not drawn on double-faced cards; Matchups pills and Insights tooltips stay hover-only on purpose.
+Done 2026-12-15 (third pass): the sample hand, in the builder and in the compare report, shows the star on foils and the moving bands on surge foils.
+
+Still open: the report's commander picture has no star or shimmer; report surge bands are not drawn on double-faced cards; Matchups pills and Insights tooltips stay hover-only on purpose.

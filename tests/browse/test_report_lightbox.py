@@ -50,13 +50,19 @@ try:
 finally:
     core.surge_foil_ids = real_surge
 check("a surge foil's picture is wrapped with the moving bands", page2.count('<span class="thumb-wrap surge-on">') == 1 and 'class="br-surge"' in page2, page2.count("thumb-wrap surge-on"))
-check("a plain foil's is not", page2.count('<span class="br-surge">') == 1 and PLAIN in page2, page2.count('<span class="br-surge">'))
+check("a plain foil's is not", page2.count('<i></i><i></i><i></i></span></span>') == 1 and PLAIN in page2, page2.count('<i></i><i></i><i></i></span></span>'))
 check("the flip button looks inside a wrapper for its picture", "classList.contains('thumb-wrap')" in page2)
+
+# The sample hand wears the foil's star and a surge foil's bands too (its cards are drawn by script from this list).
+import json
+hand = {c["scryfall_id"]: c for c in json.loads(re.search(r"const SAMPLE_HAND_LIBRARY = (\[.*?\]);\n", page2, re.S).group(1))}
+check("the sample hand list says which cards are foils and which are surge foils", hand[SID]["foil"] and hand[SID]["surge"] and hand[PLAIN]["foil"] and not hand[PLAIN]["surge"], str(hand))
+check("a drawn hand puts the star and the bands on those cards", 'class="hand-star"' in page2 and "c.surge ? '<span class=\"br-surge\"" in page2)
 
 # The page's script must still parse: the report is built with str.format, which turns a stray brace into a broken page.
 node = shutil.which("node")
 if node:
-    scripts = re.findall(r"<script>(.*?)</script>", page, re.S)
+    scripts = re.findall(r"<script>(.*?)</script>", page + page2, re.S)
     with tempfile.TemporaryDirectory() as tmp:
         ok = True
         for k, body in enumerate(scripts):

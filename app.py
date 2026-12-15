@@ -1895,6 +1895,8 @@ a.unowned-badge:hover { background:color-mix(in srgb, var(--gold) 28%, transpare
 .shape-row .shape-count { width:80px; text-align:right; flex-shrink:0; color:var(--text-dim); }
 .sample-hand-cards { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
 .sample-hand-thumb { width:64px; height:89px; border-radius:5px; object-fit:cover; background:var(--card-border); cursor:zoom-in; }
+.hand-card { position:relative; display:inline-flex; line-height:0; }
+.hand-star { position:absolute; top:3px; left:4px; z-index:3; color:var(--accent); font-size:0.85rem; line-height:1; text-shadow:0 0 3px #000, 0 0 6px #000; pointer-events:none; }
 body.compact .builder-tile { padding:4px 10px; min-height:36px; align-items:center; }
 body.compact .builder-tile .card-thumb { display:none; }
 body.compact .builder-tile .meta { display:none; }
@@ -4106,7 +4108,7 @@ function drawSampleHand() {{
     const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
   }}
   document.getElementById('sample-hand-cards').innerHTML =
-    pool.slice(0, 7).map(c => thumbHtml(c.scryfall_id, 'sample-hand-thumb card-thumb', undefined, c)).join('');
+    pool.slice(0, 7).map(c => `<span class="hand-card">${{thumbHtml(c.scryfall_id, 'sample-hand-thumb card-thumb', undefined, c)}}${{isFoilCard(c.scryfall_id, c) ? '<span class="hand-star" title="Foil">\u2726</span>' : ''}}</span>`).join('');
 }}
 
 // Adding a batch of cards (Add All, the guided picker) used to re-render the whole builder once per card -- about

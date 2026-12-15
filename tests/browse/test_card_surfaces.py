@@ -34,6 +34,8 @@ for name, r in pages.items():
 
 check("the lightbox prints a plain foil as the star, not a Foil pill", "&#10022;" in client.get("/legalizer").get_data(as_text=True) and "'Foil' : 'Nonfoil'" in client.get("/legalizer").get_data(as_text=True))
 check("the Legalizer's swap is the builder's round arrows button", "lg-icon-btn lg-swap" in pages["legalizer"].get_data(as_text=True) and "&#8644;" in pages["legalizer"].get_data(as_text=True))
+b = client.get("/builder").get_data(as_text=True)
+check("the builder's sample hand puts the foil star on foils (its surge bands come from thumbHtml)", 'class="hand-card"' in b and 'class="hand-star"' in b and "isFoilCard(c.scryfall_id, c)" in b)
 check("the shared pieces carry no str.format braces problems", "{{" not in cardpic.CARDPIC_JS and "{{" not in formatjs.FORMAT_JS)
 
 # -- /collection/finishes: the printings you own as a foil, and which are surge foils
