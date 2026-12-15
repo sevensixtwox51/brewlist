@@ -41,6 +41,7 @@ from .brewlist_core import (
     prices_data_in_index,
     scryfall_prices_in_index,
 )
+from .brewlist_core import BUDGET_ALT_PREFERRED_TAGS
 from .tag_wording import is_noise, plain_tag
 from .edhrec_data import commander_data_problem, commander_profile, commander_synergy_cards, commander_theme_page
 
@@ -2271,6 +2272,49 @@ def list_theme_options(
     return options
 
 
+_JOB_TAG_WEIGHT = 3.0       # a tag that names what a card is for (tutor, board wipe, mana rock...) counts this many times a plain tag
+_FUNCTION_MIN_SIM = 0.25    # without a job tag in common, two cards must share this much of their tags to be called alike
+
+
+def _job_tag_labels() -> frozenset[str]:
+    """Tags that say what a card is for: the role tags, the app's own list of preferred ones, and every kind of tutor."""
+    return _ROLE_DEFINING_TAGS | BUDGET_ALT_PREFERRED_TAGS | frozenset(("tutor-to-top", "tutor-to-battlefield", "tutor-land-to-battlefield", "tutor-to-graveyard"))
+
+
+def _function_match(target: str, names: list[str], groups: dict, tag_labels: dict) -> tuple[dict[str, float], dict[str, str]]:
+    """({card: 2 + closeness if it does the same job as `target`, 1 + closeness if it is much alike in the tags it carries, absent
+    otherwise; closeness is 0 to 1}, {card: the job tags they share, in plain words}). Tags are weighted by how rare they are, job tags
+    _JOB_TAG_WEIGHT times over, and closeness is how alike the two cards' tag lists are; the same job means sharing at least one job
+    tag. A broad job tag ("ramp") is shared by many cards, which is why closeness orders the cards within a tier."""
+    tags_by_name, size = _card_tag_index(groups)
+    total = max(1, len(tags_by_name))
+    jobs = _job_tag_labels()
+
+    def vec(nm: str) -> dict[str, float]:
+        return {t: math.log(1.0 + total / max(1, size.get(t, 1))) * (_JOB_TAG_WEIGHT if tag_labels.get(t, t) in jobs else 1.0)
+                for t in tags_by_name.get(nm, ()) if not is_noise(tag_labels.get(t, t))}
+
+    want = vec(target)
+    if not want:
+        return {}, {}
+    norm_want = math.sqrt(sum(w * w for w in want.values()))
+    tier: dict[str, float] = {}
+    why: dict[str, str] = {}
+    for nm in names:
+        have = vec(nm)
+        shared = [t for t in want if t in have]
+        if not shared:
+            continue
+        sim = sum(want[t] * have[t] for t in shared) / (norm_want * math.sqrt(sum(w * w for w in have.values())))
+        shared_jobs = sorted((t for t in shared if tag_labels.get(t, t) in jobs), key=lambda t: -want[t])
+        if shared_jobs:
+            tier[nm] = 2 + sim
+            why[nm] = " and ".join(plain_tag(tag_labels.get(t, t)) for t in shared_jobs[:2])
+        elif sim >= _FUNCTION_MIN_SIM:
+            tier[nm] = 1 + sim
+    return tier, why
+
+
 _FIT_MIN_TAG_CARDS = 4      # a swap only counts as fitting the deck through a tag at least this many of the deck's cards carry
 _THEME_PROBE_MAX = 6        # deck types of one commander looked at when working out which way a deck is built
 _THEME_MIN_SCORE = 0.5      # how far above the average deck type a deck must sit on its best type to be called that type...
@@ -2318,6 +2362,7 @@ def suggest_replacements(
     intended_bracket: str | None = None,
     buy: bool = False,
     match_deck_theme: bool = False,
+    match_function: bool = False,
 ) -> list[dict]:
     """Owned, legal, color-correct cards that could swap in for
     target_name -- restricted to the same role it fills (see _card_role:
@@ -2334,7 +2379,10 @@ def suggest_replacements(
     `intended_bracket` keeps the picks inside that bracket's Game Changer and Permanent Fast Mana limits. `buy`: pick from
     every card there is that you do not own (`owned_view` then only says what to leave out), for a "popular, to buy" list.
     `match_deck_theme`: work out which way EDHREC lists the commander being built this deck follows (unless `edhrec_theme` names one)
-    and rank swaps that share Oracle Tags with the deck's own cards above ones that only rank well for the commander in general."""
+    and rank swaps that share Oracle Tags with the deck's own cards above ones that only rank well for the commander in general.
+    `match_function`: rank by what the card does, ahead of everything else: a swap that has the same job as `target_name` (a tutor for a
+    tutor, a board wipe for a board wipe, a mana rock for a mana rock) comes first, and such cards are offered even when the broad
+    role buckets would not put them together."""
     pool = owned_view
     if buy:
         gameplay = gameplay_data_in_index()
@@ -2396,6 +2444,13 @@ def suggest_replacements(
     target_role = role_of(target_name, target_category)
     target_tag = tag_by_name.get(normalize_name(target_name))
     same_role = [c for c in candidates if role_of(c["name"], c["category"]) == target_role]
+    func_tier: dict[str, float] = {}
+    func_why: dict[str, str] = {}
+    if match_function and deck_format == "commander" and budget_alt.get("groups"):
+        func_tier, func_why = _function_match(normalize_name(target_name), [normalize_name(c["name"]) for c in candidates],
+                                              budget_alt["groups"], tag_labels)
+        in_role = {id(c) for c in same_role}
+        same_role += [c for c in candidates if id(c) not in in_role and func_tier.get(normalize_name(c["name"]), 0) >= 2]
     # A swap for a dual land or a colored mana source has to keep the fixing: it must make at least the colors the card
     # makes (within the deck's own colors, so Arcane Signet in a two-color deck only needs those two).
     target_info = gameplay_data_in_index().get(normalize_name(target_name)) or {}
@@ -2443,7 +2498,7 @@ def suggest_replacements(
     def rank_key(c: dict):
         nm = normalize_name(c["name"])
         shares_tag = target_tag is not None and tag_by_name.get(nm) == target_tag
-        return (voltron_commander and _hits_own_board(c, nm, symmetric_wipes, one_sided_wipes), nm not in staple_names, -inclusion_by_name.get(nm, 0.0) if nm in staple_names else 0.0, -synergy_by_name.get(nm, 0.0), -fit_tier.get(nm, 0), nm not in edhrec_tracked_names, not shares_tag, nm not in game_changers, _costly_filler(c, target_role), _cantrip_filler(c, target_role), _rank_octave(c), min(_effective_cmc(c), 6), _overall_rank(c), c["name"])
+        return (-int(func_tier.get(nm, 0) * 4) / 4, voltron_commander and _hits_own_board(c, nm, symmetric_wipes, one_sided_wipes), nm not in staple_names, -inclusion_by_name.get(nm, 0.0) if nm in staple_names else 0.0, -synergy_by_name.get(nm, 0.0), -fit_tier.get(nm, 0), nm not in edhrec_tracked_names, not shares_tag, nm not in game_changers, _costly_filler(c, target_role), _cantrip_filler(c, target_role), _rank_octave(c), min(_effective_cmc(c), 6), _overall_rank(c), c["name"])
 
     same_role.sort(key=rank_key)
     tag_label = tag_labels.get(target_tag) if target_tag else None
@@ -2453,8 +2508,10 @@ def suggest_replacements(
         shares_tag = target_tag is not None and tag_by_name.get(nm) == target_tag
         synergy_reason = _synergy_reason(synergy_by_name.get(nm), (edhrec_view["deck_type"] or {}).get("value"))
         fit_reason = f"matches your deck on {fit_why[nm]}" if fit_tier.get(nm) and fit_why.get(nm) else None
+        func_reason = f"does the same job as {target_name}: {func_why[nm]}" if func_tier.get(nm, 0) >= 2 and func_why.get(nm) else None
         reason = (
-            synergy_reason
+            func_reason
+            or synergy_reason
             or fit_reason
             or (f'shares the "{plain_tag(tag_label)}" role with {target_name}' if shares_tag and tag_label else None)
             or f'fills the same {target_role} role as {target_name}'

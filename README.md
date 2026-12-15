@@ -493,7 +493,7 @@ a way that looks wrong, it may well be.
 The **Legalizer** tab takes a Moxfield or Archidekt link, like Compare does, and
 a bracket (1-2, 3, 4 or 5), and lists what in the deck isn't legal, with the reason
 on each card. When a deck loads, the Legalizer measures it first and starts on the lowest
-bracket the deck fits (and says so); pick another bracket to see what it would take:
+bracket the deck fits (and says so, with what keeps it out of the bracket below); pick another bracket to see what it would take:
 
 - **Has to go:** banned or not legal in Commander, outside the commander's
   colors, more copies than the format allows, and anything the bracket allows
@@ -507,7 +507,8 @@ bracket the deck fits (and says so); pick another bracket to see what it would t
 
 Each flagged card has **Find replacements**: cards you own that do the same job
 and fit the commander and the bracket, and popular cards to buy with the price and
-store link. The swaps follow the way your deck is built: the Legalizer works out which of the
+store link. Swaps are ranked by what the card does: a tutor for a tutor, a board wipe for a board
+wipe, a mana rock for a mana rock come first, and the reason says which job they share. The swaps follow the way your deck is built: the Legalizer works out which of the
 ways EDHREC lists your commander being played (Wheels, Lifegain, Group Slug...) your cards
 belong to, and ranks cards that fit that build, and share tags with your other cards, first. The reason says in plain words what
 they share ("makes opponents lose life (19 of your cards)"); Scryfall's own tag names are translated where their

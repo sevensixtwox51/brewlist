@@ -16,7 +16,10 @@ LEGALIZER_STYLE = LANDSCAPE_CSS + CARDBOX_CSS + """
 .lg-panel h2 { font-family:var(--serif); font-weight:600; font-size:1.3rem; color:var(--accent); margin:0 0 6px; }
 .lg-sub { color:var(--text-dim); font-size:0.85rem; margin:0 0 12px; }
 .lg-load { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
-.lg-load input[type=text] { flex:1 1 320px; min-width:0; padding:9px 12px; border-radius:8px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-size:0.95rem; }
+.lg-url-wrap { position:relative; display:flex; flex:1 1 320px; min-width:0; }
+.lg-clear { position:absolute; right:6px; top:50%; transform:translateY(-50%); width:24px; height:24px; border:0; border-radius:50%; background:transparent; color:var(--text-dim); font-size:1.2rem; line-height:1; cursor:pointer; padding:0; }
+.lg-clear:hover { background:var(--card-border); color:var(--text); }
+.lg-load input[type=text] { flex:1 1 auto; width:100%; padding-right:34px; min-width:0; padding:9px 34px 9px 12px; border-radius:8px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-size:0.95rem; }
 .lg-deck { margin:14px 0 4px; font-size:0.95rem; }
 .lg-deck a { color:var(--accent); }
 .lg-deck small { color:var(--text-dim); }
@@ -138,7 +141,10 @@ LEGALIZER_BODY = """
     <p class="lg-sub">Paste a Moxfield or Archidekt deck link and pick a bracket. It lists what in the deck isn't legal for that bracket and says why, and for each card
     offers replacements from your own collection or popular ones to buy.</p>
     <div class="lg-load">
-      <input type="text" id="lg-url" placeholder="https://moxfield.com/decks/... or https://archidekt.com/decks/..." autocomplete="off" spellcheck="false">
+      <span class="lg-url-wrap">
+        <input type="text" id="lg-url" placeholder="https://moxfield.com/decks/... or https://archidekt.com/decks/..." autocomplete="off" spellcheck="false">
+        <button type="button" class="lg-clear" id="lg-clear" title="Clear the link" aria-label="Clear the link" hidden>&times;</button>
+      </span>
       <button type="button" class="btn" id="lg-go">Load deck</button>
     </div>
     <div id="lg-deck" class="lg-deck" hidden></div>
@@ -206,7 +212,7 @@ function renderDeckLine() {
   $('lg-bracket-box').hidden = false;
   const m = $('lg-measured');
   m.hidden = !deck.measured;
-  if (deck.measured) m.textContent = 'Measured: this deck fits ' + deck.measured.name + ', the lowest bracket whose limits it stays inside' + (deck.measured.key === '1-2' ? ' (Brackets 1 and 2 can\u2019t be told apart from a list)' : '') + (deck.measured.key === '1-2' ? '.' : '. Pick a lower one to see what it would take to get there.');
+  if (deck.measured) m.textContent = 'Measured: this deck fits ' + deck.measured.name + ', the lowest bracket whose limits it stays inside' + (deck.measured.key === '1-2' ? ' (Brackets 1 and 2 can\u2019t be told apart from a list)' : '') + (deck.measured.key === '1-2' ? '.' : (deck.measured.why && deck.measured.why.length ? '. ' + deck.measured.lower + ' doesn\u2019t fit: ' + deck.measured.why.join('; ') + '. Pick it to see what it would take.' : '. Pick a lower one to see what it would take to get there.'));
   document.querySelectorAll('#lg-brackets button').forEach((b) => { b.classList.toggle('on', b.dataset.b === bracket); b.disabled = busy; });
 }
 
@@ -368,6 +374,8 @@ $('lg-go').addEventListener('click', async () => {
   $('lg-go').disabled = false; $('lg-go').textContent = 'Load deck';
 });
 $('lg-url').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('lg-go').click(); });
+$('lg-url').addEventListener('input', () => { $('lg-clear').hidden = !$('lg-url').value; });
+$('lg-clear').addEventListener('click', () => { $('lg-url').value = ''; $('lg-clear').hidden = true; $('lg-url').focus(); });
 // ---------- the rules of a bracket, in a popup ----------
 const limitClass = (v) => (v === 'none' ? 'no' : (v === 'allowed' || v === 'no limit' ? 'yes' : 'mid'));
 const cap = (v) => v.charAt(0).toUpperCase() + v.slice(1);

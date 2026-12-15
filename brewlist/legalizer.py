@@ -91,7 +91,20 @@ def measure_bracket(cards: list[dict]) -> dict | None:
         found = deck_wotc_bracket(_entries(cards, gameplay_data_in_index()))
     except Exception:  # noqa: BLE001 -- measuring is a nicety: the page falls back to the bracket the player last picked
         return None
-    return {"key": found[0], "name": bracket_name(found[0])} if found and found[0] in BRACKET_TITLES else None
+    if not found or found[0] not in BRACKET_TITLES:
+        return None
+    key = found[0]
+    out = {"key": key, "name": bracket_name(key), "lower": None, "why": []}
+    lower = {"3": "1-2", "4": "3", "5": "4"}.get(key)
+    if lower:   # what keeps it out of the bracket below: the groups that bracket's check raises
+        out["lower"] = f"Bracket {lower}"
+        try:
+            for group in check_deck(cards, lower)["groups"][:3]:
+                names = group["cards"]
+                out["why"].append(f"{group['title'].lower()} ({', '.join(names[:4])}{f' and {len(names) - 4} more' if len(names) > 4 else ''})")
+        except Exception:  # noqa: BLE001 -- the reason is a nicety too
+            out["why"] = []
+    return out
 
 
 def _plural(n: int, word: str) -> str:
@@ -377,7 +390,7 @@ def replacement_options(cards: list[dict], bracket: str, name: str, owned_view: 
     for key, buy in (("owned", False), ("buy", True)):
         found = suggest_replacements(
             target.name, categorize(target.type_line), deck, owned_view, "commander", None, commander_color_identity=colors,
-            limit=limit * 3, intended_bracket=intended, buy=buy, match_deck_theme=True,
+            limit=limit * 3, intended_bracket=intended, buy=buy, match_deck_theme=True, match_function=True,
         )
         out[key] = _clean(found, deck, target.name, bracket, gameplay)[:limit]
     for c in out["owned"] + out["buy"]:

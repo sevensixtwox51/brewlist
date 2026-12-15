@@ -153,7 +153,10 @@ check("the options route answers", got.status_code == 200 and set(got.get_json()
 # the page starts from the lowest bracket the deck fits
 real_measure = lg.deck_wotc_bracket
 lg.deck_wotc_bracket = lambda entries: ("1-2", "Exhibition / Battlecruiser")
-check("measuring names the lowest bracket the deck fits", lg.measure_bracket(gcs) == {"key": "1-2", "name": "Bracket 1-2 (Exhibition / Battlecruiser)"}, lg.measure_bracket(gcs))
+check("measuring names the lowest bracket the deck fits", lg.measure_bracket(gcs) == {"key": "1-2", "name": "Bracket 1-2 (Exhibition / Battlecruiser)", "lower": None, "why": []}, lg.measure_bracket(gcs))
+lg.deck_wotc_bracket = lambda entries: ("4", "High-Power")
+m4 = lg.measure_bracket(gcs)
+check("a Bracket 4 reading says why the bracket below doesn't fit", m4["lower"] == "Bracket 3" and m4["why"] and "fast mana" in m4["why"][0].lower(), m4)
 lg.deck_wotc_bracket = lambda entries: None
 check("no answer from the measurer means no measured bracket", lg.measure_bracket(gcs) is None)
 def boom(entries):
@@ -164,5 +167,6 @@ lg.deck_wotc_bracket = real_measure
 check("the real measurer puts a Bracket 3 deck's three Game Changers at or below Bracket 4", (lg.measure_bracket(gcs) or {"key": "4"})["key"] in ("1-2", "3", "4", "5"))
 page_html = client.get("/legalizer").get_data(as_text=True)
 check("the page starts from the measured bracket and says so", "deck.measured.key" in page_html and 'id="lg-measured"' in page_html)
+check("the link box has a clear button", 'id="lg-clear"' in page_html and "$('lg-clear')" in page_html)
 
 print("FAILURES:", fails or "none")
