@@ -349,7 +349,9 @@ card database and Scryfall's Oracle Tags.
   get the same hover shimmer as the compare report's foil tiles, and in the
   lightbox the card tilts toward your pointer as if you were holding it, with a
   glare that sweeps across it (and a rainbow band for a foil). The compare
-  report's and the builder's lightboxes do the same. Surge foils are labeled as such
+  report opens this same lightbox (arrow keys, the printings you own, the price
+  history, the cheapest store price for a card you'd have to buy); the builder's
+  lightbox has the tilt. Surge foils are labeled as such
   and drawn with their own look in Browse: fine colored streaks slanting up to the
   right that stay put while three bands of light slide across them at different
   angles and speeds, so patches of streaks glow and fade. In the lightbox, wiggle
@@ -823,10 +825,11 @@ The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and
 | `brewlist/research.py`, `brewlist/research_page.py` | The Commander research page: the calculations (read-only, built on EDHREC's saved data and the Matchups analysis) and its page. |
 | `brewlist/sitenav.py` | The row of tabs along the top of every page past the launch screen. |
 | `brewlist/fastest.py`, `brewlist/fastest_page.py` | Fastest table kill: the search (run as its own process, on several cores) and its page. |
-| `brewlist/cardbox.py` | The Browse card lightbox (held-in-hand tilt, foil and surge-foil effects, the printings you own, the price history chart), shared by Browse and the Legalizer. |
+| `brewlist/cardbox.py` | The Browse card lightbox (held-in-hand tilt, foil and surge-foil effects, the printings you own, the price history chart), shared by Browse, the Legalizer and the compare report. |
+| `brewlist/report_lightbox.py` | What the compare report gives that lightbox: its page code, what each tile tells it, and your collection from `/collection/browse`. |
 | `brewlist/legalizer.py`, `brewlist/legalizer_page.py` | The Legalizer: what in a deck isn't legal for a bracket and what could replace it, and its page. |
 | `brewlist/price_history.py` | Keeps the daily price history of the printings you own (from MTGJSON) and works out the value-over-time series and card price changes. |
-| `brewlist/tilt.py` | The held-in-hand tilt, glare and foil band shared by the builder and compare-report lightboxes. |
+| `brewlist/tilt.py` | The held-in-hand tilt, glare and foil band for the Deck Builder's lightbox. |
 | `brewlist/searchsyntax.py` | The Scryfall-style search language (`t:`, `o:`, `mv`, `c:`, `id:`, `s:`, `is:`, `-`, `or`) and the **?** examples popover shared by the builder and Browse. |
 | `brewlist/clearable.py` | The × inside the search boxes (builder, Browse, Research) that clears what was typed. |
 | `brewlist/analysis_ui.py` | The full analysis in the compare report: draws the builder's Analyze checks (from the same `/builder/*` endpoints) for the compared deck. |

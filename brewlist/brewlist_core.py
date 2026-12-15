@@ -3710,13 +3710,6 @@ details.combos-panel[open] > summary::before {{ transform: rotate(90deg); }}
   box-shadow: 0 12px 32px rgba(0,0,0,0.5), 0 0 0 1px var(--card-border);
 }}
 #hover-preview.show {{ display: block; }}
-.lightbox {{ position:fixed; inset:0; z-index:400; background:rgba(0,0,0,0.82); display:flex; align-items:center; justify-content:center; padding:20px; }}
-.lightbox[hidden] {{ display:none; }}
-.lightbox-box {{ position:relative; display:flex; flex-direction:column; align-items:center; gap:12px; }}
-#lightbox-img {{ max-height:86vh; max-width:94vw; width:auto; height:auto; border-radius:4.7%; box-shadow:0 10px 40px rgba(0,0,0,0.7); background:var(--card-border); cursor:default; }}
-.lightbox-close {{ position:absolute; top:-14px; right:-14px; width:32px; height:32px; border-radius:50%; border:1px solid var(--card-border); background:var(--bg-elevated); color:var(--text); font-size:1.2rem; line-height:1; cursor:pointer; z-index:2; }}
-.lightbox-close:hover, .lightbox-flip:hover {{ color:var(--accent); border-color:var(--accent); }}
-.lightbox-flip {{ padding:6px 14px; border-radius:8px; border:1px solid var(--card-border); background:var(--bg-elevated); color:var(--text); font-size:0.85rem; cursor:pointer; }}
 .card-body {{
   flex: 1;
   min-width: 0;
@@ -4200,13 +4193,7 @@ details.combos-panel > summary {{ font-family: var(--serif); font-size: 1.08rem;
 <footer>Generated {generated} &middot; {deck_name}</footer>
 
 <img id="hover-preview" alt="">
-<div id="card-lightbox" class="lightbox" hidden>
-  <div class="lightbox-box">
-    <button type="button" class="lightbox-close" id="lightbox-close" title="Close (Esc)">&times;</button>
-    <img id="lightbox-img" alt="Card image">
-    <button type="button" class="lightbox-flip" id="lightbox-flip" title="Show the other face" hidden>&#8635; Flip</button>
-  </div>
-</div>
+{cardbox_html}
 <div id="pie-tooltip"></div>
 
 <div class="modal-overlay" id="value-pie-modal-overlay">
@@ -4667,56 +4654,9 @@ document.body.addEventListener('click', (e) => {{
   thumb.dataset.showingBack = showingBack ? '0' : '1';
 }});
 
-// Lightbox: the hover preview is too small to read a card's rules text, so
-// clicking any card image opens it large (same behaviour as the Deck Builder).
-// Capture phase so it wins over any click handling on the surrounding tile.
-const lightbox = document.getElementById('card-lightbox');
-const lightboxImg = document.getElementById('lightbox-img');
-const lightboxFlip = document.getElementById('lightbox-flip');
-let lightboxThumb = null;
-function largeUrl(url) {{ return url ? url.replace('/normal/', '/large/') : url; }}
-function showLightboxFace() {{
-  const back = lightboxThumb.dataset.showingBack === '1';
-  lightboxImg.src = largeUrl(back ? lightboxThumb.dataset.backFull : (lightboxThumb.dataset.frontFull || lightboxThumb.dataset.full));
-}}
-function openLightbox(thumb) {{
-  if (!thumb || !(thumb.dataset.frontFull || thumb.dataset.full)) return;
-  lightboxThumb = thumb;
-  lightboxFlip.hidden = !thumb.dataset.backFull;
-  showLightboxFace();
-  bwLb.setFoil(!!thumb.closest('.card.foil'));  // a foil gets the rainbow band as the card tilts
-  if (hoverPreview) hoverPreview.classList.remove('show');
-  lightbox.hidden = false;
-}}
-function closeLightbox() {{
-  bwLb.reset();
-  lightbox.hidden = true;
-  lightboxImg.removeAttribute('src');
-  lightboxThumb = null;
-}}
-function flipLightbox() {{
-  if (!lightboxThumb || !lightboxThumb.dataset.backFull) return;
-  const showingBack = lightboxThumb.dataset.showingBack === '1';
-  lightboxThumb.src = showingBack ? lightboxThumb.dataset.frontSmall : lightboxThumb.dataset.backSmall;
-  lightboxThumb.dataset.full = showingBack ? lightboxThumb.dataset.frontFull : lightboxThumb.dataset.backFull;
-  lightboxThumb.dataset.showingBack = showingBack ? '0' : '1';
-  showLightboxFace();
-}}
-document.addEventListener('click', (e) => {{
-  if (!lightbox.hidden) {{
-    if (e.target.closest('#lightbox-flip') || e.target === lightboxImg) {{ e.stopPropagation(); flipLightbox(); return; }}
-    if (e.target.closest('#lightbox-close') || e.target === lightbox) {{ e.stopPropagation(); closeLightbox(); }}
-    return;
-  }}
-  const img = e.target.closest('img.card-thumb');
-  if (!img) return;
-  e.preventDefault();
-  e.stopPropagation();
-  openLightbox(img);
-}}, true);
-document.addEventListener('keydown', (e) => {{
-  if (e.key === 'Escape' && !lightbox.hidden) {{ e.stopPropagation(); e.preventDefault(); closeLightbox(); }}
-}}, true);
+// Lightbox: clicking a card picture opens the Browse cards lightbox (report_lightbox.py): the card held in the
+// hand, the printings you own with their value, the price history, and the arrow keys to step through the section.
+{cardbox_js}
 
 document.querySelectorAll('.card.foil').forEach(card => {{
   card.addEventListener('mousemove', (e) => {{
@@ -5273,7 +5213,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
     # The full analysis (analysis_ui.py) works on the deck's cards, so it needs a commander and the web app to answer.
     from .analysis_ui import ANALYSIS_CSS, ANALYSIS_JS, ANALYSIS_STATUS_HTML, panel as analysis_panel
     from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
-    from .tilt import TILT_CSS, TILT_JS
+    from .report_lightbox import REPORT_LIGHTBOX_CSS, REPORT_LIGHTBOX_HTML, REPORT_LIGHTBOX_JS
     from .focal import FOCAL_JS
     cmd_entry = next((r.entry for r in all_results if r.entry.section == "commander"), None)
 
@@ -5610,7 +5550,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
                 f'data-group="{html.escape(group)}" data-subgroup="{html.escape(subgroup)}" data-group-rank="{group_rank}" '
                 f'data-set-name="{html.escape(e.set_name)}" data-set-code="{html.escape(display_set_code)}" '
                 f'data-cn="{html.escape(display_cn)}" data-type="{html.escape(bucket)}" '
-                f'data-norm-name="{norm_name_attr}" data-deck-qty="{e.quantity}"'
+                f'data-norm-name="{norm_name_attr}" data-deck-qty="{e.quantity}" data-type-line="{html.escape(e.type_line or "")}"'
             )
 
             if r.shortfall == 0:
@@ -5751,8 +5691,10 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         wotc_bracket_html=wotc_bracket_html,
         combos_html=combos_html,
         deck_analysis_html=deck_analysis_html,
-        analysis_css=ANALYSIS_CSS + LANDSCAPE_CSS + TILT_CSS,
-        analysis_js=LANDSCAPE_JS + TILT_JS + "\nbwUpright(document.getElementById('hover-preview')); bwUpright(document.getElementById('lightbox-img'));\nconst bwLb = bwTiltArt(document.getElementById('lightbox-img'));\n" + FOCAL_JS + "\nbwFocal.auto('.hero-banner');\n" + (ANALYSIS_JS if analysis_deck else ""),
+        analysis_css=ANALYSIS_CSS + LANDSCAPE_CSS + REPORT_LIGHTBOX_CSS,
+        cardbox_html=REPORT_LIGHTBOX_HTML,
+        cardbox_js=REPORT_LIGHTBOX_JS,
+        analysis_js=LANDSCAPE_JS + "\nbwUpright(document.getElementById('hover-preview'));\n" + FOCAL_JS + "\nbwFocal.auto('.hero-banner');\n" + (ANALYSIS_JS if analysis_deck else ""),
         analysis_deck_json=analysis_deck_json,
         sample_hand_json=sample_hand_json,
         pct=pct,

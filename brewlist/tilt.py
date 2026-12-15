@@ -1,4 +1,4 @@
-"""The "held in the hand" card effect for the lightboxes that show one card large (the compare report's and the builder's).
+"""The "held in the hand" card effect for the Deck Builder's lightbox that shows one card large (the compare report and the Legalizer use the Browse lightbox, cardbox.py).
 
 The card tilts in 3D toward the pointer, its shadow slides the other way and a glare sweeps across it; a foil gets a
 rainbow band as well. Same look as the Browse cards lightbox. bwTiltArt(img) wraps the lightbox <img> once and returns
