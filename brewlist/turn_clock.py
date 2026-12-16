@@ -1514,6 +1514,9 @@ _ARTIFACT_LINES = (  # abilities that make something an artifact (or an artifact
 
 _IT = r"(?:~|this (?:artifact|creature|enchantment|spacecraft|land|saga))"
 _HIVE_FLAGS = (  # lines that only switch something on: (pattern, key in profile["hive"], value)
+    (r"^battle cry\.?$", "battle_cry", True),  # Hero of Bladehold
+    (r"^the \"legend rule\" doesn't apply to permanents you control\.?$", "mirror_box", True),
+    (r"^each nontoken creature you control gets \+1/\+1 for each other creature you control with the same name as that creature\.?$", "namesake_box", True),
     (r"^sliver creatures you control have double strike and haste\.?$", "k_hivepool", True),  # Thrumming Hivepool
     (r"^when you discard (?:this card|~), you gain 3 life\.?$", "k_titan", True),  # Titanbones
     (r"^\{5\}: shuffle your library, then exile the top card\. until end of turn, you may play that card without paying its mana cost\.?$", "k_urza", True),  # Urza, Lord High Artificer
@@ -2216,6 +2219,7 @@ _HIVE_FLAGS = (  # lines that only switch something on: (pattern, key in profile
     (r"^\{2\}, \{t\}, sacrifice " + _IT + r": exile any number of target players' graveyards\. draw a card\.?$", "flood_cash", True),  # Stonespeaker Crystal
 )
 _HIVE_ENTERS = (  # whole lines that happen once, as the card comes in or the spell resolves
+    (r"^target creature you control deals damage equal to its power to each other creature and each opponent\.?$", {"ignition": True}),  # Chandra's Ignition
     (r"^when ~ enters, search your library for a basic plains card or a creature card with mana value 1 or less, reveal it, put it into your hand, then shuffle\.?$", {"k_starfield": True}),  # Starfield Shepherd
     (r"^you may sacrifice an artifact or discard a card\. if you do, draw two cards\.?$", {"k_vision": True}),  # Vision of Love
     (r"^when ~ enters, mill a card\. you may play that card this turn\.?$", {"k_tablet": True}),  # Tablet of Discovery
@@ -4282,6 +4286,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["on_attack"].append({**_boosted(effects, red), "scaling": scaled, "cost": cost, "equipped_draw": equipped,
                                              "needs": None if effects.get("only_without") else _attack_needs(ln),
                                              "passing": bool(effects["tokens"] and "attacking" in ln and _PASSING_RE.search(ln)),
+                                             # tokens that come in attacking and stay (Hero of Bladehold): they deal damage in this combat too
+                                             "joining": bool(effects["tokens"] and "tapped and attacking" in ln and not _PASSING_RE.search(ln)),
                                              "treasures": (int(hoard.group(1)), _num(hoard.group(2))) if hoard else None})
             if not ln.startswith("whenever ~ enters or attacks"):
                 continue
@@ -4365,6 +4371,14 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 break
         token_anthem = _TOKEN_ANTHEM_RE.search(ln)
         anthem = token_anthem or _ANTHEM_RE.search(ln)
+        # "Each legendary creature you control gets +1/+1" (Mirror Box): an anthem worded one creature at a time
+        if is_permanent and (each_legend := re.match(r"each legendary creature you control gets \+(\d+)/\+(\d+)\.?$", ln)):
+            legends = (("legendary",), int(each_legend.group(1)))
+            if profile["type_anthem"] is None:
+                profile["type_anthem"] = legends
+            else:
+                profile["type_anthem_more"].append(legends)
+            profile["anthem_gap"] = int(each_legend.group(2)) - int(each_legend.group(1))
         # "as long as you have 7 life more than you started with" (Leyline of Hope) isn't a bonus you simply have
         lasting = is_permanent and "until end of turn" not in ln and "as long as" not in ln
         shrink = re.match(r"(?:other )?creatures you control get -(\d)/-\d", ln) if is_permanent else None
@@ -6995,7 +7009,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     sources = sources + [set(best["makes"])] * best.get("amount", 1)
         for perm in hive("niko_shards"):
             model = max((p for p in permanents if p is not perm and p["creature"] is not None and not p["commander"] and not p["card"].get("is_token")
-                         and "Legendary" not in (p["card"].get("type_line") or "") and not any(p["creature"] is c for c in attackers)), key=lambda p: power_of(p["creature"]), default=None)
+                         and (hive("mirror_box") or "Legendary" not in (p["card"].get("type_line") or "")) and not any(p["creature"] is c for c in attackers)), key=lambda p: power_of(p["creature"]), default=None)
             if model is not None and power_of(model["creature"]) >= 3 and perm["creature"] is not None and perm["creature"]["ready"] <= turn and (paid := _pay(sources, {}, 2)) is not None:
                 sources = paid
                 perm["creature"]["tapped"] = turn
@@ -9043,7 +9057,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def artifact_entered(turn: int, creature: bool = False, arriving: dict | None = None, card: dict | None = None) -> None:
         art_arrived[0] = turn
         # Ultron: "whenever another nontoken artifact you control enters, you may pay {2}": a second legend would only be put away again
-        if card is not None and not card.get("is_token") and "Legendary" not in (card.get("type_line") or ""):
+        if card is not None and not card.get("is_token") and (hive("mirror_box") or "Legendary" not in (card.get("type_line") or "")):
             for perm in permanents:
                 if perm is not arriving and perm["profile"]["art_copy"]:
                     owed.append((perm["profile"]["art_copy"], {"copy_artifact": card}, None))
@@ -10150,6 +10164,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """Raid wants an attack behind it, and the Sword of Wealth and Power copies the spell cast after its wearer connects."""
         if card.get("raid_hold"):
             return any(c["ready"] <= turn and may_attack(c) for c in creatures)
+        if card.get("profile") and any(a.get("ignition") for a in card["profile"]["etb_special"]):
+            plan = ignition_plan()  # unless it wins on the spot, the creatures it would burn attack first
+            return plan is not None and not plan["kills_all"]
         if "Artifact" in (card.get("type_line") or "").split("//")[0] and card.get("mv", 0) >= 3 and any(
                 q["creature"] is not None and may_attack(q["creature"]) for q in hive("iron_man")):
             if card is max((c for c in table.hand if "Artifact" in (c.get("type_line") or "").split("//")[0] and c["kind"] != "land"), key=lambda c: c.get("mv", 0), default=None):
@@ -11999,6 +12016,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             bonus += 2 * (len(yard) // 7)
         if hive("fili") and has_story():
             bonus += 1
+        if hive("namesake_box") and not c["token"] and c.get("card") and not c["card"].get("is_token"):
+            name = c["card"].get("name")
+            bonus += len(hive("namesake_box")) * sum(1 for x in creatures if x is not c and (x.get("card") or {}).get("name") == name)
         if c.get("cda") == "domain":
             base = len({w for e in table.battlefield if e["land"] for w in e.get("types", ()) if w in ("plains", "island", "swamp", "mountain", "forest")})
         if c.get("cda") == "hand":
@@ -14149,7 +14169,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if biggest >= 4 or both:
                 table.draw(min(10, biggest))
             if both or biggest < 4:
-                models = [p for p in permanents if "Legendary" not in (p["card"].get("type_line") or "") and p["profile"] and not p.get("emblem")]
+                models = [p for p in permanents if (hive("mirror_box") or "Legendary" not in (p["card"].get("type_line") or "")) and p["profile"] and not p.get("emblem")]
                 if models:
                     model = max(models, key=lambda p: p["card"].get("mv", 0))
                     copied = {**model["profile"], "creature": True, "power": 4, "toughness": 4, "subtypes": set(model["profile"]["subtypes"]) | {"Dragon"},
@@ -14339,7 +14359,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 yard.remove(again)
                 free_cast({**again, "is_copy": True}, turn)
         if a.get("copy_best"):
-            models = [p for p in permanents if p["creature"] is not None and "Legendary" not in (p["card"].get("type_line") or "")]
+            models = [p for p in permanents if p["creature"] is not None and (hive("mirror_box") or "Legendary" not in (p["card"].get("type_line") or ""))]
             model = max(models, key=lambda p: (power_of(p["creature"]), p["card"].get("mv", 0)), default=None)
             if model is not None:
                 for _ in range(a["copy_best"]):
@@ -14935,6 +14955,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 gain_life(3)
         if a.get("amass_goblins"):
             amass(a["amass_goblins"], "Goblin", turn)
+        if a.get("ignition"):
+            ignite(turn)
         if a.get("darkdwell"):
             found = max((c for c in yard if _types_of(c) & {"instant", "sorcery"} and c.get("mv", 0) <= 3 and not c.get("waits")), key=lambda c: c.get("mv", 0), default=None)
             if found is not None:
@@ -15673,6 +15695,56 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     made["creature"]["ready"] = turn
         return sources
 
+    def joining(trigger: dict, turn: int, source: dict) -> list:
+        """Apply an attack trigger whose tokens come in tapped and attacking; the creatures it made, to add to the attack."""
+        before = {id(c) for c in creatures}
+        apply_effects(trigger, turn, source)
+        made = [c for c in creatures if id(c) not in before]
+        for c in made:
+            c["tapped"] = turn
+        return made
+
+    def ignition_plan() -> dict | None:
+        """Chandra's Ignition: which of your creatures to aim it through, what else of yours it would kill, and whether that is
+        worth it: it kills every opponent left, or does well over twice as much damage across the table as the power it costs."""
+        plans = []
+        for src in creatures:
+            size = power_of(src) // (2 if src["ds"] else 1)
+            if size <= 0:
+                continue
+            keys = keywords_of(src)
+            lost = [c for c in creatures if c is not src and "indestructible" not in keywords_of(c)
+                    and ("deathtouch" in keys or damage_toughness(c) <= size)]
+            cost = sum(power_of(c) for c in lost)
+            foes = standing()
+            kills_all = bool(foes) and all(f["poison" if "infect" in keys else "life"] <= size for f in foes)
+            worth = kills_all or size * len(foes) >= max(8, 2 * cost)
+            if worth:
+                plans.append({"source": src, "size": size, "lost": lost, "kills_all": kills_all, "keys": keys, "score": (kills_all, size * len(foes) - cost)})
+        return max(plans, key=lambda plan: plan["score"], default=None)
+
+    def ignite(turn: int) -> None:
+        """The source deals its power to every other creature and each opponent, with its lifelink, deathtouch or infect."""
+        plan = ignition_plan()
+        if plan is None:
+            return
+        size, keys, foes = plan["size"], plan["keys"], len(standing())
+        count = their_creatures(turn)
+        if "lifelink" in keys:
+            gain_life(size * (foes + count + sum(1 for c in creatures if c is not plan["source"])))
+        if "infect" in keys:
+            add_poison(size, True)
+        else:
+            deal_each(size)
+        for c in plan["lost"]:
+            remove_creature(c, turn)
+        if link and count:
+            foes_hit(turn, 99, "damage", size)
+        elif count and ("deathtouch" in keys or size >= _blockers_at(turn)[2]):
+            clear_the_way(turn, count)
+            for _ in range(count):
+                they_lost(one_of_theirs(turn))
+
     def too_deep(back: dict, turn: int) -> None:
         """Too Greedily, Too Deep: the creature that came back deals its power to each other creature, yours and theirs."""
         made = next((p for p in reversed(permanents) if p["card"] is back and p["creature"] is not None), None)
@@ -15693,7 +15765,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """The Fire Crystal: a hasty copy of your best creature until the end step, with mana nothing else wants."""
         for _ in hive("fire_crystal"):
             def fits(p: dict) -> bool:
-                return p["creature"] is not None and bool(p["card"].get("profile")) and "Legendary" not in (p["card"].get("type_line") or "")
+                return p["creature"] is not None and bool(p["card"].get("profile")) and (bool(hive("mirror_box")) or "Legendary" not in (p["card"].get("type_line") or ""))
             chosen = [p for p in permanents if fits(p)]
             if not chosen or len(unwanted(sources)) < 6 or (paid := _pay(sources, {"R": 2}, 6)) is None:
                 continue
@@ -17243,7 +17315,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             quicken(body)
         for entry in [p for p in table.battlefield if p.get("manland") and p.get("came", turn) < turn and not p.get("animated") == turn]:
             m = entry["manland"]
-            if m.get("copy"):  # Hall of Echoes: a copy of the strongest creature you control, as it stands now
+            copied = None
+            if m.get("yard"):  # Shifting Woodland: delirium, and the biggest creature card in your graveyard
+                copied = max((x for x in yard if x.get("creature") and x.get("profile") and x["profile"]["power"] > 0), key=lambda x: x["profile"]["power"], default=None)
+                if copied is None or not delirious():
+                    continue
+                m = {**m, "power": copied["profile"]["power"], "tough": copied["profile"]["toughness"], "kw": frozenset(set(copied["profile"]["keywords"] or ()) & {"flying", "double strike", "first strike", "haste", "menace", "trample", "lifelink", "deathtouch", "reach", "indestructible"})}
+            elif m.get("copy"):  # Hall of Echoes: a copy of the strongest creature you control, as it stands now
                 model = max((c for c in creatures if not c.get("land_of")), key=power_of, default=None)
                 if model is None:
                     continue
@@ -17260,6 +17338,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             entry["animated"] = turn
             body = {"power": m["power"], "subtypes": {"Land", "Robot", "Artifact"} if m.get("robot") else {"Land"}, "ds": "double strike" in m["kw"], "ready": turn, "bonus": 0, "counters": 0,
                     "token": False, "decayed": False, "tough": m["tough"], "kw": m["kw"] - {"double strike"}, "born": turn, "land_of": entry}
+            if copied is not None:
+                body["copies"] = copied
+                body["subtypes"] = body["subtypes"] | set(copied["profile"]["subtypes"])
             creatures.append(body)
             quicken(body)
         return sources
@@ -18009,6 +18090,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             if any(a.get("wisdom_of_ages") for a in p["etb_special"]) and sum(1 for x in yard if is_spell(x)) < 2:
                 continue  # nothing much to bring back yet
+            if any(a.get("ignition") for a in p["etb_special"]) and ignition_plan() is None:
+                continue  # no creature big enough to be worth what it would burn
             if any(a.get("thief_of_blood") for a in p["etb_special"]) and any(q["profile"]["loyalty"] for q in permanents):
                 continue  # it would take your planeswalkers' loyalty
             sources = ugin_mana(c, sources)
@@ -18783,12 +18866,6 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 lesser = max((c for c in attackers if swinging(body) and power_of(c) < power_of(body)), key=power_of, default=None)
                 if lesser is not None:
                     add_counters(lesser, 1)
-            for perm in hive("pyrosurfer"):
-                body = perm["creature"]
-                if swinging(body) and perm.get("cry", (0, 0))[0] == turn:
-                    for c in attackers:
-                        if c is not body:
-                            c["temp"] = c.get("temp", 0) + perm["cry"][1]
             for _ in hive("prankster"):
                 goblin = max((c for c in attackers if "Goblin" in c["subtypes"]), key=power_of, default=None)
                 if goblin is not None:
@@ -18829,8 +18906,18 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                                     attackers = attackers + [new_creature(power, set(types), "double strike" in kw, turn,
                                                                           decayed=True, tough=tough, kw=frozenset(k for k in kw if not k.startswith(("cda:", "tag:"))))]
                             apply_effects({**trigger, "tokens": []}, turn, perm["creature"])
+                        elif trigger.get("joining"):
+                            attackers = attackers + joining(trigger, turn, perm["creature"])
                         else:
                             apply_effects(trigger, turn, perm["creature"])
+            for body in [c for c in attackers if c.get("copies")]:  # a land that is a copy this turn has that card's attack triggers
+                for trigger in body["copies"]["profile"]["on_attack"]:
+                    if trigger.get("cost") or trigger.get("needs") or trigger.get("x_draw") or trigger.get("passing"):
+                        continue
+                    if trigger.get("joining"):
+                        attackers = attackers + joining(trigger, turn, body)
+                    else:
+                        apply_effects(trigger, turn, body)
             for item in equipment:  # "whenever equipped creature attacks": the bearer's gear
                 if item.get("swings") and item["on"] is not None and any(item["on"] is c for c in declared):
                     for trigger in item["swings"] * (1 + extra_triggers("attack")):
@@ -18873,6 +18960,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                             yard.remove(best)
                             free_cast(best, turn)
             attackers = [c for c in attackers if any(c is x for x in creatures)]  # some may have been sacrificed
+            # battle cry resolves after the other attack triggers, so tokens that just came in attacking get it too
+            for perm, cries in [*((p, 1) for p in hive("battle_cry")), *((p, p.get("cry", (0, 0))[1]) for p in hive("pyrosurfer") if p.get("cry", (0, 0))[0] == turn)]:
+                body = perm["creature"]
+                if body is not None and any(body is c for c in attackers):
+                    for c in attackers:
+                        if c is not body:
+                            c["temp"] = c.get("temp", 0) + cries * (1 + extra_triggers("attack"))
             if tempted >= 2 and attackers:  # the ring-bearer attacks: draw, then discard
                 table.draw(1)
                 discard(1)

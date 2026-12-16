@@ -437,6 +437,11 @@ def manland_of(text: str, name: str = "") -> dict | None:
         symbols = re.findall(r"\{([^}]+)\}", echo.group(1))
         return {"mana": sum(int(x) if x.isdigit() else 1 for x in symbols), "pips": {c: symbols.count(c) for c in "WUBRG" if c in symbols},
                 "power": 0, "tough": 0, "kw": frozenset(), "team": 0, "copy": True, "robot": "robot" in echo.group(2).lower()}
+    woods = re.search(r"^delirium \u2014 ((?:\{[\dWUBRG]+\})+): (?:~|this land) becomes a copy of target permanent card in your graveyard until end of turn\.", plain, re.I | re.M)
+    if woods:  # Shifting Woodland: the game copies a creature card there, to attack with, once delirium is on
+        symbols = re.findall(r"\{([^}]+)\}", woods.group(1))
+        return {"mana": sum(int(x) if x.isdigit() else 1 for x in symbols), "pips": {c: symbols.count(c) for c in "WUBRG" if c in symbols},
+                "power": 0, "tough": 0, "kw": frozenset(), "team": 0, "copy": True, "yard": True}
     found = _MANLAND_RE.search(plain)
     if not found:
         return None
