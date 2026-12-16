@@ -5367,6 +5367,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return sources
 
     no_block = [0, 0]        # [turn, how many of their creatures can't block]
+    thinned = [0]            # blockers of theirs that were destroyed, exiled, stolen or shrunk away, and so stay gone
     pending_gear: list = []  # (card, every piece) to attach once its creature is down
 
     def spill(amount: int) -> None:
@@ -8289,15 +8290,27 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def their_creatures(turn: int) -> int:
         if link:
             return link.their_count()  # a duel: the ones really on the other side
-        return sum(_blockers_at(turn)[:2]) if BLOCKS else 0
+        return max(0, sum(_blockers_at(turn)[:2]) - thinned[0]) if BLOCKS else 0
+
+    def thin(turn: int, n: int) -> int:
+        """Takes up to `n` of the imagined blockers off the table for good; returns how many there were to take."""
+        gone = min(n, their_creatures(turn))
+        thinned[0] += gone
+        return gone
 
     def foes_hit(turn: int, n: int, how: str = "destroy", amount: int = 0, skip: tuple = (), spare_legendary: bool = False, phantom_death: bool = False) -> None:
         """`n` of their creatures are dealt with for good (`how`: destroy, exile, bounce, damage or shrink by `amount`, sacrifice). In a duel they
-        really are; against the goldfish's imagined blockers they simply don't block (and, when `phantom_death`, one of them died)."""
+        really are; against the goldfish's imagined blockers the dead stay dead, a tapped or bounced one only misses this turn, and damage or
+        shrinking too small for them does nothing (when `phantom_death`, one of them died)."""
         if link:
             link.kill(n, how, amount, skip, spare_legendary)
             return
-        clear_the_way(turn, n)
+        if how in ("damage", "shrink") and amount < _blockers_at(turn)[2]:
+            return
+        if how in ("bounce", "tap"):  # they cast or untap it again
+            clear_the_way(turn, n)
+        else:
+            thin(turn, n)
         if phantom_death:
             they_lost(one_of_theirs(turn))
 
@@ -13163,6 +13176,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def on_spell_cast(card: dict, turn: int, paid_here: bool = True) -> None:
         cast_card = card
+        if card.get("solo_answer") and BLOCKS and not link:
+            answer_lands(card["solo_answer"], turn)
         if card.get("creature") and "Artifact" not in (card.get("type_line") or "") and hive("all_artifact"):
             card = {**card, "type_line": "Artifact " + (card.get("type_line") or "")}
         if card.get("self_exile"):
@@ -14700,12 +14715,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         add_counters(c, 1)
         if a.get("no_block"):
             no_block[:] = [turn, no_block[1] + a["no_block"] if no_block[0] == turn else a["no_block"]]
-        if link:
-            for count, how, amount, span in a.get("foe_hit") or ():  # a duel: the other side's creatures really suffer it
-                if how == "tap":
+        if link or BLOCKS:
+            for count, how, amount, span in a.get("foe_hit") or ():  # the other side's creatures really suffer it
+                if how == "tap" and link:
                     link.stun(count, turn, span)
                 else:
                     foes_hit(turn, count, how, amount)
+                if how == "steal" and not link:  # theirs is yours now
+                    make_tokens([(1, _blockers_at(turn)[2], frozenset(), False, _blockers_at(turn)[2], frozenset())], turn)
+        if link:
             for count, how in a.get("foe_discard") or ():
                 link.foe_discards(count, how)
         if a.get("fire"):
@@ -15813,6 +15831,82 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             bounce_home(other)
         creatures[:] = [c for c in creatures if not (c["token"] and "Elemental" not in c["subtypes"])]  # a token sent home is gone
 
+    def wipe_takes(wipe: dict) -> list | None:
+        """Your creatures a wipe would take with theirs, or None when casting it now isn't worth it (or it wouldn't kill theirs)."""
+        size, theirs = _blockers_at(turn_now)[2], their_creatures(turn_now)
+        lethal = wipe["mode"] not in ("damage", "shrink") or wipe["amount"] >= size
+        if not theirs or not lethal or wipe["mode"] == "bounce" and not wipe["one_sided"]:
+            return None
+        if wipe["one_sided"]:
+            return []
+        lost = [c for c in creatures if not (wipe["mode"] in ("destroy", "damage") and "indestructible" in keywords_of(c))
+                and not (wipe["mode"] in ("damage", "shrink") and toughness_of(c) > wipe["amount"])]
+        return lost if theirs >= 2 and sum(power_of(c) for c in lost) < theirs * size else None
+
+    def single_works(single: dict) -> bool:
+        size = _blockers_at(turn_now)[2]
+        if not their_creatures(turn_now):
+            return False
+        if single["mode"] in ("damage", "shrink") and single["amount"] < size:
+            return False
+        if single["mode"] == "bite" and not any(power_of(c) >= size for c in creatures):
+            return False
+        return single.get("min_power", 0) <= size <= single.get("max_power", 99) and single.get("min_mv", 0) <= size <= single.get("max_mv", 99)
+
+    def answer_cost(answer: dict, sources: list) -> list | None:
+        """What is left after the mana an answer wants on top of the card's cost (the X of an X spell), or None."""
+        extra = ((answer.get("wipe") or {}).get("extra") or 0) + ((answer.get("single") or {}).get("extra") or 0)
+        return _pay(sources, {}, extra) if extra else sources
+
+    def answer_wanted(answer: dict) -> bool:
+        wipe, single = answer.get("wipe"), answer.get("single")
+        return bool(wipe and wipe_takes(wipe) is not None or single and single_works(single))
+
+    def answer_lands(answer: dict, turn: int) -> None:
+        """A removal spell or wipe resolves against the imagined blockers."""
+        wipe, single = answer.get("wipe"), answer.get("single")
+        if wipe and (lost := wipe_takes(wipe)) is not None:
+            for c in lost:
+                remove_creature(c, turn)
+            foes_hit(turn, their_creatures(turn), "bounce" if wipe["mode"] == "bounce" else "exile")
+        elif single and single_works(single):
+            mode = single["mode"]
+            foes_hit(turn, 1, {"edict": "sacrifice", "bite": "destroy"}.get(mode, mode), single["amount"], phantom_death=mode not in ("exile", "bounce", "steal"))
+            if mode == "steal":
+                make_tokens([(1, _blockers_at(turn)[2], frozenset(), False, _blockers_at(turn)[2], frozenset())], turn)
+
+    def solo_answers(turn: int, sources: list) -> list:
+        """Removal and wipes from hand, with the mana the other plays left, once there are attackers and blockers in their way."""
+        if link or not BLOCKS or not any(c["ready"] <= turn for c in creatures):
+            return sources
+        for whole, half in [(c, h) for c in list(table.hand) for h in (False, True)]:
+            answer = whole.get("side_answer" if half else "solo_answer")
+            if not answer or not any(whole is c for c in table.hand) or half and not whole.get("answer_side"):
+                continue
+            card = whole
+            if half:
+                card = {**whole, **{k: whole["answer_side"][k] for k in ("mv", "pips", "devo", "type_line")}, "permanent": False, "creature": False, "profile": None,
+                        "draw": None, "solo_answer": answer}
+            price = (answer.get("extra_cost") or {}).get("sacrifice")
+            if not answer_wanted(answer) or price and not any(c["token"] for c in creatures):
+                continue
+            left = answer_cost(answer, sources)
+            if left is None:
+                continue
+            if half:
+                paid = cast_answer_side(whole, card, turn, left)
+                if paid is None:
+                    continue
+                sources = paid
+            else:
+                paid = cast_from_hand(card, turn, left)  # the removal itself lands as the spell is cast (on_spell_cast)
+                if paid is None:
+                    continue
+                sources = paid
+            if price:
+                give_up(min((c for c in creatures if c["token"]), key=power_of), turn)
+        return sources
+
     def ignition_plan() -> dict | None:
         """Chandra's Ignition: which of your creatures to aim it through, what else of yours it would kill, and whether that is
         worth it: it kills every opponent left, or does well over twice as much damage across the table as the power it costs."""
@@ -15850,8 +15944,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if link and count:
             foes_hit(turn, 99, "damage", size)
         elif count and ("deathtouch" in keys or size >= _blockers_at(turn)[2]):
-            clear_the_way(turn, count)
-            for _ in range(count):
+            for _ in range(thin(turn, count)):
                 they_lost(one_of_theirs(turn))
 
     def too_deep(back: dict, turn: int) -> None:
@@ -15866,8 +15959,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if link and count:
             foes_hit(turn, 99, "damage", size)
         elif count and size >= _blockers_at(turn)[2]:
-            clear_the_way(turn, count)
-            for _ in range(count):
+            for _ in range(thin(turn, count)):
                 they_lost(one_of_theirs(turn))
 
     def fire_crystal(turn: int, sources: list) -> list:
@@ -18684,6 +18776,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             spent = table.cast_draw_spells(free_mana(sources))  # card draw with the mana the damage plays left over
             sources = sources[spent:]
             table_casts(turn)
+        sources = solo_answers(turn, sources)
         sources = animate_lands(turn, sources)
         sources = artifact_moves(turn, sources)
         sources = hive_moves(turn, sources)
@@ -18857,7 +18950,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 they_sacrificed()
             ground = max(0, ground - sum(1 for item in equipment if item.get("shuriken") and any(item["on"] is c for c in group)))
             foes = max(1, min(len(standing()), 1 + sum(power_of(c) for c in group) // LIFE))
-            return ground * foes, fliers * foes, size
+            ground, fliers = ground * foes, fliers * foes
+            return max(0, ground - thinned[0]), max(0, fliers - max(0, thinned[0] - ground)), size
 
         def block_plan(group: list, ground: int, fliers: int, size: int) -> dict:
             """Who blocks whom: the biggest attackers first, each by a plain creature of `size`. {id: (soaked, attacker dies)}"""
@@ -19839,6 +19933,29 @@ def _only_removal_with_trivia(low: str) -> bool:
     return bool(sentences) and bool(_REMOVAL_SENTENCE_RE.match(sentences[0])) and all(_REMOVAL_TRIVIA_RE.match(x) for x in sentences[1:])
 
 
+def _solo_answers(cards: list[dict], gameplay: dict) -> None:
+    """Marks each card with what it does to the other side's creatures when cast: "solo_answer", and "side_answer" for its other half.
+    A creature's own enters and attack triggers are left to the table (their "foe_hit"), so they aren't done twice."""
+    from .duel import read_answer  # the Duel imports this module
+    for card in cards:
+        info = gameplay.get(normalize_name(card["name"])) or {}
+        answer = read_answer(card["name"], card.get("type_line") or "", info.get("oracle_text") or "", info.get("mana_cost") or "")
+        if answer:
+            answer = {k: v for k, v in answer.items() if k in ("single", "wipe", "extra_cost", "enters")}
+            shape = card.get("profile") or card.get("body_profile") or {}
+            if card.get("profile") and re.search(r"damage (?:to any target|divided)", (info.get("oracle_text") or "").lower()):
+                answer.pop("single", None)  # burn that can go to the face does, and can't kill a creature as well
+            if card.get("creature") or any(a.get("foe_hit") for key in ("etb_special", "on_attack", "death") for a in shape.get(key) or ()):
+                answer.pop("single", None)
+            if answer.get("single") or answer.get("wipe"):
+                card["solo_answer"] = answer
+        half = card.get("answer_side")
+        if half:
+            other = read_answer(half["name"], half["type_line"], half["text"], half["mana_cost"])
+            if other and (other.get("single") or other.get("wipe")):
+                card["side_answer"] = other
+
+
 def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overrides: dict | None = None, variants: bool = True):
     """The shuffled-deck inputs both simulations share: (deck cards, commander, deck colors, combos, cards whose
     power had to be estimated)."""
@@ -20364,6 +20481,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         if x.get("thriving"):
             other = max((c for c in "WUBRG" if c != x["thriving"]), key=lambda c: pipped[c])
             x["makes"] = {x["thriving"], other}
+    _solo_answers(deck + ([commander] if commander else []), gameplay)
     return deck, commander, deck_colors, _combos_for(combos_included), estimated
 
 
