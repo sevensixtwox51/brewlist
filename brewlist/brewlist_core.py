@@ -1782,7 +1782,8 @@ PENDING_CHANGES_PATH = os.path.join(_CORE_DIR, "brewlist", "pending_commander_ch
 
 def pending_commander_changes() -> dict:
     """WotC's announced Game Changers and legality changes that MTGJSON and Scryfall have not caught up with yet
-    (brewlist/pending_commander_changes.json: a dated list with links to the announcements). Empty once the card
+    (brewlist/pending_commander_changes.json: a dated list with links to the announcements; the file is there only while
+    something is pending, and no file means nothing is). Empty once the card
     database already shows every announced addition as a Game Changer: from then on the database is the only source, so a
     later change by WotC is never fought. Until then each change is applied on top of the database, and a change the
     database already agrees with does nothing."""

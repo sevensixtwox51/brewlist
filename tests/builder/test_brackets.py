@@ -1,5 +1,7 @@
 """WotC's Commander Brackets as of the December 14, 2026 update: the estimate, the Permanent Fast Mana list, what counts as a
 two-card combo, the builder's caps for the intended bracket, and the temporary file of announced changes."""
+import os
+
 from brewlist import brewlist_core as core, deck_builder as builder, fastest
 
 fails = []
@@ -64,9 +66,16 @@ check("two-card combos are barred in Brackets 1 to 3 in the search, allowed with
       not fastest.pairs_allowed("1-2") and not fastest.pairs_allowed("3") and fastest.pairs_allowed("4+"))
 check("a search with no limits ranks above every estimate", all(fastest._RANK["4+"] >= fastest._RANK[k] for k in ("1-2", "3", "4", "5")))
 
-# the temporary file of announced changes
-real_hot = core._hot_index_section
+# the temporary file of announced changes: it exists only while WotC is ahead of the card database, so the test writes its own
+import json
+import tempfile
+real_hot, real_path = core._hot_index_section, core.PENDING_CHANGES_PATH
+fd, tmp_pending = tempfile.mkstemp(suffix=".json")
+with os.fdopen(fd, "w", encoding="utf-8") as f:
+    json.dump({"game_changers_add": ["Griselbrand", "Entomb", "Mana Drain", "Mox Opal"],
+               "game_changers_remove": ["Biorhythm", "Consecrated Sphinx"], "unbanned": ["Griselbrand"]}, f)
 try:
+    core.PENDING_CHANGES_PATH = tmp_pending
     old_list = {"biorhythm", "consecrated sphinx", "sol ring-not-here"}
     core._hot_index_section = lambda name, path: sorted(old_list) if name == "game_changers" else {"griselbrand": "Banned", "entomb": "Legal"}
     changed = core.game_changers_in_index()
@@ -78,7 +87,10 @@ try:
     check("once the database has every addition, the file is ignored", core.pending_commander_changes() == {})
     check("so a later change by WotC is not fought", "biorhythm" in core.game_changers_in_index())
     check("and the database's legality stands", core.commander_legality_in_index().get("griselbrand") == "Banned")
+    core.PENDING_CHANGES_PATH = tmp_pending + ".missing"
+    check("with no file, nothing is pending", core.pending_commander_changes() == {})
 finally:
-    core._hot_index_section = real_hot
+    core._hot_index_section, core.PENDING_CHANGES_PATH = real_hot, real_path
+    os.remove(tmp_pending)
 
 print("FAILURES:", fails or "none")
