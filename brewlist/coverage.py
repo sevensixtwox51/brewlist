@@ -9,8 +9,8 @@ This module asks that of every card, line by line, the way `turn_clock._unread_l
 
 A line gets one of these marks:
   read         removing it changes the card the simulations play with
-  ignored      can't matter in a goldfish: keywords like flying or ward, or opponent-only interaction (counter, destroy
-               target creature), because the opponents never hold or cast anything
+  ignored      nothing to play: a heading, a deck-building rule, or one that needs a second copy of the card. A line the games
+               don't play is never put here for being about the opponents; it is unread until they play it
   partial      read, but a condition, count or limit in it is ignored (phase-rs's "swallowed clause"): taking the clause away
                leaves the card the same, so the simulation plays the ability as if it always happened
   unread       the simulation plays as if it weren't printed
@@ -35,7 +35,7 @@ repository: they list your collection.
   python3 -m brewlist.coverage --flag NAME "what is wrong" | --flag-file FILE | --unflag NAME...  record a misreading found in review
   python3 -m brewlist.coverage --accept NAME... | @FILE  record that these cards' readings were checked against their text
   python3 -m brewlist.coverage --odd       the read cards whose play stands out from a plain card, with their text, to check by hand
-  python3 -m brewlist.coverage --skipped   the lines skipped on purpose, grouped by reason
+  python3 -m brewlist.coverage --skipped   the lines with nothing to play, grouped by reason
   python3 -m brewlist.coverage --gaps      the unread lines grouped into families, biggest first
   python3 -m brewlist.coverage --all       rebuild everything
 """
@@ -401,13 +401,10 @@ def _only_safety(low: str) -> bool:
     return seen
 
 
-# reasons whose claim ("the goldfish never uses it") is checked against the card before it is believed
-_CHECKED_REASONS = {"a keyword the goldfish can't use", "hands out keywords the goldfish can't use",
-                    "evades only some blockers (the goldfish follows plain unblockable, flying and menace, not the rest) or shields a permanent from removal and counterspells, which a goldfish table never casts",
-                    # some of these are followed now (your own effects can make an opponent sacrifice or draw, and their blockers can be destroyed)
-                    "waits for an opponent to cast, discard, sacrifice or lose a creature: the opponents never act in a goldfish game",
-                    "something done to the opponents' creatures or permanents, and a goldfish table has none",
-                    "waits for the opponents to act, or keeps the player safe from what never happens in a goldfish game"}
+# the only lines with nothing to play: everything else must be read, whoever it is about
+_NOTHING_TO_PLAY = {"a heading: the effects are on the other lines", "deck construction or private information: no game of goldfish changes",
+                    "needs a second copy of this card, and a Commander deck holds one",
+                    "a rule the goldfish already follows (it attacks every turn and nothing blocks it)"}
 
 
 def _kind_of_line(plain: str) -> str | None:
@@ -611,7 +608,7 @@ def _back_lines(reader: Reader, entry, info: dict, text: str, name: str, whole) 
             continue
         plain = _normal(line, back.get("n") or name)
         ignored = _kind_of_line(plain)
-        less = without(i) if not ignored or ignored in _CHECKED_REASONS else None
+        less = without(i) if ignored not in _NOTHING_TO_PLAY else None
         if less is not None and less != "error" and whole != "error" and less != whole:
             out.append({"text": plain, "mark": "read", "why": "back face", "gives": _diff(whole, less)})
         elif ignored:
@@ -641,7 +638,7 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
             continue
         plain = _normal(line, name)
         ignored = _kind_of_line(plain)
-        if ignored in _CHECKED_REASONS:  # said to change nothing, but the combat rules read flying, trample, menace, deathtouch and more: take it away and see
+        if ignored and ignored not in _NOTHING_TO_PLAY:  # sorted as not mattering, but take it away and see: it may be played
             less = reader.card(entry, info, "\n".join(lines[:i] + lines[i + 1:]))
             if less != "error" and less != whole:
                 withs[i] = less
@@ -721,6 +718,9 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
                 if x["mark"] in ("unread", "partial"):
                     x.update(mark="ignored", why="another mode of a choose-one card: the goldfish plays the best one")
         i = j
+    for x in out:  # only a line with nothing to play is set aside: any other the games don't play is not read yet
+        if x["mark"] == "ignored" and x["why"] not in _NOTHING_TO_PLAY:
+            x.update(mark="unread", why="not played yet: " + x["why"])
     base = "gaps" if any(x["mark"] in ("unread", "partial") for x in out) else "read"
     if base == "read" and play:
         solo = reader.plays(name, info, text)
@@ -804,11 +804,6 @@ def load_reviewed(data_dir: str) -> dict:
 SKIPPED_FILE = "coverage_skipped.json"
 
 
-def load_skipped(data_dir: str) -> dict:
-    """{line_key: reason}: lines the simulation doesn't model (or models partly) that review judged to change nothing in a goldfish game."""
-    return _load(os.path.join(data_dir, SKIPPED_FILE))
-
-
 def lift_skipped(result: dict) -> None:
     """Puts back the marks an earlier apply_skipped changed on a kept result, so a judgement that was withdrawn stops counting."""
     lifted = False
@@ -821,24 +816,8 @@ def lift_skipped(result: dict) -> None:
         result["base"] = "gaps"
 
 
-def apply_skipped(result: dict, skipped: dict) -> int:
-    """Marks the unread lines review judged irrelevant "ignored" (with the reason) and the partly read ones "read"; returns how many changed."""
-    changed = 0
-    for x in result["lines"]:
-        if x["mark"] in ("unread", "partial") and line_key(x) in skipped:
-            reason = skipped[line_key(x)]
-            if x["mark"] == "unread":
-                x["mark"], x["why"] = "ignored", "judged in review: " + reason
-            else:
-                x["mark"], x["why"] = "read", "judged in review: " + reason
-            changed += 1
-    if changed and result["base"] == "gaps" and not any(x["mark"] in ("unread", "partial") for x in result["lines"]):
-        result["base"] = "read"
-    return changed
-
-
 def final_status(name: str, result: dict, tested: bool, reviewed: dict, flagged: dict | None = None) -> str:
-    """The pile a card is in. "na": nothing on it applies to a goldfish game. "verified": every line is read (or skipped on purpose) and
+    """The pile a card is in. "na": nothing on it applies to a goldfish game. "verified": every line is read (or has nothing to play) and
     the reading was checked: a test or the catalog names the card, the card's whole reading was reviewed, or each line's wording and
     reading were reviewed on some card. "changed": it was reviewed, but the simulation reads it differently now. Anything else is still to do."""
     base, lines = result["base"], result["lines"]
@@ -874,7 +853,6 @@ def run(data_dir: str, rebuild: bool = False, only: list[str] | None = None, pro
     tested = _tested_names()
     reviewed = load_reviewed(data_dir)
     flagged = load_flagged(data_dir)
-    skipped_lines = load_skipped(data_dir)
     audited, fresh = {}, []
     for done, (name, info) in enumerate(sorted(cards.items()), 1):
         digest = hashlib.sha1(((info.get("oracle_text") or "") + ((_back_face(stats, name) or {}).get("x") or "")).encode()).hexdigest()[:10]
@@ -888,7 +866,6 @@ def run(data_dir: str, rebuild: bool = False, only: list[str] | None = None, pro
         short = name.split(" // ")[0].lower()
         result["tested"] = short in tested
         lift_skipped(result)
-        apply_skipped(result, skipped_lines)
         result["status"] = final_status(name, result, result["tested"], reviewed, flagged)
         audited[name] = result
         if progress and done % 200 == 0:
@@ -1024,7 +1001,7 @@ def write_report(report: dict, data_dir: str) -> str:
              f"{s['cards']} cards: **{s['verified']}** fully read and checked, **{s['na']}** that don't apply to a goldfish game, "
              f"**{s['todo']}** still to do ({s['read']} read but not yet checked, {s['changed']} checked but read differently now, "
              f"{s['unseen']} with a line no probe game uses, {s['gaps']} with a line the simulation doesn't read or reads only in part).", "",
-             "## Lines skipped on purpose", ""]
+             "## Lines with nothing to play", ""]
     for g in skipped(report):
         lines.append(f"- **{len(g['cards'])}** cards ({g['lines']} lines): {g['reason']}  ({', '.join(g['cards'][:4])}{', ...' if len(g['cards']) > 4 else ''})")
     flagged = load_flagged(data_dir)
@@ -1179,37 +1156,6 @@ def main(argv: list[str] | None = None) -> int:
         for n, t in sorted(hits):
             print(f"{n[:30].ljust(30)} | {t[:150]}")
         print(f"{len(hits)} lines on {len({n for n, _ in hits})} cards")
-        return 0
-    if "--skip-file" in args:  # lines of "[Card Name ::] pattern || why it changes nothing in a goldfish game"
-        path = args[args.index("--skip-file") + 1]
-        skipped_lines = load_skipped(data_dir)
-        for ln in open(path, encoding="utf-8"):
-            if "||" not in ln:
-                continue
-            spec, reason = (x.strip() for x in ln.rsplit("||", 1))
-            only_card, _, pattern = spec.rpartition(" :: ")
-            rx = re.compile(pattern.strip(), re.I)
-            hit = 0
-            for n, c in report["cards"].items():
-                if only_card and n != only_card:
-                    continue
-                for x in c["lines"]:
-                    if x["mark"] in ("unread", "partial") and rx.search(x["text"]):
-                        skipped_lines[line_key(x)] = reason
-                        hit += 1
-            print(f"{hit:4} lines  {spec[:70]}")
-        with open(os.path.join(data_dir, SKIPPED_FILE), "w", encoding="utf-8") as f:
-            json.dump(skipped_lines, f, ensure_ascii=False, indent=1, sort_keys=True)
-        reviewed, flagged = load_reviewed(data_dir), load_flagged(data_dir)
-        moved = 0
-        for n, c in report["cards"].items():
-            apply_skipped(c, skipped_lines)
-            before = c["status"]
-            c["status"] = final_status(n, c, c.get("tested", False), reviewed, flagged)
-            moved += c["status"] != before
-        with open(os.path.join(data_dir, DATA_FILE), "w", encoding="utf-8") as f:
-            json.dump(report, f, ensure_ascii=False)
-        print(f"{moved} cards changed pile; {len(skipped_lines)} line wordings judged in all")
         return 0
     if "--flag-file" in args:  # a file of "Card Name | what is wrong" lines
         path = args[args.index("--flag-file") + 1]

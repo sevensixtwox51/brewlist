@@ -21,9 +21,10 @@ check('Icetill: the extra land drop, the graveyard lands and the mill are all re
 
 # what is read, and what can't matter
 check('Sol Ring is read', audit('Sol Ring')['base'] == 'read', marks('Sol Ring'))
-check('a keyword the games never read is ignored, not a gap', audit('Razortooth Rats')['base'] == 'read' and marks('Razortooth Rats') == ['ignored'], marks('Razortooth Rats'))
+check('a keyword the games do not play is unread, not set aside', audit('Razortooth Rats')['base'] == 'gaps' and marks('Razortooth Rats') == ['unread'], marks('Razortooth Rats'))
 check('flying and vigilance are read: the combat rules use them', marks('Serra Angel') == ['read', 'read'], marks('Serra Angel'))
-check('Counterspell is ignored: the opponents cast nothing', marks('Counterspell') == ['ignored'], marks('Counterspell'))
+check('Counterspell is unread until the opponents cast something', marks('Counterspell') == ['unread'], marks('Counterspell'))
+check('Murder is read: removal is played against the blockers', marks('Murder') == ['read'], marks('Murder'))
 check('a pain land: the mana and the damage to you are both read', marks('Battlefield Forge') == ['read', 'read'], marks('Battlefield Forge'))
 
 # bulk classes: lines a goldfish table can never use
@@ -40,7 +41,7 @@ for line, why in (("Whenever an opponent loses life, you gain that much life.", 
 
 # a card's own cost cut is read by the cost rules; one that needs the other side is ignored on purpose
 check('Ghalta: the cost cut is read', 'read' in marks('Ghalta the Unstoppable') and 'unread' not in marks('Ghalta the Unstoppable')[:1], marks('Ghalta the Unstoppable'))
-check('Static Snare: counting attackers is ignored, the goldfish never meets it', 'unread' not in marks('Static Snare'), marks('Static Snare'))
+check('Static Snare: its cost cut is not set aside', 'ignored' not in marks('Static Snare'), marks('Static Snare'))
 
 # the blind spot: a line that is read, but whose condition, count or later sentence changes nothing
 # a made-up count, so the example can't be modelled away
@@ -53,8 +54,8 @@ check('Frantic Search: untapping lands is read as mana now', all(x['mark'] != 'p
 check('Growth Spiral: the extra land from hand is read now', all(x['mark'] == 'read' for x in audit('Growth Spiral')['lines']), marks('Growth Spiral'))
 check('Tempest Hawk: searching for a second copy is nothing to a one-copy deck',
       any(x['mark'] == 'ignored' and 'second copy' in x.get('why', '') for x in audit('Tempest Hawk')['lines']), audit('Tempest Hawk')['lines'])
-def ignored_why(name, start):
-    return [x.get('why', '') for x in audit(name)['lines'] if x['mark'] == 'ignored' and x['text'].startswith(start)]
+def ignored_why(name, start):  # not played: listed as unread, with what it was once sorted as
+    return [x.get('why', '') for x in audit(name)['lines'] if x['mark'] == 'unread' and x['text'].startswith(start)]
 check('Tidus: tapping an opponent creature on attack is the opponents\' business', ignored_why('Tidus, Blitzball Star', 'Whenever ~ attacks'), audit('Tidus, Blitzball Star')['lines'])
 check('Namazu Trader: sacrificing for a surveil is a trade the goldfish never makes', ignored_why('Namazu Trader', 'Whenever ~ attacks'), audit('Namazu Trader')['lines'])
 check('Bazaar Krovod: a toughness-only boost changes nothing', ignored_why('Bazaar Krovod', 'Whenever ~ attacks'), audit('Bazaar Krovod')['lines'])
@@ -81,14 +82,14 @@ check('the reading changes when the mana line goes', reader.card(entry, info, in
 check('a basic land has nothing to audit', cov.audit_card(reader, 'Island', gp[c.normalize_name('Island')]) is None, '')
 
 # lines no goldfish game can change are ignored with a reason, and an Equipment's cost is read when its bonus is
-check('Banishing Light: exiling an opponent card is ignored', set(marks('Banishing Light')) == {'ignored'}, marks('Banishing Light'))
-check('Basilisk Collar: deathtouch and lifelink on a wearer, and so its equip cost, are ignored', set(marks('Basilisk Collar')) == {'ignored'}, marks('Basilisk Collar'))
+check('Banishing Light: exiling their permanent is played', 'read' in marks('Banishing Light') and 'ignored' not in marks('Banishing Light'), marks('Banishing Light'))
+check('Basilisk Collar: deathtouch and lifelink on a wearer are never set aside', 'ignored' not in marks('Basilisk Collar'), marks('Basilisk Collar'))
 check('Jousting Lance: +2/+0 and the equip cost are read', marks('Jousting Lance') == ['read', 'read', 'read'], marks('Jousting Lance'))
 # an "ignored" keyword is checked against the card: flying, deathtouch and lifelink change what the games do, so they are read
 check('Baleful Strix: flying and deathtouch are read, not skipped', marks('Baleful Strix')[0] == 'read', marks('Baleful Strix'))
 check('Bilbo, Luckwearer: "can\'t be blocked" is read', marks('Bilbo, Luckwearer // Burglar\'s Plot')[0] == 'read', marks('Bilbo, Luckwearer // Burglar\'s Plot'))
 check('Relic Runner: the historic condition is read', marks('Relic Runner') == ['read'], marks('Relic Runner'))
-check('Shriekmaw: fear stays ignored, evoke is ignored once it is never used', marks('Shriekmaw') == ['ignored', 'read', 'ignored'], marks('Shriekmaw'))
+check('Shriekmaw: its arrival is played; fear and evoke are still unread', marks('Shriekmaw') == ['unread', 'read', 'unread'], marks('Shriekmaw'))
 check('Hare Apparent: the deck-building line is ignored', 'ignored' in marks('Hare Apparent'), marks('Hare Apparent'))
 
 # the Collection Insights panel: nothing audited yet, then counts, a stale card and grouped wordings
@@ -139,11 +140,9 @@ check('a line read differently is not covered by the earlier review',
       cov.final_status('B', {'base': 'read', 'reading': 'r9', 'lines': [{'mark': 'read', 'text': 'Draw 2 cards.', 'gives': 'profile.draw: 0 -> 2'}]}, False,
                        {'lines': {cov.line_key(one['lines'][0]): 1}, 'cards': {}}) == 'read', '')
 check('gaps cannot be reviewed away', cov.final_status('A', {'base': 'gaps', 'lines': [{'mark': 'unread', 'text': 'x'}]}, True, rd) == 'gaps', '')
-judged = {'base': 'gaps', 'lines': [{'mark': 'unread', 'text': 'Draw 2 cards.', 'why': ''}]}
-cov.apply_skipped(judged, {cov.line_key(judged['lines'][0]): 'a reason'})
-check('a skipped line stops being a gap', judged['base'] == 'read' and judged['lines'][0]['mark'] == 'ignored', judged)
+judged = {'base': 'read', 'lines': [{'mark': 'ignored', 'text': 'Draw 2 cards.', 'why': 'judged in review: a reason'}]}
 cov.lift_skipped(judged)
-check('withdrawing the skip puts the gap back on a kept result', judged['base'] == 'gaps' and judged['lines'][0]['mark'] == 'unread', judged)
+check('an old hand-written skip is put back as unread', judged['base'] == 'gaps' and judged['lines'][0]['mark'] == 'unread', judged)
 check('what a line adds is the fields it changes', cov._diff({'a': {'b': 2}, 'c': 1}, {'a': {'b': 1}, 'c': 1}) == 'a.b: 1 -> 2', cov._diff({'a': {'b': 2}, 'c': 1}, {'a': {'b': 1}, 'c': 1}))
 check('summary: to do adds up what is left', cov.summary({'cards': {'a': {'status': 'read'}, 'b': {'status': 'gaps'}, 'c': {'status': 'na'}, 'd': {'status': 'verified'}}})['todo'] == 2, '')
 box2 = tempfile.mkdtemp()
