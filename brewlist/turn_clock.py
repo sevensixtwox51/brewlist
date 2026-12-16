@@ -2744,19 +2744,20 @@ def _hive_line(ln: str, profile: dict, red: bool, is_permanent: bool) -> bool:
 
 
 def _whole_spell(low: str) -> str | None:
+    both = "you may choose both instead" in low  # the three "with a commander, both" spells are played with both sides in mind
     if "each opponent reveals cards from the top of their library until they reveal a creature card. assimilate one of the creature cards" in low:  # Gift of Perfection
         return "assimilate"
     if "draw three cards. then discard two cards unless you discard an artifact card" in low:  # Thirst for Knowledge
         return "thirst"
-    if "put x +1/+1 counters on target creature, where x is the number of lands you control" in low and "return all land cards from your graveyard" in low:
+    if "put x +1/+1 counters on target creature, where x is the number of lands you control" in low and "return all land cards from your graveyard" in low and both:
         return "sultai_will"
     if "becomes an artifact creature with base power and toughness 4/4 and gains flying" in low:
         return "iron_man"
     if "target noncreature artifact you control becomes a 0/0 artifact creature" in low:
         return "rise_shine"
-    if "create a 1/1 colorless borg artifact creature token for each attacking creature" in low:
+    if "create a 1/1 colorless borg artifact creature token for each attacking creature" in low and "draw a card for each attacking creature" in low and both:
         return "override"
-    if "except it's a 4/4 dragon creature with flying" in low and "greatest mana value among permanents you control" in low:
+    if "except it's a 4/4 dragon creature with flying" in low and "greatest mana value among permanents you control" in low and both:
         return "temur_will"
     return None
 
@@ -2838,7 +2839,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         kept.append(ln)
     lines = _pick_modes(kept)
-    if any(ln.startswith("\u2022 jeskai \u2014 ") for ln in lines):  # Windcrag Siege: "choose Mardu or Jeskai" as it enters: see "windcrag"
+    if "as ~ enters, choose mardu or jeskai" in low and any(ln.startswith("\u2022 jeskai \u2014 ") for ln in lines):  # Windcrag Siege: "choose Mardu or Jeskai" as it enters: see "windcrag"
         lines = [re.sub(r"^\u2022 jeskai \u2014 ", "", ln) for ln in lines]
     lines = [ln.replace("choose a player with the most life or tied for most life. target creature can't be blocked by creatures that player controls this turn",
                         "target creature can't be blocked this turn") for ln in lines]  # The Black Gate: the one attacked is the one chosen
@@ -3003,6 +3004,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     if "as ~ enters, choose khans or dragons" in low:  # Frontier Siege
         profile["hive"]["siege"] = tuple(kind for kind, words in (("khans", "add {g}{g}"), ("dragons", "have it fight target creature")) if words in low)
         lines = [x for x in lines if not x.startswith("\u2022") and "choose khans or dragons" not in x]
+    if "as ~ enters, choose sultai or abzan" in low:  # Hollowmurk Siege: Abzan's attack counter, or Sultai's card a turn
+        profile["hive"]["murk"] = tuple(kind for kind, words in (("sultai", "draw a card. this ability triggers only once each turn"), ("abzan", "put a +1/+1 counter on target attacking creature")) if words in low)
+        profile["etb_special"].append({**_boosted(_effects_in(""), red), "murk": True})
+        lines = [re.sub(r"^\u2022 abzan \u2014 ", "", x) for x in lines if not x.startswith("\u2022 sultai \u2014 ") and "choose sultai or abzan" not in x]
     lines = [x.replace(' with "whenever a land you control enters, this token gets +1/+0 until end of turn."', "") for x in lines]  # the Chocobo birds (kept in _prepare)
     bulleted = lambda *words: all(w in low for w in words)
     drop_modes = lambda head: [x for x in lines if not x.startswith("\u2022") and head not in x]
@@ -3701,6 +3706,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if re.match(r"^at the beginning of each upkeep, if no spells were cast last turn, transform ~\.?$", ln) and is_creature:
             profile["transform"] = {"quiet": True}  # the goldfish's opponents cast nothing, so it turns over at your next upkeep
+            continue
+        if re.match(r"^at the beginning of each upkeep, if a player cast two or more spells last turn, transform ~\.?$", ln):
+            profile["transform"] = {"reverts": True}
             continue
         if ln == "evolve" and is_creature:
             profile["evolve"] = True  # a counter whenever a bigger creature enters under your control
@@ -4630,6 +4638,7 @@ _CUT_COUNTS = [
     (r"greatest toughness among creatures you control", "top_toughness"),
     (r"total power of creatures you control with flying", "flying_power"), (r"differently named lands you control", "land_names"),
     (r"(?:attacking creature|creature your opponents control|artifacts an opponent controls)", "never"),
+    (r"^creature on the battlefield$", "all_creatures"),
     (r"1 life your opponents have lost this turn", "opp_life"),
 ]
 # "if ..." and "as long as ..." phrases
@@ -4688,6 +4697,16 @@ def _cost_rules_of(text: str, name: str = "") -> list[dict]:
         elif ln in ("delve", "convoke", "improvise"):
             out.append({ln: True})
     return out
+
+
+def _alt_cost_of(text: str) -> dict | None:
+    """Another price for the spell and when it is open: {B} with thirteen creatures out, or 4 life with a Swamp."""
+    low = re.sub(r"\([^)]*\)", "", text.lower())
+    if re.search(r"you may pay \{b\} rather than pay this spell's mana cost if there are thirteen or more creatures on the battlefield", low):
+        return {"pips": {"B": 1}, "mv": 1, "life": 0, "cond": "crowd"}
+    if re.search(r"if you control a swamp, you may pay 4 life rather than pay this spell's mana cost", low):
+        return {"pips": {}, "mv": 0, "life": 4, "cond": "swamp"}
+    return None
 
 
 _GLOBAL_CUTS = [
@@ -9123,6 +9142,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     if t.get("not") and (t["not"] in creature["subtypes"] or perm["creature"] is creature):
                         continue
                     if "Creature" in t["types"] or t["types"] & creature["subtypes"]:
+                        if t.get("once_turn"):
+                            if (id(perm), "once_turn") in used_this_turn:
+                                continue
+                            used_this_turn.add((id(perm), "once_turn"))
                         apply_effects(t, turn_now, perm["creature"])
             counter_depth -= 1
 
@@ -13126,6 +13149,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         back = perm["profile"]["back"]
         if not back:
             return
+        if (back.get("transform") or {}).get("reverts"):
+            perm["front"] = perm["profile"]
         perm["profile"] = back
         permanents.index = None
         if back["emblem"]:
@@ -14144,6 +14169,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 for _ in range(2):
                     table.battlefield.append({"makes": {"R", "G"}, "amount": 1, "ready_turn": turn + 1, "land": False, "artifact": True})
                     artifact_entered(turn)
+        if a.get("murk"):  # Sultai when the board already puts counters and cards are short, else Abzan's counter on every attack
+            siege = next((p for p in reversed(permanents) if (p["profile"]["hive"] or {}).get("murk") and not p.get("sided")), None)
+            if siege is not None:
+                siege["sided"] = True
+                sides = siege["profile"]["hive"]["murk"]
+                fed = any(c["counters"] for c in creatures) and len(table.hand) <= 3
+                if "sultai" in sides and (fed or "abzan" not in sides):
+                    siege["profile"] = {**siege["profile"], "you_attack": [], "on_counters": [{**_boosted(_effects_in("draw a card."), False), "types": {"Creature"}, "once_turn": True}]}
+                permanents.index = None
         if a.get("k_mardu"):  # Mardu when something of yours already triggers on attacking, else the Goblin a turn
             siege = next((p for p in reversed(permanents) if p["card"].get("name") == "Windcrag Siege" and not p.get("sided")), None)
             if siege is not None:
@@ -15604,6 +15638,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return len({p.get("name") for p in table.battlefield if p["land"] and p.get("name")})
         if key == "opp_life":
             return max(0, damage - damage_turn_start)
+        if key == "all_creatures":
+            return len(creatures) + their_creatures(turn_now)
         return 0
 
     def cut_holds(rule: dict) -> bool:
@@ -15904,13 +15940,20 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def wipe_takes(wipe: dict) -> list | None:
         """Your creatures a wipe would take with theirs, or None when casting it now isn't worth it (or it wouldn't kill theirs)."""
         size, theirs = _blockers_at(turn_now)[2], their_creatures(turn_now)
-        lethal = wipe["mode"] not in ("damage", "shrink") or wipe["amount"] >= size
+        amount, spare = wipe["amount"], wipe.get("spare")
+        if spare == "chosen":  # the type most of your creatures share
+            kinds = Counter(k for c in creatures for k in c["subtypes"])
+            spare = kinds.most_common(1)[0][0] if kinds else ""
+        if wipe.get("per_kin"):
+            amount = sum(1 for c in creatures if spare in c["subtypes"])
+        lethal = wipe["mode"] not in ("damage", "shrink") or amount >= size
         if not theirs or not lethal or wipe["mode"] == "bounce" and not wipe["one_sided"]:
             return None
         if wipe["one_sided"]:
             return []
         lost = [c for c in creatures if not (wipe["mode"] in ("destroy", "damage") and "indestructible" in keywords_of(c))
-                and not (wipe["mode"] in ("damage", "shrink") and toughness_of(c) > wipe["amount"])]
+                and not (spare and spare in c["subtypes"])
+                and not (wipe["mode"] in ("damage", "shrink") and toughness_of(c) > amount)]
         return lost if theirs >= 2 and sum(power_of(c) for c in lost) < theirs * size else None
 
     def single_works(single: dict) -> bool:
@@ -16147,6 +16190,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             pips = {}
         return pips, max(0, mv)
 
+    def alt_open(alt: dict) -> bool:
+        if alt["cond"] == "crowd":
+            return len(creatures) + their_creatures(turn_now) >= 13
+        return any(e["land"] and ("swamp" in (e.get("types") or ()) or "Swamp" in ((e.get("card") or {}).get("type_line") or "")) for e in table.battlefield)
+
     def pay_for(card: dict, sources: list, tax: int = 0) -> list | None:
         nonlocal life_paid, lost
         if card.get("redirect") or card.get("shield_all") or card.get("waits"):
@@ -16164,6 +16212,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return sources
         if any(p["profile"]["free_spells"] for p in permanents) and any(card is c for c in table.hand):  # Omniscience
             return sources
+        if (alt := card.get("alt_cost")) and alt_open(alt):
+            paid = _pay(sources, dict(alt["pips"]), alt["mv"] + tax, types=_types_of(card))
+            if paid is not None:
+                lost += alt["life"]
+                return paid
         pips, mv = cost_of(card, tax)
         paid = _pay(sources, pips, mv, types=_types_of(card))
         phyrexian = card.get("phyrexian")
@@ -17909,6 +17962,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 gain_life(2)
                 make_tokens([(1, 2, frozenset({"Wolf"}), False, 2, frozenset())], turn)
                 turned_over(perm)
+        for perm in list(permanents):  # two spells in your turn turn a werewolf back at the next upkeep (the quiet one after turns it over again)
+            flip, front = perm["profile"]["transform"], perm.get("front")
+            if flip and flip.get("reverts") and front and spells_this_turn >= 2 and perm["creature"] is not None and not front["hive"].get("ravager"):
+                perm["profile"], permanents.index = front, None
+                perm["creature"].update(power=front["power"], subtypes=front["subtypes"], ds=front["double_strike"], tough=front["toughness"], kw=front["keywords"])
         for perm in list(permanents):  # a werewolf turns over at the upkeep after a turn with no spells (every turn but yours is quiet here)
             flip = perm["profile"]["transform"]
             if flip and flip.get("quiet") and perm["profile"]["back"] and perm["creature"] is not None and perm["creature"].get("born", turn) < turn:
@@ -20020,6 +20078,19 @@ def _only_removal_with_trivia(low: str) -> bool:
     return bool(sentences) and bool(_REMOVAL_SENTENCE_RE.match(sentences[0])) and all(_REMOVAL_TRIVIA_RE.match(x) for x in sentences[1:])
 
 
+def _kin_wipe(text: str) -> dict | None:
+    """Olivia's Wrath, Battle of Wolf 359, Crippling Fear: every creature but your own kind gets smaller."""
+    low = text.lower()
+    wipe = {"mode": "shrink", "amount": 0, "one_sided": False, "extra": 0}
+    if found := re.search(r"each non-(\w+) creature gets -x/-x until end of turn, where x is the number of \1s you control", low):
+        return {**wipe, "spare": found.group(1).capitalize(), "per_kin": True}
+    if "all nonartifact creatures get -x/-x until end of turn, where x is the number of artifact creatures you control" in low:
+        return {**wipe, "spare": "Artifact", "per_kin": True}
+    if found := re.search(r"choose a creature type\. creatures that aren't of the chosen type get -(\d+)/-\d+ until end of turn", low):
+        return {**wipe, "spare": "chosen", "amount": int(found.group(1))}
+    return None
+
+
 def _solo_answers(cards: list[dict], gameplay: dict) -> None:
     """Marks each card with what it does to the other side's creatures when cast: "solo_answer", and "side_answer" for its other half.
     A creature's own enters and attack triggers are left to the table (their "foe_hit"), so they aren't done twice."""
@@ -20027,6 +20098,8 @@ def _solo_answers(cards: list[dict], gameplay: dict) -> None:
     for card in cards:
         info = gameplay.get(normalize_name(card["name"])) or {}
         answer = read_answer(card["name"], card.get("type_line") or "", info.get("oracle_text") or "", info.get("mana_cost") or "")
+        if swarm := _kin_wipe(info.get("oracle_text") or ""):
+            answer = {"wipe": swarm}
         if answer:
             answer = {k: v for k, v in answer.items() if k in ("single", "wipe", "extra_cost", "enters")}
             shape = card.get("profile") or card.get("body_profile") or {}
@@ -20109,6 +20182,8 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         if card["kind"] == "landramp" or card.get("paid_mv"):  # a card whose cost is what it takes to cast it (Chalice, kicked once)
             card["mv"] = max(price, card["mv"])
         card["type_line"] = type_line
+        if alt := _alt_cost_of((gameplay.get(normalize_name(e.name)) or {}).get("oracle_text") or ""):
+            card["alt_cost"] = alt
         card["size"] = _printed_size(stats, e.name) if "Creature" in type_line else None
         card["targets_creature"] = bool(_TARGETS_CREATURE_RE.search((info.get("oracle_text") or "").lower()))
         low_text = (info.get("oracle_text") or "").lower()  # a boost the goldfish aims at its own creature: a pump, counters, protection, an untap, an Aura

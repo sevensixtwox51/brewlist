@@ -570,6 +570,8 @@ def _classify(entry: CardEntry, info: dict) -> dict:
         base["lossy_fixer"] = True
     elif fixes and category not in ("Lands", "Basic Lands") and (not fixes.group(1) or not re.search(r"^\{t\}: add ", text, re.I | re.M)):
         base["fixer"] = set("WUBRG") if "any color" in fixes.group(2).lower() else {c.upper() for c in re.findall(r"\{([wubrg])\}", fixes.group(2), re.I)}
+    if category in ("Lands", "Basic Lands") and re.search(r"(?im)^creatures you control can't attack\.?$", text) and re.search(r"(?im)^when (?:this land|.+?) enters(?: the battlefield)?, sacrifice a land\.?$", text):
+        return {**base, "mv": 99, "paid_mv": True}  # Glacial Chasm: a land that costs a land, taps for nothing and stops your attacks is never played
     if category in ("Lands", "Basic Lands"):
         tapped, rule = tapped_rule(text)
         conds = _conditional_taps(text)
