@@ -1,0 +1,120 @@
+"""The opponents who fight back.
+
+The Turn Clock's plain numbers are against opponents who never do anything to you. This is the second number: the
+same deck against opponents who counter spells, remove and wipe creatures, attack you, make you discard and put down
+a permanent that taxes your spells. The game itself is turn_clock._game with the "fight" scenario; here are the rates
+those opponents act at, and the readings of the cards that answer them.
+
+The rates are set for a table of ordinary Commander decks: about ten removal spells, three board wipes and a few
+counterspells in ninety-nine cards, three opponents, and only about a third of what they do aimed at you."""
+
+import re
+
+_COLORS = {"white", "blue", "black", "red", "green", "multicolored", "monocolored"}
+
+FROM_TURN = 3          # nothing is pointed at you before this turn
+REMOVAL_CHANCE = 0.2   # each turn: someone's removal on your best creature (under two a game by turn ten)
+EXILE_SHARE = 0.3      # of that removal, the part that exiles (indestructible doesn't help)
+WARD_PAID = 0.5        # how often the price of ward is paid
+WIPE_GAMES = 0.6       # share of games with a board wipe, on a turn from WIPE_TURNS
+WIPE_TURNS = (5, 10)
+COUNTER_CHANCE = 0.08  # each spell of mana value COUNTER_MV or more you cast
+COUNTER_MV = 3
+COLOR_SHARE = 1 / 3    # how often their spell is of the color a counter names
+TAX_PAID = 0.5         # how often an opponent pays for "unless its controller pays {N}"
+DISCARD_CHANCE = 0.05  # each turn: you discard a card
+HATE_CHANCE = 0.08     # each turn from HATE_FROM: an artifact or enchantment that makes your spells cost {1} more
+HATE_FROM = 4
+ATTACK_SHARE = 1 / 3   # how often each opponent attacks you and not someone else
+
+
+def summary() -> dict:
+    """The rates, for the page to say what the number assumes."""
+    return {"removal": REMOVAL_CHANCE, "wipe_games": WIPE_GAMES, "counter": COUNTER_CHANCE, "discard": DISCARD_CHANCE,
+            "hate": HATE_CHANCE, "from_turn": FROM_TURN}
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[ \t]*\([^)]*\)", "", (text or "").lower())
+
+
+def counter_of(type_line: str, text: str) -> dict | None:
+    """How an instant counters the removal and wipes aimed at your creatures: {"tax": N, "vs": their spells it can
+    name, "share": how often their spell is one it can name}. None when it can't name either."""
+    if "Instant" not in type_line:
+        return None
+    found = re.search(r"counter target ([a-z, -]*?)spell(?: unless its controller pays \{(\d+)\})?", _plain(text))
+    if not found:
+        return None
+    words = set(re.findall(r"[a-z]+", found.group(1)))
+    vs, share = ("instant", "sorcery"), 1.0
+    if words & {"instant", "sorcery"}:
+        vs = tuple(w for w in vs if w in words)
+    elif words & _COLORS:
+        share = COLOR_SHARE
+    elif words - {"noncreature"}:
+        return None  # creature, artifact, enchantment spells: their removal and wipes are none of these
+    return {"tax": int(found.group(2) or 0), "vs": vs, "share": share}
+
+
+def fog_of(type_line: str, text: str) -> bool:
+    return "Instant" in type_line and bool(re.search(r"prevent all (?:combat )?damage that would be dealt (?:to you )?this turn", _plain(text)))
+
+
+def uncounterable_of(text: str) -> tuple[bool, str | None]:
+    """(this card can't be countered, which of your spells it keeps from being countered: "creature", "instant" or "all")."""
+    low = _plain(text)
+    own = bool(re.search(r"^(?:this spell|~) can't be countered", low, re.M))
+    for pattern, kind in ((r"^creature spells you control can't be countered", "creature"),
+                          (r"^instant and sorcery spells you control can't be countered", "instant"),
+                          (r"^(?:spells you control|spells and abilities) can't be countered", "all")):
+        if re.search(pattern, low, re.M):
+            return own, kind
+    return own, None
+
+
+def warded_of(name: str, text: str) -> bool:
+    """The card has ward itself."""
+    return bool(re.search(r"(?m)^(?:[a-z ,]+, )?ward(?: \{|—| \d)", _plain(text)))
+
+
+def team_ward_of(text: str) -> bool:
+    """Its controller's other creatures (or all of them) have ward."""
+    return bool(re.search(r"(?m)^(?:other )?(?:[a-z ]+ )?(?:creatures|permanents) you control have ward\b", _plain(text)))
+
+
+_HATE_AIM = re.compile(r"(?:destroy|exile) (?:up to (?:one|two) )?(?:(?:other )?target|all|each) ([^.]*)")
+
+
+def _hate_kinds(line: str) -> set[str]:
+    """Which of "artifact" and "enchantment" a line can take off an opponent's battlefield."""
+    kinds: set[str] = set()
+    for phrase in _HATE_AIM.findall(line):
+        if re.search(r"\bcards?\b|(?<!don't )\byou (?:both )?(?:own|control)\b", phrase):
+            continue  # a card in a graveyard, or your own permanent
+        if re.match(r"(?:nonland |noncreature )?permanent|noncreature", phrase):
+            kinds |= {"artifact", "enchantment"}
+        first = re.split(r" (?:with|that|unless|until|if|an opponent|you|and you|then)\b", phrase)[0]
+        kinds |= {word for word in ("artifact", "enchantment") if re.search(rf"\b{word}s?\b", first)}
+    return kinds
+
+
+def hate_answer_of(type_line: str, text: str) -> dict | None:
+    """How a card gets rid of their taxing permanent: {"how": "cast" | "enters" | "activated", "cost": N,
+    "sacrifice": bool, "kinds": what it can take}."""
+    low = _plain(text)
+    if not _hate_kinds(low.replace("\n", ". ")):
+        return None
+    if "Instant" in type_line or "Sorcery" in type_line:
+        return {"how": "cast", "cost": 0, "sacrifice": False, "kinds": _hate_kinds(low.replace("\n", ". "))}
+    for line in low.split("\n"):
+        kinds = _hate_kinds(line)
+        if not kinds:
+            continue
+        if re.match(r"^(?:[a-z' ]{3,30} — )?when (?:~|this [a-z]+|you cast)", line) or re.match(r"^when [^,]+ enters", line):
+            return {"how": "enters", "cost": 0, "sacrifice": False, "kinds": kinds}
+        cost, colon, _ = line.partition(":")
+        if colon and "{" in cost:
+            return {"how": "activated", "cost": sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", cost) if x != "t"),
+                    "sacrifice": "sacrifice" in cost, "kinds": kinds}
+    return None

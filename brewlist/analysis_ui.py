@@ -204,16 +204,23 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
     const off = syn.off_plan_total ? '<div class="hint"><b>Outside every package above (' + syn.off_plan_total + '):</b> ' + syn.off_plan.map((c) => escapeHtml(c.name)).join(', ') + (syn.off_plan_total > syn.off_plan.length ? '...' : '') + '. These are the likeliest cuts.</div>' : '';
     return (syn.packages.length ? '<div class="hint">What the deck is built around, from card text: enablers (left, bright) against payoffs (right). Hover a bar for the cards.</div>' + rows : '<div class="hint">No package has both enablers and payoffs in this deck yet.</div>') + thin + off;
   }
+  function fightHtml(fight, alone) {
+    return '<div class="hint" style="margin-top:12px"><b>If they fight back</b> (' + fight.games.toLocaleString() + ' games)</div>' + tiles([
+      tile(fight.median_turn ? 'Turn ' + fight.median_turn : fight.kill_rate + '%', 'Kills one opponent', (fight.median_turn ? 'in half of games' : 'of games by turn ' + fight.max_turn) + ' &middot; left alone: ' + (alone.median_turn ? 'turn ' + alone.median_turn : alone.kill_rate + '%'), '', ''),
+      tile(fight.table_median_turn ? 'Turn ' + fight.table_median_turn : fight.table_kill_rate + '%', 'Whole table dead', (fight.table_median_turn ? 'all ' + fight.opponents + ' opponents, in half of games' : 'of games by turn ' + fight.max_turn) + ' &middot; left alone: ' + (alone.table_median_turn ? 'turn ' + alone.table_median_turn : alone.table_kill_rate + '%'), '', ''),
+      tile(fight.died_rate + '%', 'You die first', 'of games', '', ''),
+    ]) + '<div class="hint">Assumed: each turn from turn ' + fight.rates.from_turn + ', a ' + Math.round(fight.rates.removal * 100) + '% chance of removal on your best creature; a board wipe in ' + Math.round(fight.rates.wipe_games * 100) + '% of games; ' + Math.round(fight.rates.counter * 100) + '% of your bigger spells countered; each opponent attacks you a third of the time; now and then you discard a card or an artifact or enchantment of theirs makes your spells cost {1} more. Your counterspells, protection, fogs and artifact or enchantment removal answer them.</div>';
+  }
   function turnClockHtml(clock) {
     const bars = [];
     for (let t = 5; t <= clock.max_turn; t++) { const pct = clock.by_turn[t]; bars.push(row('By turn ' + t, 'near', pct, pct + '% &middot; table ' + clock.table_by_turn[t] + '%', 'In ' + pct + '% of ' + clock.games + ' simulated games the deck has dealt ' + clock.life + ' damage to one do-nothing opponent by turn ' + t + '. The table figure is the chance it has killed all ' + clock.opponents + ' opponents.', 0, 150)); }
-    return '<div class="hint">' + clock.games.toLocaleString() + ' simulated games. Opponents start at ' + clock.life + ' life and remove nothing' + (clock.blocks ? '; from turn 4 the one you attack blocks with a few plain creatures' : ' and never block') + '. 21 commander damage, 10 poison or a winning combo also kills.</div>'
+    return '<div class="hint">' + clock.games.toLocaleString() + ' simulated games. Left alone, opponents start at ' + clock.life + ' life and remove nothing' + (clock.blocks ? '; from turn 4 the one you attack blocks with a few plain creatures' : ' and never block') + '. 21 commander damage, 10 poison or a winning combo also kills.</div>'
       + tiles([
         tile(clock.median_turn ? 'Turn ' + clock.median_turn : '&mdash;', 'Kills one opponent', clock.median_turn ? 'in half of games' + (clock.fast_turn ? ' &middot; fastest tenth by turn ' + clock.fast_turn : '') + (clock.slow_turn ? ', slowest tenth by turn ' + clock.slow_turn : '') : 'fewer than half of games by turn ' + clock.max_turn, '', ''),
         tile(clock.table_median_turn ? 'Turn ' + clock.table_median_turn : clock.table_kill_rate + '%', 'Whole table dead', clock.table_median_turn ? 'all ' + clock.opponents + ' opponents, in half of games' : 'of games by turn ' + clock.max_turn, '', ''),
         tile(clock.kill_rate + '%', 'Games that kill', 'one opponent by turn ' + clock.max_turn, '', ''),
         clock.combos ? tile(clock.combo_kill_rate + '%', 'End by combo', clock.combos + ' assembled game-ending combo' + (clock.combos === 1 ? '' : 's'), '', '') : '',
-      ]) + bars.join('')
+      ]) + '<div class="fa-fight"><div class="hint" style="margin-top:12px"><b>If they fight back</b>: playing the games...</div></div><div class="hint" style="margin-top:12px"><b>Left alone, turn by turn</b></div>' + bars.join('')
       + ((clock.not_counted || []).length ? '<div class="hint" style="padding:8px 10px;border-left:3px solid #d9a441;"><b>Not counted:</b> the games above are played as if your commander didn’t say this. A line it reads only in part isn’t listed.<ul class="rule0-list">' + clock.not_counted.map((m) => '<li><b>' + escapeHtml(m.card) + ':</b> ' + escapeHtml(m.text) + '</li>').join('') + '</ul></div>' : '')
       + (clock.kill_rate < 60 ? '<div class="hint"><b>Most games never kill.</b> The clock reads combat, tokens, equipment and auras, team boosts, extra combats, damage that scales with the board, direct life loss and assembled combos; a deck that wins another way will read slow.</div>' : '')
       + '<div class="hint">A ruler for comparing builds, not a prediction.</div>';
@@ -319,6 +326,8 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
         if (clock && !clock.error) {
           const toggle = hasPairs ? '<label class="hint" style="display:block;margin:0 0 8px;cursor:pointer;"><input type="checkbox" id="fa-pairs"' + (counted ? ' checked' : '') + '> Count two-card combos</label>' : '';
           fill('fa-clock', toggle + turnClockHtml(clock));
+          const slot = () => $('fa-clock').querySelector('.fa-fight');
+          post('/builder/fight-clock', { cards: deck.cards, commander: deck.commander, combos }).then((fight) => { const s = slot(); if (s) s.innerHTML = fight && !fight.error ? fightHtml(fight, clock) : ''; }).catch(() => { const s = slot(); if (s) s.innerHTML = ''; });
           const box = document.getElementById('fa-pairs');
           if (box) box.onchange = () => {
             localStorage.setItem('brewlist-two-card-combos-' + aim, box.checked ? '1' : '0');

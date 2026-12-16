@@ -80,7 +80,7 @@ from brewlist.brewlist_core import (
 )
 from brewlist.mana_sim import land_count_curve, simulate_mana
 from brewlist.synergy import deck_synergy_packages
-from brewlist.turn_clock import hold_early_combos, simulate_resilience, simulate_turn_clock
+from brewlist.turn_clock import hold_early_combos, simulate_fight_clock, simulate_resilience, simulate_turn_clock
 from brewlist import fastest
 from brewlist.fastest_page import render_fastest_page
 from brewlist.legalizer import check_deck, measure_bracket, replacement_options
@@ -6113,6 +6113,10 @@ function runTurnClock(requestSeq) {{
       analyzeStage(requestSeq, 'clock', false);
       if (!clock || clock.error) {{ analysisFailed(requestSeq); analyzeStage(requestSeq, 'resilience', false); return; }}
       renderTurnClock(clock);
+      fetch('/builder/fight-clock', {{
+        method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
+        body: JSON.stringify({{ cards: brew.cards, commander: brew.commander, combos: clockCombos() }}),
+      }}).then(r => r.json()).then(fight => {{ if (requestSeq === analyzeRequestSeq) renderFightClock(fight, clock); }}).catch(() => renderFightClock(null));
       loadResilience(requestSeq);
       offerDuel(requestSeq);
     }})
@@ -6332,6 +6336,18 @@ function renderResilience(res) {{
     + row('Commander removed when cast (twice)', res.commander, 'Each time the commander is cast it is removed at the end of that turn, and recasting costs {2} more. Its own effects and creatures that depend on it go with it.')
     + `<p class="hint" style="margin:8px 0 0;">${{advice}} Protection ${{res.protection}} &middot; reanimation ${{res.recursion}} &middot; card draw ${{res.draw}} &middot; threats (power 3+, token makers, drain) ${{res.threats}}${{res.combos ? ' &middot; ' + res.combos + ' combo' + (res.combos === 1 ? '' : 's') : ''}}.</p>`;
 }}
+function renderFightClock(fight, alone) {{
+  const box = document.getElementById('fight-clock');
+  if (!box) return;
+  if (!fight || fight.error) {{ box.innerHTML = ''; return; }}
+  box.innerHTML = `<p class="hint" style="margin:12px 0 6px;"><b>If they fight back</b> (${{fight.games.toLocaleString()}} games)</p>` + statTilesHtml([
+    statTile(fight.median_turn ? 'Turn ' + fight.median_turn : fight.kill_rate + '%', 'Kills one opponent',
+      (fight.median_turn ? 'in half of games' : 'of games by turn ' + fight.max_turn) + ' &middot; left alone: ' + (alone.median_turn ? 'turn ' + alone.median_turn : alone.kill_rate + '%'), '', 'The same deck against opponents who counter spells, remove and wipe creatures, attack you, make you discard and tax your spells.'),
+    statTile(fight.table_median_turn ? 'Turn ' + fight.table_median_turn : fight.table_kill_rate + '%', 'Whole table dead',
+      (fight.table_median_turn ? 'all ' + fight.opponents + ' opponents, in half of games' : 'of games by turn ' + fight.max_turn) + ' &middot; left alone: ' + (alone.table_median_turn ? 'turn ' + alone.table_median_turn : alone.table_kill_rate + '%'), '', ''),
+    statTile(fight.died_rate + '%', 'You die first', 'of games', '', 'Share of games where their attacks take you to 0 life.'),
+  ]) + `<p class="hint" style="margin:6px 0 0;">Assumed: each turn from turn ${{fight.rates.from_turn}}, a ${{Math.round(fight.rates.removal * 100)}}% chance of removal on your best creature; a board wipe in ${{Math.round(fight.rates.wipe_games * 100)}}% of games; ${{Math.round(fight.rates.counter * 100)}}% of your bigger spells countered; each opponent attacks you a third of the time; now and then you discard a card or an artifact or enchantment of theirs makes your spells cost {{1}} more. Your counterspells, protection, fogs and artifact or enchantment removal answer them.</p>`;
+}}
 function renderTurnClock(clock) {{
   const turns = [];
   for (let t = 5; t <= clock.max_turn; t++) turns.push(t);
@@ -6358,10 +6374,13 @@ function renderTurnClock(clock) {{
     statTile(clock.kill_rate + '%', 'Games that kill', 'one opponent by turn ' + clock.max_turn, '', 'Share of simulated games that kill an opponent within ' + clock.max_turn + ' turns.'),
     clock.combos ? statTile(clock.combo_kill_rate + '%', 'End by combo', clock.combos + ' assembled game-ending combo' + (clock.combos === 1 ? '' : 's'), '', 'Share of games that end with an assembled combo.') : '',
   ]);
+  const fought = '<div id="fight-clock"><p class="hint" style="margin:12px 0 6px;"><b>If they fight back</b>: playing the games...</p></div>';
   document.getElementById('turn-clock-heading').style.display = '';
   document.getElementById('turn-clock').innerHTML = pairsToggleHtml() +
-    `<p class="hint" style="margin:0 0 10px;">${{clock.games.toLocaleString()}} simulated games. Opponents start at ${{clock.life}} life and remove nothing${{clock.blocks ? '; from turn 4 the one you attack blocks with a few plain creatures' : ' and never block'}}. 21 commander damage, 10 poison or a winning combo also kills.</p>`
+    `<p class="hint" style="margin:0 0 10px;">${{clock.games.toLocaleString()}} simulated games. Left alone, opponents start at ${{clock.life}} life and remove nothing${{clock.blocks ? '; from turn 4 the one you attack blocks with a few plain creatures' : ' and never block'}}. 21 commander damage, 10 poison or a winning combo also kills.</p>`
     + tiles
+    + fought
+    + '<p class="hint" style="margin:14px 0 6px;"><b>Left alone, turn by turn</b></p>'
     + bars
     + missedBox
     + (never ? `<p class="hint" style="margin:8px 0 0;"><b>Most games never kill.</b> The clock reads combat, tokens, equipment and auras, team boosts, extra combats, damage that scales with the board, direct life loss, burn aimed at a player, cast, landfall, attack and death triggers, sacrifice outlets, +1/+1 counters, damage when opponents draw, your graveyard and the combos you've already assembled, so a deck that wins another way looks slower than it is.</p>` : '')
@@ -8483,6 +8502,22 @@ def builder_turn_clock():
     try:
         result = simulate_turn_clock(entries, combos_included=body.get("combos") or []) if entries else None
     except Exception:  # noqa: BLE001 -- a nicety panel; never break Analyze over it
+        app.logger.exception("turn clock failed")
+        result = None
+    if not result:
+        return jsonify(error="Not enough cards to simulate yet.")
+    return jsonify(result)
+
+
+@app.route("/builder/fight-clock", methods=["POST"])
+def builder_fight_clock():
+    """The Turn Clock against opponents who fight back (turn_clock.simulate_fight_clock), loaded after the plain one."""
+    body = request.get_json(silent=True) or {}
+    entries = brew_to_card_entries({"commander": body.get("commander"), "cards": body.get("cards") or []})
+    try:
+        result = simulate_fight_clock(entries, combos_included=body.get("combos") or []) if entries else None
+    except Exception:  # noqa: BLE001 -- a nicety panel; never break Analyze over it
+        app.logger.exception("fight clock failed")
         result = None
     if not result:
         return jsonify(error="Not enough cards to simulate yet.")

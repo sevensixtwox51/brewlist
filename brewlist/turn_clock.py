@@ -110,6 +110,7 @@ from .brewlist_core import PROJECT_DIR, CardEntry, categorize, gameplay_data_in_
 from .deck_builder import _card_tag_index, _color_pips, real_tutor_labels
 from .brewlist_core import budget_alt_data_in_index
 from . import emblems
+from . import fight as rivals
 from .mana_sim import (_FETCH_LINE_RE, LIFE_PIPS_PER_SPELL, SEED, PainMana, RestrictedMana, UpgradedMana, Table, _classify, source_of, _opening_hand, castable_cost, is_artifact_card, land_side_of,  # noqa: F401 -- _opening_hand re-exported for tests
                        own_mana, _draw_info)
 
@@ -5163,8 +5164,18 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     start of that turn unless a protection spell is in hand), {"spot": p} (from turn 3, each turn with chance p your best
     creature is removed), {"cmd": n} (the commander is removed at the end of each of the first n turns it is cast).
     "wipe" and "commander" are shorthand for the first and third."""
-    plan = {"wipe": WIPE_TURN} if scenario == "wipe" else {"cmd": 2} if scenario == "commander" else dict(scenario or {})
+    plan = {"wipe": WIPE_TURN} if scenario == "wipe" else {"cmd": 2} if scenario == "commander" else {"fight": True} if scenario == "fight" else dict(scenario or {})
     wipe_turn, spot_chance = plan.get("wipe"), plan.get("spot", 0.0)
+    fight = None   # the dice of the opponents who fight back (fight.py), their own so the shuffle isn't disturbed by them
+    if plan.get("fight") and not link:
+        fight = random.Random(rng.random())
+        spot_chance = rivals.REMOVAL_CHANCE
+        wipe_turn = fight.randint(*rivals.WIPE_TURNS) if fight.random() < rivals.WIPE_GAMES else None
+    countered: list = [None]   # your spell an opponent countered, until it would resolve
+    taxing: list = [None]      # "artifact" or "enchantment": their permanent that makes your spells cost more
+    home_guard: list = []      # your creatures that attacked without vigilance, still tapped on their turns
+    held_open: list = []       # mana left untapped at the end of your turn, for answering on theirs
+    died = False
     table = Table(deck, deck_colors, rng)
     table.auto_draw = False  # the clock spends mana on damage first and card draw with what is left
     creatures: list[dict] = []     # {"power", "subtypes", "ready", "ds", "bonus", "counters", "token", "decayed"}
@@ -12424,6 +12435,16 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def resolve(card: dict, turn: int, creature: dict | None = None) -> int:
         """Apply a cast card's effects; returns damage dealt right now. `creature`: one already put onto the battlefield."""
+        nonlocal commander_cast, commander_tax
+        if countered[0] is card:  # an opponent's counterspell: nothing of it happens
+            countered[0] = None
+            if card is commander:
+                commander_cast, commander_tax = None, commander_tax + 2
+            elif card.get("permanent", True):
+                yard.append(card)
+            return 0
+        if taxing[0] and (card.get("hate_answer") or {}).get("how") == "enters" and taxing[0] in card["hate_answer"]["kinds"]:
+            taxing[0] = None
         if card.get("draw_colors"):  # as many cards as there are colors among your permanents, itself included
             seen = {color for c in [*(p["card"] for p in permanents), card] for color, n in (c.get("devo") or {}).items() if n}
             card["draw"] = {"net": len(seen), "engine": False}
@@ -13287,7 +13308,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def on_spell_cast(card: dict, turn: int, paid_here: bool = True) -> None:
         cast_card = card
-        if card.get("solo_answer") and BLOCKS and not link:
+        if card.get("solo_answer") and BLOCKS and not link and countered[0] is not card:
             answer_lands(card["solo_answer"], turn)
         if card.get("creature") and "Artifact" not in (card.get("type_line") or "") and hive("all_artifact"):
             card = {**card, "type_line": "Artifact " + (card.get("type_line") or "")}
@@ -13348,6 +13369,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         clock paid for it, so any life paid for its mana comes off the budget."""
         nonlocal life_paid, lost, spells_this_turn
         spells_this_turn += 1
+        if fight and turn >= rivals.FROM_TURN and card.get("mv", 0) >= rivals.COUNTER_MV and fight.random() < rivals.COUNTER_CHANCE and not uncounterable(card):
+            countered[0] = card
         spells_wake(card, turn)
         kinds_cast = _types_of(card)
         if kinds_cast & {"instant", "sorcery"}:
@@ -16199,7 +16222,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if card.get("delirium_less") and delirious():
             card = {**card, "mv": max(sum(card["pips"].values()), card["mv"] - 2)}
         cheaper = 2 if card.get("variant") == "unearth" and hive("convergence") and any(c.get("cmd") for c in creatures) else 0
-        pips, mv = dict(card["pips"]), card["mv"] - max(0, min(cheaper, card["mv"] - max(1, sum(card["pips"].values())))) + tax + toll.get("mana", 0) + card.get("_kicks", 0) * card.get("multikick", 0) + card.get("_squad", 0) * card.get("squad", 0) + card.get("_x", 0) * ((card.get("profile") or {}).get("x_use") or {}).get("per", 1)
+        pips, mv = dict(card["pips"]), card["mv"] - max(0, min(cheaper, card["mv"] - max(1, sum(card["pips"].values())))) + tax + bool(taxing[0]) + toll.get("mana", 0) + card.get("_kicks", 0) * card.get("multikick", 0) + card.get("_squad", 0) * card.get("squad", 0) + card.get("_x", 0) * ((card.get("profile") or {}).get("x_use") or {}).get("per", 1)
         for color, n in toll.get("pips", {}).items():
             pips[color] = pips.get(color, 0) + n
         discounts = [(p["profile"]["discount"], p["card"]) for p in permanents if p["profile"]["discount"]]
@@ -16236,6 +16259,138 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if card.get("creature") and any(p["profile"]["any_creature_mana"] for p in permanents):  # Vizier: any mana pays for a creature
             pips = {}
         return pips, max(0, mv)
+
+    def uncounterable(card: dict) -> bool:
+        if card.get("uncounterable"):
+            return True
+        kinds = {p["card"].get("keeps_uncounterable") for p in permanents} - {None}
+        types = card.get("type_line") or ""
+        return "all" in kinds or "creature" in kinds and "Creature" in types or "instant" in kinds and ("Instant" in types or "Sorcery" in types)
+
+    def respond(card: dict, turn: int, sources: list) -> list | None:
+        """Spend an answer from hand on their turn with the mana left open, or None."""
+        paid = pay_for(card, sources)
+        if paid is None:
+            return None
+        table.hand.remove(card)
+        yard.append(card)
+        on_spell_cast(card, turn)
+        countered[0] = None
+        return paid
+
+    def counter_theirs(turn: int, sources: list, kind: str) -> tuple[bool, list]:
+        """A counterspell for their spell, an "instant" or a "sorcery": (stopped, mana left)."""
+        for card in [c for c in table.hand if c.get("counter") and kind in c["counter"]["vs"]]:
+            if card["counter"]["share"] < 1 and fight.random() >= card["counter"]["share"]:
+                continue
+            paid = respond(card, turn, sources)
+            if paid is not None:
+                return not (card["counter"]["tax"] and fight.random() < rivals.TAX_PAID), paid
+        return False, sources
+
+    def fight_targets() -> list:
+        """The creatures their removal can be pointed at."""
+        return [c for c in creatures if not {"hexproof", "shroud"} & set(keywords_of(c))]
+
+    def fight_stops(target: dict, turn: int) -> bool | None:
+        """Whether their removal on that creature is stopped; when it lands, whether it exiles (False) or destroys (None)."""
+        stopped, left = counter_theirs(turn, held_open[:], "instant")
+        held_open[:] = left
+        if stopped:
+            return True
+        perm = next((p for p in permanents if p["creature"] is target), None)
+        if (perm and perm["card"].get("warded") or any(p["card"].get("team_ward") for p in permanents)) and fight.random() >= rivals.WARD_PAID:
+            return True
+        guard = next((c for c in table.hand if c.get("protect")), None)
+        if guard is not None and (paid := respond(guard, turn, held_open[:])) is not None:
+            held_open[:] = paid
+            return True
+        if fight.random() < rivals.EXILE_SHARE:
+            return False
+        return True if "indestructible" in keywords_of(target) else None
+
+    def their_attack(turn: int, sources: list) -> list:
+        """Each opponent may send their creatures at you; yours block, and a fog stops what would kill you."""
+        nonlocal life_banked
+        ground, fliers, size = _blockers_at(turn - 1)
+        left = their_creatures(turn - 1)
+        fliers = min(fliers, left)
+        coming: list[bool] = []
+        for _ in standing():
+            if fight.random() < rivals.ATTACK_SHARE:
+                coming += [True] * fliers + [False] * (left - fliers)
+        if not coming:
+            return sources
+        free = [c for c in creatures if not any(c is x for x in home_guard) and not c["decayed"] and not c.get("away") and "can't block" not in keywords_of(c)]
+        unblocked, fallen, killed = [], [], 0
+        for flies in sorted(coming, reverse=True):
+            able = [c for c in free if not flies or {"flying", "reach"} & set(keywords_of(c))]
+            def strength(c): return power_of(c) // (2 if c["ds"] else 1)
+            def kills(c): return strength(c) >= size or "deathtouch" in keywords_of(c)
+            def lives(c): return (toughness_of(c) > size or "indestructible" in keywords_of(c)
+                                  or bool({"first strike", "double strike"} & set(keywords_of(c))) and strength(c) >= size)
+            dire = (len(unblocked) + 1) * size >= life_banked
+            pick = (min((c for c in able if lives(c)), key=lambda c: (not kills(c), strength(c)), default=None)
+                    or min((c for c in able if kills(c) and (c["token"] or strength(c) <= size)), key=strength, default=None)
+                    or (min(able, key=strength, default=None) if dire else None))
+            if pick is None:
+                unblocked.append(flies)
+                continue
+            free.remove(pick)
+            killed += kills(pick)
+            if "lifelink" in keywords_of(pick):
+                life_banked += strength(pick)
+            if not lives(pick):
+                fallen.append(pick)
+        hurt = len(unblocked) * size
+        if hurt >= life_banked:
+            fog = next((c for c in table.hand if c.get("fog")), None)
+            if fog is not None and (paid := respond(fog, turn, sources)) is not None:
+                sources, hurt = paid, 0
+        life_banked -= hurt
+        for c in fallen:
+            remove_creature(c, turn)
+        for _ in range(killed):
+            if fight.random() < 1 / max(1, len(standing())):  # one of their creatures, of one of them
+                thin(turn, 1)
+        refresh()
+        return sources
+
+    def their_turns(turn: int, sources: list) -> list:
+        """What fighting opponents do between your turns, besides the removal and wipes the plan already plays."""
+        sources = their_attack(turn, sources)
+        if table.hand and fight.random() < rivals.DISCARD_CHANCE:
+            discard(1)
+        if taxing[0] is None and turn >= rivals.HATE_FROM and fight.random() < rivals.HATE_CHANCE:
+            kind = fight.choice(("artifact", "enchantment"))
+            stopped = False
+            for card in [c for c in table.hand if c.get("counter") and not {"instant", "sorcery"} - set(c["counter"]["vs"])]:
+                # a permanent spell: only a counter that names any spell (or any noncreature one) stops it
+                if (paid := respond(card, turn, sources)) is not None:
+                    stopped, sources = not (card["counter"]["tax"] and fight.random() < rivals.TAX_PAID), paid
+                    break
+            if not stopped:
+                taxing[0] = kind
+        return sources
+
+    def clear_tax(turn: int, sources: list) -> list:
+        """Your removal gets rid of their taxing permanent: a spell from hand, or an ability on the battlefield."""
+        if not taxing[0]:
+            return sources
+        for card in [c for c in table.hand if (c.get("hate_answer") or {}).get("how") == "cast" and taxing[0] in c["hate_answer"]["kinds"]]:
+            paid = cast_from_hand(card, turn, sources, as_itself=False)
+            if paid is not None:
+                taxing[0] = None
+                return paid
+        for perm in list(permanents):
+            how = perm["card"].get("hate_answer") or {}
+            if how.get("how") == "activated" and taxing[0] in how["kinds"] and (paid := _pay(sources, {}, how["cost"])) is not None:
+                if how["sacrifice"]:
+                    kill_permanent(perm, turn)
+                    refresh()
+                taxing[0] = None
+                return paid
+        return sources
 
     def alt_open(alt: dict) -> bool:
         if alt["cond"] == "crowd":
@@ -18207,12 +18362,26 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             life_banked += gained - lost
             gained = lost = 0  # what happened on their turns isn't "this turn"
             used_this_turn.clear()
+        if fight and turn >= rivals.FROM_TURN:
+            held_open[:] = their_turns(turn, held_open[:])
+            if life_banked <= 0:
+                died = True
+                break
+        stopped = False
         if wipe_turn and turn == wipe_turn and not wiped:
             wiped = True
+            if fight and creatures:
+                stopped, left = counter_theirs(turn, held_open[:], "sorcery")
+                held_open[:] = left
             guard = next((c for c in table.hand if c.get("protect")), None)
-            paid = pay_for(guard, sources) if guard and creatures else None
-            if paid is not None:  # a protection spell in hand: the board survives
-                sources = paid
+            paid = pay_for(guard, held_open if fight else sources) if guard and creatures and not stopped else None
+            if stopped:
+                pass
+            elif paid is not None:  # a protection spell in hand: the board survives
+                if fight:
+                    held_open[:] = paid
+                else:
+                    sources = paid
                 table.hand.remove(guard)
                 yard.append(guard)
                 if guard.get("burst"):
@@ -18230,28 +18399,36 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if saved is not None:
                     sources = saved
                 wipe_board(turn)
+                if fight:
+                    thin(turn, their_creatures(turn))  # theirs go too
                 for body, words in held:
                     body["kw"] = words
-        if spot_chance and turn >= 3 and creatures and rng.random() < spot_chance:   # an opponent has removal
+        if spot_chance and turn >= 3 and creatures and (fight or rng).random() < spot_chance:   # an opponent has removal
             # the opponent with removal spends it on a creature that is part of a combo, waiting ones first, before the biggest creature
             wanted = [set(combo_waiting[0] or ()) if combo_turn == turn else set(), set().union(*(set(c["pieces"]) for c in combos))]
+            open_to = fight_targets() if fight else creatures
             victim = next((p for pieces in wanted for p in permanents if (p["creature"] is not None or p["card"].get("creature"))
-                           and _name_keys(p["card"].get("name", "")) & pieces), None)
-            target = victim["creature"] if victim is not None else max(creatures, key=power_of, default=None)
+                           and _name_keys(p["card"].get("name", "")) & pieces and (not fight or any(p["creature"] is c for c in open_to))), None)
+            target = victim["creature"] if victim is not None else max(open_to, key=power_of, default=None)
             for _ in hive("crime"):  # Patrolling Peacemaker: the removal spell is a crime
                 proliferate()
             if target is not None and "Dragon" in target["subtypes"]:  # Thunderbreak Regent answers
                 for _ in hive("regent"):
                     deal_one(3)
-            shielded = land_shield(target, sources) if target is not None else None
-            if shielded is None:
-                shielded = sands_take(target, turn, sources)
-            if shielded is not None:
+            stops = fight_stops(target, turn) if fight and target is not None else None  # True: it lives; False: exiled
+            shielded = None
+            if stops is not True and target is not None:
+                shielded = land_shield(target, sources)
+                if shielded is None:
+                    shielded = sands_take(target, turn, sources)
+            if stops is True or fight and target is None:
+                pass
+            elif shielded is not None:
                 sources = shielded
             elif victim is not None:
-                kill_permanent(victim, turn)
+                kill_permanent(victim, turn, exiled=stops is False)
             elif creatures:
-                remove_creature(max(creatures, key=power_of), turn)  # otherwise it takes your best creature
+                remove_creature(target or max(creatures, key=power_of), turn, stops is False)  # otherwise it takes your best creature
             refresh()
         return_returning(turn)  # what died on the opponents' turns is back by their end steps
         if combo_turn == turn:
@@ -18648,6 +18825,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         sources = cast_warps(turn, sources)
         sources = harness_up(turn, sources)
         sources = cast_bestows(turn, sources)
+        if fight:
+            sources = clear_tax(turn, sources)
         sources = cast_encores(turn, sources)
         sources = use_yard(turn, sources)
         sources = foretell_spare(turn, sources)
@@ -19804,6 +19983,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.hand.append(home)
         return_returning(turn)
         sources = end_of_turn_hand(sources)
+        held_open[:] = sources
         lost += pain_paid(turn_pool, sources, cast_this_turn)
         spent_before = table.treasures_spent
         table.settle(turn, mana_at_start - len(sources), len(extra_mana))
@@ -19811,6 +19991,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for perm in list(permanents):
                 if perm["profile"]["token_drain"]:
                     deal_each(perm["profile"]["token_drain"] * (table.treasures_spent - spent_before))
+        home_guard[:] = [c for c in attackers if "vigilance" not in keywords_of(c)]
         if attackers:
             cmd_damage += through_cmd * (1 + min(extra, 4)) if link else sum(swing(c) * times(c) for c in attackers if c.get("cmd"))
         if link:
@@ -19847,7 +20028,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     return {"kill_turn": kill_turn, "table_turn": table_turn, "commander_turn": commander_cast, "cast": cast_count, "board": board,
             "damage": damage, "combo_kill": combo_fired and kill_turn is not None, "how": how,
             "combo": combo_used[0] if how in ("combo", "combo_one") else None,
-            "combo_used": combo_used[0], "combo_whole": combo_whole[0], "kill_turn_first": kill_turn}
+            "combo_used": combo_used[0], "combo_whole": combo_whole[0], "kill_turn_first": kill_turn, "died": died}
 
 
 _OWN_LIFE_RE = re.compile(r"your life total is|you have the lowest life", re.I)
@@ -20225,6 +20406,26 @@ def _kin_wipe(text: str) -> dict | None:
     if found := re.search(r"choose a creature type\. creatures that aren't of the chosen type get -(\d+)/-\d+ until end of turn", low):
         return {**wipe, "spare": "chosen", "amount": int(found.group(1))}
     return None
+
+
+def _fight_marks(card: dict, info: dict) -> None:
+    """What a card does against opponents who fight back (see fight.py)."""
+    text, type_line = info.get("oracle_text") or "", card.get("type_line") or info.get("type_line") or ""
+    if counter := rivals.counter_of(type_line, text):
+        card["counter"] = counter
+    if rivals.fog_of(type_line, text):
+        card["fog"] = True
+    own, kept = rivals.uncounterable_of(text)
+    if own:
+        card["uncounterable"] = True
+    if kept:
+        card["keeps_uncounterable"] = kept
+    if rivals.warded_of(card.get("name", ""), text):
+        card["warded"] = True
+    if rivals.team_ward_of(text):
+        card["team_ward"] = True
+    if hate := rivals.hate_answer_of(type_line, text):
+        card["hate_answer"] = hate
 
 
 def _solo_answers(cards: list[dict], gameplay: dict) -> None:
@@ -20785,6 +20986,8 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
             other = max((c for c in "WUBRG" if c != x["thriving"]), key=lambda c: pipped[c])
             x["makes"] = {x["thriving"], other}
     _solo_answers(deck + ([commander] if commander else []), gameplay)
+    for card in deck + ([commander] if commander else []):
+        _fight_marks(card, gameplay.get(normalize_name(card["name"])) or {})
     return deck, commander, deck_colors, _combos_for(combos_included), estimated
 
 
@@ -20863,3 +21066,20 @@ def simulate_turn_clock(entries: list[CardEntry], games: int = GAMES_DEFAULT, co
         "max_turn": MAX_TURN,
         "not_counted": commander["not_counted"] if commander else [],
     }
+
+
+def simulate_fight_clock(entries: list[CardEntry], games: int = 1000, combos_included: list[dict] | None = None) -> dict | None:
+    """The Turn Clock against opponents who fight back (fight.py); None when there's no library to shuffle."""
+    deck, commander, deck_colors, combos, _ = _prepare(entries, combos_included)
+    if len(deck) < 40:
+        return None
+    rng = random.Random(SEED)
+    runs = [_play(deck, commander, deck_colors, combos, rng, "fight") for _ in range(games)]
+    kills = sorted(r["kill_turn"] for r in runs if r["kill_turn"] is not None)
+    table_kills = sorted(r["table_turn"] for r in runs if r["table_turn"] is not None)
+    index = games // 2
+    return {"games": games, "max_turn": MAX_TURN, "opponents": OPPONENTS,
+            "median_turn": kills[index] if index < len(kills) else None, "kill_rate": round(100.0 * len(kills) / games, 1),
+            "table_median_turn": table_kills[index] if index < len(table_kills) else None,
+            "table_kill_rate": round(100.0 * len(table_kills) / games, 1),
+            "died_rate": round(100.0 * sum(1 for r in runs if r["died"]) / games, 1), "rates": rivals.summary()}

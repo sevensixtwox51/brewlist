@@ -99,7 +99,7 @@ _FORCED_RE = re.compile(r"^~ (?:attacks each combat if able|must be blocked if a
 def code_version() -> str:
     """A hash of the code that does the reading, so a change to it re-audits every card."""
     sha = hashlib.sha1()
-    for name in ("turn_clock.py", "mana_sim.py", "coverage.py", "deck_builder.py"):
+    for name in ("turn_clock.py", "fight.py", "mana_sim.py", "coverage.py", "deck_builder.py"):
         with open(os.path.join(HERE, name), "rb") as f:
             sha.update(f.read())
     return sha.hexdigest()[:12]
@@ -108,7 +108,7 @@ def code_version() -> str:
 def sim_version() -> str:
     """A hash of the simulation code alone (not this module's audit and panel code): a play measurement stays good until the game changes."""
     sha = hashlib.sha1()
-    for name in ("turn_clock.py", "mana_sim.py", "deck_builder.py"):
+    for name in ("turn_clock.py", "fight.py", "mana_sim.py", "deck_builder.py"):
         with open(os.path.join(HERE, name), "rb") as f:
             sha.update(f.read())
     return sha.hexdigest()[:12]

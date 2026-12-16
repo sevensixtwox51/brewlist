@@ -21,11 +21,12 @@ check('Icetill: the extra land drop, the graveyard lands and the mill are all re
 
 # what is read, and what can't matter
 check('Sol Ring is read', audit('Sol Ring')['base'] == 'read', marks('Sol Ring'))
-a = made_up('Razortooth Rats', 'Ward {2}')
+a = made_up('Razortooth Rats', 'Banding')
 check('a keyword the games do not play is unread, not set aside', a['base'] == 'gaps' and [x['mark'] for x in a['lines']] == ['unread'], a['lines'])
+check('ward is read: the opponents who fight back pay it', [x['mark'] for x in made_up('Razortooth Rats', 'Ward {2}')['lines']] == ['read'], '')
 check('fear is played against the blockers', marks('Razortooth Rats') == ['read'], marks('Razortooth Rats'))
 check('flying and vigilance are read: the combat rules use them', marks('Serra Angel') == ['read', 'read'], marks('Serra Angel'))
-check('Counterspell is unread until the opponents cast something', marks('Counterspell') == ['unread'], marks('Counterspell'))
+check('Counterspell is read: the opponents who fight back cast something', marks('Counterspell') == ['read'], marks('Counterspell'))
 check('Murder is read: removal is played against the blockers', marks('Murder') == ['read'], marks('Murder'))
 check('a pain land: the mana and the damage to you are both read', marks('Battlefield Forge') == ['read', 'read'], marks('Battlefield Forge'))
 
