@@ -25,6 +25,7 @@ TAX_PAID = 0.5         # how often an opponent pays for "unless its controller p
 DISCARD_CHANCE = 0.05  # each turn: you discard a card
 HATE_CHANCE = 0.08     # each turn from HATE_FROM: an artifact or enchantment that makes your spells cost {1} more
 HATE_FROM = 4
+PRISON_STOPS = 0.3     # for each mana an attack costs them, the chance that attacker stays home
 ATTACK_SHARE = 1 / 3   # how often each opponent attacks you and not someone else
 
 
@@ -58,7 +59,23 @@ def counter_of(type_line: str, text: str) -> dict | None:
 
 
 def fog_of(type_line: str, text: str) -> bool:
-    return "Instant" in type_line and bool(re.search(r"prevent all (?:combat )?damage that would be dealt (?:to you )?this turn", _plain(text)))
+    return "Instant" in type_line and bool(re.search(r"prevent all (?:combat )?damage that would be dealt (?:to you )?this turn|creatures can't attack this turn", _plain(text)))
+
+
+def self_shield_of(name: str, text: str) -> dict | None:
+    """What the card pays to make itself indestructible when removal points at it: mana, another creature to tap, or a card."""
+    found = re.search(r"(?m)^([^\n:]+): (?:tap (?:~|this creature)\. )?(?:it|~|this creature|[a-z'\- ]+?) gains indestructible until end of turn", _plain(text))
+    if not found or "sacrifice" in found.group(1):
+        return None
+    cost = found.group(1)
+    price = {"mana": sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", cost) if x != "t")}
+    if "tap another untapped creature" in cost:
+        price["tap_other"] = True
+    elif "discard a card" in cost:
+        price["discard"] = True
+    elif not price["mana"]:
+        return None
+    return price
 
 
 def uncounterable_of(text: str) -> tuple[bool, str | None]:

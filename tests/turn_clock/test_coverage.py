@@ -59,7 +59,7 @@ check('Tempest Hawk: searching for a second copy is nothing to a one-copy deck',
       any(x['mark'] == 'ignored' and 'second copy' in x.get('why', '') for x in audit('Tempest Hawk')['lines']), audit('Tempest Hawk')['lines'])
 def ignored_why(name, start):  # not played: listed as unread, with what it was once sorted as
     return [x.get('why', '') for x in audit(name)['lines'] if x['mark'] == 'unread' and x['text'].startswith(start)]
-check('Tidus: tapping an opponent creature on attack is the opponents\' business', ignored_why('Tidus, Blitzball Star', 'Whenever ~ attacks'), audit('Tidus, Blitzball Star')['lines'])
+check('Tidus: tapping their creature on attack is played against the blockers', not ignored_why('Tidus, Blitzball Star', 'Whenever ~ attacks'), audit('Tidus, Blitzball Star')['lines'])
 check('Namazu Trader: sacrificing for a surveil is a trade the goldfish never makes', ignored_why('Namazu Trader', 'Whenever ~ attacks'), audit('Namazu Trader')['lines'])
 check('Bazaar Krovod: a toughness-only boost changes nothing', ignored_why('Bazaar Krovod', 'Whenever ~ attacks'), audit('Bazaar Krovod')['lines'])
 check('Predator Ooze: its attack counter on "it" is read', any(x['mark'] == 'read' and x['text'].startswith('Whenever ~ attacks') for x in audit('Predator Ooze')['lines']), audit('Predator Ooze')['lines'])
