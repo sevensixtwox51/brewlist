@@ -17318,7 +17318,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             copied = None
             if m.get("yard"):  # Shifting Woodland: delirium, and the biggest creature card in your graveyard
                 copied = max((x for x in yard if x.get("creature") and x.get("profile") and x["profile"]["power"] > 0), key=lambda x: x["profile"]["power"], default=None)
-                if copied is None or not delirious():
+                if copied is None or (m["delirium"] and not delirious()):
                     continue
                 m = {**m, "power": copied["profile"]["power"], "tough": copied["profile"]["toughness"], "kw": frozenset(set(copied["profile"]["keywords"] or ()) & {"flying", "double strike", "first strike", "haste", "menace", "trample", "lifelink", "deathtouch", "reach", "indestructible"})}
             elif m.get("copy"):  # Hall of Echoes: a copy of the strongest creature you control, as it stands now

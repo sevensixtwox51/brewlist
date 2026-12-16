@@ -23,7 +23,7 @@ check('Mirror Box: all three lines are read', box['hive'].get('mirror_box') and 
       (box['hive'], box['type_anthem']))
 check("Chandra's Ignition is read", any(a.get('ignition') for a in getc("Chandra's Ignition")['profile']['etb_special']), '')
 woods = ms.manland_of("Delirium — {2}{G}{G}: This land becomes a copy of target permanent card in your graveyard until end of turn. Activate only if there are four or more card types among cards in your graveyard.", 'Shifting Woodland')
-check('Shifting Woodland: a copy for {2}{G}{G}', woods and woods['mana'] == 4 and woods['pips'] == {'G': 2} and woods['yard'], woods)
+check('Shifting Woodland: a copy for {2}{G}{G}', woods and woods['mana'] == 4 and woods['pips'] == {'G': 2} and woods['yard'] and woods['delirium'], woods)
 
 # -- Hero of Bladehold: it swings for 3, and two 1/1 Soldiers come in attacking as 2/1s
 r = peek([('Plains', 40)], 'Hero of Bladehold', 5, 3, n=quiet())
@@ -57,7 +57,7 @@ check('same-named nontoken creatures pump each other', max(lions) > 3 and max(ba
 # -- Shifting Woodland: with delirium forced on and the library standing in for the graveyard, it attacks as the creature card there
 def forced():
     src = inspect.getsource(t._game)
-    for old, new in (('if copied is None or not delirious():', 'if copied is None:'),
+    for old, new in (('if copied is None or (m["delirium"] and not delirious()):', 'if copied is None:'),
                      ('for x in yard if x.get("creature") and x.get("profile") and x["profile"]["power"] > 0',
                       'for x in yard + table.library if x.get("creature") and x.get("profile") and x["profile"]["power"] > 0')):
         assert old in src, old
