@@ -1523,6 +1523,8 @@ _ARTIFACT_LINES = (  # abilities that make something an artifact (or an artifact
 
 _IT = r"(?:~|this (?:artifact|creature|enchantment|spacecraft|land|saga))"
 _HIVE_FLAGS = (  # lines that only switch something on: (pattern, key in profile["hive"], value)
+    (r"^each creature spell you cast with mana value 4 or greater has blitz\. the blitz cost is equal to its mana cost\.?$", "blitz", True),
+    (r"^blitz costs you pay cost \{1\} less for each time you've cast your commander from the command zone this game\.?$", "blitz_less", True),
     (r"^battle cry\.?$", "battle_cry", True),  # Hero of Bladehold
     (r"^the \"legend rule\" doesn't apply to permanents you control\.?$", "mirror_box", True),
     (r"^each nontoken creature you control gets \+1/\+1 for each other creature you control with the same name as that creature\.?$", "namesake_box", True),
@@ -4469,6 +4471,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             profile["equipment"]["born_with"] = born
     if is_equipment and clamp_effects and _has_effect(clamp_effects) and clamp_shrinks:
         profile["clamp"] = {"equip": equip_cost if equip_cost is not None else 3, "shrinks": clamp_shrinks, "effects": _boosted(clamp_effects, red)}
+    if is_aura and any(re.match(r"^enchanted creature gets [+0-9/]+ and has mentor\.?$", x) for x in lines):
+        profile["hive"]["aura_mentor"] = True
     if is_aura and (equip_bonus or equip_haste or equip_double or walls["gear_toughness"] or profile["global_haste"] or _entry_keywords(lines)
                     or any(k == "unblockable" or k.startswith(("smalls ", "bigs ")) for k in _granted_keywords(lines)) or any(profile["hive"].get(k) for k in ("curiosity", "fly_aura", "wisdom", "ordeal", "impetus"))):
         profile["aura"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double, "kw": _granted_keywords(lines),
@@ -4991,6 +4995,9 @@ _UNEARTH_RE = re.compile(r"^unearth ((?:\{[^}]+\})+)\s*$", re.I | re.M)
 _ENCORE_RE = re.compile(r"^encore ((?:\{[^}]+\})+)\s*$", re.I | re.M)
 _EVOKE_RE = re.compile(r"^evoke ((?:\{[^}]+\})+)\s*$", re.I | re.M)
 _FORETELL_RE = re.compile(r"^foretell ((?:\{[^}]+\})+)\s*$", re.I | re.M)
+_DASH_RE = re.compile(r"^dash ((?:\{[^}]+\})+)\s*$", re.I | re.M)
+_BESTOW_RE = re.compile(r"^bestow(?:\u2014| )((?:\{[^}]+\})+)(?:, collect evidence (\d+))?\.?\s*$", re.I | re.M)
+_PROTOTYPE_RE = re.compile(r"^prototype ((?:\{[^}]+\})+) \u2014 (\d+)/(\d+)\s*$", re.I | re.M)
 _IF_PAID_RE = r"(?:if|when) (?:this spell|this creature|this permanent|this artifact|this enchantment|it|~) (?:was kicked|was cast using teamwork|was cast from exile)"
 _NUMBERISH_RE = re.compile(r"\d|^(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|twice|double)$|^[+-]")
 
@@ -11976,6 +11983,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def remove_creature(creature: dict, turn: int, exiled: bool = False) -> None:
         """A creature leaves the battlefield, whether it is a card or a token."""
+        back = creature.pop("bestowed", None)  # Bestow: the card becomes a creature when its host leaves
+        if back is not None:
+            remove_creature(creature, turn, exiled)
+            deal_each(resolve(back, turn))
+            return
         perm = next((p for p in permanents if p["creature"] is creature), None)
         if perm:
             kill_permanent(perm, turn, exiled=exiled)
@@ -12645,6 +12657,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 carrier["kw"] = carrier["kw"] | aura["kw"]  # an Aura stays on, so what it grants stays with the creature
                 if aura.get("kw_turn"):
                     carrier["kw_turn"] = (turn, aura["kw_turn"])
+                if card.get("variant") == "bestow" and card.get("base"):
+                    carrier["bestowed"] = card["base"]  # a creature again once nothing is left to enchant
+                if profile["hive"].get("aura_mentor"):
+                    next((p for p in reversed(permanents) if p["card"] is card), {})["worn_by"] = carrier
                 if card.get("twin"):
                     carrier["twin"] = True
                 if card.get("harvest_aura"):
@@ -15966,6 +15982,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return False
         return single.get("min_power", 0) <= size <= single.get("max_power", 99) and single.get("min_mv", 0) <= size <= single.get("max_mv", 99)
 
+    def tier_of(answer: dict, sources: list) -> dict | None:
+        """The first tier of a tiered removal spell that works against them and can be paid for beside the spell itself."""
+        for step in answer["tiers"]:
+            if single_works(step) and _pay(sources, dict(step["extra_pips"]), step["extra"]) is not None:
+                return {"single": step}
+        return None
+
     def answer_cost(answer: dict, sources: list) -> list | None:
         """What is left after the mana an answer wants on top of the card's cost (the X of an X spell), or None."""
         extra = ((answer.get("wipe") or {}).get("extra") or 0) + ((answer.get("single") or {}).get("extra") or 0)
@@ -15988,6 +16011,17 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if mode == "steal":
                 make_tokens([(1, _blockers_at(turn)[2], frozenset(), False, _blockers_at(turn)[2], frozenset())], turn)
 
+    def cast_from_hand_as(whole: dict, card: dict, turn: int, sources: list) -> list | None:
+        """Casts a card in hand with what was chosen for it (a tier)."""
+        at = next(i for i, c in enumerate(table.hand) if c is whole)
+        table.hand[at] = card
+        paid = cast_from_hand(card, turn, sources)
+        for i, c in enumerate(table.hand):
+            if c is card:
+                table.hand[i] = whole
+        yard[:] = [whole if c is card else c for c in yard]
+        return paid
+
     def solo_answers(turn: int, sources: list) -> list:
         """Removal and wipes from hand, with the mana the other plays left, once there are attackers and blockers in their way."""
         if link or not BLOCKS or not any(c["ready"] <= turn for c in creatures):
@@ -15997,6 +16031,19 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if not answer or not any(whole is c for c in table.hand) or half and not whole.get("answer_side"):
                 continue
             card = whole
+            if "tiers" in answer:
+                answer = tier_of(answer, sources)
+                if answer is None or pay_for(whole, sources) is None:
+                    continue
+                step = answer["single"]
+                after = _pay(sources, dict(step["extra_pips"]), step["extra"])
+                if after is None or pay_for(whole, after) is None:
+                    continue
+                card = {**whole, "solo_answer": answer}
+                paid = cast_from_hand_as(whole, card, turn, after)
+                if paid is not None:
+                    sources = paid
+                continue
             if half:
                 card = {**whole, **{k: whole["answer_side"][k] for k in ("mv", "pips", "devo", "type_line")}, "permanent": False, "creature": False, "profile": None,
                         "draw": None, "solo_answer": answer}
@@ -16716,8 +16763,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for v in () if c.get("free") else c.get("variants") or ():  # no other price for a card cast free
                 if v["variant"] in ("warp", "encore", "unearth") or (v["variant"] == "team" and idle_power < v["tap_power"]) or pay_for(v, sources) is None:
                     continue
-                if v["variant"] == "evoke" and pay_for(c, sources) is not None:
+                if v["variant"] in ("evoke", "prototype") and pay_for(c, sources) is not None:
                     continue  # it can be cast in full: that is the better play
+                if v["variant"] == "dash" and not any(f["life"] <= v["profile"]["power"] for f in standing()):
+                    continue  # nothing removes creatures here, so staying on the battlefield is worth more than haste, except to finish someone
+                if v["variant"] == "bestow" and (v.get("evidence") or not any(x["ready"] <= turn for x in creatures)):
+                    continue  # an Aura when something can attack with it now; with evidence to collect, see cast_bestows
                 if v["variant"] == "foretell" and foretold.get(id(c), turn) >= turn:
                     continue  # it has to have been foretold on an earlier turn
                 if v["variant"] == "kick":
@@ -16729,6 +16780,50 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         continue  # kicking would cost a cheaper play its mana
                 table.hand[i] = {**v, "base": c}
                 break
+
+    def blitz_offers(turn: int, sources: list) -> None:
+        """Henzie: a big creature that can't be paid for in full is blitzed for less: haste, a card when it dies, sacrificed at the end step."""
+        if not hive("blitz"):
+            return
+        times = (commander_tax // 2 + (0 if commander_in_hand or commander_cast is None else 1)) if hive("blitz_less") else 0
+        for i, c in enumerate(list(table.hand)):
+            shape = c.get("profile") or {}
+            if not times or c.get("free") or not shape.get("creature") or c.get("mv", 0) < 4 or c.get("variant") or pay_for(c, sources) is not None:
+                continue
+            drawn = {"only": True, "self": True, "nontoken": False, "type": "creature", "nondecayed": False, "min_power": 0, "hit_power": False,
+                     **_boosted(_effects_in("draw a card."), False)}
+            cheap = {**c, "mv": max(sum(c["pips"].values()), c["mv"] - times), "variant": "blitz", "base": c,
+                     "profile": {**shape, "haste": True, "fleeting": "dies", "death": [*shape["death"], drawn]}}
+            if pay_for(cheap, sources) is not None:
+                table.hand[i] = cheap
+
+    def cast_bestows(turn: int, sources: list) -> list:
+        """Bestow that also collects evidence (Detective's Phoenix): from hand or graveyard, onto a creature that can attack now."""
+        nonlocal cast_count
+        for c in [*table.hand, *yard]:
+            v = next((v for v in c.get("variants") or () if v["variant"] == "bestow" and v.get("evidence")), None)
+            if v is None or not any(x["ready"] <= turn for x in creatures):
+                continue
+            home = table.hand if any(c is x for x in table.hand) else yard
+            if not any(c is x for x in home) or home is yard and not v.get("from_yard") or pay_for(v, sources) is None:
+                continue
+            seen, total = [], 0
+            for x in sorted((x for x in yard if x is not c), key=lambda x: -x.get("mv", 0)):
+                if total >= v["evidence"]:
+                    break
+                seen.append(x)
+                total += x.get("mv", 0)
+            if total < v["evidence"]:
+                continue
+            sources = pay_for(v, sources)
+            yard[:] = [x for x in yard if not any(x is y for y in seen) and x is not c]
+            if home is table.hand:
+                table.hand.remove(c)
+            cast = {**v, "base": c}
+            cast_count += 1
+            on_spell_cast(cast, turn)
+            deal_each(resolve(cast, turn))
+        return sources
 
     def foretell_spare(turn: int, sources: list) -> list:
         """Exile cards face down for {2} with mana nothing else used, when they can't be cast this turn: next turn they cost their foretell price."""
@@ -18388,6 +18483,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if link:  # answer the other board first
             sources = link.answers(turn, sources)
         pick_variants(turn, sources)
+        blitz_offers(turn, sources)
         # commander first, then the best damage per mana
         if commander and commander_cast is None and commander["profile"] and not (commander["profile"]["hive"].get("kudo") and bears_cost()):
             tax = 0 if commander_in_hand else commander_tax
@@ -18551,6 +18647,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         sources = fire_crystal(turn, sources)
         sources = cast_warps(turn, sources)
         sources = harness_up(turn, sources)
+        sources = cast_bestows(turn, sources)
         sources = cast_encores(turn, sources)
         sources = use_yard(turn, sources)
         sources = foretell_spare(turn, sources)
@@ -19229,8 +19326,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 body = perm["creature"]
                 if swinging(body) and any(power_of(c) > power_of(body) for c in attackers):
                     add_counters(body, 1)
-            for perm in hive("mentor"):
-                body = perm["creature"]
+            for perm in [*hive("mentor"), *hive("aura_mentor")]:
+                body = perm["creature"] if perm["creature"] is not None else perm.get("worn_by")
+                if body is None or not any(body is c for c in creatures):
+                    continue
                 lesser = max((c for c in attackers if swinging(body) and power_of(c) < power_of(body)), key=power_of, default=None)
                 if lesser is not None:
                     add_counters(lesser, 1)
@@ -19983,16 +20082,19 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
     cmc = int(e.cmc or info.get("cmc") or 0)
     out: list[dict] = []
 
-    def build(new_cost: str, new_cmc: int, new_text: str, kind: str, **extra):
+    def build(new_cost: str, new_cmc: int, new_text: str, kind: str, as_type: str | None = None, **extra):
         twin = copy.copy(e)
         twin.mana_cost, twin.cmc, twin.quantity = new_cost, new_cmc, 1
-        made = _prepare([twin], None, overrides={normalize_name(e.name): {**info, "oracle_text": new_text, "mana_cost": new_cost, "cmc": new_cmc}}, variants=False)[0]
+        if as_type:
+            twin.type_line = as_type
+        made = _prepare([twin], None, overrides={normalize_name(e.name): {**info, "oracle_text": new_text, "mana_cost": new_cost, "cmc": new_cmc,
+                                                                          **({"type_line": as_type} if as_type else {})}}, variants=False)[0]
         if not made:
             return
         made = made[0]
         made.update(extra, variant=kind)
         effect_keys = ("profile", "draw", "tutor", "ritual", "reanimate", "look", "treasure", "lose", "gain")
-        if kind in ("foretell", "evoke", "encore", "unearth"):
+        if kind in ("foretell", "evoke", "encore", "unearth", "dash", "bestow", "prototype"):
             if not any(made.get(k) for k in effect_keys):
                 return  # a card the goldfish gets nothing from: nothing to save mana on
         elif kind not in ("warp", "impend") and all(made.get(k) == card.get(k) for k in effect_keys):
@@ -20002,6 +20104,21 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
     def mana(symbols: str) -> int:
         return sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", symbols) if x.lower() != "x")
 
+    dash = _DASH_RE.search(plain)
+    if dash and card.get("creature") and card.get("profile"):  # cast with haste, back in hand at the end step
+        build(dash.group(1), mana(dash.group(1)), _DASH_RE.sub("", plain), "dash")
+        if out and out[-1].get("variant") == "dash" and out[-1].get("profile"):
+            out[-1]["profile"] = {**out[-1]["profile"], "haste": True, "fleeting": "returns"}
+    bestow = _BESTOW_RE.search(plain)
+    worn = re.search(r"(?im)^enchanted creature gets [^\n]*$", plain)
+    if bestow and worn:  # cast as an Aura for its other price
+        build(bestow.group(1), mana(bestow.group(1)), "Enchant creature\n" + worn.group(0), "bestow", as_type="Enchantment \u2014 Aura",
+              evidence=int(bestow.group(2) or 0), from_yard=bool(re.search(r"you may cast this card from your graveyard using its bestow ability", plain, re.I)))
+    proto = _PROTOTYPE_RE.search(plain)
+    if proto and card.get("profile") and card.get("creature"):  # a smaller body for a smaller price
+        build(proto.group(1), mana(proto.group(1)), _PROTOTYPE_RE.sub("", plain), "prototype")
+        if out and out[-1].get("variant") == "prototype" and out[-1].get("profile"):
+            out[-1]["profile"] = {**out[-1]["profile"], "power": int(proto.group(2)), "toughness": int(proto.group(3))}
     kick = _KICKER_RE.search(plain)
     if kick:
         build(cost + kick.group(1), cmc + mana(kick.group(1)), _paid_text(text), "kick")
@@ -20078,6 +20195,25 @@ def _only_removal_with_trivia(low: str) -> bool:
     return bool(sentences) and bool(_REMOVAL_SENTENCE_RE.match(sentences[0])) and all(_REMOVAL_TRIVIA_RE.match(x) for x in sentences[1:])
 
 
+def _tiered_answers(card: dict, info: dict) -> list[dict]:
+    """Thunder Magic and Ice Magic: a removal spell whose tiers cost more. Listed from the one to try first."""
+    text = info.get("oracle_text") or ""
+    if not re.match(r"tiered\b", text.lower()):
+        return []
+    out = []
+    for cost, told in re.findall(r"(?m)^\u2022 [\w ]+ \u2014 ((?:\{[^}]+\})+) \u2014 (.+)$", text):
+        symbols = re.findall(r"\{([^}]+)\}", cost)
+        price = {"extra": sum(int(x) if x.isdigit() else 1 for x in symbols), "extra_pips": {x: symbols.count(x) for x in symbols if x in "WUBRG"}}
+        low = told.lower()
+        if found := re.search(r"deals (\d+) damage to target creature", low):
+            out.append({"mode": "damage", "amount": int(found.group(1)), **price})
+        elif re.search(r"return target creature to its owner's hand", low):
+            out.append({"mode": "bounce", "amount": 0, **price})
+        elif re.search(r"target creature's owner (?:puts it on their choice of the top or bottom|shuffles it into)", low):
+            out.append({"mode": "exile", "amount": 0, **price})  # off the battlefield for good
+    return sorted(out, key=lambda x: (x["mode"] == "bounce", x["extra"]))  # for good before for a turn
+
+
 def _kin_wipe(text: str) -> dict | None:
     """Olivia's Wrath, Battle of Wolf 359, Crippling Fear: every creature but your own kind gets smaller."""
     low = text.lower()
@@ -20098,6 +20234,11 @@ def _solo_answers(cards: list[dict], gameplay: dict) -> None:
     for card in cards:
         info = gameplay.get(normalize_name(card["name"])) or {}
         answer = read_answer(card["name"], card.get("type_line") or "", info.get("oracle_text") or "", info.get("mana_cost") or "")
+        if steps := _tiered_answers(card, info):
+            card["solo_answer"] = {"single": steps[0], "tiers": steps}
+            continue
+        if re.search(r"target tapped creature", (info.get("oracle_text") or "").lower()) and answer:
+            answer = {k: v for k, v in answer.items() if k != "single"}  # their creatures never attack here, so none is tapped on your turn
         if swarm := _kin_wipe(info.get("oracle_text") or ""):
             answer = {"wipe": swarm}
         if answer:
@@ -20512,11 +20653,11 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
             card["profile"] = {**card["profile"], "drain": 2, "hive": {**card["profile"]["hive"], "farideh": True}}
         if re.search(r"double (?:the power and toughness of target creature you control|target creature's power and toughness) until end of turn", low_printed):
             card["waits"] = "claw"
-        if "final heaven \u2014 {6}{g}" in low_printed:  # the same, with a bigger and a free mode
+        if "final heaven \u2014 {6}{g}" in low_printed and "tiered" in low_printed:  # the same, with a bigger and a free mode
             card["waits"] = "tifa"
             card["tiers"] = tuple(tier for tier, told in (("plus", "target creature gets +2/+2 until end of turn"), ("double", "double target creature's power and toughness"),
                                                         ("triple", "triple target creature's power and toughness")) if told in low_printed)
-        if "has the chosen base power and toughness" in low_printed:
+        if "has the chosen base power and toughness" in low_printed and "tiered" in low_printed:
             card["tiers"] = tuple(int(size) for size in re.findall(r"\{\d+\} \u2014 (\d+)/2", low_printed))
         card["splice_arcane"] = "splice onto arcane" in low_printed and "you may put a creature card from your hand onto the battlefield" in low_printed
         card["saruman_again"] = card.get("waits") == "saruman" and "exile x cards from your graveyard" in low_printed
