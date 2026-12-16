@@ -545,8 +545,8 @@ _MANY_DIE_RE = re.compile(r"^whenever one or more (other )?creatures( you contro
 _WEARER_DIES_RE = re.compile(r"^whenever equipped creature dies, (.*)")
 _SHRINKS_RE = re.compile(r"equipped creature gets \+\d+/-(\d+)")
 _NUM_W = {"a": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7}
-_DIG_RE = re.compile(r"(?:look at the top (\w+) cards? of your library\. you may reveal (?:a|an) ([a-z' ]+?) card from among them and put (?:it|that card) into your hand"
-                     r"|mill (\w+) cards?\. (?:you may )?put (?:a|an|up to one) ([a-z' ]+?) cards? (?:from among (?:them|the milled cards|those cards)|milled this way) into your hand)")
+_DIG_RE = re.compile(r"(?:look at the top (\w+) cards? of your library\. you may reveal (?:a|an) ([a-z', -]+?) card from among them and put (?:it|that card) into your hand"
+                     r"|mill (\w+) cards?\. (?:you may )?put (?:a|an|up to one) ([a-z', -]+?) cards? (?:from among (?:them|the milled cards|those cards)|milled this way) into your hand)")
 _TUTOR_HAND_RE = re.compile(r"search your library for (?:a|an) (?!basic |land |snow )(?:([a-z' ]+?) )?card(?: with mana value (\d+)(?: or (greater|less))?)?, (?:reveal (?:it|that card), )?(?:and )?put (?:it|that card) into your hand")
 # basic lands to the hand (Sultai Monument, Seek the Horizon, Yavimaya Elder): a land drop or two a turn ahead
 _REVEAL_TOP_RE = re.compile(r"reveal the top card of your library\. if it's a land card, put it onto the battlefield\. otherwise, put that card into your hand\.?")  # Coiling Oracle
@@ -805,6 +805,13 @@ def _power(raw, mv: int) -> tuple[int, bool]:
     if raw is not None and str(raw).lstrip("-").isdigit():
         return int(raw), False
     return max(1, round(mv * 0.8)), True
+
+
+def _printed_size(stats: dict, name: str) -> tuple[int, int] | None:
+    """(power, toughness) as printed, when both are plain numbers."""
+    row = stats.get(normalize_name(name)) or {}
+    pair = (str(row.get("p")), str(row.get("t")))
+    return (int(pair[0]), int(pair[1])) if all(x.lstrip("-").isdigit() for x in pair) else None
 
 
 # -- reading a card's damage plan from its text ----------------------------------------------------------------------
@@ -2394,6 +2401,15 @@ _HIVE_FLAGS += (
 )
 _HIVE_FLAGS = tuple((re.compile(rx), key, value) for rx, key, value in _HIVE_FLAGS)
 _HIVE_ENTERS = tuple((re.compile(rx), what) for rx, what in _HIVE_ENTERS)
+_HIVE_ENTERS += (
+    (re.compile(r"^(?:vivid \u2014 )?when ~ enters, create x 1/1 green and white kithkin creature tokens, where x is the number of colors among permanents you control\.?$"), {"vivid_kithkin": True}),
+    (re.compile(r"^when ~ enters, if you cast it, return all non-elemental creatures to their owners' hands\.?$"), {"sunderflock": True}),
+)
+_HIVE_FLAGS += (
+    (re.compile(r"^whenever a creature you control attacks or blocks, it gets \+x/\+x until end of turn, where x is the difference between its power and toughness\.?$"), "doran_besieged", True),
+    (re.compile(r"^tap three untapped creatures you control: ~ gets \+3/\+0 and gains flying until end of turn\.?$"), "kith_tap", True),
+    (re.compile(r"^12\+ \| \{u\}, \{t\}: add \{u\} for each artifact you control\.?$"), "uthros_core", True),
+)
 _HIVE_FLAGS += (
     (r"^\{10\}, sacrifice (?:~|this creature): it deals 3 damage to any target\. target player draws three cards and gains 3 life\. this ability costs \{x\} less to activate, where x is the number of differently named lands you control\.?$", "survey_mechan", True),
     (r"^whenever you activate a loyalty ability, you gain 1 life\. you may play an additional land this turn\.?$", "way_paradox", True),
@@ -2923,6 +2939,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["double_strike"] = "double strike" in keywords
         profile["lifelink"] = "lifelink" in keywords
         unblockable = {"unblockable"} if any(ln.startswith("~ can't be blocked") and "except" not in ln and " by " not in ln and " if " not in ln and "as long as" not in ln and "while" not in ln for ln in lines) else set()
+        unblockable |= {_power_evasion(m) for ln in lines if ln.startswith("~ can't be blocked") and (m := _BLOCKED_BY_POWER_RE.search(ln))}
         cannot_block = {"can't block"} if any(ln.startswith("~ can't block") for ln in lines) else set()
         if any(re.match(r"~ can't attack(?: or block)?\.", ln) for ln in lines):
             keywords = keywords | {"defender"}
@@ -3381,6 +3398,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if is_permanent and re.match(r"^when ~ dies or is put into exile from the battlefield, you may put (?:him|her|it|~) into (?:his|her|its|their) owner's library third from the top\.?$", ln):
             profile["dies_to"] = "library3"  # God-Eternal Bontu and the other God-Eternals
+            continue
+        if is_creature and re.match(r"^when ~ dies, if it had a -1/-1 counter on it, return it to the battlefield under its owner's control and it loses all abilities\.?$", ln):
+            profile["revive"] = {"counter": 0, "clean": "had_minus", "stun": 0, "tapped": False, "times": 1, "delay": False}
             continue
         if is_permanent and (_DIES_TO_LAND_RE.match(ln) or _DIES_TO_HAND_RE.match(ln)):
             profile["dies_to"] = "land" if _DIES_TO_LAND_RE.match(ln) else "hand"
@@ -4422,6 +4442,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     if is_equipment and (equip_bonus or equip_tough or equip_haste or equip_double or living_weapon or equip_base or equip_combat or profile["tap_hits"] or equip_hits or equip_swings
                          or any(t.get("special") == "helm" for t in profile["end_if"])
                          or trigger_double or "prowess" in _granted_keywords(lines)
+                         or any(k == "unblockable" or k.startswith(("smalls ", "bigs ")) for k in _granted_keywords(lines))
                          or walls["gear_walls"] or walls["gear_toughness"] or profile["hive"].get("planisphere") or profile["hive"].get("soul_size")
                          or profile["hive"].get("bloodchief") or profile["hive"].get("heirloom") or profile["hive"].get("k_ring")
                          or any(k.startswith("annihilator") for k in _granted_keywords(lines))
@@ -4436,9 +4457,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             profile["equipment"]["born_with"] = born
     if is_equipment and clamp_effects and _has_effect(clamp_effects) and clamp_shrinks:
         profile["clamp"] = {"equip": equip_cost if equip_cost is not None else 3, "shrinks": clamp_shrinks, "effects": _boosted(clamp_effects, red)}
-    if is_aura and (equip_bonus or equip_haste or equip_double or walls["gear_toughness"] or profile["global_haste"] or any(profile["hive"].get(k) for k in ("curiosity", "fly_aura", "wisdom", "ordeal", "impetus"))):
+    if is_aura and (equip_bonus or equip_haste or equip_double or walls["gear_toughness"] or profile["global_haste"] or _entry_keywords(lines)
+                    or any(k == "unblockable" or k.startswith(("smalls ", "bigs ")) for k in _granted_keywords(lines)) or any(profile["hive"].get(k) for k in ("curiosity", "fly_aura", "wisdom", "ordeal", "impetus"))):
         profile["aura"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double, "kw": _granted_keywords(lines),
-                           **gear_rules}
+                           "kw_turn": _entry_keywords(lines), **gear_rules}
     if profile["shrunk"]:  # Patched Plaything cast from hand
         profile["power"] = max(0, profile["power"] - profile["shrunk"])
         profile["toughness"] = max(0, profile["toughness"] - profile["shrunk"])
@@ -4485,10 +4507,32 @@ def _chapters(entry: CardEntry, info: dict, stats: dict) -> tuple[list, tuple | 
     return (out if any(out) or hoard else []), hoard
 
 
+# "Enchanted creature gets +2/+0 and can't be blocked", "Equipped creature has hexproof and can't be blocked"
+_WORN_UNBLOCKABLE_RE = re.compile(r"^(?:equipped|enchanted) creature (?:[^.\"]*?(?: and |, (?:and )?))?can't be blocked(?: and [^.\"]*)?(?:\.|$)")
+# Wrecking Ball Arm, "can't be blocked by creatures with power 2 or less" (or "3 or greater"): some of their blockers can't stop it
+_BLOCKED_BY_POWER_RE = re.compile(r"can't be blocked by creatures with power (\d+) or (less|greater)")
+# "When this Aura enters, enchanted creature gains trample and indestructible until end of turn": that turn only
+_ENTRY_GRANT_RE = re.compile(r"^when ~ enters, (?:equipped|enchanted) creature gains ([^.\"]+?) until end of turn")
+
+
+def _power_evasion(found) -> str:
+    return ("smalls " if found.group(2) == "less" else "bigs ") + found.group(1)
+
+
+def _entry_keywords(lines: list[str]) -> frozenset:
+    return frozenset(k for ln in lines if (m := _ENTRY_GRANT_RE.match(ln)) for k in _COMBAT_KEYWORDS if k in m.group(1))
+
+
 def _granted_keywords(lines: list[str]) -> frozenset:
-    """The combat keywords an Equipment or Aura gives its creature."""
+    """The combat keywords an Equipment or Aura gives its creature for as long as it is worn."""
     out: set[str] = set()
     for ln in lines:
+        if _ENTRY_GRANT_RE.match(ln):
+            continue
+        if _WORN_UNBLOCKABLE_RE.match(ln):
+            out.add("unblockable")
+        if ln.startswith(("equipped creature", "enchanted creature")) and (some := _BLOCKED_BY_POWER_RE.search(ln)):
+            out.add(_power_evasion(some))
         granted = re.search(r"(?:equipped|enchanted) creature (?:gets [^.]*?(?: and |, ))?(?:has|gains) ([^.\"]+)", ln)
         if granted:
             out |= {k for k in _COMBAT_KEYWORDS if k in granted.group(1)}
@@ -4513,6 +4557,7 @@ def _search_ability(text: str) -> int | None:
 
 # "for each ..." and "where X is ..." phrases, as the thing counted (see `count_cut` in _game)
 _CUT_COUNTS = [
+    (r"greatest mana value among (\w+?)s you control", "type_mv"),
     (r"creature that died this turn|permanent sacrificed this turn", "died"), (r"creature in your party", "party"),
     (r"card type among cards in your graveyard", "yard_types"), (r"instant and sorcery card in your graveyard", "yard_spells"),
     (r"creature you control with power 4 or greater", "power4"), (r"greatest power among creatures you control", "top_power"),
@@ -4551,6 +4596,7 @@ def _cost_rules_of(text: str, name: str = "") -> list[dict]:
     low = re.sub(r"\([^)]*\)", "", text.lower())
     for alias in {name.split(" // ")[0].lower(), name.split(",")[0].lower()} - {""}:
         low = low.replace(alias, "~")
+    low = re.sub(r"\bthis (?:spell|creature)\b", "~", low)  # most cards say "this spell", not their name
     out = []
     for raw in low.split("\n"):
         ln = re.sub(r"^[^\u2014{}]{2,30} \u2014 ", "", raw.strip())
@@ -4561,7 +4607,7 @@ def _cost_rules_of(text: str, name: str = "") -> list[dict]:
             rule: dict = {"less": less or None}
             if "{x}" in found.group(1):
                 key = _cut_key(found.group(2) or "", _CUT_COUNTS)
-                rule = {"less": None, "count": key[0]} if key else {}
+                rule = {"less": None, "count": key[0], "word": key[1]} if key else {}
             elif found.group(3):
                 key = _cut_key(found.group(3), _CUT_COUNTS)
                 rule = {"less": less or 1, "count": key[0]} if key else {}
@@ -4579,6 +4625,7 @@ def _cost_rules_of(text: str, name: str = "") -> list[dict]:
 
 
 _GLOBAL_CUTS = [
+    (re.compile(r"^(?:each )?creature spells? you cast with toughness greater than (?:its|their) power costs? \{(\d+)\} less to cast"), lambda m: {"less": int(m.group(1)), "tough_over_power": True}),
     (re.compile(r"^the first (legendary )?creature spell you cast each turn costs \{(\d+)\} less to cast"), lambda m: {"less": int(m.group(2)), "first": "legendary creature" if m.group(1) else "creature"}),
     (re.compile(r"^the second spell you cast each turn costs \{(\d+)\} less to cast"), lambda m: {"less": int(m.group(1)), "nth": 2}),
     (re.compile(r"^spells you cast from your graveyard cost \{(\d+)\} less to cast"), lambda m: {"less": int(m.group(1)), "from_yard": True}),
@@ -4688,7 +4735,9 @@ def _useful(profile: dict) -> bool:
             "opp_cast", "army_tempts", "tempt_wheel", "cascade", "copy_prepared", "turns_back", "each_turn_treasure", "each_turn_tempt", "connect_treasure", "ring_draw", "connect_draw", "yard_leave", "team_hit_draw", "team_hits", "hit_draw", "hit_effects", "on_tempt", "has_cascade", "storm", "extort", "mobilize", "annihilator",
             "attack_hits", "tap_hits", "enter_bite", "aura_bite", "reflect", "creature_burn", "sweep", "fling", "gear_drain",
             "haste_who", "global_haste", "clamp", "punisher", "chapters", "hoard_saga", "art_lender", "art_flyer", "art_mimic", "flesh", "cast_crews", "food_ping", "food_burn", "food_untap", "flesh_weak", "hive", "art_copy", "free_spells", "any_creature_mana", "enter_counter", "tribe_drop", "winged_return", "ability_draw", "discard_land", "discard_other", "attack_ds", "drawn_army", "plan", "yard_arrive", "blood", "copy_self", "pages", "yard_use", "x_use", "end_double", "cda", "self_boost", "combat_pump", "combat_counters", "regenerate", "yard_return", "end_if", "team_pump", "draw_trigger", "their_draw_step", "cast_self", "on_self_counters")
-    return bool(((profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0) or any(profile[k] for k in keys))
+    body = (profile["creature"] or profile["crew"] or profile["station"]) and profile["power"] > 0
+    wall = profile["creature"] and profile["toughness"] > 0  # a 0/4 is still a creature: to tap, to pump, to count
+    return bool(body or wall or any(profile[k] for k in keys))
 
 
 def _without_group_draw(profile: dict) -> dict | None:
@@ -5791,6 +5840,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if narrow is not None:
                 colors = perm["profile"]["hive"]["filter_one"]
                 sources = sources[:narrow] + [set("WUBRG" if colors is True else colors)] + sources[narrow + 1:]
+        for perm in hive("uthros_core"):
+            extra = artifact_count() - 2  # one of another blue source pays, and it stands in for the {U} the Planet made anyway
+            if perm.get("station_charge", 0) >= 12 and extra > 0 and any("U" in x for x in sources):
+                sources = sources + [{"U"} for _ in range(min(extra, 20))]
         for perm in hive("evendo"):
             if perm.get("station_charge", 0) >= 12:  # {G}, tap it: a green mana for each creature, in place of its own one
                 sources = sources + [{"G"} for _ in range(max(0, min(len(creatures), 20) - 2))]
@@ -5890,6 +5943,20 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             permanents.append({**perm, "creature": None, "profile": {**perm["profile"], "creature": False, "hive": {}}})
 
     def third_attack(turn: int, attackers: list, sources: list) -> list:
+        for perm in hive("kith_tap"):  # any three untapped creatures, sick ones too: +3/+0 and flying each time
+            body = perm["creature"]
+            if body is None or not any(body is c for c in attackers):
+                continue
+            free = [c for c in creatures if c is not body and c.get("tapped") != turn and not any(c is x for x in attackers)]
+            if BLOCKS and not link:  # an attacker that small is only chump fodder
+                free += [c for c in attackers if c is not body and power_of(c) <= 1]
+            while len(free) >= 3:
+                for c in free[:3]:
+                    c["tapped"] = turn
+                    attackers[:] = [x for x in attackers if x is not c]
+                del free[:3]
+                body["temp"] = body.get("temp", 0) + 3
+                body["flies"] = turn
         for perm in hive("bird_maker"):
             small = next((c for c in attackers if power_of(c) <= 1), None)
             if dungeon[1] and small is not None:
@@ -9643,6 +9710,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def board_mana(card: dict, hand: list) -> tuple[int, set]:
         """How much mana a source that counts the board makes now, and of which colors."""
         asked = card["board_mana"]
+        if asked in ("untap_forest", "untap_land"):  # the Elf's tap is the best such land's tap a second time
+            lands = [p for p in table.battlefield if p["land"] and p["ready_turn"] <= turn_now
+                     and (asked == "untap_land" or "forest" in p.get("types", ()))]
+            best = max(lands, key=lambda p: (p["amount"], len(p["makes"])), default=None)
+            return (best["amount"], set(best["makes"])) if best else (0, {"C"})
         if asked == "dragon":  # Mox Jasper
             return (1, set("WUBRG")) if any("Dragon" in c["subtypes"] for c in creatures) else (0, {"C"})
         if asked == "named":  # each Shard taps for the number of Shards
@@ -10659,7 +10731,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def late_cast(card: dict, turn: int) -> None:
         more_cast(card, turn)
-        if any(a.get("uldaros") or a.get("ulamog_counters") for a in (card.get("profile") or {}).get("etb_special", ())):
+        if any(a.get("uldaros") or a.get("ulamog_counters") or a.get("sunderflock") for a in (card.get("profile") or {}).get("etb_special", ())):
             late["cast"].add(card.get("name"))
         if card.get("waits") == "forest_gate":  # Through the Forest Gate
             top = table.library[:20]
@@ -11737,6 +11809,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if (revive and not back and not exiled and dead is not None and not perm["card"].get("is_token") and not perm["commander"]
                 and times < revive["times"]
                 and not (revive["clean"] == "minus" and dead.get("minus")) and not (revive["clean"] == "plus" and dead["counters"] > 0)
+                and not (revive["clean"] == "had_minus" and not dead.get("minus"))
                 and not (revive["clean"] == "any" and (dead["counters"] or dead.get("minus") or dead.get("floor", 0) > turn))):  # stun counters are counters
             came_back[id(perm["card"])] = times + 1
         else:
@@ -12464,6 +12537,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if carrier is not None:
                 attach({**aura, "on": None, "equip": 0}, carrier, turn)
                 carrier["kw"] = carrier["kw"] | aura["kw"]  # an Aura stays on, so what it grants stays with the creature
+                if aura.get("kw_turn"):
+                    carrier["kw_turn"] = (turn, aura["kw_turn"])
                 if card.get("twin"):
                     carrier["twin"] = True
                 if card.get("harvest_aura"):
@@ -13920,6 +13995,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for c in pair:
                 yard.remove(c)
                 table.hand.append(c)
+        if a.get("vivid_kithkin"):
+            make_tokens([(colors_out(), 1, frozenset({"Kithkin"}), False, 1, frozenset())], turn)
+        if a.get("sunderflock"):
+            flock_home(source, turn)
         if a.get("vivid_gain"):
             gain_life(colors_out())
         if a.get("k_lake"):  # an opponent who has lost 7 life has milled 7 (the Master's own doing)
@@ -14509,9 +14588,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if a.get("dig") and a["dig"][0]:  # look at (or mill) the top N: the best card of the kind named goes to the hand, the rest to the bottom (or the graveyard)
             count, word, milling, else_counter = a["dig"]
             top = table.library[:count]
-            kinds = [w for w in re.split(r" or |, ", word) if w]
-            wanted = [c for c in top if any(k in (c.get("type_line") or "").lower() or (k == "land" and c.get("kind") == "land") for k in kinds)]
-            pick = max(wanted, key=lambda c: (castable_value(c) if c.get("profile") else 0, c.get("mv", 0)), default=None)
+            kinds = [w for w in re.split(r",? or |, ", word) if w]
+            def is_kind(c: dict, k: str) -> bool:
+                return k in (c.get("type_line") or "").lower() or (k == "land" and c.get("kind") == "land")
+            if all(k.startswith("non") for k in kinds):  # "a noncreature, nonland card": neither
+                wanted = [c for c in top if not any(is_kind(c, k[3:].lstrip("-")) for k in kinds)]
+            else:
+                wanted = [c for c in top if any(is_kind(c, k) for k in kinds)]
+            short = not any(c.get("kind") == "land" for c in table.hand)  # with no land in hand, a land comes first
+            pick = max(wanted, key=lambda c: (short and c.get("kind") == "land", castable_value(c) if c.get("profile") else 0, c.get("mv", 0)), default=None)
             del table.library[:count]
             if pick is not None:
                 top.remove(pick)
@@ -15407,8 +15492,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         kinds = {"artifact", "creature", "enchantment", "instant", "land", "planeswalker", "sorcery", "battle", "kindred"}
         return len(set().union(*(type_words(c) & kinds for c in yard)) if yard else set())
 
-    def cut_count(key: str) -> int:
+    def cut_count(key: str, word: str = "") -> int:
         """The number a "costs {1} less for each ..." rule counts."""
+        if key == "type_mv":
+            return max((c["card"].get("mv", 0) for c in creatures if c.get("card") and word.capitalize() in c["subtypes"]), default=0)
         if key == "died":
             return deaths_turn
         if key == "party":
@@ -15497,7 +15584,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             elif "delve" in rule:
                 continue
             elif "count" in rule:
-                cut += (rule["less"] or 1) * cut_count(rule["count"])
+                cut += (rule["less"] or 1) * cut_count(rule["count"], rule.get("word", ""))
             elif "cond" not in rule or cut_holds(rule):
                 cut += rule["less"] or 0
         for perm in permanents:
@@ -15516,6 +15603,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         continue
                 elif "colorless" in rule:
                     if card.get("devo") or card.get("mv", 0) < rule["mv_min"]:
+                        continue
+                elif "tough_over_power" in rule:
+                    size = card.get("size")
+                    if not (size and size[1] > size[0]):
                         continue
                 elif "per_life" in rule:
                     if not card.get("creature"):
@@ -15703,6 +15794,24 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for c in made:
             c["tapped"] = turn
         return made
+
+    def flock_loses() -> list:
+        """Your creatures a Sunderflock would send home: everything that is no Elemental."""
+        return [c for c in creatures if "Elemental" not in c["subtypes"]]
+
+    def flock_wanted() -> bool:
+        """Whether to cast it now: what it sends home of yours is worth less than its own body and the blockers it sends home."""
+        return sum(power_of(c) for c in flock_loses()) <= 5 + 2 * their_creatures(turn_now)
+
+    def flock_home(source: dict | None, turn: int) -> None:
+        perm = next((p for p in permanents if source is not None and p["creature"] is source), None)
+        if perm is None or perm["card"].get("name") not in late["cast"]:  # "if you cast it"
+            return
+        late["cast"].discard(perm["card"].get("name"))
+        foes_hit(turn, their_creatures(turn), how="bounce")
+        for other in [p for p in permanents if p["creature"] is not None and p["creature"] is not source and "Elemental" not in p["creature"]["subtypes"]]:
+            bounce_home(other)
+        creatures[:] = [c for c in creatures if not (c["token"] and "Elemental" not in c["subtypes"])]  # a token sent home is gone
 
     def ignition_plan() -> dict | None:
         """Chandra's Ignition: which of your creatures to aim it through, what else of yours it would kill, and whether that is
@@ -16333,6 +16442,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         out = set(c["kw"])
         if c.get("linked") == turn_now:
             out.add("lifelink")
+        if c.get("kw_turn", (None,))[0] == turn_now:
+            out |= c["kw_turn"][1]
         if c.get("slips") == turn_now or any(p["creature"] is c for p in hive("six_block") + hive("wraith_form")):  # their blockers come in fours at most
             out.add("unblockable")
         if c.get("deadly") == turn_now:
@@ -16780,6 +16891,20 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             table.battlefield.append(table.land_entry(basic, turn, True))
             land_arrived(basic, turn)
             gave_up(turn, token=True)
+        for entry in [e for e in table.battlefield if (e.get("card") or {}).get("crucible")]:  # Hellion Crucible
+            own = next((i for i, x in enumerate(sources) if set(x) == set(entry["makes"])), None)
+            hatching = entry.get("pressure", 0) >= 2
+            if own is None or entry["ready_turn"] > turn or (hatching and sum(1 for e in table.battlefield if e["land"]) < 5):
+                continue  # its mana is spent, or the land is still needed
+            paid = _pay(sources[:own] + sources[own + 1:], {"R": 1}, 2)
+            if paid is None:
+                continue
+            sources = paid
+            if hatching:
+                give_up_land(entry, turn)
+                make_tokens([(1, 4, frozenset({"Hellion"}), False, 4, frozenset({"haste"}))], turn)
+            else:
+                entry["pressure"] = entry.get("pressure", 0) + 1
         for entry in [e for e in table.battlefield if (e.get("card") or {}).get("splits")]:  # Myriad Landscape
             paid = _pay(sources, {}, 3)  # its own mana and {2}
             basics = [c for c in table.library if c["kind"] == "land" and c.get("basic")]
@@ -18092,6 +18217,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue  # nothing much to bring back yet
             if any(a.get("ignition") for a in p["etb_special"]) and ignition_plan() is None:
                 continue  # no creature big enough to be worth what it would burn
+            if any(a.get("sunderflock") for a in p["etb_special"]) and not flock_wanted():
+                continue  # it would send home more than it is worth
             if any(a.get("thief_of_blood") for a in p["etb_special"]) and any(q["profile"]["loyalty"] for q in permanents):
                 continue  # it would take your planeswalkers' loyalty
             sources = ugin_mana(c, sources)
@@ -18740,6 +18867,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 words = keywords_of(c)
                 if "unblockable" in words or ("skulk" in words and size > power_of(c)):
                     continue
+                if any(w.startswith("smalls ") and size <= int(w[7:]) or w.startswith("bigs ") and size >= int(w[5:]) for w in words):
+                    continue  # blockers that small (or big) can't stop it
                 need = 2 if "menace" in words else 1
                 flying = "flying" in words
                 if not flying and ground >= need:
@@ -18967,6 +19096,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     for c in attackers:
                         if c is not body:
                             c["temp"] = c.get("temp", 0) + cries * (1 + extra_triggers("attack"))
+            for _ in hive("doran_besieged"):  # each of yours that attacked grows by the gap between its power and toughness
+                for c in declared:
+                    if any(c is x for x in attackers):
+                        c["temp"] = c.get("temp", 0) + abs(toughness_of(c) - power_of(c) // (2 if c["ds"] else 1)) * (1 + extra_triggers("attack"))
             if tempted >= 2 and attackers:  # the ring-bearer attacks: draw, then discard
                 table.draw(1)
                 discard(1)
@@ -19757,6 +19890,8 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
             if commander is None:
                 mana_cost, to_pay, _ = castable_cost(cost, int(e.cmc or info.get("cmc") or 0))
                 commander = {**base, "profile": profile, "mv": to_pay, "kind": "spell", "keys": _name_keys(e.name),
+                             "size": _printed_size(stats, e.name) if "Creature" in type_line else None,
+                             "cost_rules": _cost_rules_of(info.get("oracle_text") or "", e.name),
                              "pips": _needed_pips(mana_cost),
                              "not_counted": _not_counted(e, info, stats, profile)}
             else:
@@ -19770,6 +19905,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         if card["kind"] == "landramp" or card.get("paid_mv"):  # a card whose cost is what it takes to cast it (Chalice, kicked once)
             card["mv"] = max(price, card["mv"])
         card["type_line"] = type_line
+        card["size"] = _printed_size(stats, e.name) if "Creature" in type_line else None
         card["targets_creature"] = bool(_TARGETS_CREATURE_RE.search((info.get("oracle_text") or "").lower()))
         low_text = (info.get("oracle_text") or "").lower()  # a boost the goldfish aims at its own creature: a pump, counters, protection, an untap, an Aura
         card["targets_own_creature"] = bool(card["targets_creature"] and re.search(r"gets? \+\d|\+1/\+1 counter|hexproof|indestructible|untap target|^enchant creature$|gains? (?:flying|trample|haste|lifelink|first strike|double strike|reach)", low_text, re.M)
@@ -19783,7 +19919,7 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         card["land_profile"] = None
         if card["kind"] == "land" and profile:
             kept = {**profile, "mana": None}
-            if kept["hive"].get("evendo") or kept["hive"].get("susur"):  # a Planet is a land, never a Spacecraft that flies off
+            if kept["hive"].get("evendo") or kept["hive"].get("susur") or kept["hive"].get("uthros_core"):  # a Planet is a land, never a Spacecraft that flies off
                 kept["station"] = 0
                 kept["hive"] = {**kept["hive"], "planet_station": bool(re.search(r"^station\b", (info.get("oracle_text") or "").lower(), re.M))}
             if card.get("grow_land"):  # Crawling Barrens: its {4} is the table's (animate_lands), not a sink for a creature that isn't there

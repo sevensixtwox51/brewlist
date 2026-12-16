@@ -544,6 +544,8 @@ _FIXER_RE = re.compile(r"^\{1\}(, \{t\})?: add (one mana of any color|(?:\{[wubr
 _BOARD_MANA = (
     ("Artifacts", r"^\{t\}: add one mana of any color\. activate only if you control a dragon\.?$", "dragon"),  # Mox Jasper
     ("Artifacts", r"^\{t\}: add \{c\} for each artifact you control named ", "named"),  # Powerstone Shard
+    ("Creatures", r"^\{t\}: untap target forest\.?$", "untap_forest"),  # Arbor Elf
+    ("Creatures", r"^\{t\}: untap target (?:basic )?land\.?$", "untap_land"),  # Voyaging Satyr, Ley Druid
     ("Creatures", r"^\{t\}: add \{c\} for each halfling you control\.?$", "halflings"),  # The Notary Hobbits
     ("Creatures", r"^\{t\}: choose a color\. add one mana of that color for each different power among creatures you control\.?$", "powers"),  # Loot, the Nexus
     ("Creatures", r"^\{t\}: add x mana of any one color, where x is [^.]*'s power\.?$", "own_power"),  # Mona Lisa
@@ -606,6 +608,8 @@ def _classify(entry: CardEntry, info: dict) -> dict:
                 "saga": _saga_land_of(low_text),
                 "grow_land": ({"mana": int(g.group(1)), "counters": {"one": 1, "two": 2, "three": 3}[g.group(2).lower()]} if (g := _GROW_LAND_RE.search(text)) else None),
                 "lands_needed": (5 if re.search(r"^\{t\}: add \{c\}\{c\}\. activate only if you control five or more lands\.?$", low_text, re.M) else 0),  # Temple of the False God
+                "crucible": bool(re.search(r"^\{1\}\{r\}, \{t\}: put a pressure counter on (?:~|this land)\.", low_text, re.M)
+                                 and re.search(r"^\{1\}\{r\}, \{t\}, remove two pressure counters from (?:~|this land) and sacrifice it: create a 4/4 red hellion creature token with haste", low_text, re.M)),
                 "fetch_sac": bool(re.search(r"^\{t\}, (?:pay 1 life, )?sacrifice (?:~|this land): search your library for [^.]*card, put it onto the battlefield", low_text, re.M)),
                 "splits": bool(re.search(r"\{2\}, \{t\}, sacrifice (?:~|this land): search your library for up to two basic land cards that share a land type, put them onto the battlefield tapped", low_text)),  # Myriad Landscape
                 "hatches": "put a hatchling counter on" in low_text,
