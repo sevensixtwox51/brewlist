@@ -21,7 +21,9 @@ check('Icetill: the extra land drop, the graveyard lands and the mill are all re
 
 # what is read, and what can't matter
 check('Sol Ring is read', audit('Sol Ring')['base'] == 'read', marks('Sol Ring'))
-check('a keyword the games do not play is unread, not set aside', audit('Razortooth Rats')['base'] == 'gaps' and marks('Razortooth Rats') == ['unread'], marks('Razortooth Rats'))
+a = made_up('Razortooth Rats', 'Ward {2}')
+check('a keyword the games do not play is unread, not set aside', a['base'] == 'gaps' and [x['mark'] for x in a['lines']] == ['unread'], a['lines'])
+check('fear is played against the blockers', marks('Razortooth Rats') == ['read'], marks('Razortooth Rats'))
 check('flying and vigilance are read: the combat rules use them', marks('Serra Angel') == ['read', 'read'], marks('Serra Angel'))
 check('Counterspell is unread until the opponents cast something', marks('Counterspell') == ['unread'], marks('Counterspell'))
 check('Murder is read: removal is played against the blockers', marks('Murder') == ['read'], marks('Murder'))
@@ -89,7 +91,7 @@ check('Jousting Lance: +2/+0 and the equip cost are read', marks('Jousting Lance
 check('Baleful Strix: flying and deathtouch are read, not skipped', marks('Baleful Strix')[0] == 'read', marks('Baleful Strix'))
 check('Bilbo, Luckwearer: "can\'t be blocked" is read', marks('Bilbo, Luckwearer // Burglar\'s Plot')[0] == 'read', marks('Bilbo, Luckwearer // Burglar\'s Plot'))
 check('Relic Runner: the historic condition is read', marks('Relic Runner') == ['read'], marks('Relic Runner'))
-check('Shriekmaw: its arrival is played; fear and evoke are still unread', marks('Shriekmaw') == ['unread', 'read', 'unread'], marks('Shriekmaw'))
+check('Shriekmaw: fear and its arrival are played; evoke is still unread', marks('Shriekmaw') == ['read', 'read', 'unread'], marks('Shriekmaw'))
 check('Hare Apparent: the deck-building line is ignored', 'ignored' in marks('Hare Apparent'), marks('Hare Apparent'))
 
 # the Collection Insights panel: nothing audited yet, then counts, a stale card and grouped wordings

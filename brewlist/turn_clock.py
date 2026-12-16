@@ -4673,7 +4673,7 @@ def _cost_rules_of(text: str, name: str = "") -> list[dict]:
             rule: dict = {"less": less or None}
             if "{x}" in found.group(1):
                 key = _cut_key(found.group(2) or "", _CUT_COUNTS)
-                rule = {"less": None, "count": key[0], "word": key[1]} if key else {}
+                rule = {"less": None, "count": key[0], **({"word": key[1]} if key[1] else {})} if key else {}
             elif found.group(3):
                 key = _cut_key(found.group(3), _CUT_COUNTS)
                 rule = {"less": less or 1, "count": key[0]} if key else {}
