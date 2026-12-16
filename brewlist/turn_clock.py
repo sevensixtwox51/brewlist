@@ -152,11 +152,13 @@ _TOKEN_ANTHEM_RE = re.compile(r"^creature tokens you control get \+(\d+)/\+(\d+)
 _TRIBE_ANTHEM_RE = re.compile(r"(?:each )?other ([a-z]+?)s? you control gets? \+(\d+)/\+(\d+)", re.I)
 _CHEAT_RE = re.compile(r"put (?:an? )?([a-z, ]+?) (?:creature )?cards? from your hand onto the battlefield tapped and attacking", re.I)
 _KEYWORDS = {"flying", "first strike", "double strike", "haste", "trample", "vigilance", "menace", "lifelink", "deathtouch",
-             "reach", "indestructible", "hexproof", "flash", "defender", "infect", "wither", "prowess", "skulk", "fear", "intimidate"}
+             "reach", "indestructible", "hexproof", "flash", "defender", "infect", "wither", "prowess", "skulk", "fear", "intimidate",
+             "shadow", "horsemanship"}
 _OPPONENT_TOKEN_RE = re.compile(r"(?:its|that|their) controller creates|(?:target|that) (?:player|opponent) creates|each (?:opponent|other player) creates|defending player creates|enchanted [a-z]+'s controller", re.I)
 # keywords that matter once there is a board on the other side
 _COMBAT_KEYWORDS = ("flying", "reach", "first strike", "double strike", "trample", "vigilance", "menace", "lifelink", "deathtouch",
-                    "indestructible", "hexproof", "shroud", "defender", "prowess", "infect", "toxic", "exalted")
+                    "indestructible", "hexproof", "shroud", "defender", "prowess", "infect", "toxic", "exalted", "skulk", "fear", "intimidate",
+                    "shadow", "horsemanship")
 _TEAM_KEYWORDS_RE = re.compile(r"^(?:other )?creatures you control (?:get [+0-9/x]+ and )?have ([^.\"]+?)(?:\.|$)")
 _ABILITY_WORD_RE = re.compile(r"^[a-z' -]{3,24} — ")
 _EQUIP_RE = re.compile(r"^equip(?: [a-z ]+?)? ((?:\{[^}]+\})+)")
@@ -2943,7 +2945,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         cannot_block = {"can't block"} if any(ln.startswith("~ can't block") for ln in lines) else set()
         if any(re.match(r"~ can't attack(?: or block)?\.", ln) for ln in lines):
             keywords = keywords | {"defender"}
-        profile["keywords"] = frozenset({k for k in keywords if k in _COMBAT_KEYWORDS} | unblockable | cannot_block)
+        profile["keywords"] = frozenset({k for k in keywords if k in _COMBAT_KEYWORDS} | unblockable | cannot_block | _keyword_evasion(lines))
         printed = (stats.get(normalize_name(name)) or {}).get("t")
         profile["toughness"] = int(printed) if printed is not None and str(printed).isdigit() else max(1, profile["power"])
     is_planeswalker = "Planeswalker" in type_line
@@ -4187,6 +4189,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             leveled = True  # a Class: what is printed below has to be paid for first
         if activated:
             continue
+        if is_permanent and not triggered and (group := _group_grant(ln)):
+            profile["hive"]["kw_who"] = (*profile["hive"].get("kw_who", ()), group)
         shared = _TEAM_KEYWORDS_RE.match(ln)
         if shared and is_permanent and not triggered and "until end of turn" not in ln:
             profile["team_kw"] = profile["team_kw"] | {k for k in _COMBAT_KEYWORDS if k in shared.group(1)}
@@ -4517,6 +4521,68 @@ _ENTRY_GRANT_RE = re.compile(r"^when ~ enters, (?:equipped|enchanted) creature g
 
 def _power_evasion(found) -> str:
     return ("smalls " if found.group(2) == "less" else "bigs ") + found.group(1)
+
+
+_COLOR_LETTERS = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
+# "Other Birds you control have vigilance", "Each creature you control with a +1/+1 counter on it has menace": keywords for some of yours
+_GROUP_GRANT_RE = re.compile(r"^(?:during your turn, )?([^,:.\"\u2022]+?) you control( with (?:a )?\+1/\+1 counters? on (?:them|it))? "
+                             r"(?:gets? [+0-9/x-]+ and )?(?:have|has) ([^.\"]+?)(?:\.|$)")
+_SMALL_UNBLOCKABLE_RE = re.compile(r"^creatures you control with power or toughness (\d+) or less can't be blocked\.?$")
+
+
+def _singular(word: str) -> str:
+    irregular = {"elves": "Elf", "wolves": "Wolf", "dwarves": "Dwarf", "heroes": "Hero", "merfolk": "Merfolk", "mice": "Mouse"}
+    return irregular.get(word) or (word[:-1] if word.endswith("s") else word).capitalize()
+
+
+def _group_grant(ln: str) -> tuple | None:
+    """(which creatures, keywords) for a static line that gives keywords to a group of your creatures, or None. The plain "creatures
+    you control have" is read on its own (team_kw)."""
+    if small := _SMALL_UNBLOCKABLE_RE.match(ln):
+        return ("pt_max", int(small.group(1))), frozenset({"unblockable"})
+    found = _GROUP_GRANT_RE.match(ln)
+    if not found or "until end of turn" in ln or "as long as" in ln:
+        return None
+    words = [w for w in found.group(1).split() if w not in ("each", "other", "all", "and", "attacking")]
+    kw = frozenset(k for k in _COMBAT_KEYWORDS if re.search(r"\b" + k + r"\b", found.group(3)))
+    if not words or not kw:
+        return None
+    last = words[-1]
+    if last in ("creature", "creatures"):
+        who = _which_creatures(" ".join(words[:-1]))[0] if words[:-1] else None
+        if words[:-1] == ["modified"]:
+            who = ("modified",)
+    elif last in ("token", "tokens"):
+        who = ("token",)
+    elif last in ("lands", "artifacts", "enchantments", "permanents", "spells", "planeswalkers", "cards", "sagas", "vehicles", "equipment"):
+        return None  # not creatures
+    else:
+        who = ("subtype", frozenset(_singular(w) for w in words))
+    if found.group(2):
+        who = ("counter",)
+    elif who is None and ln.startswith(("creatures you control", "other creatures you control")):
+        return None
+    return who, kw
+
+
+def _keyword_evasion(lines: list[str]) -> set:
+    """The creature's own limits on who may block it, past flying and menace."""
+    out: set[str] = set()
+    for ln in lines:
+        head = ln.split(" (")[0]
+        if head.startswith("protection from"):
+            out |= {"pro:" + letter for word, letter in _COLOR_LETTERS.items() if word in head}
+        if not ln.startswith("~ can't be blocked"):
+            continue
+        if re.match(r"^~ can't be blocked except by (?:three|four) or more creatures\.?$", ln):
+            out.add("need3")
+        elif re.match(r"^~ can't be blocked by creatures with greater power\.?$", ln):
+            out.add("skulk")
+        elif re.match(r"^~ can't be blocked except by legendary creatures\.?$", ln):
+            out.add("unblockable")  # theirs are plain creatures, none of them legendary
+        elif kind := re.match(r"^~ can't be blocked by (tokens|humans|vampires|zombies|glimmers|walls|more than one creature)\b", ln):
+            out.add("unblocked_by:" + kind.group(1))  # no plain creature of theirs is one, so this never matters against them
+    return out
 
 
 def _entry_keywords(lines: list[str]) -> frozenset:
@@ -12146,6 +12212,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return bool(c.get("cmd"))
         if kind == "equipped":
             return any(item["on"] is c for item in equipment)
+        if kind == "modified":
+            return c["counters"] > 0 or c.get("enchanted") or any(item["on"] is c for item in equipment)
+        if kind == "pt_max":
+            return power_of(c) // (2 if c["ds"] else 1) <= who[1] or toughness_of(c) <= who[1]
         if kind == "counter":
             return c["counters"] > 0
         if kind in ("legendary", "nonlegendary"):
@@ -16562,6 +16632,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             out.add("vigilance")
         for p in permanents:
             out |= p["profile"]["team_kw"]
+            for who, words in p["profile"]["hive"].get("kw_who", ()):
+                if is_one_of(c, who):
+                    out |= words
             for types, words in p["profile"]["hive"].get("kw_for", ()):
                 if types & c["subtypes"]:
                     out |= words
@@ -18963,8 +19036,22 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     continue
                 if any(w.startswith("smalls ") and size <= int(w[7:]) or w.startswith("bigs ") and size >= int(w[5:]) for w in words):
                     continue  # blockers that small (or big) can't stop it
-                need = 2 if "menace" in words else 1
+                if "shadow" in words or "horsemanship" in words:
+                    continue  # nothing of theirs has it
+                need = 3 if "need3" in words else 2 if "menace" in words else 1
                 flying = "flying" in words
+                # their creatures come in the five colors evenly: fear is stopped by the black fifth, intimidate by the fifth sharing each
+                # color, and protection from a color takes that fifth out of the blockers
+                mine = len((c.get("card") or {}).get("devo") or {}) or 1
+                able = None
+                if "fear" in words:
+                    able = (ground + fliers) // 5
+                elif "intimidate" in words:
+                    able = (ground + fliers) * mine // 5
+                elif pro := sum(1 for w in words if w.startswith("pro:")):
+                    able = (ground + fliers) * (5 - min(pro, 5)) // 5
+                if able is not None and able < need:
+                    continue
                 if not flying and ground >= need:
                     ground -= need
                 elif fliers >= need and (flying or ground < need):
