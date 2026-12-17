@@ -169,7 +169,11 @@ def counter_of(type_line: str, text: str) -> dict | None:
         return None  # played as removal of one of theirs (quell.spell_removal)
     elif words - {"noncreature"}:
         return None  # creature, artifact, enchantment spells: their removal and wipes are none of these
-    return {"tax": int(found.group(2) or 0), "vs": vs, "share": share}
+    low = _plain(text)
+    extra = {"draw": 1} if re.search(r"you draw a card at the beginning of the next turn's upkeep|^(?:counter [^.]*\. )?draw a card\.?$", low, re.M) else {}
+    if re.search(r"draw a card, then discard a card", low):
+        extra["loot"] = 1
+    return {"tax": int(found.group(2) or 0), "vs": vs, "share": share, **extra}
 
 
 def fog_of(type_line: str, text: str) -> bool:
@@ -262,7 +266,7 @@ def hate_answer_of(type_line: str, text: str) -> dict | None:
         if re.match(r"^(?:[a-z' ]{3,30} — )?when (?:~|this [a-z]+|you cast)", line) or re.match(r"^when [^,]+ enters", line):
             return {"how": "enters", "cost": 0, "sacrifice": False, "kinds": kinds}
         cost, colon, _ = line.partition(":")
-        if colon and "{" in cost:
+        if colon and ("{" in cost or cost.startswith("sacrifice")):  # "sacrifice ~: destroy target enchantment" costs no mana
             return {"how": "activated", "cost": sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", cost) if x != "t"),
                     "sacrifice": "sacrifice" in cost, "kinds": kinds}
     return None

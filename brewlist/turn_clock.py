@@ -16749,6 +16749,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         table.hand.remove(card)
         on_spell_cast(card, turn)
         countered[0] = None
+        if card.get("counter") and card["counter"].get("draw"):
+            table.draw(card["counter"]["draw"])  # Arcane Denial: a card at your next upkeep, here and now for the clock
+        if card.get("counter") and card["counter"].get("loot"):
+            table.draw(1)
+            discard(1)  # Refute
         if card.get("permanent") and card.get("profile"):
             deal_each(resolve(card, turn))  # a creature with flash stays
         else:
@@ -16947,6 +16952,17 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             paid = cast_from_hand(card, turn - 1, sources)
             if paid is not None:
                 sources = paid
+        if fight:
+            for i, card in enumerate(list(table.hand)):  # "cast it as though it had flash if you pay {2} more": with the mana left over
+                v = next((x for x in card.get("variants") or () if x["variant"] == "flash"), None)
+                if v is None or card.get("free") or pay_for(v, sources) is None or not any(f["life"] > 0 for f in standing()):
+                    continue
+                table.hand[i] = {**v, "base": card}
+                paid = cast_from_hand(table.hand[i], turn - 1, sources)
+                if paid is None:
+                    table.hand[i] = card
+                else:
+                    sources = paid
         if table.hand and fight.random() < rivals.DISCARD_CHANCE and not any(p["card"].get("you_hexproof") for p in permanents):
             discard(1)
         if turn >= rivals.GRAVE_FROM and fight.random() < rivals.GRAVE_CHANCE:
@@ -17523,7 +17539,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         idle_power = sum(power_of(x) for x in creatures if x["ready"] > turn and x.get("tapped") != turn)
         for i, c in enumerate(list(table.hand)):
             for v in () if c.get("free") else c.get("variants") or ():  # no other price for a card cast free
-                if v["variant"] in ("warp", "encore", "unearth") or (v["variant"] == "team" and idle_power < v["tap_power"]) or pay_for(v, sources) is None:
+                if v["variant"] in ("warp", "encore", "unearth", "flash") or (v["variant"] == "team" and idle_power < v["tap_power"]) or pay_for(v, sources) is None:
                     continue
                 if v["variant"] in ("evoke", "prototype") and pay_for(c, sources) is not None:
                     continue  # it can be cast in full: that is the better play
@@ -20952,7 +20968,7 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
         if kind in ("foretell", "evoke", "encore", "unearth", "dash", "bestow", "prototype"):
             if not any(made.get(k) for k in effect_keys):
                 return  # a card the goldfish gets nothing from: nothing to save mana on
-        elif kind not in ("warp", "impend") and all(made.get(k) == card.get(k) for k in effect_keys):
+        elif kind not in ("warp", "impend", "flash") and all(made.get(k) == card.get(k) for k in effect_keys):
             return  # the goldfish sees no difference: not worth the extra mana
         out.append(made)
 
@@ -20974,6 +20990,8 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
         build(proto.group(1), mana(proto.group(1)), _PROTOTYPE_RE.sub("", plain), "prototype")
         if out and out[-1].get("variant") == "prototype" and out[-1].get("profile"):
             out[-1]["profile"] = {**out[-1]["profile"], "power": int(proto.group(2)), "toughness": int(proto.group(3))}
+    if flashed := re.search(r"(?im)^you may cast [^\n]*? as though it had flash if you pay ((?:\{[^}]+\})+) more to cast it\.?$", plain):  # at their end step, with mana left over
+        build(cost + flashed.group(1), cmc + mana(flashed.group(1)), re.sub(r"(?im)^you may cast [^\n]*? as though it had flash[^\n]*$", "", plain), "flash")
     kick = _KICKER_RE.search(plain)
     if kick:
         build(cost + kick.group(1), cmc + mana(kick.group(1)), _paid_text(text), "kick")
