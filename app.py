@@ -9223,7 +9223,10 @@ def _login_page(error: str = "", target: str = "/") -> str:
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/static/logo.svg"><title>Brewlist -- Sign in</title>
-<style>{PAGE_STYLE}</style></head>
+<style>{PAGE_STYLE}
+input[type="password"] {{ width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--card-border); background: var(--bg); color: var(--text); font-size: 0.95rem; margin-bottom: 16px; }}
+form .btn {{ padding: 11px 18px; }}
+</style></head>
 <body><main style="max-width:420px;padding-top:12vh;">
   <div class="wordmark" style="justify-content:center;margin-bottom:18px;"><img class="logo" src="/static/logo.svg" alt=""><h1>Brewlist</h1></div>
   <form class="card" method="post" action="/login">
