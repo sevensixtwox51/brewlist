@@ -252,6 +252,8 @@ def _kills(effect: str) -> dict | None:
     else:
         return None
     aim = found.group("aim") or ""
+    if re.search(r"target (?:creature|permanent|planeswalker|creature or planeswalker|artifact or creature)(?: or planeswalker)? you (?:control|own)", effect[found.start():found.end() + 40]):
+        return None  # your own creature: a blink, not removal
     if "tapped" in aim or "attacking" in aim and "blocking" not in aim:
         return None  # only while they attack: not on your turn
     return {"do": "kill", "n": 1, **kill, **({"fliers": True} if found.group("flies") else {})}

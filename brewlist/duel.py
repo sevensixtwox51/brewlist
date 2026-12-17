@@ -60,7 +60,7 @@ _SINGLES = (
     (re.compile(r"deals " + _X + r" damage to " + _TARGET + r"creature"), "damage"),
     (re.compile(r"deals " + _X + r" damage (?:to any target|divided)"), "damage"),
     (re.compile(r"target creature (?:an opponent controls |you don't control )?gets -(?:\d+|x)/-" + _X), "shrink"),
-    (re.compile(r"return " + _TARGET + _ANY_CREATURE + r"[^.]*to (?:its|their) owner's hand"), "bounce"),
+    (re.compile(r"return " + _TARGET + _ANY_CREATURE + r"(?! (?:you control|you own|of yours))[^.]*to (?:its|their) owner's hand"), "bounce"),  # not your own: a retreat saves it
     (re.compile(r"(?:target opponent|each opponent|target player) sacrifices (?:a|an) (?:\w+ )?creature"), "edict"),
     (re.compile(r"(?:deals damage equal to its power to|fights) (?:up to one )?(?:other |another )?target creature(?: or planeswalker)? (?:you don't control|an opponent controls)"), "bite"),
     (re.compile(r"target creature has base power and toughness 0/0"), "exile"),
@@ -161,6 +161,12 @@ def read_answer(name: str, type_line: str, oracle: str, mana_cost: str = "") -> 
                 limit = re.search(rx_limit, ln)
                 if limit:
                     single[key] = int(limit.group(1))
+            if big := re.search(r"(?:toughness|power or toughness) (\d+) or greater", ln):  # their creatures are one size, power and toughness alike
+                single["min_power"] = int(big.group(1))
+            if re.search(r"target (?:artifact, enchantment, or )?creature with flying", ln):
+                single["fliers"] = True
+            if re.search(r"target creature(?: or planeswalker)? that's (?:black|blue|red|green|white)(?: or (?:black|blue|red|green|white))?\b", ln):
+                single["half"] = True  # one or two of the five colors: not every creature of theirs
             if mode == "steal":
                 if re.search(r"untap (?:that|it)|sacrifice it|until end of turn", ln):
                     continue  # control for a turn, then sacrificed (Slave of Bolas)

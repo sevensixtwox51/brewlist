@@ -16130,6 +16130,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return False
         if single["mode"] == "bite" and not any(power_of(c) * (2 if single.get("twice") else 1) >= size for c in creatures):
             return False
+        if single.get("fliers") and not _blockers_at(turn_now)[1]:
+            return False  # nothing of theirs flies
+        if single.get("half") and turn_now % 2:
+            return False  # the right color is there about half the time
         return single.get("min_power", 0) <= size <= single.get("max_power", 99) and single.get("min_mv", 0) <= size <= single.get("max_mv", 99)
 
     def tier_of(answer: dict, sources: list) -> dict | None:

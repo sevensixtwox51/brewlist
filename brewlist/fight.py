@@ -134,7 +134,7 @@ def discards_of(text: str) -> int:
         total = 3
     for sentence in re.split(r"(?<=\.) |\n", low):
         found = re.search(r"\b(each opponent|each other player|each player|target opponent|target player|that player)\b[^.]*?\bdiscards? (a|one|two|three|four|that|x)\b", sentence)
-        if not found or "you may discard" in sentence:
+        if not found or "you may discard" in sentence or re.search(r"\bdraws? [^.]*then discards?", sentence):  # a loot is your own
             continue
         count = {"a": 1, "one": 1, "that": 1, "two": 2, "x": 2, "three": 3, "four": 4}[found.group(2)]
         total = max(total, count * (3 if found.group(1).startswith("each") else 1))
