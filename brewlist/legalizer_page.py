@@ -96,6 +96,16 @@ table.lg-matrix { width:100%; border-collapse:separate; border-spacing:0; table-
 .lg-swaps li { margin:3px 0; }
 .lg-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px; }
 #lg-print { display:none; }
+/* several decks at once: a list of links (or a folder, through the bookmark) checked against one bracket */
+details.lg-multi { margin:14px 0 0; border-top:1px solid var(--card-border); padding-top:10px; }
+details.lg-multi > summary { cursor:pointer; font-weight:600; color:var(--accent); }
+.lg-multi textarea { width:100%; min-height:90px; box-sizing:border-box; margin-top:8px; padding:8px 10px; border-radius:8px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font:inherit; font-size:0.85rem; }
+.lg-multi select { padding:8px 10px; border-radius:8px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); }
+.lg-multi a.lg-bm { display:inline-block; padding:4px 10px; border:1px dashed var(--accent); border-radius:8px; color:var(--accent); text-decoration:none; font-size:0.85rem; cursor:grab; }
+table.lg-mtable { width:100%; border-collapse:collapse; margin-top:10px; font-size:0.88rem; }
+.lg-mtable td { padding:6px 8px; border-top:1px solid var(--card-border); vertical-align:middle; }
+.lg-mtable td.st { white-space:nowrap; } .lg-mtable td.st.ok { color:var(--owned); } .lg-mtable td.st.bad { color:var(--missing); } .lg-mtable td.st.err { color:var(--text-dim); }
+.lg-mtable small { color:var(--text-dim); display:block; font-size:0.74rem; }
 /* the card list: cards picked to proxy or buy, marked off as they are done */
 details.lg-list > summary { cursor:pointer; list-style:none; font-family:var(--serif); font-weight:600; font-size:1.3rem; color:var(--accent); }
 details.lg-list > summary::-webkit-details-marker { display:none; }
@@ -177,6 +187,16 @@ LEGALIZER_BODY = """
       </span>
       <button type="button" class="btn" id="lg-go">Load deck</button>
     </div>
+    <details class="lg-multi" id="lg-multi">
+      <summary>Check several decks at once</summary>
+      <p class="lg-sub" style="margin:8px 0 0;">Paste deck links, one per line, and pick a bracket: every deck is loaded and checked, and you open any of them for the full view.
+      To bring in a whole Moxfield or Archidekt folder in one click, drag <a class="lg-bm" id="lg-bm" href="#" title="Drag this to your bookmarks bar">Send decks to Brewlist</a> to your bookmarks bar once,
+      then open a folder on the site and click that bookmark: it opens this page with every deck on the page already in the list.</p>
+      <textarea id="lg-multi-text" placeholder="https://moxfield.com/decks/...&#10;https://archidekt.com/decks/..." spellcheck="false"></textarea>
+      <div class="lg-actions"><select id="lg-multi-bracket" aria-label="Bracket"><option value="1-2">Bracket 1-2</option><option value="3">Bracket 3</option><option value="4">Bracket 4</option><option value="5">Bracket 5</option></select>
+        <button type="button" class="btn small" id="lg-multi-go">Check all</button><button type="button" class="btn small ghost" id="lg-multi-retry" hidden>Try the failed ones again</button><span class="lg-empty" id="lg-multi-msg"></span></div>
+      <div id="lg-multi-out"></div>
+    </details>
     <div id="lg-deck" class="lg-deck" hidden></div>
     <div id="lg-bracket-box" hidden>
       <p class="lg-sub" style="margin:12px 0 4px;">Bracket:</p>
@@ -411,23 +431,97 @@ function listText() {
   return work.filter((c) => c.section === 'commander').map(line).concat(work.filter((c) => c.section !== 'commander').map(line)).join('\n');
 }
 
+// Makes a loaded deck the one the page works on.
+async function openDeck(data, useBracket) {
+  deck = data;
+  work = copyOf(deck.cards); swaps = []; opened.clear(); last = null; note = '';
+  if (useBracket) bracket = useBracket;
+  else if (deck.measured) bracket = deck.measured.key;   // start from the lowest bracket the deck fits (a pick of your own still sticks)
+  renderList();
+  await check();
+  loadBrowse();
+}
 $('lg-go').addEventListener('click', async () => {
   const url = $('lg-url').value.trim();
   if (!url) { say('Paste a Moxfield or Archidekt deck link.'); return; }
   $('lg-go').disabled = true; $('lg-go').textContent = 'Loading…'; say('');
   try {
-    deck = await post('/legalizer/load', { url });
-    work = copyOf(deck.cards); swaps = []; opened.clear(); last = null;
-    if (deck.measured) bracket = deck.measured.key;   // start from the lowest bracket the deck fits (a pick of your own still sticks)
-    renderList();
-    await check();
-    loadBrowse();
+    await openDeck(await post('/legalizer/load', { url }));
   } catch (e) { say(e.message); }
   $('lg-go').disabled = false; $('lg-go').textContent = 'Load deck';
 });
 $('lg-url').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('lg-go').click(); });
 $('lg-url').addEventListener('input', () => { $('lg-clear').hidden = !$('lg-url').value; });
 $('lg-clear').addEventListener('click', () => { $('lg-url').value = ''; $('lg-clear').hidden = true; $('lg-url').focus(); });
+// ---------- several decks at once ----------
+let rows = [];                          // [{ ref, state: 'wait'|'loading'|'done'|'error', deck, res, error }]
+const bracketName = { '1-2': 'Bracket 1-2', '3': 'Bracket 3', '4': 'Bracket 4', '5': 'Bracket 5' };
+$('lg-multi-bracket').value = bracketName[bracket] ? bracket : '3';
+const multiBracket = () => $('lg-multi-bracket').value;
+// The bookmark opens this page with the decks it found in the address (#decks=...): one bookmark for a Moxfield or an Archidekt folder.
+$('lg-bm').href = "javascript:(function(){var seen={},out=[];document.querySelectorAll('a[href]').forEach(function(a){var m=(a.getAttribute('href')||'').match(/^\\/decks\\/([A-Za-z0-9_-]{3,})(?:\\/|$)/);if(m&&!/^(personal|public|following|liked|bookmarked|private|new)$/.test(m[1])&&!seen[m[1]]){seen[m[1]]=1;out.push(location.origin+'/decks/'+m[1])}});if(!out.length){alert('No decks found on this page. Open a folder or a list of decks first.');return}window.open('" + location.origin + "/legalizer#decks='+encodeURIComponent(out.join(',')))})();";
+$('lg-bm').addEventListener('click', (e) => { e.preventDefault(); $('lg-multi-msg').textContent = 'Drag it to your bookmarks bar; clicking it here does nothing.'; });
+function renderRows() {
+  if (!rows.length) { $('lg-multi-out').innerHTML = ''; return; }
+  const done = rows.filter((r) => r.state === 'done' || r.state === 'error').length;
+  $('lg-multi-msg').textContent = done < rows.length ? 'Checked ' + done + ' of ' + rows.length + '…' : rows.length + ' decks checked.';
+  $('lg-multi-retry').hidden = !rows.some((r) => r.state === 'error');
+  $('lg-multi-out').innerHTML = '<table class="lg-mtable">' + rows.map((r, i) => {
+    let name = esc(r.ref.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60)), cmd = '', st = '<td class="st err">' + (r.state === 'loading' ? 'Loading…' : 'Waiting…') + '</td>', go = '';
+    if (r.deck) {
+      name = (r.deck.url ? '<a href="' + esc(r.deck.url) + '" target="_blank" rel="noopener noreferrer">' + esc(r.deck.name) + '</a>' : esc(r.deck.name));
+      const n = r.res ? r.res.problems.length : 0;
+      cmd = r.res && r.res.deck.commanders.length ? '<small>' + esc(r.res.deck.commanders.join(' / ')) + '</small>' : '';
+      if (r.res) st = n ? '<td class="st bad">' + n + ' card' + (n === 1 ? '' : 's') + ' not legal</td>' : '<td class="st ok">&#10003; legal</td>';
+      if (r.res) go = '<button type="button" class="btn small ghost lg-open" data-i="' + i + '">Open</button>';
+    } else if (r.state === 'error') { st = '<td class="st err">' + esc(r.error) + '</td>'; }
+    return '<tr><td>' + name + cmd + '</td>' + st + '<td style="text-align:right;">' + go + '</td></tr>';
+  }).join('') + '</table>';
+}
+async function checkRow(r) {
+  try { r.res = await post('/legalizer/check', { cards: r.deck.cards, bracket: multiBracket() }); r.error = ''; }
+  catch (e) { r.res = null; r.error = e.message; }
+}
+async function loadRow(r) {
+  r.state = 'loading'; renderRows();
+  try { r.deck = await post('/legalizer/load', { url: r.ref }); await checkRow(r); r.state = 'done'; }
+  catch (e) { r.state = 'error'; r.error = e.message; }
+  renderRows();
+}
+async function runRows(list) {
+  $('lg-multi-go').disabled = true;
+  const queue = list.slice();
+  await Promise.all([0, 1, 2].map(async () => { while (queue.length) { await loadRow(queue.shift()); await new Promise((ok) => setTimeout(ok, 250)); } }));
+  $('lg-multi-go').disabled = false; renderRows();
+}
+function startMulti() {
+  const refs = [...new Set($('lg-multi-text').value.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean))];
+  if (!refs.length) { $('lg-multi-msg').textContent = 'Paste some deck links first.'; return; }
+  rows = refs.map((ref) => ({ ref, state: 'wait', deck: null, res: null, error: '' }));
+  localStorage.setItem('brewlist-legalizer-bracket', multiBracket());
+  renderRows(); runRows(rows);
+}
+$('lg-multi-go').addEventListener('click', startMulti);
+$('lg-multi-retry').addEventListener('click', () => runRows(rows.filter((r) => r.state === 'error')));
+$('lg-multi-bracket').addEventListener('change', async () => {
+  localStorage.setItem('brewlist-legalizer-bracket', multiBracket());
+  for (const r of rows.filter((x) => x.state === 'done' && x.deck)) { await checkRow(r); renderRows(); }
+});
+$('lg-multi-out').addEventListener('click', async (e) => {
+  const b = e.target.closest('.lg-open'); if (!b) return;
+  const r = rows[Number(b.dataset.i)]; if (!r || !r.deck) return;
+  bracket = multiBracket();
+  document.querySelectorAll('#lg-brackets button').forEach((x) => x.classList.toggle('on', x.dataset.b === bracket));
+  say(''); await openDeck(r.deck, bracket);
+  $('lg-deck').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+const fromAddress = (location.hash.match(/^#decks=(.+)$/) || [])[1];
+if (fromAddress) {
+  history.replaceState(null, '', location.pathname);
+  $('lg-multi').open = true;
+  $('lg-multi-text').value = decodeURIComponent(fromAddress).split(',').join('\n');
+  startMulti();
+}
 // ---------- the card list: what to proxy-print or buy, saved on this computer ----------
 let list = { items: [], counts: { need: 0, printed: 0, bought: 0 } };
 const deckName = () => (deck ? deck.name : '');
