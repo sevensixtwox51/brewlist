@@ -511,8 +511,15 @@ input[type="text"], input[type="url"], input[type="file"] {
   box-shadow: var(--shadow); transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; animation: tile-in .35s ease both; }
 .deck-tile:nth-child(2) { animation-delay: .03s; } .deck-tile:nth-child(3) { animation-delay: .06s; } .deck-tile:nth-child(4) { animation-delay: .09s; }
 .deck-tile:nth-child(5) { animation-delay: .12s; } .deck-tile:nth-child(6) { animation-delay: .15s; } .deck-tile:nth-child(n+7) { animation-delay: .18s; }
-.deck-tile:hover { transform: translateY(-3px); border-color: var(--tile-glow, var(--gold));
-  box-shadow: 0 10px 26px rgba(0,0,0,0.45), 0 0 0 1px var(--tile-glow, var(--gold)), 0 0 22px -6px var(--tile-glow, var(--gold)); }
+/* The hover effects are for a pointer that can hover only. On a phone a tile that changes on hover (the delete button appearing, the lift)
+   makes the first tap count as the hover and swallows the click, so opening a deck took two taps. */
+@media (hover: hover) {
+  .deck-tile:hover { transform: translateY(-3px); border-color: var(--tile-glow, var(--gold));
+    box-shadow: 0 10px 26px rgba(0,0,0,0.45), 0 0 0 1px var(--tile-glow, var(--gold)), 0 0 22px -6px var(--tile-glow, var(--gold)); }
+  .deck-tile:hover .deck-commander { color: var(--accent); }
+  .deck-tile:hover .delete-deck-btn { opacity: 1; }
+  .deck-tile.compare-deck:hover .deck-art { filter: none; }
+}
 @keyframes tile-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .deck-tile { animation: none; transition: none; } .deck-tile:hover { transform: none; } }
 .deck-tile a.deck-link { display: block; color: inherit; text-decoration: none; }
@@ -523,7 +530,6 @@ input[type="text"], input[type="url"], input[type="file"] {
 .deck-stripe span { flex: 1; }
 .deck-body { padding: 10px 14px 14px; }
 .deck-commander { font-family: var(--serif); font-size: 1.12rem; font-weight: 600; line-height: 1.2; color: var(--text); }
-.deck-tile:hover .deck-commander { color: var(--accent); }
 .deck-name { font-size: 0.8rem; color: var(--text-dim); margin: 2px 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .deck-foot { display: flex; align-items: center; gap: 8px; font-size: 0.75rem; color: var(--text-dim); }
 .deck-foot .pips { display: inline-flex; gap: 3px; }
@@ -531,7 +537,8 @@ input[type="text"], input[type="url"], input[type="file"] {
 .deck-foot .sep { margin-left: auto; white-space: nowrap; }
 .deck-tile .delete-deck-btn { position: absolute; top: 8px; right: 8px; padding: 2px 9px; font-size: 1rem; line-height: 1.3; opacity: 0; transition: opacity .15s;
   background: color-mix(in srgb, var(--bg) 78%, transparent); backdrop-filter: blur(4px); }
-.deck-tile:hover .delete-deck-btn, .deck-tile .delete-deck-btn:focus-visible { opacity: 1; }
+.deck-tile .delete-deck-btn:focus-visible { opacity: 1; }
+@media (hover: none) { .deck-tile .delete-deck-btn { opacity: .85; } }   /* always there on a touch screen (it asks before deleting) */
 .deck-tile.new-deck { background: transparent; border: 1.5px dashed color-mix(in srgb, var(--gold) 45%, var(--card-border)); box-shadow: none; display: flex; }
 .deck-tile.new-deck a.deck-link { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 190px; color: var(--accent); text-align: center; padding: 16px; }
 .deck-tile.new-deck .plus { font-size: 2rem; line-height: 1; }
@@ -546,7 +553,6 @@ input[type="text"], input[type="url"], input[type="file"] {
 .kind-badge.compare { background: color-mix(in srgb, var(--series-a) 88%, #000); color: #04202e; }
 .deck-tile.compare-deck { border-color: color-mix(in srgb, var(--series-a) 45%, var(--card-border)); border-style: dashed; }
 .deck-tile.compare-deck .deck-art { filter: saturate(0.7); }
-.deck-tile.compare-deck:hover .deck-art { filter: none; }
 .deck-tile.compare-deck .deck-name { color: var(--series-a); }
 .deck-search { flex: 0 1 290px; min-width: 180px; margin-left: 10px; }
 .deck-search input[type="text"] { margin: 0; padding-top: 6px; padding-bottom: 6px; font-size: 0.85rem; border-radius: 999px; }
@@ -1591,7 +1597,7 @@ body::after {
 }
 .exact-color-toggle input { margin:0; cursor:pointer; }
 .collection-grid {
-  display:grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  display:grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap:10px; max-height:75vh; overflow-y:auto; padding-right:4px;
 }
 /* On a wide screen the card list uses the whole viewport once you scroll to it (it used to stop at 75vh, leaving a dead strip under it),
@@ -1926,7 +1932,7 @@ body.compact .builder-tile .warn, body.compact .builder-tile .edhrec-badge { dis
 body.compact .tile-corner-actions .mana-cost-pips img { width:13px; height:13px; }
 body.compact .builder-tile .name { display:flex; align-items:center; flex-wrap:nowrap; gap:6px; min-width:0; }
 body.compact .builder-tile .name .foil-tag { flex-shrink:0; margin-left:0; }
-body.compact .collection-grid { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+body.compact .collection-grid { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }
 body.compact .deck-row .card-thumb { display:none; }
 #deck-type-select { padding:8px 10px; border-radius:8px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-size:0.85rem; max-width:260px; }
 .wz-types { display:grid; grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:14px; margin-top:8px; }
@@ -2072,7 +2078,7 @@ body.compact .deck-row .card-thumb { display:none; }
 .combo-item .combo-missing { color:var(--missing); font-size:0.78rem; margin-top:2px; }
 .combo-item a { color:var(--accent); }
 #battle-card { display:none; }
-@media (max-width: 900px) { .builder-layout { grid-template-columns: 1fr; } .deck-panel { position:relative; } }
+@media (max-width: 900px) { .builder-layout { grid-template-columns: minmax(0, 1fr); } .deck-panel { position:relative; } }   /* (minmax(0, ...), not 1fr: a plain 1fr grows to its widest child and pushed the page wider than a phone) */
 /* One column, so the page itself scrolls: the card list, the deck list and the suggestions are not boxes of their own to get caught in
    (a swipe that starts on one scrolls that box, not the page, which felt broken on a phone). */
 @media (max-width: 900px) { .collection-grid, #deck-list, #suggestions-panel { max-height:none; overflow-y:visible; padding-right:0; } }

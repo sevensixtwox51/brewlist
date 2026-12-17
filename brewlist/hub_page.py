@@ -88,8 +88,6 @@ main.hub-main > .sticky-top { z-index:50; }
 .hub-tile::after { content:""; position:absolute; inset:0; border-radius:inherit; padding:2px; pointer-events:none;
   background:radial-gradient(260px circle at var(--mx) var(--my), var(--tc), transparent 72%);
   -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask:linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
-.hub-tile:hover, .hub-tile:focus-visible { box-shadow:0 14px 38px -10px color-mix(in srgb, var(--tc) 55%, #000), var(--shadow); border-color:color-mix(in srgb, var(--tc) 55%, var(--card-border)); outline:none; }
-.hub-tile:hover::before, .hub-tile:focus-visible::before { opacity:1; }
 .hub-tile:focus-visible { outline:2px solid var(--tc); outline-offset:3px; }
 .hub-bg { position:absolute; inset:0; z-index:-2; overflow:hidden; border-radius:inherit; pointer-events:none; isolation:isolate;
   -webkit-mask-image:linear-gradient(to bottom left, #000 8%, transparent 80%); mask-image:linear-gradient(to bottom left, #000 8%, transparent 80%); }
@@ -98,24 +96,29 @@ main.hub-main > .sticky-top { z-index:50; }
 .hub-bg img.in { opacity:.62; }
 .hub-bg .hub-tint { position:absolute; inset:0; background:var(--tc); opacity:.62; mix-blend-mode:color; }
 .hub-bg .hub-wash { position:absolute; inset:0; background:linear-gradient(to bottom left, color-mix(in srgb, var(--tc) 22%, transparent), transparent 70%); }
-.hub-tile:hover .hub-bg img.in { opacity:.9; transform:scale(1.07) translate(calc(var(--mx) * -0.02), calc(var(--my) * -0.02)); }
 .hub-ico { width:54px; height:54px; border-radius:15px; display:grid; place-items:center; margin-bottom:10px; flex:none;
   color:var(--tc); background:color-mix(in srgb, var(--tc) 15%, transparent); border:1px solid color-mix(in srgb, var(--tc) 35%, transparent);
   box-shadow:0 0 22px -6px var(--tc); transition:box-shadow .3s, transform .3s; }
 .hub-ico svg { width:28px; height:28px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
-.hub-tile:hover .hub-ico { box-shadow:0 0 30px -2px var(--tc); }
 .hub-title, .hub-blurb, .hub-foot { text-shadow:0 0 10px var(--bg-elevated), 0 0 3px var(--bg-elevated); }
 .hub-title { font-family:var(--serif); font-weight:600; font-size:1.35rem; line-height:1.2; }
 .hub-tile.wide .hub-title { font-size:1.6rem; }
 .hub-blurb { color:color-mix(in srgb, var(--text) 78%, var(--text-dim)); font-size:0.92rem; line-height:1.4; }
 .hub-foot { margin-top:auto; padding-top:12px; display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:0.84rem; color:var(--tc); font-weight:600; }
 .hub-foot .go { font-size:1.2rem; line-height:1; transition:transform .25s; }
-.hub-tile:hover .go, .hub-tile:focus-visible .go { transform:translateX(6px); }
 .hub-tile.first-run { grid-column:1 / -1; min-height:150px; --tc:#e9c46a; animation:hub-rise .6s cubic-bezier(.2,.8,.25,1) both, hub-pulse 1.8s ease-in-out .7s infinite; }
 .hub-tile.dim { opacity:.72; }
-.hub-tile.dim:hover { opacity:1; }
 @keyframes hub-rise { from { opacity:0; transform:translateY(18px) scale(.97); } to { opacity:1; } }
 @keyframes hub-pulse { 0%,100% { box-shadow:0 0 0 0 color-mix(in srgb, var(--gold) 60%, transparent), 0 0 14px -2px var(--gold); } 50% { box-shadow:0 0 0 9px color-mix(in srgb, var(--gold) 0%, transparent), 0 0 34px 2px var(--gold); } }
+/* hover effects only where something can hover: on a phone they would make the first tap count as the hover (two taps to open a tile) */
+@media (hover: hover) {
+  .hub-tile:hover, .hub-tile:focus-visible { box-shadow:0 14px 38px -10px color-mix(in srgb, var(--tc) 55%, #000), var(--shadow); border-color:color-mix(in srgb, var(--tc) 55%, var(--card-border)); outline:none; }
+  .hub-tile:hover::before, .hub-tile:focus-visible::before { opacity:1; }
+  .hub-tile:hover .hub-bg img.in { opacity:.9; transform:scale(1.07) translate(calc(var(--mx) * -0.02), calc(var(--my) * -0.02)); }
+  .hub-tile:hover .hub-ico { box-shadow:0 0 30px -2px var(--tc); }
+  .hub-tile:hover .go, .hub-tile:focus-visible .go { transform:translateX(6px); }
+  .hub-tile.dim:hover { opacity:1; }
+}
 @media (max-width: 900px) { .hub-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .hub-grid { grid-template-columns:minmax(0, 1fr); } .hub-tile.wide { grid-column:auto; } .hub-tile { min-height:150px; } }
 @media (prefers-reduced-motion: reduce) {

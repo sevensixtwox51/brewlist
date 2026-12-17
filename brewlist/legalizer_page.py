@@ -137,7 +137,7 @@ details.lg-list > summary::before { content:"\\25B8"; display:inline-block; widt
 details.lg-list[open] > summary::before { transform:rotate(90deg); }
 details.lg-list > summary small { font-family:inherit; font-weight:400; font-size:0.82rem; color:var(--text-dim); margin-left:8px; }
 .lg-list-bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0; }
-.lg-list-bar select { padding:7px 9px; border-radius:8px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); }
+.lg-list-bar select { padding:7px 9px; border-radius:8px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); max-width:100%; min-width:0; text-overflow:ellipsis; }
 .lg-list-bar .sep { flex:1 1 auto; }
 .lg-list-deck { margin:14px 0 4px; font-size:0.95rem; font-weight:600; }
 .lg-list-deck a { color:var(--accent); }

@@ -1,0 +1,47 @@
+"""On a phone the first tap on a tile must open it: a tile that changes on hover makes iOS treat that tap as the hover. So the deck tiles'
+and the home tiles' hover effects only exist where a pointer can hover, and the deck tile's delete button is always there on touch."""
+import re
+
+import app as A
+
+fails = []
+
+
+def check(what, ok, detail=""):
+    print("ok  " if ok else "FAIL", what, "" if ok else detail)
+    if not ok:
+        fails.append(what)
+
+
+def outside_hover_blocks(css: str) -> str:
+    """The css with every `@media (hover: hover) { ... }` block taken out (blocks are brace-balanced)."""
+    out, i = [], 0
+    while True:
+        j = css.find("@media (hover: hover) {", i)
+        if j < 0:
+            out.append(css[i:])
+            return "".join(out)
+        out.append(css[i:j])
+        depth, k = 0, css.index("{", j)
+        while True:
+            depth += css[k] == "{"
+            depth -= css[k] == "}"
+            k += 1
+            if depth == 0:
+                break
+        i = k
+
+
+c = A.app.test_client()
+decks = c.get("/decks").get_data(as_text=True)
+loose = outside_hover_blocks(decks)
+deck_hovers = [m for m in re.findall(r"[^\n]*\.deck-tile[^\n]*:hover[^\n]*", loose) if "prefers-reduced-motion" not in m and ".bracket-badge" not in m]
+check("deck tile hover effects are only for devices that can hover", not deck_hovers, deck_hovers[:3])
+touch_rule = "@media (hover: none) { .deck-tile .delete-deck-btn { opacity: .85; } }"
+check("the delete button is shown on a touch screen, after the rule that hides it (same specificity: the later one wins)",
+      touch_rule in decks and decks.index(touch_rule) > decks.index(".deck-tile .delete-deck-btn { position: absolute;"))
+home = c.get("/").get_data(as_text=True)
+loose_home = outside_hover_blocks(home)
+tile_hovers = [m for m in re.findall(r"[^\n]*\.hub-tile[^\n]*:hover[^\n]*", loose_home) if "prefers-reduced" not in m]
+check("home tile hover effects are only for devices that can hover", all(".hub-tile:hover .hub-bg img.in { transform:none; }" in m for m in tile_hovers), tile_hovers[:3])
+print("FAILURES:", fails if fails else "none")
