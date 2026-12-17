@@ -1,8 +1,8 @@
 """The launch page: a hub of big tiles, one for each part of Brewlist, with a slim strip saying whether the collection and prices are ready.
 
 The look: a soft glow that follows the cursor across the page, a spotlight and a glowing edge on each tile that follow it too (a tile's
-edge lights up as the cursor comes near, before it touches), and a small wiggle and a lean toward the cursor when you move onto a tile.
-A touch screen gets none of the pointer effects, and "reduce motion" keeps the glow but drops the wiggle, the lean and the entrance.
+edge lights up as the cursor comes near, before it touches), and a lean toward the cursor while you are on a tile.
+A touch screen gets none of the pointer effects, and "reduce motion" keeps the glow but drops the lean and the entrance.
 
 Behind each tile's words is the art of a card picked at random from the collection (a different one on every visit), faded to the right and
 washed with the tile's colour. Basic lands are left out of the draw; with no collection there is no art.
@@ -150,17 +150,7 @@ HUB_SCRIPT = r"""
   addEventListener('pointermove', (e) => { if (e.pointerType === 'touch') return; px = e.clientX; py = e.clientY; ask(); }, { passive: true });
   addEventListener('scroll', ask, { passive: true });
   for (const t of tiles) {
-    t.addEventListener('pointerenter', (e) => {
-      if (e.pointerType === 'touch') return;
-      over = t;
-      if (calm) return;
-      // a short wiggle of the tile (the separate `rotate` property, so it adds to the lean) and a bigger one of its icon
-      if (t.animate) {
-        t.animate([{ rotate: '0deg' }, { rotate: '-0.7deg' }, { rotate: '0.6deg' }, { rotate: '-0.3deg' }, { rotate: '0deg' }], { duration: 700, easing: 'ease-in-out' });
-        const ico = t.querySelector('.hub-ico');
-        if (ico) ico.animate([{ transform: 'none' }, { transform: 'rotate(-6deg) scale(1.06)' }, { transform: 'rotate(4deg) scale(1.05)' }, { transform: 'rotate(-2deg) scale(1.02)' }, { transform: 'none' }], { duration: 700, easing: 'ease-in-out' });
-      }
-    });
+    t.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'touch') over = t; });
     t.addEventListener('pointerleave', () => { if (over === t) over = null; t.style.setProperty('--rx', '0deg'); t.style.setProperty('--ry', '0deg'); });
   }
 })();
