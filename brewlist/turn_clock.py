@@ -4462,6 +4462,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                          or walls["gear_walls"] or walls["gear_toughness"] or profile["hive"].get("planisphere") or profile["hive"].get("soul_size")
                          or profile["hive"].get("bloodchief") or profile["hive"].get("heirloom") or profile["hive"].get("k_ring")
                          or any(k.startswith("annihilator") for k in _granted_keywords(lines))
+                         or _granted_keywords(lines) & {"hexproof", "indestructible", "shroud", "ward"}
                          or any(profile["hive"].get(k) for k in ("materia", "shuriken", "per_color", "scope", "boots", "plating", "orb", "chopper", "microsizer", "torch", "cudgels", "rapier", "hone_sting"))):
         plain = equip_cost if equip_cost is not None else equip_legend if equip_legend is not None else 3
         profile["equipment"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double,
@@ -4476,6 +4477,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     if is_aura and any(re.match(r"^enchanted creature gets [+0-9/]+ and has mentor\.?$", x) for x in lines):
         profile["hive"]["aura_mentor"] = True
     if is_aura and (equip_bonus or equip_haste or equip_double or walls["gear_toughness"] or profile["global_haste"] or _entry_keywords(lines)
+                    or _granted_keywords(lines) & {"hexproof", "indestructible", "shroud", "ward"}
                     or any(k == "unblockable" or k.startswith(("smalls ", "bigs ")) for k in _granted_keywords(lines)) or any(profile["hive"].get(k) for k in ("curiosity", "fly_aura", "wisdom", "ordeal", "impetus"))):
         profile["aura"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double, "kw": _granted_keywords(lines),
                            "kw_turn": _entry_keywords(lines), **gear_rules}
@@ -4558,7 +4560,7 @@ def _group_grant(ln: str) -> tuple | None:
     if not found or "until end of turn" in ln or "as long as" in ln:
         return None
     words = [w for w in found.group(1).split() if w not in ("each", "other", "all", "and", "attacking")]
-    kw = frozenset(k for k in _COMBAT_KEYWORDS if re.search(r"\b" + k + r"\b", found.group(3)))
+    kw = frozenset(k for k in (*_COMBAT_KEYWORDS, "ward") if re.search(r"\b" + k + r"\b", found.group(3)))
     if not words or not kw:
         return None
     last = words[-1]
@@ -4616,6 +4618,8 @@ def _granted_keywords(lines: list[str]) -> frozenset:
         granted = re.search(r"(?:equipped|enchanted) creature (?:gets [^.]*?(?: and |, ))?(?:has|gains) ([^.\"]+)", ln)
         if granted:
             out |= {k for k in _COMBAT_KEYWORDS if k in granted.group(1)}
+            if re.search(r"\bward\b", granted.group(1)):
+                out.add("ward")
             out |= {f"annihilator {n}" for n in re.findall(r"annihilator (\d+)", granted.group(1))}  # the Duel makes the other side sacrifice
     return frozenset(out)
 
@@ -16418,9 +16422,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if paid is None:
             return None
         table.hand.remove(card)
-        yard.append(card)
         on_spell_cast(card, turn)
         countered[0] = None
+        if card.get("permanent") and card.get("profile"):
+            deal_each(resolve(card, turn))  # a creature with flash stays
+        else:
+            yard.append(card)
         return paid
 
     def counter_theirs(turn: int, sources: list, kind: str) -> tuple[bool, list]:
@@ -16444,8 +16451,34 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if stopped:
             return True
         perm = next((p for p in permanents if p["creature"] is target), None)
-        if (perm and perm["card"].get("warded") or any(p["card"].get("team_ward") for p in permanents)) and fight.random() >= rivals.WARD_PAID:
+        if (perm and perm["card"].get("warded") or "ward" in keywords_of(target) or any(p["card"].get("team_ward") for p in permanents)) and fight.random() >= rivals.WARD_PAID:
             return True
+        if perm and (share := perm["card"].get("hex_share")) and (share >= 1 and not target.get("swung") or share < 1 and fight.random() < share):
+            return True
+        for helper in list(permanents):  # Sylvan Safekeeper, Liliana: an ability that shields a creature
+            price = helper["card"].get("team_shield")
+            if not price or price.get("land") and sum(1 for e in table.battlefield if e["land"]) < 5 \
+                    or price.get("discard") and not table.hand or price.get("creature") and len(creatures) < 2:
+                continue
+            paid = _pay(held_open[:], {}, price["mana"]) if price["mana"] else held_open[:]
+            if paid is None:
+                continue
+            held_open[:] = paid
+            if price.get("discard"):
+                discard(1)
+            if price.get("land"):
+                lost_land = next(e for e in table.battlefield if e["land"])
+                table.battlefield.remove(lost_land)
+            if price.get("creature"):
+                remove_creature(min((c for c in creatures if c is not target), key=power_of), turn)
+            if price.get("itself"):
+                kill_permanent(helper, turn, exiled=True)
+                refresh()
+            return True
+        for card in [c for c in table.hand if c.get("flash_guard")]:
+            if (paid := respond(card, turn, held_open[:])) is not None:
+                held_open[:] = paid
+                return True
         guard = next((c for c in table.hand if c.get("protect")), None)
         if guard is not None and (paid := respond(guard, turn, held_open[:])) is not None:
             held_open[:] = paid
@@ -16471,6 +16504,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def their_attack(turn: int, sources: list) -> list:
         """Each opponent may send their creatures at you; yours block, and a fog stops what would kill you."""
         nonlocal life_banked
+        if any(p["card"].get("ring_guard") and p.get("drew_at", (0,))[0] == turn - 1 for p in permanents):  # The One Ring
+            return sources
         ground, fliers, size = _blockers_at(turn - 1)
         left = their_creatures(turn - 1)
         fliers = min(fliers, left)
@@ -16525,7 +16560,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def their_turns(turn: int, sources: list) -> list:
         """What fighting opponents do between your turns, besides the removal and wipes the plan already plays."""
         sources = their_attack(turn, sources)
-        if table.hand and fight.random() < rivals.DISCARD_CHANCE:
+        if table.hand and fight.random() < rivals.DISCARD_CHANCE and not any(p["card"].get("you_hexproof") for p in permanents):
             discard(1)
         if turn >= rivals.GRAVE_FROM and fight.random() < rivals.GRAVE_CHANCE:
             sources = they_dig(turn, sources)
@@ -20672,6 +20707,16 @@ def _fight_marks(card: dict, info: dict) -> None:
         card["goes_back"] = "exiled"
     if re.search(r"as long as this card is in your graveyard and you control an island, creatures you control have flying", text.lower()):
         card["yard_flight"] = True
+    if share := rivals.hex_of(card.get("name", ""), text):
+        card["hex_share"] = share
+    if shield := rivals.team_shield_of(text):
+        card["team_shield"] = shield
+    if rivals.flash_guard_of(type_line, text):
+        card["flash_guard"] = True
+    if rivals.you_hexproof_of(text):
+        card["you_hexproof"] = True
+    if re.search(r"when (?:~|the one ring) enters, if you cast it, you gain protection from everything until your next turn", text.lower()):
+        card["ring_guard"] = True
     if shield := rivals.self_shield_of(card.get("name", ""), text):
         card["self_shield"] = shield
     if rivals.warded_of(card.get("name", ""), text):
@@ -20827,7 +20872,8 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
         card["hand_rule"] = _hand_rule(info.get("oracle_text") or "")
         card["extra_now"] = _extra_drops_of(info.get("oracle_text") or "")[1] if not card["permanent"] else 0
         card["cycling"] = _cycling_of(info.get("oracle_text") or "")
-        card["protect"] = bool("Instant" in type_line and card["mv"] <= 3 and "you control" in text and _PROTECT_RE.search(text))
+        card["protect"] = bool("Instant" in type_line and card["mv"] <= 3 and _PROTECT_RE.search(text)
+                               and ("you control" in text or re.search(r"target (?:creature|permanent)[^.]*gains? [^.]*(?:indestructible|hexproof|shroud)", text)))
         if card["protect"] and card["profile"] and card["profile"]["tokens"] and "protection from" in text:  # Borg Incursion: protection from a color stops no board wipe
             card["protect"] = False
         card["reanimate_gear"] = "return up to two target aura and/or equipment cards from your graveyard to the battlefield attached to that creature" in text

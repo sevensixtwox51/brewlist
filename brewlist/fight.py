@@ -61,6 +61,46 @@ def grave_hate_of(type_line: str, text: str) -> dict | None:
     return None
 
 
+def hex_of(name: str, text: str) -> float:
+    """The part of their removal that can't point at the card itself: hexproof from a color or from instants, and the
+    hexproof it has while a condition a game keeps is true (untapped, hasn't dealt damage, a counter it enters with)."""
+    low = _plain(text)
+    if re.search(r"(?m)^(?:[a-z, ]+, )?hexproof from each color", low):
+        return 0.9  # colorless removal is rare
+    if re.search(r"(?m)^(?:[a-z, ]+, )?hexproof from instants", low):
+        return 0.5
+    if re.search(r"(?m)^(?:[a-z, ]+, )?hexproof from (?:white|blue|black|red|green)", low):
+        return COLOR_SHARE
+    own = "|".join(re.escape(x) for x in {(name or "").lower(), (name or "").lower().split(",")[0], "this creature", "~"} if x)
+    if re.search(rf"(?m)^(?:{own}) has (?:hexproof|indestructible) as long as (?:it's untapped|it hasn't dealt damage|(?:they )?hasn't dealt combat damage|it has a divinity counter|they haven't dealt combat damage)", low):
+        return 1.0
+    return 0.0
+
+
+def team_shield_of(text: str) -> dict | None:
+    """An ability that gives a creature of yours hexproof, shroud or indestructible when removal points at it, and its price."""
+    found = re.search(r"(?m)^([^\n:]+): (?:another )?target (?:legendary )?(?:creature|planeswalker|creature or planeswalker)(?: you control)? (?:gets [^.]*? and )?gains (?:hexproof|indestructible|shroud)", _plain(text))
+    if not found:
+        return None
+    cost = found.group(1)
+    price = {"mana": sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", cost) if x != "t")}
+    for word, key in (("discard a card", "discard"), ("sacrifice a land", "land"), ("sacrifice a creature", "creature"), ("exile ~", "itself"), ("exile this", "itself")):
+        if word in cost:
+            price[key] = True
+    return price
+
+
+def flash_guard_of(type_line: str, text: str) -> bool:
+    """A creature with flash whose arrival saves your others."""
+    low = _plain(text)
+    return "Creature" in type_line and bool(re.search(r"(?m)^(?:[a-z, ]+, )?flash\b", low)) \
+        and bool(re.search(r"when [^,\n]+ enters[^\n]*(?:creatures you control|other permanents you control|target (?:creature|hero|permanent))[^.\n]*gains? [^.\n]*(?:hexproof|indestructible)", low))
+
+
+def you_hexproof_of(text: str) -> bool:
+    return bool(re.search(r"(?m)^you have hexproof", _plain(text)))
+
+
 def summary() -> dict:
     """The rates, for the page to say what the number assumes."""
     return {"removal": REMOVAL_CHANCE, "wipe_games": WIPE_GAMES, "counter": COUNTER_CHANCE, "discard": DISCARD_CHANCE,
