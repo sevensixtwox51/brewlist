@@ -116,6 +116,21 @@ table.lg-mtable { width:100%; border-collapse:collapse; margin-top:10px; font-si
 .lg-mtable td { padding:6px 8px; border-top:1px solid var(--card-border); vertical-align:middle; }
 .lg-mtable td.st { white-space:nowrap; } .lg-mtable td.st.ok { color:var(--owned); } .lg-mtable td.st.bad { color:var(--missing); } .lg-mtable td.st.err { color:var(--text-dim); }
 .lg-mtable small { color:var(--text-dim); display:block; font-size:0.74rem; }
+/* the page in two columns on a wide screen: the deck and its results on the left, the card list kept in view on the right */
+.lg-layout { display:flex; flex-direction:column; }
+.lg-side { order:-1; }   /* on a narrow screen the list is the collapsible bar above the deck box */
+.lg-main { min-width:0; }
+@media (min-width:1180px) {
+  main.wide { max-width:1560px; }
+  .lg-layout { display:grid; grid-template-columns:minmax(0, 1fr) 400px; gap:18px; align-items:start; }
+  .lg-side { order:0; position:sticky; top:calc(var(--lg-top, 0px) + 12px); max-height:calc(100vh - var(--lg-top, 0px) - 24px); overflow:auto; }
+  .lg-side .lg-panel { margin-bottom:0; }
+  details.lg-list.side > summary { cursor:default; }
+  details.lg-list.side > summary::before { display:none; }
+  .lg-side .lg-li { grid-template-columns:44px minmax(0, 1fr) auto; }
+  .lg-side .lg-li .lg-seg { grid-column:2 / 4; justify-self:start; }
+  .lg-side .lg-li .rm { grid-row:1; grid-column:3; }
+}
 /* the card list: cards picked to proxy or buy, marked off as they are done */
 details.lg-list > summary { cursor:pointer; list-style:none; font-family:var(--serif); font-weight:600; font-size:1.3rem; color:var(--accent); }
 details.lg-list > summary::-webkit-details-marker { display:none; }
@@ -186,6 +201,8 @@ details.lg-list > summary small { font-family:inherit; font-weight:400; font-siz
 """
 
 LEGALIZER_BODY = """
+  <div class="lg-layout">
+  <div class="lg-main">
   <div class="lg-panel">
     <h2>Legalizer</h2>
     <p class="lg-sub">Paste a Moxfield or Archidekt deck link and pick a bracket. It lists what in the deck isn't legal for that bracket and says why, and for each card
@@ -220,6 +237,10 @@ LEGALIZER_BODY = """
       <p class="lg-again">Picking another bracket checks the same deck again from the original list (swaps you made are cleared).</p>
     </div>
   </div>
+  <div class="lg-now" id="lg-now" hidden><span class="lbl">Working on</span><b id="lg-now-name"></b><small id="lg-now-info"></small><span class="sep"></span><button type="button" class="btn small ghost" id="lg-now-back" hidden>&larr; All decks</button></div>
+  <div id="lg-result"></div>
+  </div>
+  <aside class="lg-side">
   <details class="lg-panel lg-list" id="lg-list-box">
     <summary>Card list<small id="lg-list-count"></small></summary>
     <p class="lg-sub" style="margin:8px 0 0;">Cards you want to proxy-print or buy, from any deck. Add them with the + on a replacement, or paste a list below; mark each one
@@ -246,8 +267,8 @@ LEGALIZER_BODY = """
       <div class="lg-actions"><button type="button" class="btn small" id="lg-list-addbtn">Add to list</button><label class="lg-empty"><input type="checkbox" id="lg-list-withdeck"> for the loaded deck</label></div>
     </div>
   </details>
-  <div class="lg-now" id="lg-now" hidden><span class="lbl">Working on</span><b id="lg-now-name"></b><small id="lg-now-info"></small><span class="sep"></span><button type="button" class="btn small ghost" id="lg-now-back" hidden>&larr; All decks</button></div>
-  <div id="lg-result"></div>
+  </aside>
+  </div>
   <div id="lg-copy-modal" hidden role="dialog" aria-modal="true" aria-labelledby="lg-copy-title"><div class="lg-copy-box">
     <h2 id="lg-copy-title">Card list</h2>
     <p class="hint" id="lg-copy-hint"></p>
@@ -583,8 +604,16 @@ function renderList() {
   ['lg-list-copy', 'lg-list-dl', 'lg-list-allprinted', 'lg-list-allbought', 'lg-list-allneed', 'lg-list-remove'].forEach((id) => { $(id).disabled = !shown.length; });
   const w = $('lg-list-withdeck'); w.parentElement.hidden = !deck; if (deck && !w.dataset.touched) w.checked = true;
 }
-$('lg-list-box').open = localStorage.getItem('brewlist-legalizer-list-open') === '1';
-$('lg-list-box').addEventListener('toggle', () => localStorage.setItem('brewlist-legalizer-list-open', $('lg-list-box').open ? '1' : '0'));
+// Beside the deck on a wide screen it is always open; on a narrow one it is the collapsible panel under the deck box, and stays as it was left.
+const wideScreen = window.matchMedia('(min-width: 1180px)');
+const placeList = () => {
+  $('lg-list-box').classList.toggle('side', wideScreen.matches);
+  if (wideScreen.matches) $('lg-list-box').open = true;
+  else $('lg-list-box').open = localStorage.getItem('brewlist-legalizer-list-open') === '1';
+};
+placeList(); wideScreen.addEventListener('change', placeList);
+$('lg-list-box').addEventListener('toggle', () => { if (!wideScreen.matches) localStorage.setItem('brewlist-legalizer-list-open', $('lg-list-box').open ? '1' : '0'); });
+$('lg-list-box').querySelector('summary').addEventListener('click', (e) => { if (wideScreen.matches) e.preventDefault(); });
 $('lg-list-withdeck').addEventListener('change', (e) => { e.target.dataset.touched = '1'; });
 $('lg-list-status').addEventListener('change', renderList);
 $('lg-list-deck').addEventListener('change', renderList);
