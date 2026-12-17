@@ -96,6 +96,31 @@ table.lg-matrix { width:100%; border-collapse:separate; border-spacing:0; table-
 .lg-swaps li { margin:3px 0; }
 .lg-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px; }
 #lg-print { display:none; }
+/* the card list: cards picked to proxy or buy, marked off as they are done */
+details.lg-list > summary { cursor:pointer; list-style:none; font-family:var(--serif); font-weight:600; font-size:1.3rem; color:var(--accent); }
+details.lg-list > summary::-webkit-details-marker { display:none; }
+details.lg-list > summary::before { content:"\\25B8"; display:inline-block; width:1.1em; transition:transform 0.15s; }
+details.lg-list[open] > summary::before { transform:rotate(90deg); }
+details.lg-list > summary small { font-family:inherit; font-weight:400; font-size:0.82rem; color:var(--text-dim); margin-left:8px; }
+.lg-list-bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0; }
+.lg-list-bar select { padding:7px 9px; border-radius:8px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); }
+.lg-list-bar .sep { flex:1 1 auto; }
+.lg-list-deck { margin:14px 0 4px; font-size:0.95rem; font-weight:600; }
+.lg-list-deck a { color:var(--accent); }
+.lg-li { display:grid; grid-template-columns:44px minmax(0, 1fr) auto auto; gap:10px; align-items:center; padding:6px 0; border-top:1px solid var(--card-border); font-size:0.9rem; }
+.lg-li > .cp { width:44px; }
+.lg-li .nm small { color:var(--text-dim); margin-left:6px; }
+.lg-li.done .nm b { text-decoration:line-through; color:var(--text-dim); }
+.lg-li input[type=number] { width:52px; padding:4px 6px; border-radius:6px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); margin:0; }
+.lg-seg { display:inline-flex; border:1px solid var(--card-border); border-radius:8px; overflow:hidden; }
+.lg-seg button { border:0; background:var(--bg); color:var(--text-dim); padding:5px 10px; font:inherit; font-size:0.78rem; cursor:pointer; border-left:1px solid var(--card-border); }
+.lg-seg button:first-child { border-left:0; }
+.lg-seg button:hover { color:var(--text); }
+.lg-seg button.on { background:color-mix(in srgb, var(--accent) 22%, var(--bg)); color:var(--text); font-weight:600; }
+.lg-list-add { margin-top:12px; }
+.lg-list-add textarea { width:100%; min-height:70px; box-sizing:border-box; padding:8px 10px; border-radius:8px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font:inherit; font-size:0.88rem; }
+.lg-icon-btn.on { color:var(--owned); border-color:var(--owned); }
+@media (max-width:600px) { .lg-li { grid-template-columns:44px minmax(0, 1fr); } .lg-li .lg-seg, .lg-li .rm { grid-column:2; } }
 .lg-soft { margin:14px 0 0; padding:10px 14px; border:1px dashed var(--card-border); border-radius:10px; }
 .lg-soft h3 { margin:0; font-size:1rem; }
 .lg-soft-item { display:flex; gap:12px; align-items:center; margin:8px 0; }
@@ -155,6 +180,32 @@ LEGALIZER_BODY = """
       <p class="lg-again">Picking another bracket checks the same deck again from the original list (swaps you made are cleared).</p>
     </div>
   </div>
+  <details class="lg-panel lg-list" id="lg-list-box">
+    <summary>Card list<small id="lg-list-count"></small></summary>
+    <p class="lg-sub" style="margin:8px 0 0;">Cards you want to proxy-print or buy, from any deck. Add them with the + on a replacement, or paste a list below; mark each one
+    as printed or purchased as you go. It is saved on this computer, so you can come back to it.</p>
+    <div class="lg-list-bar">
+      <select id="lg-list-status" aria-label="Which cards to show"><option value="need">Still to get</option><option value="printed">Printed</option><option value="bought">Purchased</option><option value="all">Everything</option></select>
+      <select id="lg-list-deck" aria-label="Which deck"><option value="*">All decks</option></select>
+      <span class="sep"></span>
+      <button type="button" class="btn small" id="lg-list-copy" title="Copy the cards shown as one line each, to paste into a proxy printer or a store's bulk list">Copy list</button>
+      <button type="button" class="btn small ghost" id="lg-list-dl">Download .txt</button>
+      <span class="lg-empty" id="lg-list-msg"></span>
+    </div>
+    <div class="lg-list-bar">
+      <span class="lg-empty">Mark the cards shown as</span>
+      <button type="button" class="btn small ghost" id="lg-list-allprinted">Printed</button>
+      <button type="button" class="btn small ghost" id="lg-list-allbought">Purchased</button>
+      <button type="button" class="btn small ghost" id="lg-list-allneed">Still to get</button>
+      <span class="sep"></span>
+      <button type="button" class="btn small ghost" id="lg-list-remove" title="Take the cards shown off the list">Remove shown</button>
+    </div>
+    <div id="lg-list-rows" data-lbgroup="1"></div>
+    <div class="lg-list-add">
+      <textarea id="lg-list-text" placeholder="Paste cards to add, one per line:&#10;2 Sol Ring&#10;Arcane Signet" spellcheck="false"></textarea>
+      <div class="lg-actions"><button type="button" class="btn small" id="lg-list-addbtn">Add to list</button><label class="lg-empty"><input type="checkbox" id="lg-list-withdeck"> for the loaded deck</label></div>
+    </div>
+  </details>
   <div id="lg-result"></div>
   <div id="lg-rules" hidden role="dialog" aria-modal="true" aria-label="Bracket rules"><div class="lg-rules-box"><button type="button" class="lg-rules-close" id="lg-rules-close" aria-label="Close">&times;</button><div id="lg-rules-body"></div></div></div>
   <div id="lg-print"></div>
@@ -229,7 +280,7 @@ function render() {
   if (rest.length) html += '<h3 style="margin:16px 0 0;font-size:1rem;">Over ' + esc(c.bracket_name.split(' (')[0]) + '&rsquo;s limits</h3><p class="lg-sub" style="margin:2px 0 0;">Pick which cards go. The ones marked are the suggestion: the cards that turn up least in decks of this commander.</p><div class="lg-cards" data-lbgroup="1">' + rest.map(cardHtml).join('') + '</div>';
   if (swaps.length) {
     html += '<div class="lg-swaps"><b>Swaps so far</b><ul>' + swaps.map((s, i) => '<li>' + esc(s.out) + ' &rarr; ' + esc(s.inn) + ' <span class="lg-empty">(' + (s.src === 'buy' ? 'to buy' + (s.price != null ? ', ' + money(s.price) : '') : 'you own it') + ')</span> <button type="button" class="lg-link lg-change" data-i="' + i + '" title="Take this swap back and pick another card for ' + esc(s.out) + '">Change</button><button type="button" class="lg-link lg-undo" data-i="' + i + '" title="Take this swap back: ' + esc(s.out) + ' stays in the deck">Undo</button></li>').join('') + '</ul>' + (note ? '<p class="lg-notes">' + esc(note) + '</p>' : '')
-      + '<div class="lg-actions"><button type="button" class="btn small" id="lg-copy">Copy updated decklist</button><button type="button" class="btn small ghost" id="lg-reset">Undo all swaps</button><span class="lg-empty" id="lg-copied"></span></div></div>';
+      + '<div class="lg-actions"><button type="button" class="btn small" id="lg-copy">Copy updated decklist</button><button type="button" class="btn small ghost" id="lg-reset">Undo all swaps</button><button type="button" class="btn small ghost" id="lg-list-swaps" title="Put every card swapped in on the card list, to proxy or buy">Add swapped-in cards to the card list</button><span class="lg-empty" id="lg-copied"></span></div></div>';
   }
   if (!swaps.length && note) html += '<div class="lg-swaps"><p class="lg-notes">' + esc(note) + '</p></div>';
   html += '</div>';
@@ -251,7 +302,7 @@ async function loadOptions(p) {
     const o = await post('/legalizer/options', { cards: work, bracket, name: p.name });
     const row = (c, buy) => '<div class="lg-opt">' + thumb(c.scryfall_id, c.layout, c.name, { type_line: c.type_line, offer: buy && c.price != null ? { price: c.price, store: c.store_name || c.store, url: c.url } : null }) + '<div><b>' + esc(c.name) + '</b>' + cpStar(c.scryfall_id) + ' <span class="why">' + esc(c.mana_cost || '') + '</span><div class="why">' + esc(c.reason || '') + '</div></div>'
       + '<div style="display:flex; align-items:center; justify-content:flex-end; gap:8px;">' + (buy ? '<div class="price">' + (c.price != null ? money(c.price) : 'no price') + (c.url && c.url.startsWith('https://') ? ' &middot; <a href="' + esc(c.url) + '" target="_blank" rel="noopener noreferrer">' + esc(c.store_name || c.store || 'buy') + '</a>' : '') + '</div>' : '')
-      + '<button type="button" class="btn ghost lg-icon-btn lg-swap" title="Swap this in for ' + esc(p.name) + '" aria-label="Swap ' + esc(c.name) + ' in" data-out="' + esc(p.name) + '" data-in="' + esc(c.name) + '" data-src="' + (buy ? 'buy' : 'owned') + '" data-price="' + (c.price != null ? c.price : '') + '" data-store="' + esc(c.store_name || c.store || '') + '" data-url="' + esc(c.url && c.url.startsWith('https://') ? c.url : '') + '">&#8644;</button></div></div>';
+      + '<button type="button" class="btn ghost lg-icon-btn lg-swap" title="Swap this in for ' + esc(p.name) + '" aria-label="Swap ' + esc(c.name) + ' in" data-out="' + esc(p.name) + '" data-in="' + esc(c.name) + '" data-src="' + (buy ? 'buy' : 'owned') + '" data-price="' + (c.price != null ? c.price : '') + '" data-store="' + esc(c.store_name || c.store || '') + '" data-url="' + esc(c.url && c.url.startsWith('https://') ? c.url : '') + '">&#8644;</button>' + listBtn(c.name) + '</div></div>';
     box.innerHTML = '<div data-lbgroup="1"><h4>From your collection</h4>' + (o.owned.length ? o.owned.map((c) => row(c, false)).join('') : '<p class="lg-empty">' + (o.have_collection ? 'Nothing you own fits here.' : 'No collection loaded yet: upload one on the gear page.') + '</p>') + '</div>'
       + '<div data-lbgroup="1"><h4>Popular, to buy</h4>' + (o.buy.length ? o.buy.map((c) => row(c, true)).join('') : '<p class="lg-empty">No suggestions found.</p>') + '</div>';
   } catch (e) { box.innerHTML = '<p class="lg-empty">' + esc(e.message) + '</p>'; }
@@ -352,6 +403,7 @@ $('lg-go').addEventListener('click', async () => {
     deck = await post('/legalizer/load', { url });
     work = copyOf(deck.cards); swaps = []; opened.clear(); last = null;
     if (deck.measured) bracket = deck.measured.key;   // start from the lowest bracket the deck fits (a pick of your own still sticks)
+    renderList();
     await check();
     loadBrowse();
   } catch (e) { say(e.message); }
@@ -360,6 +412,91 @@ $('lg-go').addEventListener('click', async () => {
 $('lg-url').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('lg-go').click(); });
 $('lg-url').addEventListener('input', () => { $('lg-clear').hidden = !$('lg-url').value; });
 $('lg-clear').addEventListener('click', () => { $('lg-url').value = ''; $('lg-clear').hidden = true; $('lg-url').focus(); });
+// ---------- the card list: what to proxy-print or buy, saved on this computer ----------
+let list = { items: [], counts: { need: 0, printed: 0, bought: 0 } };
+const deckName = () => (deck ? deck.name : '');
+const onList = (name) => list.items.find((x) => x.name.toLowerCase() === name.toLowerCase() && x.deck === deckName());
+function listBtn(name) {
+  const on = !!onList(name);
+  return '<button type="button" class="btn ghost lg-icon-btn lg-listadd' + (on ? ' on' : '') + '" data-name="' + esc(name) + '" title="' + (on ? 'On the card list: click to take it off' : 'Add to the card list, to proxy-print or buy') + '" aria-label="' + (on ? 'Take ' + esc(name) + ' off the card list' : 'Add ' + esc(name) + ' to the card list') + '">' + (on ? '&#10003;' : '+') + '</button>';
+}
+function markListButtons() {
+  document.querySelectorAll('.lg-listadd').forEach((b) => { b.outerHTML = listBtn(b.dataset.name); });
+}
+function listMsg(text) { $('lg-list-msg').textContent = text || ''; }
+async function sendList(body, okText) {
+  try { const r = await post('/legalizer/list', body); list = r; renderList(); markListButtons(); listMsg(okText || ''); if (r.unknown && r.unknown.length) listMsg('Not found: ' + r.unknown.slice(0, 5).join(', ') + (r.unknown.length > 5 ? '…' : '')); return r; }
+  catch (e) { listMsg(e.message); return null; }
+}
+const addToList = (cards, text) => sendList({ action: 'add', cards, deck: deckName(), deck_url: deck ? deck.url : '' }, text);
+function toggleOnList(name) {
+  const at = onList(name);
+  if (at) sendList({ action: 'remove', ids: [at.id] }, 'Taken off the card list.'); else addToList([{ name, quantity: 1 }], 'Added to the card list.');
+}
+const statusFilter = () => $('lg-list-status').value, deckFilter = () => $('lg-list-deck').value;
+const shownItems = () => list.items.filter((x) => (statusFilter() === 'all' || x.status === statusFilter()) && (deckFilter() === '*' || x.deck === deckFilter()));
+function renderList() {
+  const c = list.counts, n = c.need + c.printed + c.bought;
+  $('lg-list-count').textContent = n ? c.need + ' to get, ' + c.printed + ' printed, ' + c.bought + ' purchased' : 'empty';
+  const decks = [...new Set(list.items.map((x) => x.deck))];
+  const keep = deckFilter();
+  $('lg-list-deck').innerHTML = '<option value="*">All decks</option>' + decks.map((d) => '<option value="' + esc(d) + '">' + esc(d || 'No deck') + '</option>').join('');
+  $('lg-list-deck').value = decks.includes(keep) ? keep : '*';
+  const shown = shownItems();
+  const by = new Map(); shown.forEach((x) => { if (!by.has(x.deck)) by.set(x.deck, []); by.get(x.deck).push(x); });
+  const seg = (x) => '<span class="lg-seg" data-id="' + esc(x.id) + '">' + [['need', 'To get'], ['printed', 'Printed'], ['bought', 'Purchased']].map(([k, t]) => '<button type="button" data-st="' + k + '" class="' + (x.status === k ? 'on' : '') + '">' + t + '</button>').join('') + '</span>';
+  $('lg-list-rows').innerHTML = shown.length ? [...by.entries()].map(([d, xs]) => '<div class="lg-list-deck">' + (d ? (xs[0].deck_url ? '<a href="' + esc(xs[0].deck_url) + '" target="_blank" rel="noopener noreferrer">' + esc(d) + '</a>' : esc(d)) : 'No deck') + ' <small class="lg-empty">' + xs.reduce((t, x) => t + x.quantity, 0) + ' cards</small></div>'
+    + xs.slice().sort((a, b) => a.name.localeCompare(b.name)).map((x) => '<div class="lg-li' + (x.status !== 'need' ? ' done' : '') + '" data-id="' + esc(x.id) + '">' + thumb(x.scryfall_id, x.layout, x.name, { type_line: x.type_line })
+      + '<div class="nm"><b>' + esc(x.name) + '</b><small>x <input type="number" class="lg-qty" min="1" max="99" value="' + x.quantity + '" aria-label="Copies of ' + esc(x.name) + '"></small></div>' + seg(x)
+      + '<button type="button" class="btn ghost lg-icon-btn rm" title="Take it off the list" aria-label="Take ' + esc(x.name) + ' off the list">&times;</button></div>').join('')).join('')
+    : '<p class="lg-empty" style="margin:10px 0;">' + (n ? 'Nothing here with these filters.' : 'Nothing on the list yet.') + '</p>';
+  ['lg-list-copy', 'lg-list-dl', 'lg-list-allprinted', 'lg-list-allbought', 'lg-list-allneed', 'lg-list-remove'].forEach((id) => { $(id).disabled = !shown.length; });
+  const w = $('lg-list-withdeck'); w.parentElement.hidden = !deck; if (deck && !w.dataset.touched) w.checked = true;
+}
+$('lg-list-box').open = localStorage.getItem('brewlist-legalizer-list-open') === '1';
+$('lg-list-box').addEventListener('toggle', () => localStorage.setItem('brewlist-legalizer-list-open', $('lg-list-box').open ? '1' : '0'));
+$('lg-list-withdeck').addEventListener('change', (e) => { e.target.dataset.touched = '1'; });
+$('lg-list-status').addEventListener('change', renderList);
+$('lg-list-deck').addEventListener('change', renderList);
+$('lg-list-rows').addEventListener('click', (e) => {
+  const row = e.target.closest('.lg-li'); if (!row) return;
+  const st = e.target.closest('.lg-seg button'); if (st) { sendList({ action: 'status', ids: [row.dataset.id], status: st.dataset.st }); return; }
+  if (e.target.closest('.rm')) sendList({ action: 'remove', ids: [row.dataset.id] }, 'Taken off the card list.');
+});
+$('lg-list-rows').addEventListener('change', (e) => {
+  const q = e.target.closest('.lg-qty'); if (q) sendList({ action: 'quantity', id: q.closest('.lg-li').dataset.id, quantity: q.value });
+});
+async function exportShown() {
+  const r = await fetch('/legalizer/list/export?status=' + encodeURIComponent(statusFilter()) + '&deck=' + encodeURIComponent(deckFilter()));
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || 'Couldn’t make the list.');
+  return d;
+}
+$('lg-list-copy').addEventListener('click', async () => {
+  try { const d = await exportShown(); await navigator.clipboard.writeText(d.text); listMsg('Copied ' + d.cards + ' cards. Paste them into a proxy printer or a store’s bulk list.'); }
+  catch (e) { listMsg(e.message || 'Couldn’t copy.'); }
+});
+$('lg-list-dl').addEventListener('click', async () => {
+  try {
+    const d = await exportShown();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([d.text + '\n'], { type: 'text/plain' }));
+    a.download = 'brewlist-card-list.txt'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    listMsg('Saved ' + d.cards + ' cards.');
+  } catch (e) { listMsg(e.message); }
+});
+[['lg-list-allprinted', 'printed'], ['lg-list-allbought', 'bought'], ['lg-list-allneed', 'need']].forEach(([id, st]) => $(id).addEventListener('click', () => sendList({ action: 'status', ids: shownItems().map((x) => x.id), status: st }, 'Marked ' + shownItems().length + ' entries.')));
+$('lg-list-remove').addEventListener('click', () => {
+  const ids = shownItems().map((x) => x.id);
+  if (ids.length && confirm('Take ' + ids.length + ' entr' + (ids.length === 1 ? 'y' : 'ies') + ' off the card list? This can’t be undone.')) sendList({ action: 'remove', ids }, 'Removed.');
+});
+$('lg-list-addbtn').addEventListener('click', async () => {
+  const text = $('lg-list-text').value.trim(); if (!text) { listMsg('Paste some cards first.'); return; }
+  const withDeck = deck && $('lg-list-withdeck').checked;
+  const r = await sendList({ action: 'add', text, deck: withDeck ? deck.name : '', deck_url: withDeck ? deck.url : '' }, 'Added.');
+  if (r && !(r.unknown && r.unknown.length)) $('lg-list-text').value = '';
+});
+fetch('/legalizer/list').then((r) => r.json()).then((d) => { if (d.items) { list = d; renderList(); markListButtons(); } else listMsg(d.error || ''); }).catch(() => {});
+renderList();
 // ---------- the rules of a bracket, in a popup ----------
 const limitClass = (v) => (v === 'none' ? 'no' : (v === 'allowed' || v === 'no limit' ? 'yes' : 'mid'));
 const cap = (v) => v.charAt(0).toUpperCase() + v.slice(1);
@@ -414,6 +551,8 @@ $('lg-result').addEventListener('click', (e) => {
   const sw = e.target.closest('.lg-swap');
   if (sw) { swap(sw.dataset); return; }
   if (e.target.id === 'lg-pdf') { printPlan(); return; }
+  const la = e.target.closest('.lg-listadd'); if (la) { toggleOnList(la.dataset.name); return; }
+  if (e.target.id === 'lg-list-swaps') { addToList(swaps.map((s) => ({ name: s.inn, quantity: 1 })), 'Added to the card list.'); return; }
   const undo = e.target.closest('.lg-undo, .lg-change');
   if (undo) { undoSwap(Number(undo.dataset.i), undo.classList.contains('lg-change')); return; }
   if (e.target.id === 'lg-reset') { work = copyOf(deck.cards); swaps = []; note = ''; opened.clear(); check(); return; }

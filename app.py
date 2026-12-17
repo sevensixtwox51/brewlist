@@ -85,6 +85,7 @@ from brewlist import fastest
 from brewlist.fastest_page import render_fastest_page
 from brewlist.legalizer import check_deck, measure_bracket, replacement_options
 from brewlist.legalizer_page import render_legalizer_page
+from brewlist import card_list
 from brewlist.sitenav import site_nav
 from brewlist import duel
 from brewlist.deck_builder import (
@@ -6771,6 +6772,105 @@ def legalizer_options():
             c["price"] = round(float(c["price"]), 2)
         c["store_name"] = STORE_DISPLAY_NAMES.get(c.get("store"), c.get("store"))
     return jsonify(have_collection=bool(owned_view), **found)
+
+
+def _card_list_path() -> str:
+    return os.path.join(DATA_DIR, "card_list.json")
+
+
+def _card_list_view(items: list[dict]) -> dict:
+    """The saved list with what the page needs to draw each card (picture id, layout), and the totals."""
+    gameplay = gameplay_data_in_index()
+    out = []
+    for x in items:
+        info = gameplay.get(normalize_name(x["name"])) or {}
+        out.append({**x, "scryfall_id": info.get("scryfall_id"), "layout": info.get("layout", ""), "type_line": info.get("type_line", "")})
+    return {"items": out, "counts": card_list.counts(items)}
+
+
+def _card_names_by_front() -> dict[str, dict]:
+    """{front-face normalized name: its index entry}, so "Delver of Secrets" finds "Delver of Secrets // Insectile Aberration"."""
+    found: dict[str, dict] = {}
+    for key, info in gameplay_data_in_index().items():
+        found[key] = info
+        if " // " in key:
+            found.setdefault(key.split(" // ")[0], info)
+    return found
+
+
+@app.route("/legalizer/list", methods=["GET"])
+def card_list_get():
+    """The saved card list: what was picked to proxy-print or buy, and what is marked off."""
+    try:
+        return jsonify(_card_list_view(card_list.load(_card_list_path())))
+    except ValueError as e:
+        return jsonify(error=str(e)), 500
+
+
+@app.route("/legalizer/list", methods=["POST"])
+def card_list_change():
+    """One change to the list: {"action": "add", "cards": [{name, quantity}] or "text": "2 Sol Ring\\n...", "deck", "deck_url"},
+    "status" (ids, status), "quantity" (id, quantity), "remove" (ids) or "clear" (status: "printed"/"bought": drop what is done)."""
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
+    action = body.get("action")
+    ids = [str(i) for i in body.get("ids") or [] if isinstance(i, (str, int))]
+    unknown: list[str] = []
+    with card_list.LOCK:
+        try:
+            items = card_list.load(_card_list_path())   # a file that can't be read is left alone, never replaced by this change
+        except ValueError as e:
+            return jsonify(error=str(e)), 500
+        if action == "add":
+            wanted = [c for c in (body.get("cards") or []) if isinstance(c, dict)]
+            if isinstance(body.get("text"), str):
+                wanted += card_list.parse_lines(body["text"])
+            names = _card_names_by_front()
+            cards = []
+            for c in wanted:
+                info = names.get(normalize_name(str(c.get("name") or "")))
+                if info:
+                    cards.append({"name": info["name"], "quantity": c.get("quantity")})
+                else:
+                    unknown.append(str(c.get("name") or "")[:80])
+            if not cards:
+                return jsonify(error="No card to add" + (": couldn't find " + ", ".join(unknown[:5]) if unknown else "") + "."), 400
+            items, _ = card_list.add(items, cards, str(body.get("deck") or "")[:120], str(body.get("deck_url") or "")[:300] if str(body.get("deck_url") or "").startswith("https://") else "")
+        elif action == "status":
+            try:
+                items = card_list.set_status(items, ids, str(body.get("status")))
+            except ValueError as e:
+                return jsonify(error=str(e)), 400
+        elif action == "quantity":
+            items = card_list.set_quantity(items, str(body.get("id")), body.get("quantity"))
+        elif action == "remove":
+            items = card_list.remove(items, ids)
+        elif action == "clear" and body.get("status") in ("printed", "bought"):
+            items = card_list.remove(items, [x["id"] for x in items if x["status"] == body["status"]])
+        else:
+            return jsonify(error="Unknown change."), 400
+        try:
+            card_list.save(_card_list_path(), items)
+        except OSError as e:
+            return jsonify(error=f"Couldn't save the list ({type(e).__name__})."), 500
+    return jsonify(unknown=unknown, **_card_list_view(items))
+
+
+@app.route("/legalizer/list/export", methods=["GET"])
+def card_list_export():
+    """The list as "2 Sol Ring" lines for a proxy printer or a store's bulk-entry box: ?status=need|printed|bought|all, ?deck= one deck."""
+    status = request.args.get("status", "need")
+    if status not in ("need", "printed", "bought", "all"):
+        abort(400)
+    try:
+        items = card_list.load(_card_list_path())
+    except ValueError as e:
+        return jsonify(error=str(e)), 500
+    deck = request.args.get("deck")
+    entries = card_list.shown(items, status, deck if deck is not None and deck != "*" else None)
+    gameplay = gameplay_data_in_index()
+    whole = {x["name"].casefold() for x in entries if (gameplay.get(normalize_name(x["name"])) or {}).get("layout") in ("split", "aftermath", "flip")}
+    return jsonify(text=card_list.export_text(entries, whole), cards=sum(x["quantity"] for x in entries))
 
 
 @app.route("/fastest", methods=["GET"])
