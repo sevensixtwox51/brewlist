@@ -3714,6 +3714,10 @@ function commanderPopularityFor(card) {{
 const BUILDER_SEARCH = {{ name: c => c.name, type: c => c.type_line, oracle: c => c.oracle_text, cost: c => c.mana_cost, cmc: c => c.cmc,
   identity: c => c.color_identity || [], sets: c => [c.set_code], commander: c => isCommanderEligible(c),
   bare: c => (c.name + ' ' + (c.flavor_name || '')).toLowerCase() }};
+// The grid draws a screenful of tiles and adds more as you scroll toward the end. Drawing a tile for every card you own (several
+// thousand, each with its pictures and buttons) made the page far too heavy for a phone.
+const GRID_CHUNK = 40;
+let gridToken = 0, gridObserver = null;
 function renderGrid() {{
   const searchEl = document.getElementById('search');
   const sq = bwSearch.compile(searchEl.value, BUILDER_SEARCH);
@@ -3725,8 +3729,8 @@ function renderGrid() {{
   let sortMode = document.getElementById('grid-sort').value;
   if (category !== 'Commander' && (sortMode === 'rank' || sortMode === 'complete')) sortMode = 'name';
   const grid = document.getElementById('collection-grid');
+  const prevGridTop = grid.scrollTop, prevWinY = window.scrollY;     // a redraw (a card added to the deck, say) keeps your place
   grid.innerHTML = '';
-  const frag = document.createDocumentFragment();
 
   const cards = collection.filter(card => {{
     if (!sq.empty && !sq.match(card)) return false;
@@ -3770,7 +3774,7 @@ function renderGrid() {{
     cards.sort(withLast(rankOf, (a, b) => decksOf(b) - decksOf(a)));
   }}
 
-  cards.forEach(card => {{
+  const buildTile = (card) => {{
     const tile = document.createElement('div');
     tile.className = 'builder-tile' + (card.foil ? ' foil' : '');
     tile.draggable = true;
@@ -3834,9 +3838,38 @@ function renderGrid() {{
     addBtn.disabled = atMax;
     addBtn.addEventListener('click', () => addCard(card));
     actions.appendChild(addBtn);
-    frag.appendChild(tile);
-  }});
-  grid.appendChild(frag);
+    return tile;
+  }};
+  const token = ++gridToken;
+  if (gridObserver) {{ gridObserver.disconnect(); gridObserver = null; }}
+  const more = document.createElement('div');
+  more.className = 'grid-more';
+  more.style.cssText = 'grid-column:1/-1;text-align:center;color:var(--text-dim);font-size:0.85rem;padding:14px 0;';
+  let at = 0;
+  const addMore = (n) => {{
+    const frag = document.createDocumentFragment();
+    for (const end = Math.min(at + n, cards.length); at < end; at++) frag.appendChild(buildTile(cards[at]));
+    grid.insertBefore(frag, more);
+    more.textContent = at < cards.length ? 'Showing ' + at.toLocaleString() + ' of ' + cards.length.toLocaleString() + ' \u2013 more as you scroll' : '';
+    more.style.display = at < cards.length ? '' : 'none';
+  }};
+  grid.appendChild(more);
+  addMore(GRID_CHUNK);
+  if (prevGridTop || prevWinY) {{       // back to where you were: draw as far down as that needs, then scroll there
+    while (at < cards.length && (grid.scrollHeight < prevGridTop + grid.clientHeight || document.documentElement.scrollHeight < prevWinY + window.innerHeight)) addMore(GRID_CHUNK);
+    grid.scrollTop = prevGridTop; window.scrollTo(0, prevWinY);
+  }}
+  if (at < cards.length) {{
+    if ('IntersectionObserver' in window) {{
+      gridObserver = new IntersectionObserver((entries) => {{
+        if (token !== gridToken || !entries.some(e => e.isIntersecting)) return;
+        addMore(GRID_CHUNK * 2);
+        if (at < cards.length) {{ gridObserver.unobserve(more); gridObserver.observe(more); }}     // still near the end: look again
+        else gridObserver.disconnect();
+      }}, {{ rootMargin: '900px 0px' }});
+      gridObserver.observe(more);
+    }} else addMore(cards.length);      // no way to tell when the end is near: draw it all, as before
+  }}
 }}
 
 const MANA_HEX = {{ W: '#e8dfb8', U: '#4a90c8', B: '#6b5a7a', R: '#d1553a', G: '#4f9a5a', C: '#9b9689' }};
