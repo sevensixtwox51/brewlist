@@ -586,12 +586,12 @@ input[type="text"], input[type="url"], input[type="file"] {
 @keyframes form-flash { 0%, 60% { box-shadow: 0 0 0 2px var(--gold), 0 0 24px -4px var(--gold); } 100% { box-shadow: var(--shadow); } }
 @media (prefers-reduced-motion: reduce) { #compare-form.flash { animation: none; } }
 /* After a saved comparison is picked, the form flashes once and the Compare button then pulses until it is pressed (or the link is edited). */
-#submit-btn.needs-click { animation: compare-pulse 1.5s ease-in-out infinite; }
+#submit-btn.needs-click, #continue-btn.needs-click { animation: compare-pulse 1.5s ease-in-out infinite; }
 @keyframes compare-pulse {
   0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--gold) 65%, transparent), 0 0 10px -2px var(--gold); }
   50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--gold) 0%, transparent), 0 0 28px 2px var(--gold); }
 }
-@media (prefers-reduced-motion: reduce) { #submit-btn.needs-click { animation: none; box-shadow: 0 0 0 3px var(--gold), 0 0 18px -2px var(--gold); } }
+@media (prefers-reduced-motion: reduce) { #submit-btn.needs-click, #continue-btn.needs-click { animation: none; box-shadow: 0 0 0 3px var(--gold), 0 0 18px -2px var(--gold); } }
 .ai-disclosure { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 32px; }
 .ai-disclosure img { height: 24px; width: auto; display: block; }
 .card-part { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--card-border); }
@@ -896,7 +896,7 @@ def render_setup_page(error: str | None = None) -> str:
     </div>
   </div>
   <div class="card" id="continue-card" style="text-align:center;">
-    <a href="/decks" class="btn" style="display:block;">Continue to Decks &rarr;</a>
+    <a href="/decks" class="btn{' needs-click' if meta else ''}" id="continue-btn" style="display:block;">Continue to Decks &rarr;</a>
   </div>
   <div class="card" id="update-card">
     <label>App updates</label>
