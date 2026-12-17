@@ -27,13 +27,14 @@ import threading
 import time
 import base64
 import urllib.error
+import urllib.parse
 import urllib.request
 import re
 import uuid
 import webbrowser
 from datetime import datetime, timezone
 
-from flask import Flask, Response, abort, jsonify, request, send_file
+from flask import Flask, Response, abort, jsonify, make_response, redirect, request, send_file
 
 from brewlist.brewlist_core import (
     BRACKET_RULES_VERSION,
@@ -86,7 +87,7 @@ from brewlist.fastest_page import render_fastest_page
 from brewlist.legalizer import check_deck, measure_bracket, replacement_options
 from brewlist.legalizer_page import render_legalizer_page
 from brewlist.hub_page import random_art as random_hub_art, render_hub_page
-from brewlist import card_list, legalizer_work
+from brewlist import access, card_list, legalizer_work
 from brewlist.sitenav import site_nav
 from brewlist import duel
 from brewlist.deck_builder import (
@@ -6651,7 +6652,7 @@ def _hub_facts() -> dict:
         list_need = 0
     return {"has_collection": bool(meta), "collection_line": collection_line, "prices_line": prices_line, "decks": len(projects),
             "brews": sum(1 for p in projects if p.get("type") == "brew"), "list_need": list_need,
-            "art": random_hub_art(COLLECTION_PATH, 5)}
+            "art": random_hub_art(COLLECTION_PATH, 5), "password": bool(access.password())}
 
 
 @app.route("/", methods=["GET"])
@@ -9195,6 +9196,74 @@ _last_dirty = 0.0              # the last time an open page reported unsaved wor
 _IDLE_EXIT_SECONDS: float | None = None
 
 
+# --------------------------------------------------------------------------
+# Optional password (BREWLIST_PASSWORD), for when the server is opened to other devices. Unset, none of this does anything.
+# --------------------------------------------------------------------------
+_LOGIN_THROTTLE = access.Throttle()
+
+
+def _auth_salt() -> str:
+    return access.salt(os.path.join(DATA_DIR, "auth_salt"))
+
+
+@app.before_request
+def _require_password():
+    pw = access.password()
+    if not pw or request.path in ("/login", "/logout") or request.path.startswith("/static/"):
+        return None
+    if access.cookie_ok(request.cookies.get(access.COOKIE), _auth_salt(), pw):
+        return None
+    if request.method == "GET" and "text/html" in request.headers.get("Accept", ""):
+        return redirect("/login?" + urllib.parse.urlencode({"next": request.full_path.rstrip("?")}))
+    return jsonify(error="Sign in required.", login="/login"), 401
+
+
+def _login_page(error: str = "", target: str = "/") -> str:
+    msg = f'<div class="error" style="display:block;">{_esc(error)}</div>' if error else ""
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/static/logo.svg"><title>Brewlist -- Sign in</title>
+<style>{PAGE_STYLE}</style></head>
+<body><main style="max-width:420px;padding-top:12vh;">
+  <div class="wordmark" style="justify-content:center;margin-bottom:18px;"><img class="logo" src="/static/logo.svg" alt=""><h1>Brewlist</h1></div>
+  <form class="card" method="post" action="/login">
+    {msg}
+    <label for="password">Password</label>
+    <input type="password" id="password" name="password" autocomplete="current-password" autofocus required>
+    <input type="hidden" name="next" value="{_esc(target)}">
+    <button type="submit" class="btn" style="width:100%;">Sign in</button>
+  </form>
+</main></body></html>"""
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    pw = access.password()
+    target = access.safe_next(request.values.get("next"))
+    if not pw:
+        return redirect(target)
+    if request.method == "GET":
+        return _login_page(target=target)
+    who = request.remote_addr or "?"
+    if _LOGIN_THROTTLE.locked(who):
+        return _login_page("Too many wrong tries. Wait a minute and try again.", target), 429
+    if access.password_ok(request.form.get("password", ""), pw):
+        _LOGIN_THROTTLE.clear(who)
+        resp = make_response(redirect(target))
+        resp.set_cookie(access.COOKIE, access.token(_auth_salt(), pw), max_age=access.COOKIE_DAYS * 86400, httponly=True, samesite="Lax")
+        return resp
+    _LOGIN_THROTTLE.fail(who)
+    time.sleep(0.5)       # a guess costs half a second
+    return _login_page("That password isn't right.", target), 401
+
+
+@app.route("/logout", methods=["GET", "POST"])
+def logout():
+    resp = make_response(redirect("/login" if access.password() else "/"))
+    resp.delete_cookie(access.COOKIE)
+    return resp
+
+
 @app.before_request
 def _note_activity():
     """Every request except the page watcher's /health ping counts as activity. The ping counts only when the page says it
@@ -9370,6 +9439,27 @@ def _open_browser_when_ready(url: str, timeout: float = 15.0) -> None:
     print(f"Could not open your browser automatically -- open {url} yourself.")
 
 
+def _announce_network_access(port: int) -> None:
+    """When the server is open to other devices: the addresses to use from them, and whether a password is asked for."""
+    ip = None
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))      # no packet is sent: this only picks the interface a local address would leave by
+            ip = s.getsockname()[0]
+    except OSError:
+        pass
+    print("\nBrewlist is open to other devices on this network.")
+    if ip:
+        print(f"  From another device: http://{ip}:{port}")
+    if sys.platform == "darwin":
+        print(f"  or by name:          http://{socket.gethostname().split('.')[0]}.local:{port}")
+    if access.password():
+        print("  A password is required (BREWLIST_PASSWORD).\n")
+    else:
+        print("  NO PASSWORD is set, so anyone on this network can use it, change your decks and shut it down.")
+        print("  Set BREWLIST_PASSWORD=... to require one.\n")
+
+
 if __name__ == "__main__":
     explicit_port = os.environ.get("PORT")
     port = int(explicit_port) if explicit_port else _find_free_port()
@@ -9391,7 +9481,8 @@ if __name__ == "__main__":
     _start_idle_exit_if_configured()
     # use_reloader=False: the reloader runs the app in a child process and
     # respawns it on exit, which would silently undo the /shutdown route above.
-    # debug=True is kept for friendly in-browser tracebacks if something breaks.
+    # debug=True is kept for friendly in-browser tracebacks if something breaks -- but only while the server answers this
+    # computer alone: the debugger is a console that runs code, so it is never on when other devices can reach the server.
     # threaded=True: the progress-polling requests need to be served while a
     # background thread is doing the actual (slow) Scryfall pricing work.
     # HOST: defaults to loopback-only (matches this being a personal local
@@ -9399,4 +9490,7 @@ if __name__ == "__main__":
     # default) -- the Docker image sets HOST=0.0.0.0 so the container's
     # published port actually works, since 127.0.0.1 inside a container
     # isn't reachable from outside it.
-    app.run(debug=True, use_reloader=False, threaded=True, port=port, host=os.environ.get("HOST", "127.0.0.1"))
+    host = os.environ.get("HOST", "127.0.0.1")
+    if not access.is_loopback(host):
+        _announce_network_access(port)
+    app.run(debug=access.is_loopback(host), use_reloader=False, threaded=True, port=port, host=host)

@@ -210,7 +210,8 @@ def render_hub_page(page_style: str, header_html: str, footer_html: str, shared_
         f'<div class="hub-strip"><span class="dot{"" if ready else " off"}"></span>'
         f'<span>{_esc(facts.get("collection_line") or "No collection yet")}</span>'
         f'<span>{_esc(facts.get("prices_line") or "")}</span><span class="grow"></span>'
-        f'<a href="/setup">{"Settings" if ready else "Set up now"}</a></div>'
+        f'<a href="/setup">{"Settings" if ready else "Set up now"}</a>'
+        + ('<a href="/logout" title="Sign out of Brewlist on this device">Sign out</a>' if facts.get("password") else "") + '</div>'
     )
     first = ""
     if not ready:

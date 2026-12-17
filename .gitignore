@@ -30,3 +30,6 @@ data/ai_config.json
 # a downloaded copy of another project, read for ideas only
 phase-main.zip
 forge-master.zip
+
+# Settings for this computer only (read by Brewlist.command): opening the server to other devices, a password
+brewlist.local.env

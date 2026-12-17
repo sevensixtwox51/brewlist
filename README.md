@@ -596,6 +596,17 @@ no use** (a tab left open doesn't count, and it never stops mid-job). Set
 `BREWLIST_IDLE_EXIT_MINUTES` to change that (minimum 2, or `0` to turn it off;
 it's off in Docker). `PORT`, `HOST` and `NO_BROWSER=1` are also available.
 
+**From another device** (a phone, a tablet, another computer on your Wi-Fi): by default the server
+answers only the computer it runs on. On a Mac, double-click `Brewlist (other devices).command`
+instead: it asks for a password to require (Enter for none), opens Brewlist here as usual, and prints
+the addresses to type on the other device (`http://<this computer's address>:<port>`, and
+`http://<its name>.local:<port>` on a Mac). On any system, the same thing is
+`HOST=0.0.0.0 BREWLIST_PASSWORD=something python3 app.py`. Anyone on the network can use Brewlist while
+it is open, so set a password unless the network is yours alone: it is asked for once per device, then
+remembered for 30 days, and five wrong tries lock that device out for a minute. While open to the
+network, Flask's debug console is switched off. To skip the question, put `BREWLIST_PASSWORD=...` in a
+file called `brewlist.local.env` next to the launcher (it is kept out of git).
+
 The first time, the home page points you to **Setup**: upload your ManaBox collection export (`.csv`;
 drag it onto the drop zone or click to choose it), then go back and pick a tile.
 The collection is remembered, so you only return to Setup (the **⚙** gear, or **Settings**
@@ -848,6 +859,7 @@ The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and
 | `app.py` | Flask web app, including the Deck Builder (`/builder`). The `static/` folder next to it holds the mana-symbol SVGs. |
 | `brewlist_cli.py` | Terminal CLI (interactive menu or scriptable flags). |
 | `Brewlist.command` | macOS double-click launcher for the web app. |
+| `Brewlist (other devices).command` | The same, open to other devices on your network (asks for a password to require). |
 | `Brewlist.bat` | Windows double-click launcher for the web app. |
 | `brewlist.sh` | Linux/other-POSIX launcher for the web app (run from a terminal). |
 
