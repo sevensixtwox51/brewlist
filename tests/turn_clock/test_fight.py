@@ -34,9 +34,12 @@ CMD = 'Isamaru, Hound of Konda'
 ns['BLOCKS'] = t.BLOCKS = True
 
 
-def games(extra, mode, n=400, turns=12):
+def games(extra, mode, n=400, turns=12, strip=None):
     ns['MAX_TURN'] = turns
     deck, cmd, colors, combos, _ = prep(BASE + extra, CMD)
+    for x in deck:
+        if x['name'] == strip:  # the same card, with nothing it can answer
+            x['counter'] = None
     return [ns['_play'](deck, cmd, colors, combos, random.Random(s), mode) for s in range(n)]
 
 
@@ -50,6 +53,6 @@ damage = lambda runs: sum(r['damage'] for r in runs)
 fogs = games([('Holy Day', 24)], 'fight')
 check('a fog saves you', sum(r['died'] for r in fogs) < sum(r['died'] for r in fought), (sum(r['died'] for r in fogs), sum(r['died'] for r in fought)))
 guarded = games([('Counterspell', 24)], 'fight')
-idle = games([('Essence Scatter', 24)], 'fight')  # the same size of deck, with a counter their removal slips past
+idle = games([('Counterspell', 24)], 'fight', strip='Counterspell')  # the same cards, none of them answering their removal
 check('counterspells protect the board', damage(guarded) > damage(idle), (damage(guarded), damage(idle)))
 print('FAILURES:', fails if fails else 'none')

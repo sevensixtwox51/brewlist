@@ -55,7 +55,7 @@ check("Kiora's emblem that only fights is nothing, her Octopuses still arrive",
       a is None and any(x['tokens'] and x['tokens'][0][:2] == (3, 8) for x in loyalty('Kiora, Master of the Depths').get('abilities', [])))
 check('a defensive emblem is not read', emblem('Serra the Benevolent') is None)
 check('Chandra gives opponents hers', emblem('Chandra, Awakened Inferno')['theirs'] and rules('Chandra, Awakened Inferno') == {'opp_upkeep': 1})
-check('-X spends loyalty', sorted(x['cost'] for x in loyalty('Chandra, Chill of Compliance')['abilities']) == [-6, 1, 1],
+check('-X spends loyalty', sorted(x['cost'] for x in loyalty('Chandra, Chill of Compliance')['abilities']) == [-6, -3, 1, 1],
       [x['cost'] for x in loyalty('Chandra, Chill of Compliance')['abilities']])
 check('Tezzeret charges on artifacts', next(x for x in walker('Tezzeret, Cruel Captain') if x['name'] == 'Tezzeret, Cruel Captain')['profile']['loyalty_gain'] == 'artifact')
 check('Ajani Resolute charges on life', next(x for x in walker('Ajani Resolute') if x['name'] == 'Ajani Resolute')['profile']['loyalty_gain'] == 'life')

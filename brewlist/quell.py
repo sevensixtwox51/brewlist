@@ -38,6 +38,10 @@ def their_hand(turn: int) -> int:
 
 
 _WATCH = tuple((re.compile(rx), of, do) for rx, of, do in (
+    (r"^creatures (?:and nonbasic lands )?your opponents control enter(?: the battlefield)? tapped", "enters_tapped", "tapped"),
+    (r"^(?:sonic blast — )?whenever a creature an opponent controls dies, ~ deals (\d+) damage to that (?:player|creature's controller)", "their_death", "damage"),
+    (r"^whenever a creature an opponent controls(?: with the greatest power among creatures that player controls)? dies, (?:if ~ dealt damage to it this turn, )?draw a card", "their_death", "draw"),
+    (r"^whenever a creature an opponent controls is dealt damage, put a \+1/\+1 counter on ~", "their_death", "counter"),
     (r"^whenever an opponent casts a spell, you may put a \+1/\+1 counter on ~", "spell", "counter"),
     (r"^whenever an opponent casts a blue or black spell, you may put a \+1/\+1 counter on ~", "blue_black", "counter"),
     (r"^whenever an opponent casts a spell with mana value 2 or less, you gain (\d+) life", "small", "life"),
@@ -74,6 +78,59 @@ def watches_of(name: str, text: str) -> list[dict]:
                 amount = hit.group(1) if hit.groups() else None
                 found.append({"of": of, "do": do, "n": int(amount) if amount and amount.isdigit() else 2 if amount == "two" else 1})
                 break
+    return found
+
+
+_KW = r"(?:flying|reach|trample|lifelink|deathtouch|first strike|double strike|menace|vigilance|haste|intimidate)"
+_KWS = rf"(?P<kw>{_KW}(?:(?:,? and |, ){_KW})*)"
+_PUMP = r"(?:gets? \+(?P<p>\d+)/\+(?P<t>\d+) (?:until end of turn )?and )?"
+_COST = r"^(?P<cost>(?:\{[^}]+\})+(?:, \{t\})?): "
+_TARGET = r"(?:up to (?:one|two) )?(?:another )?target (?:attacking )?(?:legendary )?(?:creature|insect)(?: you control)?"
+_TEAM = r"(?P<who>(?:non-)?[a-z]+) you control(?: with power 2 or less)? (?:get \+(?P<p>\d+)/\+(?P<t>\d+) and )?gain "
+
+
+def boons_of(name: str, type_line: str, text: str) -> list[dict]:
+    """Keywords the card hands to your creatures until end of turn: {"when": "activated" | "attack" | "enters" | "spell",
+    "who": "self" | "one" | "team", "kw": set, "mana": price, "pump": +N, "kind": only that creature type}."""
+    front = (type_line or "").split("//")[0]
+    spell = "Instant" in front or "Sorcery" in front
+    found = []
+    for line in _lines(name, text):
+        body = line.lstrip("• ")
+        body = body.split("— ", 1)[-1] if " — " in body else body
+        hit = who = when = None
+        if spell:
+            if hit := re.match(rf"^{_TEAM}{_KWS} until end of turn", body):
+                who = "team"
+            elif hit := re.match(rf"^until end of turn, {_TEAM}{_KWS}", body):
+                who = "team"
+            elif hit := re.match(rf"^{_TARGET}s? {_PUMP}gains? {_KWS}(?: until end of turn)?", body):
+                who = "one"
+            when = "spell"
+        else:
+            if hit := re.match(rf"{_COST}(?:until end of turn, )?~ (?:gets [+0-9/]+ and )?gains {_KWS} until end of turn", body):
+                when, who = "activated", "self"
+            elif hit := re.match(rf"{_COST}{_TARGET} {_PUMP}gains {_KWS} until end of turn", body):
+                when, who = "activated", "one"
+            elif hit := re.match(rf"{_COST}{_TEAM}{_KWS} until end of turn", body):
+                when, who = "activated", "team"
+            elif hit := re.match(rf"^whenever (?:~|equipped creature) attacks, {_TARGET} {_PUMP}gains {_KWS} until end of turn", body):
+                when, who = "attack", "one"
+            elif hit := re.match(rf"^whenever (?:~|equipped creature) attacks, it gains {_KWS} until end of turn", body):
+                when, who = "attack", "self"
+            elif hit := re.match(rf"^when ~ enters, {_TARGET} {_PUMP}gains {_KWS} until end of turn", body):
+                when, who = "enters", "one"
+        if not hit:
+            continue
+        got = hit.groupdict()
+        symbols = re.findall(r"\{([^}]+)\}", got.get("cost") or "")
+        kind = got.get("who")
+        if kind and kind not in ("creatures", "creature"):
+            kind = kind[:-1] if kind.endswith("s") else kind
+        else:
+            kind = None
+        found.append({"when": when, "who": who, "kw": frozenset("menace" if w == "intimidate" else w for w in re.findall(_KW, got["kw"])),
+                      "mana": sum(int(s) if s.isdigit() else 1 for s in symbols if s != "t"), "pump": int(got.get("p") or 0), "kind": kind})
     return found
 
 
@@ -174,6 +231,150 @@ def takes_of(name: str, type_line: str, text: str) -> list[dict]:
     return found
 
 
+_AIM = r"(?P<aim>(?:attacking or blocking |attacking |tapped |nonbasic )?creature(?: or planeswalker)?|nonland permanent)(?P<flies> with flying)?(?! you control| you own)"
+_REMOVE = re.compile(rf"(?P<verb>destroy|exile) target (?P<tint>(?:black|green|white|blue|red)(?: or (?:black|green|white|blue|red))? )?{_AIM}")
+_BURN = re.compile(rf"deals (?P<n>\d+) damage to target {_AIM}")
+_BITE = re.compile(rf"deals damage (?:to target {_AIM} )?equal to (?P<by>its power|the number of creatures you control|the number of lands you control)")
+
+
+def _kills(effect: str) -> dict | None:
+    """Removal in one effect: {"do": "kill", "mode": "destroy" | "exile" | "damage", "amount": N or what it counts}."""
+    if found := _REMOVE.search(effect):
+        kill = {"mode": found.group("verb"), "amount": 0, **({"half": True} if found.group("tint") else {})}
+    elif found := _BURN.search(effect):
+        kill = {"mode": "damage", "amount": int(found.group("n"))}
+    elif found := _BITE.search(effect):
+        kill = {"mode": "damage", "amount": {"its power": "power", "the number of creatures you control": "creatures"}.get(found.group("by"), "lands")}
+    else:
+        return None
+    aim = found.group("aim") or ""
+    if "tapped" in aim or "attacking" in aim and "blocking" not in aim:
+        return None  # only while they attack: not on your turn
+    return {"do": "kill", "n": 1, **kill, **({"fliers": True} if found.group("flies") else {})}
+
+
+_SPELL_REMOVAL = tuple((re.compile(rx), single) for rx, single in (
+    # a creature counterspell takes one of the creatures they were about to have
+    (r"counter target (?:creature|artifact or creature|creature or legendary|creature or enchantment|artifact, creature, or planeswalker) spell with power or toughness 2 or less", {"mode": "exile", "amount": 0, "max_power": 2}),
+    (r"counter target (?:creature|artifact or creature|creature or legendary|creature or enchantment|artifact, creature, or planeswalker) spell", {"mode": "exile", "amount": 0}),
+    (r"deals damage to target creature equal to the number of lands you control", {"mode": "damage", "amount": "lands"}),
+    (r"deals damage equal to the number of creatures you control plus the number of equipment you control to target creature", {"mode": "damage", "amount": "creatures"}),
+    (r"deals damage equal to twice the number of creatures you control to target creature", {"mode": "damage", "amount": "creatures2"}),
+    (r"deals damage equal to the number of creatures you control to target creature", {"mode": "damage", "amount": "creatures"}),
+    (r"deals x damage to target attacking or blocking creature, where x is 2 plus the number of creatures", {"mode": "damage", "amount": "creatures+2"}),
+    (r"target creature you control deals damage equal to its power to target creature|deals damage equal to the power of the creature you chose", {"mode": "bite", "amount": 0}),
+    (r"deals (\d+) damage to target (?:attacking or blocking |black or green )?creature", {"mode": "damage"}),
+    (r"destroy target (?:blocked creature|green or white creature)", {"mode": "destroy", "amount": 0}),
+    (r"target creature(?: or spacecraft)?'s owner puts it on their choice of the top or bottom of their library", {"mode": "exile", "amount": 0}),
+    (r"(?:return two target creatures|choose two target creatures controlled by different players\. return those creatures) to their owners' hands", {"mode": "bounce", "amount": 0, "count": 2}),
+    (r"exile target creature with mana value 3 or less|choose target creature with mana value 3 or less", {"mode": "exile", "amount": 0}),
+))
+
+
+def spell_removal(name: str, text: str) -> dict | None:
+    """Removal the Duel's reading leaves out: damage that counts your board, and narrower aims."""
+    for line in _lines(name, text):
+        for rx, single in _SPELL_REMOVAL:
+            if hit := rx.search(line):
+                return {**single, "amount": int(hit.group(1))} if "amount" not in single else dict(single)
+    return None
+
+
+# planeswalker abilities against their creatures: "each" hits both sides (mine too), "theirs" only theirs
+_WALKER = tuple((re.compile(rx), sweep) for rx, sweep in (
+    (r"deals (\d+) damage to each creature except for tokens you control", {"each": "damage", "spare": "token"}),
+    (r"deals (\d+) damage to each non-elemental creature", {"each": "damage", "spare": "Elemental"}),
+    (r"^destroy all creatures with power 4 or greater", {"each": "destroy", "least": 4}),
+    (r"^destroy all non-zombie creatures", {"each": "destroy", "spare": "Zombie"}),
+    (r"^each player sacrifices two creatures", {"each": "sacrifice", "count": 2}),
+    (r"^each opponent chooses a permanent they control of each permanent type and sacrifices the rest", {"theirs": "sacrifice", "keep": 1}),
+    (r"^destroy target permanent that's one or more colors", {"theirs": "destroy", "count": 1}),
+    (r"^destroy up to three target creatures", {"theirs": "destroy", "count": 3}),
+    (r"^exile each permanent with mana value x or less that's one or more colors", {"theirs": "exile", "count": 2}),
+    (r"^for each opponent, return up to one target artifact or creature", {"theirs": "bounce", "count": 3}),
+    (r"deals x damage to target creature or planeswalker", {"theirs": "damage", "amount": 3, "count": 1}),
+    (r"^tap target artifact or creature\. put x stun counters", {"theirs": "tap", "count": 1}),
+    (r"^you may sacrifice a creature\. when you do, destroy target creature or planeswalker", {"theirs": "destroy", "count": 1, "cost_body": True}),
+    (r"^destroy target creature with a -1/-1 counter on it", {"theirs": "destroy", "count": 1}),
+))
+
+
+def walker_sweep(effect: str) -> dict | None:
+    """What a loyalty ability does to their creatures that nothing else reads."""
+    for rx, sweep in _WALKER:
+        if hit := rx.search(effect):
+            return {**sweep, **({"amount": int(hit.group(1))} if hit.groups() else {})}
+    return None
+
+
+THEIR_LIBRARY = 85  # what an opponent has left to mill at the start of the game
+_MILLS = tuple((re.compile(rx), when) for rx, when in (
+    (r"^whenever another permanent you control enters, each opponent mills a card", "permanent"),
+    (r"^when ~ enters, target player mills (\w+) cards", "enters"),
+    (r"^target opponent mills (\w+) cards", "spell"),
+    (r"^whenever you cast a historic spell, target player mills (\w+) cards", "historic"),
+    (r"^whenever you draw a card, each opponent mills (\w+) cards", "draw"),
+    (r"^whenever you draw your second card each turn, target player mills (\w+) cards", "second_draw"),
+    (r"^at the beginning of your end step, each opponent mills x cards, where x is the amount of life you gained", "life"),
+    (r"^whenever this spacecraft attacks, defending player mills (\w+) cards|^whenever ~ attacks, defending player mills (\w+) cards", "attack"),
+    (r"^whenever ~ deals combat damage to a player, that player mills that many cards", "hit"),
+    (r"^whenever enchanted land becomes tapped, its controller mills (\w+) cards", "upkeep"),
+    (r"^\{u\}, \{t\}: target player mills (\w+) cards", "activated"),
+    (r"^\{4\}\{u\}\{u\}, \{t\}: each opponent mills cards equal to the number of cards in your hand", "hand"),
+    (r"^if an opponent would mill one or more cards, they mill that many cards plus (\w+) instead", "more"),
+))
+
+
+def mills_of(name: str, text: str) -> list[dict]:
+    """How the card mills opponents: [{"when": ..., "n": cards}]."""
+    words = {"a": 1, "two": 2, "three": 3, "four": 4, "five": 5, "seven": 7, "ten": 10}
+    found = []
+    for line in _lines(name, text):
+        for rx, when in _MILLS:
+            if hit := rx.match(line):
+                word = next((g for g in hit.groups() if g), None)
+                found.append({"when": when, "n": words.get(word, int(word) if word and word.isdigit() else 1)})
+                break
+    return found
+
+
+def tapped_removal_of(name: str, type_line: str, text: str) -> str | None:
+    """Removal that needs their creature tapped, which it is when it attacks you: "repeat" (an ability that stays), "once" (a spell
+    or an arrival held until they attack)."""
+    front = (type_line or "").split("//")[0]
+    for line in _lines(name, text):
+        body = line.lstrip("• ")
+        if re.match(r"^\{t\}: (?:destroy target tapped creature|~ deals \d+ damage to target attacking creature)", body):
+            return "repeat"
+        if ("Instant" in front or re.search(r"(?m)^flash\b", "\n".join(_lines(name, text)))) \
+                and re.search(r"(?:destroy|exile) target tapped (?:nonland permanent|creature)|deals \d+ damage to (?:target tapped|each attacking) creature"
+                              r"|enters, exile target tapped creature|destroy any number of target tapped creatures|destroy all tapped creatures", body):
+            return "once"
+    return None
+
+
+# cards of theirs you get to use. Their decks aren't known, so a spell of theirs counts as a card drawn, a creature as a body their size.
+_THEIR_CARDS = tuple((re.compile(rx, re.S), when, do, n) for rx, when, do, n in (
+    (r"when ~ enters, for each opponent, you may cast up to one target instant or sorcery card from that player's graveyard", ("enters",), "draw", 3),
+    (r"you may cast target instant or sorcery card from an opponent's graveyard", ("spell",), "draw", 1),
+    (r"for each opponent, assimilate up to one target creature card from that player's graveyard", ("spell",), "bodies", 3),
+    (r"put onto the battlefield under your control all creature cards in your opponents' graveyards", ("spell",), "bodies", 1),
+    (r"each opponent exiles cards from the top of their library until they have exiled cards with total mana value", ("spell",), "draw", 2),
+    (r"whenever ~ deals combat damage to a player, that player exiles cards from the top of their library until they (?:exile|reveal) an instant or sorcery card", ("hit",), "draw", 1),
+    (r"whenever ~ deals combat damage to a player, look at the top card of that player's library, then exile it face down", ("hit",), "draw", 1),
+    (r"whenever ~ deals combat damage to a player, that player exiles the top card of their library.*you may play lands and cast spells from among", ("hit",), "draw", 1),
+    (r"whenever ~ enters or attacks, target opponent reveals cards from the top of their library until they reveal", ("enters", "attack"), "draw", 1),
+    (r"when [^\n]* enters, each opponent exiles the top x cards of their library", ("enters",), "draw", 2),
+    (r"\{x\}\{b\}: put target artifact or creature card with mana value x from an opponent's graveyard", ("activated",), "bodies", 1),
+))
+
+
+def their_cards_of(name: str, text: str) -> list[dict]:
+    """[{"when": ..., "do": "draw" | "bodies", "n": how many}] for what the card lets you use of theirs."""
+    whole = "\n".join(_lines(name, text))
+    return [{"when": when, "do": do, "n": n} for rx, whens, do, n in _THEIR_CARDS if rx.search(whole) for when in whens]
+
+
 def holds_of(name: str, type_line: str, text: str) -> list[dict]:
     """Every way the card holds their creatures down, one entry for each ability."""
     front = (type_line or "").split("//")[0]
@@ -207,7 +408,15 @@ def holds_of(name: str, type_line: str, text: str) -> list[dict]:
                 found.append({"when": "chapter", "later": [_LATER[c] for c in chapter.group(1).split(", ")], **held})
             continue
         held = _taps(body)
-        if not held:
+        if not held:  # an ability that removes one of theirs, paid for on the battlefield or from hand
+            kill = _kills(body)
+            ability = re.match(r"^((?:\{[^}]+\})+(?:, (?:\{t\}|sacrifice ~|sacrifice a land|discard this card|exile ~))*): ", header + " " if header and line.startswith("•") else body)
+            if kill and ability:
+                cost = ability.group(1)
+                symbols = re.findall(r"\{([^}]+)\}", cost.split(",")[0]) + [s for part in cost.split(",")[1:] for s in re.findall(r"\{([^}]+)\}", part)]
+                found.append({"when": "hand" if "discard this card" in cost else "activated", **kill,
+                              "pips": {c.upper(): symbols.count(c) for c in "wubrg" if c in symbols}, "mana": sum(int(s) if s.isdigit() else 1 for s in symbols if s != "t"),
+                              "taps": "t" in symbols, "spend": "sacrifice ~" in cost or "exile ~" in cost, **({"land": True} if "sacrifice a land" in cost else {})})
             continue
         if header and line.startswith("•"):
             body = header + " " + body.split("— ", 1)[-1]

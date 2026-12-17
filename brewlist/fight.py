@@ -27,12 +27,14 @@ HATE_CHANCE = 0.08     # each turn from HATE_FROM: an artifact or enchantment th
 HATE_FROM = 4
 PRISON_STOPS = 0.3     # for each mana an attack costs them, the chance that attacker stays home
 DISCARD_HITS = 0.3     # for each card you make them discard, the chance it was the removal or counter they'd have used
+RELIC_CHANCE = 0.06    # each turn cycle from FROM_TURN: they destroy your best artifact or enchantment that isn't a creature
 GRAVE_CHANCE = 0.08    # each turn from GRAVE_FROM: one of their creatures comes back from a graveyard
 GRAVE_FROM = 5
 ATTACK_SHARE = 1 / 3   # how often each opponent attacks you and not someone else
 
 
-_GRAVE_STATIC = re.compile(r"if a card(?: or token)?(?: you didn't control)? would be put into (?:a|an opponent's) graveyard from anywhere[^.]*exile it")
+_GRAVE_STATIC = re.compile(r"if a card(?: or token)?(?: you didn't control)? would be put into (?:a|an opponent's) graveyard from anywhere[^.]*exile it"
+                           r"|if a creature an opponent controls would die, exile it instead|whenever a nontoken creature an opponent controls dies, exile it")
 _GRAVE_TAKE = re.compile(r"(?:exile|put) (?:up to (?:one|two|x) )?(?:all graveyards|target player's graveyard|target opponent's graveyard|any number of target players' graveyards"
                          r"|each opponent's graveyard|(?:target )?cards? from (?:a|a single) graveyard|(?:target )?cards? from graveyards)")
 
@@ -98,6 +100,26 @@ def flash_guard_of(type_line: str, text: str) -> bool:
         and bool(re.search(r"when [^,\n]+ enters[^\n]*(?:creatures you control|other permanents you control|target (?:creature|hero|permanent))[^.\n]*gains? [^.\n]*(?:hexproof|indestructible)", low))
 
 
+def flash_of(text: str) -> str | None:
+    """"self" when the card can be cast at instant speed; "sorcery"/"artifact"/"all" when it lets others be."""
+    low = _plain(text)
+    if found := re.search(r"you may cast (sorcery spells|colorless spells and artifact spells|spells)[^.\n]* as though (?:they|it) had flash", low):
+        return {"sorcery spells": "sorcery", "colorless spells and artifact spells": "artifact"}.get(found.group(1), "all")
+    if re.search(r"(?m)^(?:flash\b|you may cast ~ as though it had flash)", low):
+        return "self"
+    return None
+
+
+def tough_of(text: str) -> bool:
+    """The card itself can't be destroyed."""
+    return bool(re.search(r"(?m)^(?:[a-z ,]+, )?indestructible$", _plain(text)))
+
+
+def team_tough_of(text: str) -> bool:
+    """It shields your other artifacts from their removal."""
+    return bool(re.search(r"(?m)^other artifacts you control have (?:hexproof|indestructible|shroud)", _plain(text)))
+
+
 def you_hexproof_of(text: str) -> bool:
     return bool(re.search(r"(?m)^you have hexproof", _plain(text)))
 
@@ -105,7 +127,11 @@ def you_hexproof_of(text: str) -> bool:
 def discards_of(text: str) -> int:
     """How many cards one use of the card takes from their hands ("each opponent" takes one from each)."""
     low = _plain(text)
-    total = 0
+    if re.search(r"each opponent discards their hand", low):
+        return 9
+    total = 1 if re.search(r"(?:target opponent reveals their hand\. you (?:may )?choose a nonland card from it\.[^\n]*?exile|target opponent exiles a card from their hand)", low) else 0
+    if re.search(r"each opponent exiles a card from their hand", low):
+        total = 3
     for sentence in re.split(r"(?<=\.) |\n", low):
         found = re.search(r"\b(each opponent|each other player|each player|target opponent|target player|that player)\b[^.]*?\bdiscards? (a|one|two|three|four|that|x)\b", sentence)
         if not found or "you may discard" in sentence:
@@ -139,13 +165,32 @@ def counter_of(type_line: str, text: str) -> dict | None:
         vs = tuple(w for w in vs if w in words)
     elif words & _COLORS:
         share = COLOR_SHARE
+    elif "creature" in words and words & {"artifact", "planeswalker", "legendary", "enchantment"} or words == {"creature"}:
+        return None  # played as removal of one of theirs (quell.spell_removal)
     elif words - {"noncreature"}:
         return None  # creature, artifact, enchantment spells: their removal and wipes are none of these
     return {"tax": int(found.group(2) or 0), "vs": vs, "share": share}
 
 
 def fog_of(type_line: str, text: str) -> bool:
-    return "Instant" in type_line and bool(re.search(r"prevent all (?:combat )?damage that would be dealt (?:to you )?this turn|creatures can't attack this turn", _plain(text)))
+    return "Instant" in type_line and bool(re.search(r"return all attacking creatures to their owner's hand|exile all attacking creatures target player controls|prevent all (?:combat )?damage that would be dealt (?:to you[a-z ]*)?this turn|creatures can't attack this turn"
+                                                    r"|all damage that would be dealt this turn to you[^.]*is dealt to (?:the chosen|that) (?:creature|permanent)"
+                                                    r"|the next time a source of your choice would deal damage to you this turn, prevent that damage", _plain(text)))
+
+
+def reflects(text: str) -> bool:
+    """A fog that sends the damage back (Deflecting Palm)."""
+    return "if damage is prevented this way, ~ deals that much damage to that source's controller" in _plain(text)
+
+
+def dies_fog_of(text: str) -> bool:
+    """A permanent that is sacrificed to stop an attack (Spore Frog)."""
+    return bool(re.search(r"(?m)^sacrifice (?:~|this creature): prevent all combat damage that would be dealt this turn", _plain(text)))
+
+
+def undying_of(text: str) -> str | None:
+    """"no_lose" for what keeps you in the game while it stays out (Platinum Angel)."""
+    return "no_lose" if re.search(r"(?m)^you can't lose the game", _plain(text)) else None
 
 
 def self_shield_of(name: str, text: str) -> dict | None:
@@ -170,7 +215,7 @@ def uncounterable_of(text: str) -> tuple[bool, str | None]:
     own = bool(re.search(r"^(?:this spell|~) can't be countered|^split second\b", low, re.M))  # nothing can answer it
     for pattern, kind in ((r"^creature spells you control can't be countered", "creature"),
                           (r"^instant and sorcery spells you control (?:can't be countered|have split second)", "instant"),
-                          (r"^(?:spells you control|spells and abilities) can't be countered|each spell you cast has split second", "all")):
+                          (r"^(?:spells you control|spells and abilities) can't be countered|each spell you cast has split second|your opponents can't cast spells during your turn", "all")):
         if re.search(pattern, low, re.M):
             return own, kind
     return own, None
