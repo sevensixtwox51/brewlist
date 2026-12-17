@@ -96,6 +96,16 @@ table.lg-matrix { width:100%; border-collapse:separate; border-spacing:0; table-
 .lg-swaps li { margin:3px 0; }
 .lg-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px; }
 #lg-print { display:none; }
+/* the deck being worked on, kept in view while the page scrolls */
+.lg-now { position:sticky; top:var(--lg-top, 0px); z-index:40; display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; margin:0 0 14px; padding:9px 14px; border:1px solid var(--accent); border-radius:12px; background:color-mix(in srgb, var(--accent) 14%, var(--bg-elevated)); box-shadow:0 6px 18px rgba(0,0,0,0.45); }
+.lg-now[hidden] { display:none; }
+.lg-now .lbl { font-size:0.72rem; text-transform:uppercase; letter-spacing:0.07em; color:var(--text-dim); }
+.lg-now b { font-family:var(--serif); font-size:1.05rem; }
+.lg-now b a { color:inherit; }
+.lg-now small { color:var(--text-dim); }
+.lg-now .sep { flex:1 1 auto; }
+.lg-now.flash { animation:lg-flash 1.2s ease-out; }
+@keyframes lg-flash { from { background:var(--accent); } }
 /* several decks at once: a list of links (or a folder, through the bookmark) checked against one bracket */
 details.lg-multi { margin:14px 0 0; border-top:1px solid var(--card-border); padding-top:10px; }
 details.lg-multi > summary { cursor:pointer; font-weight:600; color:var(--accent); }
@@ -236,6 +246,7 @@ LEGALIZER_BODY = """
       <div class="lg-actions"><button type="button" class="btn small" id="lg-list-addbtn">Add to list</button><label class="lg-empty"><input type="checkbox" id="lg-list-withdeck"> for the loaded deck</label></div>
     </div>
   </details>
+  <div class="lg-now" id="lg-now" hidden><span class="lbl">Working on</span><b id="lg-now-name"></b><small id="lg-now-info"></small><span class="sep"></span><button type="button" class="btn small ghost" id="lg-now-back" hidden>&larr; All decks</button></div>
   <div id="lg-result"></div>
   <div id="lg-copy-modal" hidden role="dialog" aria-modal="true" aria-labelledby="lg-copy-title"><div class="lg-copy-box">
     <h2 id="lg-copy-title">Card list</h2>
@@ -281,6 +292,10 @@ function renderDeckLine() {
   $('lg-deck').hidden = false;
   $('lg-deck').innerHTML = '<b>' + (deck.url ? '<a href="' + esc(deck.url) + '" target="_blank" rel="noopener noreferrer">' + esc(deck.name) + '</a>' : esc(deck.name)) + '</b> <small>' + n + ' cards' + (cmd ? ', commander ' + esc(cmd) : ', no commander found') + '</small>';
   $('lg-bracket-box').hidden = false;
+  $('lg-now').hidden = false;
+  $('lg-now-name').innerHTML = deck.url ? '<a href="' + esc(deck.url) + '" target="_blank" rel="noopener noreferrer">' + esc(deck.name) + '</a>' : esc(deck.name);
+  $('lg-now-info').textContent = (cmd || 'no commander found') + ' \u00b7 ' + n + ' cards \u00b7 ' + (BRACKET_RULES[bracket] ? BRACKET_RULES[bracket].name.split(' (')[0] : 'Bracket ' + bracket);
+  $('lg-now-back').hidden = !rows.length;
   const m = $('lg-measured');
   m.hidden = !deck.measured;
   if (deck.measured) m.textContent = 'Measured: this deck fits ' + deck.measured.name + ', the lowest bracket whose limits it stays inside' + (deck.measured.key === '1-2' ? ' (Brackets 1 and 2 can\u2019t be told apart from a list)' : '') + (deck.measured.key === '1-2' ? '.' : (deck.measured.why && deck.measured.why.length ? '. ' + deck.measured.lower + ' doesn\u2019t fit: ' + deck.measured.why.join('; ') + '. Pick it to see what it would take.' : '. Pick a lower one to see what it would take to get there.'));
@@ -431,6 +446,9 @@ function listText() {
   return work.filter((c) => c.section === 'commander').map(line).concat(work.filter((c) => c.section !== 'commander').map(line)).join('\n');
 }
 
+// the site header sticks to the top of the window too, so the bar sticks just under it
+const stickTop = () => { const h = document.querySelector('.sticky-top'); document.documentElement.style.setProperty('--lg-top', (h ? Math.round(h.getBoundingClientRect().height) : 0) + 'px'); };
+stickTop(); window.addEventListener('resize', stickTop); window.addEventListener('load', stickTop);
 // Makes a loaded deck the one the page works on.
 async function openDeck(data, useBracket) {
   deck = data;
@@ -502,6 +520,7 @@ function startMulti() {
   renderRows(); runRows(rows);
 }
 $('lg-multi-go').addEventListener('click', startMulti);
+$('lg-now-back').addEventListener('click', () => { $('lg-multi').open = true; $('lg-multi').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
 $('lg-multi-retry').addEventListener('click', () => runRows(rows.filter((r) => r.state === 'error')));
 $('lg-multi-bracket').addEventListener('change', async () => {
   localStorage.setItem('brewlist-legalizer-bracket', multiBracket());
@@ -513,6 +532,7 @@ $('lg-multi-out').addEventListener('click', async (e) => {
   bracket = multiBracket();
   document.querySelectorAll('#lg-brackets button').forEach((x) => x.classList.toggle('on', x.dataset.b === bracket));
   say(''); await openDeck(r.deck, bracket);
+  $('lg-now').classList.remove('flash'); void $('lg-now').offsetWidth; $('lg-now').classList.add('flash');
   $('lg-deck').scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 const fromAddress = (location.hash.match(/^#decks=(.+)$/) || [])[1];
