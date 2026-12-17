@@ -141,8 +141,8 @@ HUB_SCRIPT = r"""
       const mx = px - r.left, my = py - r.top;
       t.style.setProperty('--mx', mx + 'px'); t.style.setProperty('--my', my + 'px');
       if (!calm && t === over) {           // lean a few degrees toward the cursor
-        t.style.setProperty('--rx', ((my / r.height - 0.5) * -9).toFixed(2) + 'deg');
-        t.style.setProperty('--ry', ((mx / r.width - 0.5) * 9).toFixed(2) + 'deg');
+        t.style.setProperty('--rx', ((my / r.height - 0.5) * -6).toFixed(2) + 'deg');
+        t.style.setProperty('--ry', ((mx / r.width - 0.5) * 6).toFixed(2) + 'deg');
       }
     }
   }
@@ -156,9 +156,9 @@ HUB_SCRIPT = r"""
       if (calm) return;
       // a short wiggle of the tile (the separate `rotate` property, so it adds to the lean) and a bigger one of its icon
       if (t.animate) {
-        t.animate([{ rotate: '0deg' }, { rotate: '-1.7deg' }, { rotate: '1.4deg' }, { rotate: '-0.9deg' }, { rotate: '0.5deg' }, { rotate: '0deg' }], { duration: 620, easing: 'ease-in-out' });
+        t.animate([{ rotate: '0deg' }, { rotate: '-0.7deg' }, { rotate: '0.6deg' }, { rotate: '-0.3deg' }, { rotate: '0deg' }], { duration: 700, easing: 'ease-in-out' });
         const ico = t.querySelector('.hub-ico');
-        if (ico) ico.animate([{ transform: 'none' }, { transform: 'rotate(-14deg) scale(1.14)' }, { transform: 'rotate(11deg) scale(1.12)' }, { transform: 'rotate(-7deg) scale(1.08)' }, { transform: 'rotate(3deg) scale(1.04)' }, { transform: 'none' }], { duration: 620, easing: 'ease-in-out' });
+        if (ico) ico.animate([{ transform: 'none' }, { transform: 'rotate(-6deg) scale(1.06)' }, { transform: 'rotate(4deg) scale(1.05)' }, { transform: 'rotate(-2deg) scale(1.02)' }, { transform: 'none' }], { duration: 700, easing: 'ease-in-out' });
       }
     });
     t.addEventListener('pointerleave', () => { if (over === t) over = null; t.style.setProperty('--rx', '0deg'); t.style.setProperty('--ry', '0deg'); });
