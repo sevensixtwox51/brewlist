@@ -85,7 +85,7 @@ from brewlist import fastest
 from brewlist.fastest_page import render_fastest_page
 from brewlist.legalizer import check_deck, measure_bracket, replacement_options
 from brewlist.legalizer_page import render_legalizer_page
-from brewlist import card_list
+from brewlist import card_list, legalizer_work
 from brewlist.sitenav import site_nav
 from brewlist import duel
 from brewlist.deck_builder import (
@@ -6796,6 +6796,45 @@ def _card_names_by_front() -> dict[str, dict]:
         if " // " in key:
             found.setdefault(key.split(" // ")[0], info)
     return found
+
+
+def _legalizer_work_path() -> str:
+    return os.path.join(DATA_DIR, "legalizer_work.json")
+
+
+@app.route("/legalizer/work", methods=["GET"])
+def legalizer_work_get():
+    """The swaps saved on each deck: {deck link: {name, last, brackets: {bracket: {swaps, updated}}}}."""
+    try:
+        return jsonify(decks=legalizer_work.load(_legalizer_work_path()))
+    except ValueError as e:
+        return jsonify(error=str(e)), 500
+
+
+@app.route("/legalizer/work", methods=["POST"])
+def legalizer_work_save():
+    """Saves the swaps made on one deck for one bracket: {"url", "name", "bracket", "swaps": [...]}; no swaps forgets that bracket's."""
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
+    url = str(body.get("url") or "").strip()
+    if not url.startswith("https://") or len(url) > 300:
+        return jsonify(error="No deck to save swaps for."), 400
+    if not isinstance(body.get("swaps"), list):
+        return jsonify(error="No swaps to save."), 400
+    with legalizer_work.LOCK:
+        try:
+            decks = legalizer_work.load(_legalizer_work_path())   # a file that can't be read is left alone
+        except ValueError as e:
+            return jsonify(error=str(e)), 500
+        try:
+            decks = legalizer_work.set_swaps(decks, url, str(body.get("name") or "")[:120], str(body.get("bracket") or ""), body["swaps"])
+        except ValueError as e:
+            return jsonify(error=str(e)), 400
+        try:
+            legalizer_work.save(_legalizer_work_path(), decks)
+        except OSError as e:
+            return jsonify(error=f"Couldn't save ({type(e).__name__})."), 500
+    return jsonify(decks=decks)
 
 
 @app.route("/legalizer/list", methods=["GET"])

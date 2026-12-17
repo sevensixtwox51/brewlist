@@ -315,7 +315,7 @@ function renderDeckLine() {
   $('lg-bracket-box').hidden = false;
   $('lg-now').hidden = false;
   $('lg-now-name').innerHTML = deck.url ? '<a href="' + esc(deck.url) + '" target="_blank" rel="noopener noreferrer">' + esc(deck.name) + '</a>' : esc(deck.name);
-  $('lg-now-info').textContent = (cmd || 'no commander found') + ' \u00b7 ' + n + ' cards \u00b7 ' + (BRACKET_RULES[bracket] ? BRACKET_RULES[bracket].name.split(' (')[0] : 'Bracket ' + bracket);
+  $('lg-now-info').textContent = (cmd || 'no commander found') + ' \u00b7 ' + n + ' cards' + (swaps.length ? ' \u00b7 ' + swaps.length + ' swap' + (swaps.length === 1 ? '' : 's') : '') + ' \u00b7 ' + (BRACKET_RULES[bracket] ? BRACKET_RULES[bracket].name.split(' (')[0] : 'Bracket ' + bracket);
   $('lg-now-back').hidden = !rows.length;
   const m = $('lg-measured');
   m.hidden = !deck.measured;
@@ -391,6 +391,23 @@ function applySwap(list, s) {
   return true;
 }
 
+// ---------- swaps are remembered: per deck and per bracket, on this computer, so a later load picks up where you left off ----------
+let saved = {};                         // { deck link: { name, last, brackets: { bracket: { swaps, updated } } } }
+const workReady = fetch('/legalizer/work').then((r) => r.json()).then((d) => { saved = d.decks || {}; }).catch(() => {});
+const savedFor = (url, br) => JSON.parse(JSON.stringify((((saved[url] || {}).brackets || {})[br] || {}).swaps || []));
+// The deck's cards with swaps laid over them, and the swaps that still apply (one whose card is no longer in the deck has already happened).
+function withSwaps(cards, list) {
+  const out = copyOf(cards), kept = list.filter((s) => applySwap(out, s));
+  return { cards: out, kept, dropped: list.length - kept.length };
+}
+async function persist() {
+  if (!deck || !deck.url) return;
+  try {
+    const r = await post('/legalizer/work', { url: deck.url, name: deck.name, bracket, swaps });
+    saved = r.decks || saved;
+  } catch (e) { say('Couldn\u2019t save your swaps: ' + e.message); }
+  rows.filter((r) => r.deck && r.deck.url === deck.url).forEach((r) => checkRow(r).then(renderRows));
+}
 // The deck is always the loaded list with the swaps made on top of it, so any one swap can be taken back and the rest stay.
 // A swap that took out a card an undone swap had put in has nothing left to act on: it goes too (returned).
 function rebuild() {
@@ -407,6 +424,7 @@ function swap(d) {
   swaps.push(s);
   note = '';
   opened.clear();
+  persist();
   check();
 }
 
@@ -417,6 +435,7 @@ function undoSwap(i, change) {
   note = dropped.length ? 'Also undone, because it started from ' + gone.inn + ': ' + dropped.map((x) => x.out + ' \u2192 ' + x.inn).join(', ') + '.' : '';
   opened.clear();
   if (change) opened.add(gone.out);     // the card is back in the list: its replacements open so another can be picked
+  persist();
   check();
 }
 
@@ -472,10 +491,16 @@ const stickTop = () => { const h = document.querySelector('.sticky-top'); docume
 stickTop(); window.addEventListener('resize', stickTop); window.addEventListener('load', stickTop);
 // Makes a loaded deck the one the page works on.
 async function openDeck(data, useBracket) {
-  deck = data;
-  work = copyOf(deck.cards); swaps = []; opened.clear(); last = null; note = '';
+  deck = data; last = null; note = ''; opened.clear();
+  await workReady;
+  const before = saved[deck.url];
   if (useBracket) bracket = useBracket;
+  else if (before && before.last) bracket = before.last;   // the bracket you last worked this deck on
   else if (deck.measured) bracket = deck.measured.key;   // start from the lowest bracket the deck fits (a pick of your own still sticks)
+  swaps = savedFor(deck.url, bracket);
+  const dropped = rebuild();
+  if (swaps.length) note = 'Picked up where you left off: ' + swaps.length + ' saved swap' + (swaps.length === 1 ? '' : 's') + ' applied.';
+  if (dropped.length) { note += (note ? ' ' : '') + dropped.length + ' saved swap' + (dropped.length === 1 ? ' was' : 's were') + ' dropped because the card is no longer in the deck.'; persist(); }
   renderList();
   await check();
   loadBrowse();
@@ -511,19 +536,20 @@ function renderRows() {
       name = (r.deck.url ? '<a href="' + esc(r.deck.url) + '" target="_blank" rel="noopener noreferrer">' + esc(r.deck.name) + '</a>' : esc(r.deck.name));
       const n = r.res ? r.res.problems.length : 0;
       cmd = r.res && r.res.deck.commanders.length ? '<small>' + esc(r.res.deck.commanders.join(' / ')) + '</small>' : '';
-      if (r.res) st = n ? '<td class="st bad">' + n + ' card' + (n === 1 ? '' : 's') + ' not legal</td>' : '<td class="st ok">&#10003; legal</td>';
+      const sw = r.swapCount ? ' <small>' + r.swapCount + ' swap' + (r.swapCount === 1 ? '' : 's') + ' saved</small>' : '';
+      if (r.res) st = n ? '<td class="st bad">' + n + ' card' + (n === 1 ? '' : 's') + ' not legal' + sw + '</td>' : '<td class="st ok">&#10003; ' + (r.swapCount ? 'legal after your swaps' : 'legal') + sw + '</td>';
       if (r.res) go = '<button type="button" class="btn small ghost lg-open" data-i="' + i + '">Open</button>';
     } else if (r.state === 'error') { st = '<td class="st err">' + esc(r.error) + '</td>'; }
     return '<tr><td>' + name + cmd + '</td>' + st + '<td style="text-align:right;">' + go + '</td></tr>';
   }).join('') + '</table>';
 }
 async function checkRow(r) {
-  try { r.res = await post('/legalizer/check', { cards: r.deck.cards, bracket: multiBracket() }); r.error = ''; }
+  try { const w = withSwaps(r.deck.cards, savedFor(r.deck.url, multiBracket())); r.swapCount = w.kept.length; r.res = await post('/legalizer/check', { cards: w.cards, bracket: multiBracket() }); r.error = ''; }
   catch (e) { r.res = null; r.error = e.message; }
 }
 async function loadRow(r) {
   r.state = 'loading'; renderRows();
-  try { r.deck = await post('/legalizer/load', { url: r.ref }); await checkRow(r); r.state = 'done'; }
+  try { r.deck = await post('/legalizer/load', { url: r.ref }); await workReady; await checkRow(r); r.state = 'done'; }
   catch (e) { r.state = 'error'; r.error = e.message; }
   renderRows();
 }
@@ -720,7 +746,9 @@ $('lg-brackets').addEventListener('click', (e) => {
   if (info) { e.preventDefault(); e.stopPropagation(); showRules(info.dataset.rules); return; }   // the mark opens the rules; it doesn't pick the bracket
   const b = e.target.closest('button'); if (!b || !deck || busy) return;
   bracket = b.dataset.b; localStorage.setItem('brewlist-legalizer-bracket', bracket);
-  work = copyOf(deck.cards); swaps = []; note = ''; opened.clear();
+  swaps = savedFor(deck.url, bracket); const dropped = rebuild(); opened.clear();
+  note = swaps.length ? 'Your saved swaps for ' + (BRACKET_RULES[bracket] ? BRACKET_RULES[bracket].name.split(' (')[0] : 'this bracket') + ' are applied.' : '';
+  if (dropped.length) persist();
   check();
 });
 $('lg-result').addEventListener('click', (e) => {
@@ -733,7 +761,7 @@ $('lg-result').addEventListener('click', (e) => {
   if (e.target.id === 'lg-list-swaps') { addToList(swaps.map((s) => ({ name: s.inn, quantity: 1, replaces: s.out })), 'Added to the card list.'); return; }
   const undo = e.target.closest('.lg-undo, .lg-change');
   if (undo) { undoSwap(Number(undo.dataset.i), undo.classList.contains('lg-change')); return; }
-  if (e.target.id === 'lg-reset') { work = copyOf(deck.cards); swaps = []; note = ''; opened.clear(); check(); return; }
+  if (e.target.id === 'lg-reset') { work = copyOf(deck.cards); swaps = []; note = ''; opened.clear(); persist(); check(); return; }
   if (e.target.id === 'lg-copy') {
     navigator.clipboard.writeText(listText()).then(() => { $('lg-copied').textContent = 'Copied. Paste it into Moxfield or Archidekt’s import.'; }, () => { $('lg-copied').textContent = 'Couldn’t copy; select the list yourself.'; });
   }
