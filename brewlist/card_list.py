@@ -1,6 +1,7 @@
 """The Legalizer's card list: cards picked to proxy-print or to buy, kept on disk so you can come back and mark them off.
 
-One list for every deck. An entry is a card for a deck: {id, name, quantity, deck, deck_url, status, added}, and status is
+One list for every deck. An entry is a card for a deck: {id, name, quantity, deck, deck_url, replaces, status, added}, replaces being the card it takes the place of in that deck ("" when
+it isn't a swap), and status is
 "need" (still to get), "printed" or "bought". The same card wanted by two decks is two entries (so each deck's cards can be marked
 off on their own) and one line in an export, with the quantities added up.
 
@@ -40,7 +41,7 @@ def load(path: str) -> list[dict]:
     for x in items:
         if isinstance(x, dict) and isinstance(x.get("name"), str) and x["name"] and isinstance(x.get("id"), str):
             out.append({"id": x["id"], "name": x["name"], "quantity": _quantity(x.get("quantity")), "deck": str(x.get("deck") or ""),
-                        "deck_url": str(x.get("deck_url") or ""), "status": x.get("status") if x.get("status") in STATUSES else "need",
+                        "deck_url": str(x.get("deck_url") or ""), "replaces": str(x.get("replaces") or ""), "status": x.get("status") if x.get("status") in STATUSES else "need",
                         "added": str(x.get("added") or "")})
     return out
 
@@ -60,7 +61,7 @@ def _quantity(value) -> int:
 
 
 def add(items: list[dict], cards: list[dict], deck: str = "", deck_url: str = "") -> tuple[list[dict], int]:
-    """Puts cards ({name, quantity}) on the list for a deck. A card already listed for that deck is left as it is (a mark you made
+    """Puts cards ({name, quantity, replaces}) on the list for a deck. A card already listed for that deck is left as it is (a mark you made
     stays) unless more copies are asked for. Returns the new list and how many entries were new."""
     items = [dict(x) for x in items]
     have = {_key(x["name"], x["deck"]): x for x in items}
@@ -70,10 +71,13 @@ def add(items: list[dict], cards: list[dict], deck: str = "", deck_url: str = ""
         if not name:
             continue
         found = have.get(_key(name, deck))
+        replaces = str(c.get("replaces") or "").strip()
         if found:
             found["quantity"] = max(found["quantity"], qty)
+            if replaces and not found.get("replaces"):
+                found["replaces"] = replaces
             continue
-        entry = {"id": uuid.uuid4().hex[:12], "name": name, "quantity": qty, "deck": deck, "deck_url": deck_url, "status": "need",
+        entry = {"id": uuid.uuid4().hex[:12], "name": name, "quantity": qty, "deck": deck, "deck_url": deck_url, "replaces": replaces, "status": "need",
                  "added": time.strftime("%Y-%m-%d")}
         items.append(entry)
         have[_key(name, deck)] = entry

@@ -6830,7 +6830,8 @@ def card_list_change():
             for c in wanted:
                 info = names.get(normalize_name(str(c.get("name") or "")))
                 if info:
-                    cards.append({"name": info["name"], "quantity": c.get("quantity")})
+                    out_info = names.get(normalize_name(str(c.get("replaces") or "")))
+                    cards.append({"name": info["name"], "quantity": c.get("quantity"), "replaces": out_info["name"] if out_info else ""})
                 else:
                     unknown.append(str(c.get("name") or "")[:80])
             if not cards:

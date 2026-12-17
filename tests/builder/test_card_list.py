@@ -32,6 +32,14 @@ except ValueError:
     refused = True
 check("a status that isn't one of the three is refused", refused)
 
+rep, _ = cl.add([], [{"name": "Arcane Signet", "quantity": 1, "replaces": "Mox Opal"}], "Krenko")
+check("an entry remembers the card it replaces", rep[0]["replaces"] == "Mox Opal", rep)
+rep2, _ = cl.add(rep, [{"name": "Arcane Signet", "quantity": 1, "replaces": "Chrome Mox"}], "Krenko")
+check("adding it again does not change what it replaces", rep2[0]["replaces"] == "Mox Opal")
+plain, _ = cl.add([{"id": "a", "name": "Sol Ring", "quantity": 1, "deck": "Krenko", "deck_url": "", "replaces": "", "status": "need", "added": ""}], [{"name": "Sol Ring", "replaces": "Mana Vault"}], "Krenko")
+check("a card listed without one picks it up when added as a swap", plain[0]["replaces"] == "Mana Vault")
+check("a list saved before this field loads with none", cl.add([], [{"name": "X"}], "")[0][0]["replaces"] == "")
+
 # -- export
 text = cl.export_text(cl.shown(other, "need"))
 check("an export is one 'quantity name' line each, still to get only", text == "2 Arcane Signet\n1 Sol Ring", text)
@@ -67,6 +75,9 @@ with tempfile.TemporaryDirectory() as tmp:
         post = lambda body: client.post("/legalizer/list", json=body)
         r = post({"action": "add", "cards": [{"name": "Sol Ring", "quantity": 1}, {"name": "No Such Card Anywhere", "quantity": 1}], "deck": "Krenko"}).get_json()
         check("a real card is added and an unknown name is reported", [x["name"] for x in r["items"]] == ["Sol Ring"] and r["unknown"] == ["No Such Card Anywhere"], r)
+        r = post({"action": "add", "cards": [{"name": "Talisman of Impulse", "quantity": 1, "replaces": "mox opal"}], "deck": "Krenko"}).get_json()
+        check("what it replaces is saved under the card's real name", next(x for x in r["items"] if x["name"] == "Talisman of Impulse")["replaces"] == "Mox Opal", r["items"])
+        post({"action": "remove", "ids": [next(x["id"] for x in r["items"] if x["name"] == "Talisman of Impulse")]})
         check("each entry carries what the page needs to draw it", r["items"][0]["scryfall_id"] and "layout" in r["items"][0], r["items"][0])
         r = post({"action": "add", "text": "2 Arcane Signet\nDelver of Secrets", "deck": "Krenko"}).get_json()
         check("a pasted list is added, a two-faced card found by its front", {x["name"] for x in r["items"]} >= {"Arcane Signet", "Delver of Secrets"}, [x["name"] for x in r["items"]])
