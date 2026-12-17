@@ -16,6 +16,7 @@ below). Set PORT to force a specific one instead.
 from __future__ import annotations
 
 import atexit
+import gzip
 import datetime as _dt
 import hashlib
 import json
@@ -8865,6 +8866,30 @@ def download_combos():
 # ---- card images: served from a local cache so cards you've already looked at still show with no internet ----
 # Every page asks for /img/<size>/<face>/<a>/<b>/<id>.jpg (the same path Scryfall's image host uses). A hit is read
 # from data/image_cache; a miss is fetched from Scryfall once, saved, and served. Offline, only the misses are blank.
+_COMPRESSIBLE = ("text/html", "text/css", "text/plain", "application/json", "application/javascript", "text/javascript", "image/svg+xml")
+
+
+@app.after_request
+def _compress(resp):
+    """(Defined before applog.init and _serve_card_images_locally on purpose: Flask runs these in reverse order, so this is the last to touch a response, after those have rewritten the page.)
+    Sends pages and data gzipped to a browser that accepts it. Flask's own server sends everything as it is, which made a phone on Wi-Fi
+    wait on megabytes (the Deck Builder's collection data alone is about 4 MB; compressed it is a fraction of that)."""
+    try:
+        if (resp.status_code != 200 or resp.direct_passthrough or "Content-Encoding" in resp.headers
+                or "gzip" not in request.headers.get("Accept-Encoding", "")
+                or not (resp.mimetype or "").startswith(_COMPRESSIBLE)):
+            return resp
+        data = resp.get_data()
+        if len(data) < 1024:
+            return resp
+        resp.set_data(gzip.compress(data, compresslevel=5))
+        resp.headers["Content-Encoding"] = "gzip"
+        resp.headers.add("Vary", "Accept-Encoding")
+    except (RuntimeError, OSError):
+        pass
+    return resp
+
+
 applog.init(app, DATA_DIR)   # data/app.log: errors, slow requests, what the browser saw (see applog.py)
 IMAGE_CACHE_DIR = os.path.join(DATA_DIR, "image_cache")
 _IMG_SIZES = {"small", "normal", "large", "art_crop", "border_crop", "png"}
