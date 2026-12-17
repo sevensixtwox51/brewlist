@@ -122,6 +122,14 @@ details.lg-list > summary small { font-family:inherit; font-weight:400; font-siz
 .lg-list-add { margin-top:12px; }
 .lg-list-add textarea { width:100%; min-height:70px; box-sizing:border-box; padding:8px 10px; border-radius:8px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font:inherit; font-size:0.88rem; }
 .lg-icon-btn.on { color:var(--owned); border-color:var(--owned); }
+/* the list popup: the same one the compare report's Shopping list uses (a text box of "qty name" lines, Close, Copy to Clipboard) */
+#lg-copy-modal { position:fixed; inset:0; z-index:700; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; padding:20px; }
+#lg-copy-modal[hidden] { display:none; }
+.lg-copy-box { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:12px; padding:20px; max-width:460px; width:100%; box-shadow:var(--shadow); }
+.lg-copy-box h2 { margin:0 0 4px; font-family:var(--serif); font-weight:600; font-size:1.1rem; }
+.lg-copy-box p.hint { margin:0 0 12px; color:var(--text-dim); font-size:0.8rem; }
+.lg-copy-box textarea { width:100%; height:320px; box-sizing:border-box; background:var(--bg); color:var(--text); border:1px solid var(--card-border); border-radius:8px; padding:10px; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:0.85rem; resize:vertical; }
+.lg-copy-actions { display:flex; gap:10px; margin-top:12px; justify-content:flex-end; }
 @media (max-width:600px) { .lg-li { grid-template-columns:44px minmax(0, 1fr); } .lg-li .lg-seg, .lg-li .rm { grid-column:2; } }
 .lg-soft { margin:14px 0 0; padding:10px 14px; border:1px dashed var(--card-border); border-radius:10px; }
 .lg-soft h3 { margin:0; font-size:1rem; }
@@ -209,6 +217,12 @@ LEGALIZER_BODY = """
     </div>
   </details>
   <div id="lg-result"></div>
+  <div id="lg-copy-modal" hidden role="dialog" aria-modal="true" aria-labelledby="lg-copy-title"><div class="lg-copy-box">
+    <h2 id="lg-copy-title">Card list</h2>
+    <p class="hint" id="lg-copy-hint"></p>
+    <textarea id="lg-copy-text" readonly spellcheck="false"></textarea>
+    <div class="lg-copy-actions"><button type="button" class="btn ghost" id="lg-copy-close">Close</button><button type="button" class="btn" id="lg-copy-go">Copy to Clipboard</button></div>
+  </div></div>
   <div id="lg-rules" hidden role="dialog" aria-modal="true" aria-label="Bracket rules"><div class="lg-rules-box"><button type="button" class="lg-rules-close" id="lg-rules-close" aria-label="Close">&times;</button><div id="lg-rules-body"></div></div></div>
   <div id="lg-print"></div>
 """ + CARDBOX_HTML + CARDPIC_HTML
@@ -474,9 +488,28 @@ async function exportShown() {
   if (!r.ok) throw new Error(d.error || 'Couldn’t make the list.');
   return d;
 }
+const statusWords = { need: 'still to get', printed: 'printed', bought: 'purchased', all: 'all' };
 $('lg-list-copy').addEventListener('click', async () => {
-  try { const d = await exportShown(); await navigator.clipboard.writeText(d.text); listMsg('Copied ' + d.cards + ' cards. Paste them into a proxy printer or a store’s bulk list.'); }
-  catch (e) { listMsg(e.message || 'Couldn’t copy.'); }
+  try {
+    const d = await exportShown();
+    $('lg-copy-text').value = d.text;
+    $('lg-copy-hint').innerHTML = 'One line per card on the list (' + d.cards + ' cards, ' + statusWords[statusFilter()] + (deckFilter() === '*' ? ', every deck' : ', ' + esc(deckFilter() || 'no deck')) + '), &ldquo;qty name&rdquo; &mdash; paste into a proxy printer or a store’s bulk/mass-entry box.';
+    $('lg-copy-modal').hidden = false; cpHide();
+    $('lg-copy-text').focus(); $('lg-copy-text').select();
+  } catch (e) { listMsg(e.message || 'Couldn’t make the list.'); }
+});
+const closeCopy = () => { $('lg-copy-modal').hidden = true; };
+$('lg-copy-close').addEventListener('click', closeCopy);
+$('lg-copy-modal').addEventListener('click', (e) => { if (e.target.id === 'lg-copy-modal') closeCopy(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('lg-copy-modal').hidden) closeCopy(); });
+$('lg-copy-go').addEventListener('click', () => {
+  const box = $('lg-copy-text'), btn = $('lg-copy-go');
+  box.select(); box.setSelectionRange(0, 999999);
+  let copied = false;
+  try { copied = document.execCommand('copy'); } catch (err) {}
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(box.value).catch(() => {});
+  btn.textContent = copied ? 'Copied!' : 'Selected — press Cmd/Ctrl+C';
+  setTimeout(() => { btn.textContent = 'Copy to Clipboard'; }, 1600);
 });
 $('lg-list-dl').addEventListener('click', async () => {
   try {
