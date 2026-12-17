@@ -561,6 +561,7 @@ input[type="text"], input[type="url"], input[type="file"] {
 .compare-panel { background: var(--bg-elevated); border: 1px solid var(--card-border); border-top: 3px solid var(--gold); border-radius: 14px; padding: 18px 22px 16px; margin: 0 0 30px; box-shadow: var(--shadow); }
 .compare-title h2 { font-family: var(--serif); font-weight: 600; font-size: 1.25rem; margin: 0 0 2px; }
 .compare-title p { margin: 0 0 14px; color: var(--text-dim); font-size: 0.85rem; }
+.compare-title a.cmp-bm { display: inline-block; padding: 2px 9px; border: 1px dashed var(--gold); border-radius: 8px; color: var(--gold); text-decoration: none; cursor: grab; }
 .compare-row { display: flex; gap: 10px; align-items: stretch; }
 .compare-row input[type="url"] { flex: 1; margin: 0; padding: 12px 14px; font-size: 1rem; }
 .compare-row .btn { padding: 0 28px; font-size: 1rem; }
@@ -1209,7 +1210,8 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
   <form class="compare-panel" id="compare-form">
     <div class="compare-title">
       <h2>Compare a decklist</h2>
-      <p>Paste a Moxfield or Archidekt link to see what you already own and what is missing, with live prices.</p>
+      <p>Paste a Moxfield or Archidekt link to see what you already own and what is missing, with live prices.
+      Or drag <a class="cmp-bm" id="cmp-bm" href="#" title="Drag this to your bookmarks bar">Compare this deck</a> to your bookmarks bar once, then click it while you are looking at any deck on Moxfield or Archidekt: it brings the deck here, ready to compare.</p>
     </div>
     <div class="compare-row">
       <input type="url" id="moxfield_url" name="moxfield_url" placeholder="https://moxfield.com/decks/...  or  https://archidekt.com/decks/..." value="{_esc(prefill_url)}" required>
@@ -1278,8 +1280,14 @@ document.querySelectorAll('.recent-deck-link').forEach(link => {{
     submitBtn.classList.add('needs-click');  // pulse until Compare is pressed
   }});
 }});
+// The bookmark opens this page with the deck you are looking at in the address (?deck=...), which fills the form above; it only works on a deck's own page.
+document.getElementById('cmp-bm').href = "javascript:(function(){{var p=location.pathname.split('/');if(p[1]!=='decks'||!p[2]||/^(personal|public|following|liked|bookmarked|private|new)$/.test(p[2])){{alert('Open a deck first, then click this.');return}}window.open('" + location.origin + "/decks?deck='+encodeURIComponent(location.origin+'/decks/'+p[2]))}})();";
+document.getElementById('cmp-bm').addEventListener('click', (e) => {{ e.preventDefault(); alert('Drag it to your bookmarks bar; clicking it here does nothing.'); }});
 const stopComparePulse = () => submitBtn.classList.remove('needs-click');
 submitBtn.addEventListener('click', stopComparePulse);
+if (moxfieldUrlInput.value && new URLSearchParams(location.search).has('deck')) {{  // arrived with a deck (the bookmark): Compare is the next click
+  form.classList.add('flash'); submitBtn.focus({{ preventScroll: true }}); submitBtn.classList.add('needs-click');
+}}
 moxfieldUrlInput.addEventListener('input', stopComparePulse);  // they changed the link: it's no longer "press Compare for this one"
 
 // Comparisons made before the tiles had art don't know their commander yet: ask once, one at a time, and fill in the tile.
