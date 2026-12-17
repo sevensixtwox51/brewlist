@@ -4657,7 +4657,8 @@ _CUT_COUNTS = [
     (r"creature you control with power 4 or greater", "power4"), (r"greatest power among creatures you control", "top_power"),
     (r"greatest toughness among creatures you control", "top_toughness"),
     (r"total power of creatures you control with flying", "flying_power"), (r"differently named lands you control", "land_names"),
-    (r"(?:attacking creature|creature your opponents control|artifacts an opponent controls)", "never"),
+    (r"creature your opponents control", "their_creatures"),
+    (r"(?:attacking creature|artifacts an opponent controls)", "never"),
     (r"^creature on the battlefield$", "all_creatures"),
     (r"1 life your opponents have lost this turn", "opp_life"),
 ]
@@ -4670,6 +4671,8 @@ _CUT_CONDS = [
     (r"there are four or more card types among cards in your graveyard", "delirium"),
     (r"creatures you control have total toughness 10 or greater", "toughness10"),
     (r"a nonland permanent left the battlefield this turn", "died"), (r"it targets", "never"), (r"one or more cards left your graveyard", "never"),
+    (r"a player attacked you during their last turn|a creature is attacking you|one or more creatures are attacking you", "attacked_me"),
+    (r"a player's life total is less than or equal to half their starting life total", "half_life"),
     (r"you control an? ([a-z]+)$", "type"),
 ]
 _SELF_LESS_RE = re.compile(r"^~ costs ((?:\{[^}]+\})+) less to cast(?:,? where x is (.+?)| for each (.+?)| if (.+?)| as long as (.+?)| during your turn)?\.?$")
@@ -8413,6 +8416,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     other["tokka_at"] = turn_now
                     add_counters(other["creature"], 1)
                     treasures(turn_now, 1)
+
+    attacked_at = [0]  # the turn they last sent creatures at you
 
     def their_creatures(turn: int) -> int:
         if link:
@@ -15784,6 +15789,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return max(0, damage - damage_turn_start)
         if key == "all_creatures":
             return len(creatures) + their_creatures(turn_now)
+        if key == "their_creatures":
+            return their_creatures(turn_now)
         return 0
 
     def cut_holds(rule: dict) -> bool:
@@ -15797,6 +15804,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return any(p["card"].get("mv", 0) >= 4 for p in permanents)
         if cond == "another_spell":
             return spells_this_turn >= 1
+        if cond == "attacked_me":
+            return attacked_at[0] == turn_now
+        if cond == "half_life":
+            return table.lowest_life() <= LIFE // 2
         if cond == "noncreature_spell":
             return "noncreature" in cast_kinds
         if cond == "drew_two":
@@ -16843,6 +16854,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 coming.pop()
                 thin(turn, 1)
                 they_died(1)
+        if coming:
+            attacked_at[0] = turn
+            for _ in watching("attacked"):  # Revenge of Ravens: each attacker costs its controller a life, and gains you one
+                deal_one(len(coming))
+                gain_life(len(coming))
         if not coming:
             return sources
         free = [c for c in creatures if not any(c is x for x in home_guard) and not c["decayed"] and not c.get("away") and "can't block" not in keywords_of(c)]
@@ -16877,6 +16893,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     deal_one(hurt)
                 sources, hurt = paid, 0
         life_banked -= hurt
+        for _ in watching("hit_me"):  # Teysa: what got through is destroyed, and a Spirit comes of each
+            for _ in unblocked:
+                they_died(thin(turn, 1))
+                make_tokens([(1, 1, frozenset({"Spirit"}), False, 1, frozenset({"flying"}))], turn)
         for c in fallen:
             remove_creature(c, turn)
         for _ in range(killed):
@@ -19023,6 +19043,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             victim = next((p for pieces in wanted for p in permanents if (p["creature"] is not None or p["card"].get("creature"))
                            and _name_keys(p["card"].get("name", "")) & pieces and (not fight or any(p["creature"] is c for c in open_to))), None)
             target = victim["creature"] if victim is not None else max(open_to, key=power_of, default=None)
+            if target is not None:  # "whenever it becomes the target of a spell or ability an opponent controls, draw a card"
+                for perm, _ in watching("targeted"):
+                    if perm["creature"] is target:
+                        table.draw(1)
+                for _ in watching("targeted_any"):
+                    table.draw(1)
             for _ in hive("crime"):  # Patrolling Peacemaker: the removal spell is a crime
                 proliferate()
             if target is not None and "Dragon" in target["subtypes"]:  # Thunderbreak Regent answers
