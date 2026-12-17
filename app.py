@@ -85,7 +85,7 @@ from brewlist import fastest
 from brewlist.fastest_page import render_fastest_page
 from brewlist.legalizer import check_deck, measure_bracket, replacement_options
 from brewlist.legalizer_page import render_legalizer_page
-from brewlist.hub_page import render_hub_page
+from brewlist.hub_page import random_art as random_hub_art, render_hub_page
 from brewlist import card_list, legalizer_work
 from brewlist.sitenav import site_nav
 from brewlist import duel
@@ -6631,7 +6631,8 @@ def _hub_facts() -> dict:
     except (OSError, ValueError, KeyError):
         list_need = 0
     return {"has_collection": bool(meta), "collection_line": collection_line, "prices_line": prices_line, "decks": len(projects),
-            "brews": sum(1 for p in projects if p.get("type") == "brew"), "list_need": list_need}
+            "brews": sum(1 for p in projects if p.get("type") == "brew"), "list_need": list_need,
+            "art": random_hub_art(COLLECTION_PATH, 5)}
 
 
 @app.route("/", methods=["GET"])

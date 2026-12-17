@@ -4,11 +4,18 @@ The look: a soft glow that follows the cursor across the page, a spotlight and a
 edge lights up as the cursor comes near, before it touches), and a small wiggle and a lean toward the cursor when you move onto a tile.
 A touch screen gets none of the pointer effects, and "reduce motion" keeps the glow but drops the wiggle, the lean and the entrance.
 
+Behind each tile's words is the art of a card picked at random from the collection (a different one on every visit), faded to the right and
+washed with the tile's colour. Basic lands are left out of the draw; with no collection there is no art.
+
 Everything here is markup and style: the numbers come in as `facts` from app.py.
 """
 from __future__ import annotations
 
+import csv
 import html
+import os
+import random
+import re
 
 # One colour per tile (a hue, mixed into the theme in CSS so it reads on the dark and the light theme alike).
 ICONS = {
@@ -19,6 +26,40 @@ ICONS = {
     "legalizer": '<path d="M12 3 4 6v6c0 4.5 3.2 7.8 8 9 4.8-1.2 8-4.5 8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
     "setup": '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
 }
+
+_BASICS = {"plains", "island", "swamp", "mountain", "forest", "wastes", "snow-covered plains", "snow-covered island", "snow-covered swamp",
+           "snow-covered mountain", "snow-covered forest"}
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_ART_CACHE: dict = {"key": None, "ids": []}
+
+
+def art_ids(path: str) -> list[str]:
+    """One picture id per distinct non-basic card in the ManaBox export (read again only when the file changes)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return []
+    key = (path, st.st_mtime_ns, st.st_size)
+    if _ART_CACHE["key"] == key:
+        return _ART_CACHE["ids"]
+    seen: dict[str, str] = {}
+    try:
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            for row in csv.DictReader(f):
+                name = (row.get("Name") or "").strip().lower()
+                sid = (row.get("Scryfall ID") or "").strip().lower()
+                if name and name not in _BASICS and _UUID.fullmatch(sid) and name not in seen:
+                    seen[name] = sid
+    except (OSError, csv.Error, UnicodeDecodeError):
+        return []
+    _ART_CACHE["key"], _ART_CACHE["ids"] = key, list(seen.values())
+    return _ART_CACHE["ids"]
+
+
+def random_art(path: str, n: int) -> list[str]:
+    ids = art_ids(path)
+    return random.sample(ids, min(n, len(ids)))
+
 
 HUB_STYLE = """
 main.hub-main { max-width: 1080px; }
@@ -50,14 +91,23 @@ main.hub-main > .sticky-top { z-index:50; }
 .hub-tile:hover, .hub-tile:focus-visible { box-shadow:0 14px 38px -10px color-mix(in srgb, var(--tc) 55%, #000), var(--shadow); border-color:color-mix(in srgb, var(--tc) 55%, var(--card-border)); outline:none; }
 .hub-tile:hover::before, .hub-tile:focus-visible::before { opacity:1; }
 .hub-tile:focus-visible { outline:2px solid var(--tc); outline-offset:3px; }
+.hub-bg { position:absolute; inset:0; z-index:-2; overflow:hidden; border-radius:inherit; pointer-events:none; isolation:isolate;
+  -webkit-mask-image:linear-gradient(to bottom left, #000 8%, transparent 80%); mask-image:linear-gradient(to bottom left, #000 8%, transparent 80%); }
+.hub-bg img { position:absolute; inset:-6%; width:112%; height:112%; object-fit:cover; opacity:0; filter:saturate(.85) contrast(1.05);
+  transition:opacity .9s ease, transform .5s ease-out; }
+.hub-bg img.in { opacity:.62; }
+.hub-bg .hub-tint { position:absolute; inset:0; background:var(--tc); opacity:.62; mix-blend-mode:color; }
+.hub-bg .hub-wash { position:absolute; inset:0; background:linear-gradient(to bottom left, color-mix(in srgb, var(--tc) 22%, transparent), transparent 70%); }
+.hub-tile:hover .hub-bg img.in { opacity:.9; transform:scale(1.07) translate(calc(var(--mx) * -0.02), calc(var(--my) * -0.02)); }
 .hub-ico { width:54px; height:54px; border-radius:15px; display:grid; place-items:center; margin-bottom:10px; flex:none;
   color:var(--tc); background:color-mix(in srgb, var(--tc) 15%, transparent); border:1px solid color-mix(in srgb, var(--tc) 35%, transparent);
   box-shadow:0 0 22px -6px var(--tc); transition:box-shadow .3s, transform .3s; }
 .hub-ico svg { width:28px; height:28px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
 .hub-tile:hover .hub-ico { box-shadow:0 0 30px -2px var(--tc); }
+.hub-title, .hub-blurb, .hub-foot { text-shadow:0 0 10px var(--bg-elevated), 0 0 3px var(--bg-elevated); }
 .hub-title { font-family:var(--serif); font-weight:600; font-size:1.35rem; line-height:1.2; }
 .hub-tile.wide .hub-title { font-size:1.6rem; }
-.hub-blurb { color:var(--text-dim); font-size:0.92rem; line-height:1.4; }
+.hub-blurb { color:color-mix(in srgb, var(--text) 78%, var(--text-dim)); font-size:0.92rem; line-height:1.4; }
 .hub-foot { margin-top:auto; padding-top:12px; display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:0.84rem; color:var(--tc); font-weight:600; }
 .hub-foot .go { font-size:1.2rem; line-height:1; transition:transform .25s; }
 .hub-tile:hover .go, .hub-tile:focus-visible .go { transform:translateX(6px); }
@@ -71,7 +121,8 @@ main.hub-main > .sticky-top { z-index:50; }
 @media (prefers-reduced-motion: reduce) {
   .hub-tile, .hub-tile.first-run { animation:none; transform:none; transition:box-shadow .3s, border-color .3s; }
   .hub-tile.first-run { box-shadow:0 0 0 3px var(--gold), 0 0 22px -2px var(--gold); }
-  .hub-tile .go, .hub-ico { transition:none; }
+  .hub-tile .go, .hub-ico, .hub-bg img { transition:none; }
+  .hub-tile:hover .hub-bg img.in { transform:none; }
 }
 """
 
@@ -148,10 +199,17 @@ def tiles_for(facts: dict) -> list[dict]:
     ]
 
 
-def _tile_html(t: dict, i: int) -> str:
+def _art_html(sid: str | None) -> str:
+    if not sid or not _UUID.fullmatch(sid):
+        return ""
+    return (f'<div class="hub-bg" aria-hidden="true"><img alt="" decoding="async" src="/img/art_crop/front/{sid[0]}/{sid[1]}/{sid}.jpg" '
+            f'onload="this.classList.add(\'in\')" onerror="this.remove()"><div class="hub-tint"></div><div class="hub-wash"></div></div>')
+
+
+def _tile_html(t: dict, i: int, sid: str | None = None) -> str:
     cls = "hub-tile" + (" wide" if t.get("wide") else "") + (" dim" if t.get("dim") else "")
     return (f'<a class="{cls}" href="{_esc(t["href"])}" style="--tc:{_esc(t["color"])};--i:{i}" data-tile="{_esc(t["key"])}">'
-            f'<div class="hub-ico"><svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[t["key"]]}</svg></div>'
+            f'{_art_html(sid)}<div class="hub-ico"><svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[t["key"]]}</svg></div>'
             f'<div class="hub-title">{_esc(t["title"])}</div><div class="hub-blurb">{_esc(t["blurb"])}</div>'
             f'<div class="hub-foot"><span>{_esc(t["stat"])}</span><span class="go" aria-hidden="true">&rarr;</span></div></a>')
 
@@ -173,7 +231,8 @@ def render_hub_page(page_style: str, header_html: str, footer_html: str, shared_
             '<div class="hub-blurb">Upload your ManaBox export and download the card database once. Everything else in Brewlist builds on it.</div>'
             '<div class="hub-foot"><span>Start here</span><span class="go" aria-hidden="true">&rarr;</span></div></a>'
         )
-    tiles = "".join(_tile_html(t, i + 1) for i, t in enumerate(tiles_for(facts)))
+    art = list(facts.get("art") or [])
+    tiles = "".join(_tile_html(t, i + 1, art[i] if i < len(art) else None) for i, t in enumerate(tiles_for(facts)))
     return f"""<!doctype html>
 <html lang="en">
 <head>

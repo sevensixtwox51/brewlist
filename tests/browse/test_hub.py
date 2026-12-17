@@ -46,4 +46,20 @@ check("no collection puts a glowing setup tile first", bare.split('class="hub-gr
 check("and dims the tiles that need a collection", bare.count("hub-tile dim") + bare.count("hub-tile wide dim") >= 3)
 check("a deck count of one is singular", "1 deck saved" in hub_page.render_hub_page("", "", "", "", {**base, "decks": 1}))
 check("the shared scripts sit inside a script tag, not on the page as text", "shutdown-btn" not in re.sub(r"<script>.*?</script>", "", html, flags=re.S).replace('id="shutdown-btn"', ""))
+
+ids = ["0123abcd-0123-4abc-8def-0123456789ab", "fedcba98-7654-4321-8abc-fedcba987654"]
+body = lambda h: h.split("</style>", 2)[-1]
+art = hub_page.render_hub_page("", "", "", "", {**base, "art": ids})
+check("card art is put behind the first tiles", body(art).count('class="hub-bg"') == 2 and "/img/art_crop/front/0/1/" + ids[0] in art and "/img/art_crop/front/f/e/" + ids[1] in art)
+check("each piece of art has the colour overlay", body(art).count('class="hub-tint"') == 2)
+check("no art means no art layer", 'class="hub-bg"' not in body(ready))
+check("an id that isn't a picture id is ignored", 'class="hub-bg"' not in body(hub_page.render_hub_page("", "", "", "", {**base, "art": ["../../x"]})))
+with tempfile.TemporaryDirectory() as tmp:
+    csv_path = os.path.join(tmp, "c.csv")
+    with open(csv_path, "w", encoding="utf-8") as f:
+        f.write("Name,Scryfall ID\nForest,11111111-1111-4111-8111-111111111111\nSol Ring," + ids[0] + "\nSol Ring," + ids[1] + "\nArcane Signet," + ids[1] + "\nBad Row,nope\n")
+    got = hub_page.art_ids(csv_path)
+    check("art is drawn from non-basic cards with real ids, one per card", sorted(got) == sorted([ids[0], ids[1]]), got)
+    check("a draw never repeats and never asks for more than there is", sorted(hub_page.random_art(csv_path, 5)) == sorted(got))
+    check("a missing file draws nothing", hub_page.random_art(os.path.join(tmp, "none.csv"), 5) == [])
 print("FAILURES:", fails if fails else "none")
