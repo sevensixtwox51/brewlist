@@ -21137,7 +21137,7 @@ def _quell_marks(card: dict, info: dict, stats: dict) -> None:
             card["profile"]["hive"] = {**card["profile"].get("hive", {}), "boons": True}
     if kill := quell.tapped_removal_of(card.get("name", ""), type_line, text):
         card["kills_attackers"] = kill
-    if re.search(r"(?m)^(?:during your turn, ~ has first strike|~ has first strike during your turn)", low.replace(card.get("name", "").lower(), "~").replace(card.get("name", "").split(",")[0].lower(), "~")) and card.get("profile"):
+    if re.search(r"(?m)^(?:during your turn, (?:~|this creature) has first strike|(?:~|this creature) has first strike during your turn)", low.replace(card.get("name", "").lower(), "~").replace(card.get("name", "").split(",")[0].lower(), "~")) and card.get("profile"):
         card["profile"]["hive"] = {**card["profile"].get("hive", {}), "my_turn_first": True}
     if watches := quell.watches_of(card.get("name", ""), text):
         card["watches"] = watches
