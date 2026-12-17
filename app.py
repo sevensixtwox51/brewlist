@@ -1538,7 +1538,10 @@ body::before {
   background-image: var(--commander-bg-url, none);
   background-size: cover; background-position: center top; background-repeat: no-repeat;
   filter: blur(6px); z-index: -2; pointer-events: none;
+  opacity: 0; transition: opacity .9s ease;    /* faded in once the picture has loaded, and out when the commander is cleared */
 }
+body.has-backdrop::before { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { body::before { transition: none; } }
 body::after {
   content: ""; position: fixed; inset: 0;
   background: color-mix(in srgb, var(--bg) 68%, transparent);
@@ -3839,18 +3842,34 @@ function identityColors(colorIdentity) {{
   const colors = WUBRG.filter(c => (colorIdentity || []).includes(c));
   return colors.length ? colors : ['C'];
 }}
+// The blurred picture behind the page. It waits until the picture has loaded, then fades in; clearing the commander fades it out (the
+// picture stays set meanwhile, so it fades where it is); another commander fades the old one out and the new one in.
+let backdropUrl = null, backdropToken = 0;
+function setBackdrop(url) {{
+  if (url === backdropUrl) return;
+  backdropUrl = url;
+  const token = ++backdropToken, el = document.body;
+  if (!url) {{ el.classList.remove('has-backdrop'); return; }}
+  const img = new Image();
+  img.onload = () => {{
+    if (token !== backdropToken) return;      // another choice was made while this one loaded
+    const show = () => {{ if (token !== backdropToken) return; el.style.setProperty('--commander-bg-url', `url('${{url}}')`); el.classList.add('has-backdrop'); }};
+    if (el.classList.contains('has-backdrop')) {{ el.classList.remove('has-backdrop'); setTimeout(show, 500); }} else show();
+  }};
+  img.src = url;
+}}
 function updateCommanderBackdrop() {{
   const bg = (brew.format === 'commander' && brew.commander) ? scryfallImg(brew.commander.scryfall_id, 'large') : null;
   const body = document.body.style;
+  setBackdrop(bg);
   if (bg) {{
-    body.setProperty('--commander-bg-url', `url('${{bg}}')`);
     // The deck's color identity tints the panel's top edge and the tile hover glow.
     const colors = identityColors(brew.commander.color_identity);
     const step = 100 / colors.length;
     body.setProperty('--identity-stripe', 'linear-gradient(90deg, ' + colors.map((c, i) => MANA_HEX[c] + ' ' + (i * step) + '% ' + ((i + 1) * step) + '%').join(', ') + ')');
     body.setProperty('--identity-glow', MANA_HEX[colors[Math.floor(colors.length / 2)]]);
   }} else {{
-    ['--commander-bg-url', '--identity-stripe', '--identity-glow'].forEach(v => body.removeProperty(v));
+    ['--identity-stripe', '--identity-glow'].forEach(v => body.removeProperty(v));   // (the picture itself is left to fade out)
   }}
 }}
 
