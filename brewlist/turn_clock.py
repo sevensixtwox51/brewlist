@@ -870,7 +870,7 @@ _FOE_RULES = (  # what a spell or ability does to the creatures of the other sid
     (re.compile(r"target creature(?: an opponent controls| you don't control)? gets -(\d+)/-(\d+) until end of turn"), "shrink"),
     (re.compile(r"tap (?:up to )?(one or two|one|two|three)? ?(?:other )?target (?:non\w+ )?creatures?(?! you control| you own)(?: an opponent controls| you don't control| that player controls)?"), "tap"),
     (re.compile(r"return (?:up to (one|two) )?(?:other )?target (?:nonland permanent|creature)s?(?! you control| you own)(?: an opponent controls| you don't control| that player controls)?(?: with mana value \d+ or less)? to (?:its|their) owners?'?s?'? hands?"), "bounce"),
-    (re.compile(r"(?:target|each) opponent sacrifices (a|an|one|two|three)(?: nontoken)? (?:creature|permanent)"), "sacrifice"),
+    (re.compile(r"(?:target (?:opponent|player)|each opponent) sacrifices (a|an|one|two|three)(?: nontoken)? (?:creature|permanent)"), "sacrifice"),
     (re.compile(r"gain control of (?:up to (one|two) )?(?:other |another )?target (?:nonland permanent|permanent|creature)s?(?! you control| you own| with)(?: an opponent controls| you don't control| that player controls)?(?: with [^.]*)?\.?$"), "steal"),
 )
 
@@ -3131,6 +3131,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if _hive_line(ln, profile, red, is_permanent):
             continue
         arrives = re.match(r"^when(?:ever)? ~ enters(?: or attacks)?, (.*)", ln) if is_creature else None
+        if arrives and re.search(_IF_PAID_RE, ln, re.I):
+            arrives = None  # only when it was kicked: the kicked version has it, the plain one does not
         hits = _foe_hits(arrives.group(1)) if arrives else []
         tosses = _foe_discards(arrives.group(1)) if arrives else []
         if hits or tosses:  # a duel plays what it does to the other side's creatures and hand as it arrives (the goldfish has none, and ignores it)
@@ -20916,7 +20918,7 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
             return
         made = made[0]
         made.update(extra, variant=kind)
-        effect_keys = ("profile", "draw", "tutor", "ritual", "reanimate", "look", "treasure", "lose", "gain", "solo_answer", "holds", "protect", "fog", "strips", "boons", "theirs", "mills", "watches", "counter")
+        effect_keys = ("profile", "draw", "tutor", "ritual", "reanimate", "look", "treasure", "lose", "gain", "solo_answer", "holds", "protect", "fog", "strips", "boons", "theirs", "mills", "watches", "counter", "ramp_lands", "amount")
         if kind in ("foretell", "evoke", "encore", "unearth", "dash", "bestow", "prototype"):
             if not any(made.get(k) for k in effect_keys):
                 return  # a card the goldfish gets nothing from: nothing to save mana on

@@ -26,4 +26,8 @@ idle = total('Mind Stone')
 for name in ('Shriekmaw', 'Vicious Offering'):
     got = total(name)
     check(name + ' gets damage through', got > idle, (idle, got))
+for name in ('Gatekeeper of Malakir', 'Grow from the Ashes'):
+    check(name + ' has a kicked version', 'kick' in variants(name), variants(name))
+plain = next(x for x in prep([('Gatekeeper of Malakir', 1), ('Swamp', 1)])[0] if x['name'] == 'Gatekeeper of Malakir')
+check('the plain Gatekeeper does not make them sacrifice', not any(a.get('foe_hit') for a in plain['profile']['etb_special']), plain['profile']['etb_special'])
 print('FAILURES:', fails if fails else 'none')

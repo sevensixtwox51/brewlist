@@ -17,7 +17,7 @@ check('Krosan Druid kicked gains 10', 'you gain 10 life' in text('Krosan Druid')
 # the kicked card costs the kicker more, and a kicker that only touches the opponents has no second version
 v = variants('Burst Lightning')
 check('Burst Lightning: one kicked version, 5 mana, 4 damage', [(x['variant'], x['mv'], x['profile']['burn']) for x in v] == [('kick', 5, 4)], [(x['variant'], x['mv']) for x in v])
-check('Gatekeeper of Malakir: the opponent sacrifices, nothing the goldfish sees', variants('Gatekeeper of Malakir') == [], variants('Gatekeeper of Malakir'))
+check('Gatekeeper of Malakir: the kicked one makes them sacrifice, so it is a second version', [v['variant'] for v in variants('Gatekeeper of Malakir')] == ['kick'], '')
 
 # warp: cheaper, comes back, can be cast again
 w = variants('Nova Hellkite')

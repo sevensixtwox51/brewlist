@@ -661,6 +661,8 @@ def audit_card(reader: Reader, name: str, info: dict, play: bool = True) -> dict
         elif re.match(r"^(?:kicker|teamwork|warp|overload|foretell|unearth|encore|evoke)\b", plain.lower()):
             if isinstance(whole, dict) and whole.get("variants"):
                 out.append({"text": plain, "mark": "read", "why": "its other version", "i": i})
+            elif plain.lower().startswith("overload") and isinstance(whole, dict) and ((whole.get("solo_answer") or {}).get("wipe") or {}).get("cost"):
+                out.append({"text": plain, "mark": "read", "why": "the overloaded wipe, at its own price", "i": i})
             else:
                 out.append({"text": plain, "mark": "ignored", "why": "paying it changes nothing the goldfish sees"})
         elif _MANA_LINE_RE.match(plain.lower()) and isinstance(whole, dict) and whole.get("kind") in ("land", "rock", "dork"):
