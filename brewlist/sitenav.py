@@ -1,6 +1,6 @@
-"""The row of tabs along the top of every page past the launch screen: Decks, Collection, Commander Research,
-Fastest Table Kill and Legalizer, with the page you are on lit, and a gear at the right end that goes back to the launch screen (the
-collection and settings).
+"""The row of tabs along the top of every page past the launch hub: Decks, Collection, Commander Research,
+Fastest Table Kill and Legalizer, with the page you are on lit, and a gear at the right end that goes to Setup (the
+collection upload and settings). The Brewlist wordmark above it goes back to the hub.
 
 The style travels with the markup, so a page needs nothing but the string this returns.
 """
@@ -34,5 +34,6 @@ def site_nav(active: str | None) -> str:
         f'<a href="{href}" title="{html.escape(hint)}"{here if key == active else ""}>{html.escape(label)}</a>'
         for key, href, label, hint in TABS
     )
-    gear = '<a class="site-gear" href="/" title="Collection &amp; settings" aria-label="Collection and settings">&#9881;</a>'
+    gear = (f'<a class="site-gear{" on" if active == "setup" else ""}" href="/setup" title="Collection &amp; settings" aria-label="Collection and settings"'
+            f'{" aria-current=\"page\"" if active == "setup" else ""}>&#9881;</a>')
     return f'<style>{NAV_CSS}</style><nav class="site-nav" aria-label="Brewlist sections">{tabs}{gear}</nav>'

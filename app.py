@@ -85,6 +85,7 @@ from brewlist import fastest
 from brewlist.fastest_page import render_fastest_page
 from brewlist.legalizer import check_deck, measure_bracket, replacement_options
 from brewlist.legalizer_page import render_legalizer_page
+from brewlist.hub_page import render_hub_page
 from brewlist import card_list, legalizer_work
 from brewlist.sitenav import site_nav
 from brewlist import duel
@@ -586,12 +587,12 @@ input[type="text"], input[type="url"], input[type="file"] {
 @keyframes form-flash { 0%, 60% { box-shadow: 0 0 0 2px var(--gold), 0 0 24px -4px var(--gold); } 100% { box-shadow: var(--shadow); } }
 @media (prefers-reduced-motion: reduce) { #compare-form.flash { animation: none; } }
 /* After a saved comparison is picked, the form flashes once and the Compare button then pulses until it is pressed (or the link is edited). */
-#submit-btn.needs-click, #continue-btn.needs-click { animation: compare-pulse 1.5s ease-in-out infinite; }
+#submit-btn.needs-click { animation: compare-pulse 1.5s ease-in-out infinite; }
 @keyframes compare-pulse {
   0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--gold) 65%, transparent), 0 0 10px -2px var(--gold); }
   50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--gold) 0%, transparent), 0 0 28px 2px var(--gold); }
 }
-@media (prefers-reduced-motion: reduce) { #submit-btn.needs-click, #continue-btn.needs-click { animation: none; box-shadow: 0 0 0 3px var(--gold), 0 0 18px -2px var(--gold); } }
+@media (prefers-reduced-motion: reduce) { #submit-btn.needs-click { animation: none; box-shadow: 0 0 0 3px var(--gold), 0 0 18px -2px var(--gold); } }
 .ai-disclosure { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 32px; }
 .ai-disclosure img { height: 24px; width: auto; display: block; }
 .card-part { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--card-border); }
@@ -652,7 +653,7 @@ def _page_chrome(subtitle: str, error: str | None, active: str | None = None) ->
   <div class="sticky-top">
     <div class="page-header">
       <div>
-        <div class="wordmark"><img class="logo" src="/static/logo.svg" alt=""><h1>Brewlist</h1></div>
+        <a class="wordmark" href="/" title="Back to the Brewlist home page" style="text-decoration:none;"><img class="logo" src="/static/logo.svg" alt=""><h1>Brewlist</h1></a>
         <p class="subtitle">{subtitle}</p>
       </div>
       <div class="header-actions">
@@ -839,7 +840,7 @@ def render_setup_page(error: str | None = None) -> str:
     combo_status = _combo_status_text(combos)
 
     header_html, footer_html = _page_chrome(
-        "Set up your ManaBox collection and card database, then head to Decks to compare or build.", error
+        "Set up your ManaBox collection and card database, then head to Decks to compare or build.", error, "setup"
     )
 
     return f"""<!doctype html>
@@ -896,7 +897,7 @@ def render_setup_page(error: str | None = None) -> str:
     </div>
   </div>
   <div class="card" id="continue-card" style="text-align:center;">
-    <a href="/decks" class="btn{' needs-click' if meta else ''}" id="continue-btn" style="display:block;">Continue to Decks &rarr;</a>
+    <a href="/" class="btn" id="continue-btn" style="display:block;">Done &mdash; back to Brewlist &rarr;</a>
   </div>
   <div class="card" id="update-card">
     <label>App updates</label>
@@ -6610,8 +6611,39 @@ window.addEventListener('pageshow', (e) => {{ if (e.persisted) reportBtn.disable
 # Routes
 # --------------------------------------------------------------------------
 
+def _hub_facts() -> dict:
+    """What the launch page's tiles say: whether a collection is on file, how fresh the prices are, how many decks are saved."""
+    meta = collection_meta()
+    if meta and meta.get("uploaded"):
+        collection_line = f'Collection: {meta.get("filename") or "collection.csv"}, uploaded {str(meta["uploaded"])[:10]}'
+    elif meta:
+        collection_line = "Collection: a previously uploaded file"
+    else:
+        collection_line = "No collection uploaded yet"
+    built = price_index_built_at()
+    prices_line = f'Prices updated {built.strftime("%Y-%m-%d")}' if built else "Card database not downloaded yet"
+    try:
+        projects = list_projects()
+    except OSError:
+        projects = []
+    try:
+        list_need = card_list.counts(card_list.load(os.path.join(DATA_DIR, "card_list.json")))["need"]
+    except (OSError, ValueError, KeyError):
+        list_need = 0
+    return {"has_collection": bool(meta), "collection_line": collection_line, "prices_line": prices_line, "decks": len(projects),
+            "brews": sum(1 for p in projects if p.get("type") == "brew"), "list_need": list_need}
+
+
 @app.route("/", methods=["GET"])
 def home():
+    """The launch page: a tile for each part of Brewlist."""
+    header_html, footer_html = _page_chrome("What are we brewing today?", None)
+    return render_hub_page(PAGE_STYLE, header_html, footer_html, SHUTDOWN_BTN_SCRIPT + SERVER_WATCH_SCRIPT, _hub_facts())
+
+
+@app.route("/setup", methods=["GET"])
+def setup():
+    """The collection upload, the card database, combos, pictures and updates (the gear in the tab row)."""
     return render_setup_page()
 
 

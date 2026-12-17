@@ -52,10 +52,11 @@ estimated bracket (hover for how it was worked out, and your intended bracket
 if it differs). The first visit fills these in one at a time (from the
 [downloaded combo list](#combo-list) when you have it, otherwise by sending each
 deck's card names to Commander Spellbook); after that they're remembered, and
-worked out again when you change a deck or after a month. Past the launch screen, every page has the same row of tabs under the title:
-**Decks**, **Collection**, **Commander Research** and **Fastest Table Kill**, with the
-page you are on lit, and a gear at the right end that goes back to the launch screen (the
-collection and settings).
+worked out again when you change a deck or after a month. It opens to a home page of big tiles, one for each part of Brewlist; the glow and the
+tiles follow your cursor. Past it, every page has the same row of tabs under the title:
+**Decks**, **Collection**, **Commander Research**, **Fastest Table Kill** and **Legalizer**, with the
+page you are on lit, and a gear at the right end that goes to Setup (the
+collection and settings). The Brewlist name at the top goes back to the home page.
 The app is dark by default and switches to light with your system.
 
 ![Decks page: Compare panel, Brew and Comparison tiles](screenshots/decks.png)
@@ -595,10 +596,10 @@ no use** (a tab left open doesn't count, and it never stops mid-job). Set
 `BREWLIST_IDLE_EXIT_MINUTES` to change that (minimum 2, or `0` to turn it off;
 it's off in Docker). `PORT`, `HOST` and `NO_BROWSER=1` are also available.
 
-It opens to a **Setup** page: upload your ManaBox collection export (`.csv`;
-drag it onto the drop zone or click to choose it) and hit **Continue to Decks**.
-The collection is remembered, so you only return to Setup (the **⚙ Collection &
-Settings** link) to replace it.
+The first time, the home page points you to **Setup**: upload your ManaBox collection export (`.csv`;
+drag it onto the drop zone or click to choose it), then go back and pick a tile.
+The collection is remembered, so you only return to Setup (the **⚙** gear, or **Settings**
+on the home page) to replace it.
 
 **To build a deck**
 
