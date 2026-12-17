@@ -421,7 +421,7 @@ body {
   line-height: 1.5;
 }
 main { max-width: 640px; margin: 0 auto; padding: 0 24px 80px; }
-main.wide { max-width: 1120px; }
+main.wide { max-width: 1560px; }   /* every tab shares this, so the header and the tab row don't jump when you switch */
 h1 { font-family: var(--serif); font-weight: 600; font-size: 2rem; letter-spacing: 0.02em; color: var(--accent); margin: 0 0 4px; line-height: 1.1; }
 .wordmark { display: flex; align-items: center; gap: 12px; }
 .wordmark .logo { width: 46px; height: 46px; display: block; flex: none; }
@@ -599,7 +599,7 @@ input[type="text"], input[type="url"], input[type="file"] {
 /* Setup: one column on a phone, in the order written; two once there's room, so a laptop shows every tile without
    scrolling. */
 @media (min-width: 760px) {
-  main.setup { max-width: 1120px; padding-bottom: 24px; }
+  main.setup { max-width: 1560px; padding-bottom: 24px; }
   main.setup .sticky-top { padding-top: 22px; }
   main.setup .ai-disclosure { margin-top: 0; }
   .setup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-bottom: 20px; }

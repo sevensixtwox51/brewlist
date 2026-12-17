@@ -121,7 +121,6 @@ table.lg-mtable { width:100%; border-collapse:collapse; margin-top:10px; font-si
 .lg-side { order:-1; }   /* on a narrow screen the list is the collapsible bar above the deck box */
 .lg-main { min-width:0; }
 @media (min-width:1180px) {
-  main.wide { max-width:1560px; }
   .lg-layout { display:grid; grid-template-columns:minmax(0, 1fr) 400px; gap:18px; align-items:start; }
   .lg-side { order:0; position:sticky; top:calc(var(--lg-top, 0px) + 12px); max-height:calc(100vh - var(--lg-top, 0px) - 24px); overflow:auto; }
   .lg-side .lg-panel { margin-bottom:0; }
