@@ -3421,7 +3421,11 @@ body::before {{
   filter: blur(6px);
   z-index: -2;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity .9s ease;   /* faded in once the picture has loaded (the script at the end of the page) */
 }}
+body.has-backdrop::before {{ opacity: 1; }}
+@media (prefers-reduced-motion: reduce) {{ body::before {{ transition: none; }} }}
 body::after {{
   content: "";
   position: fixed;
@@ -4858,6 +4862,17 @@ if (showAlmostCombos && almostCombosList) {{
 
 applyFilter();
 </script>
+<script>
+// The blurred commander picture behind the page waits until it has loaded, then fades in.
+(function () {{
+  const m = /([^'"()]+[.]jpg[^'"()]*)/.exec(document.body.style.getPropertyValue('--commander-bg-url'));
+  if (!m) return;
+  const img = new Image();
+  img.onload = () => {{ getComputedStyle(document.body, '::before').opacity; document.body.classList.add('has-backdrop'); }};   // (the read makes the start of the fade count)
+  img.src = m[1];
+}})();
+</script>
+<noscript><style>body::before {{ opacity: 1; }}</style></noscript>
 </body>
 </html>
 """
