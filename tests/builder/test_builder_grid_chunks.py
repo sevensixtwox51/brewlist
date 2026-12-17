@@ -22,4 +22,7 @@ check("a redraw keeps the scroll position", "prevGridTop" in body and "grid.scro
 check("a redraw drops the old watcher so an old list can't add tiles", "gridObserver.disconnect()" in body and "token !== gridToken" in body)
 check("a browser without IntersectionObserver still gets every tile", "else addMore(cards.length)" in body)
 check("the 'Showing N of M' line is there", "more as you scroll" in body)
+check("on a narrow screen the card list, deck list and suggestions are not scrolling boxes of their own",
+      "@media (max-width: 900px) { .collection-grid, #deck-list, #suggestions-panel { max-height:none; overflow-y:visible; padding-right:0; } }" in html)
+check("a touch screen gets the backdrop without the blur", "@media (hover: none) { body::before { filter:none; inset:0; } }" in html)
 print("FAILURES:", fails if fails else "none")

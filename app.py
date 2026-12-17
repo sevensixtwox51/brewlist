@@ -2073,6 +2073,11 @@ body.compact .deck-row .card-thumb { display:none; }
 .combo-item a { color:var(--accent); }
 #battle-card { display:none; }
 @media (max-width: 900px) { .builder-layout { grid-template-columns: 1fr; } .deck-panel { position:relative; } }
+/* One column, so the page itself scrolls: the card list, the deck list and the suggestions are not boxes of their own to get caught in
+   (a swipe that starts on one scrolls that box, not the page, which felt broken on a phone). */
+@media (max-width: 900px) { .collection-grid, #deck-list, #suggestions-panel { max-height:none; overflow-y:visible; padding-right:0; } }
+/* A phone repaints a full-screen blurred layer as it scrolls, which makes scrolling choppy: the picture stays, unblurred. */
+@media (hover: none) { body::before { filter:none; inset:0; } }
 @media print {
   body * { visibility:hidden; }
   body::before, body::after { display:none !important; }
