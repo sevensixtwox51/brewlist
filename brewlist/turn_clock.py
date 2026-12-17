@@ -18932,6 +18932,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         table.untapped_lands = any(p["profile"]["lands_untapped"] for p in permanents)
         table.double_draws = any(p["profile"]["double_draws"] for p in permanents)
         miracle = table.library[0] if table.library and not table.skip_draw and hive("molecule") else None
+        table.top_lands = bool(hive("top_lands") or top_open())
         table.begin_turn(turn)
         villain_upkeep(turn, miracle)
         harnessed_upkeep(turn)

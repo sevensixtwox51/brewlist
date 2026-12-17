@@ -908,6 +908,7 @@ class Table:
         self.discount_for = None  # set by the Turn Clock: cards a spell costs less right now (affinity, delve, "costs {1} less if ...")
         self.life_symbols = 4  # Phyrexian symbols the deck pays life for over a game (2 life each)
         self.extra_now = 0     # "you may play an additional land this turn" spells cast so far this turn
+        self.top_lands = False  # "you may play lands from the top of your library": the top land is played before one from the hand
         self.drops_used = 0
         self.untapped_lands = False  # "Lands you control enter untapped" (The Wandering Minstrel, Warp Speed)
         self.double_draws = False    # "If you would draw a card except the first one you draw in each of your draw steps, draw two cards instead"
@@ -1275,6 +1276,8 @@ class Table:
         self.lands_played = []
         self.extra_now = 0
         for _ in range(self.land_drops):
+            if self.top_lands and self.library and self.library[0].get("kind") == "land":
+                self.hand.append(self.library.pop(0))  # played off the top, the land in hand kept for later
             land = self.play_land(turn)
             if land is None:
                 break

@@ -25,7 +25,7 @@ RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + CARDBOX_CSS + CARDPIC_CSS + """
 .rs-pick h2, .rs-section h2 { font-family:var(--serif); font-weight:600; font-size:1.3rem; color:var(--accent); margin:0 0 4px; }
 .rs-sub { color:var(--text-dim); font-size:0.85rem; margin:0 0 12px; max-width:75ch; }
 .rs-controls { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:0 0 14px; }
-.rs-controls input[type=text] { flex:1 1 280px; min-width:0; padding:9px 12px; border-radius:9px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-size:0.95rem; }
+.rs-controls input[type=text] { flex:1 1 280px; min-width:0; margin:0; padding:9px 12px; border-radius:9px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-size:0.95rem; }
 .rs-controls select { padding:9px 10px; border-radius:9px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); }
 .rs-results { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:14px; }
 .rs-tile { cursor:pointer; position:relative; min-width:0; border:2px solid transparent; border-radius:12px; padding:5px 5px 7px; }
