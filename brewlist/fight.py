@@ -26,6 +26,7 @@ DISCARD_CHANCE = 0.05  # each turn: you discard a card
 HATE_CHANCE = 0.08     # each turn from HATE_FROM: an artifact or enchantment that makes your spells cost {1} more
 HATE_FROM = 4
 PRISON_STOPS = 0.3     # for each mana an attack costs them, the chance that attacker stays home
+DISCARD_HITS = 0.3     # for each card you make them discard, the chance it was the removal or counter they'd have used
 GRAVE_CHANCE = 0.08    # each turn from GRAVE_FROM: one of their creatures comes back from a graveyard
 GRAVE_FROM = 5
 ATTACK_SHARE = 1 / 3   # how often each opponent attacks you and not someone else
@@ -101,6 +102,19 @@ def you_hexproof_of(text: str) -> bool:
     return bool(re.search(r"(?m)^you have hexproof", _plain(text)))
 
 
+def discards_of(text: str) -> int:
+    """How many cards one use of the card takes from their hands ("each opponent" takes one from each)."""
+    low = _plain(text)
+    total = 0
+    for sentence in re.split(r"(?<=\.) |\n", low):
+        found = re.search(r"\b(each opponent|each other player|each player|target opponent|target player|that player)\b[^.]*?\bdiscards? (a|one|two|three|four|that|x)\b", sentence)
+        if not found or "you may discard" in sentence:
+            continue
+        count = {"a": 1, "one": 1, "that": 1, "two": 2, "x": 2, "three": 3, "four": 4}[found.group(2)]
+        total = max(total, count * (3 if found.group(1).startswith("each") else 1))
+    return total
+
+
 def summary() -> dict:
     """The rates, for the page to say what the number assumes."""
     return {"removal": REMOVAL_CHANCE, "wipe_games": WIPE_GAMES, "counter": COUNTER_CHANCE, "discard": DISCARD_CHANCE,
@@ -153,10 +167,10 @@ def self_shield_of(name: str, text: str) -> dict | None:
 def uncounterable_of(text: str) -> tuple[bool, str | None]:
     """(this card can't be countered, which of your spells it keeps from being countered: "creature", "instant" or "all")."""
     low = _plain(text)
-    own = bool(re.search(r"^(?:this spell|~) can't be countered", low, re.M))
+    own = bool(re.search(r"^(?:this spell|~) can't be countered|^split second\b", low, re.M))  # nothing can answer it
     for pattern, kind in ((r"^creature spells you control can't be countered", "creature"),
-                          (r"^instant and sorcery spells you control can't be countered", "instant"),
-                          (r"^(?:spells you control|spells and abilities) can't be countered", "all")):
+                          (r"^instant and sorcery spells you control (?:can't be countered|have split second)", "instant"),
+                          (r"^(?:spells you control|spells and abilities) can't be countered|each spell you cast has split second", "all")):
         if re.search(pattern, low, re.M):
             return own, kind
     return own, None

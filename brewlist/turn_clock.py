@@ -4462,7 +4462,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                          or walls["gear_walls"] or walls["gear_toughness"] or profile["hive"].get("planisphere") or profile["hive"].get("soul_size")
                          or profile["hive"].get("bloodchief") or profile["hive"].get("heirloom") or profile["hive"].get("k_ring")
                          or any(k.startswith("annihilator") for k in _granted_keywords(lines))
-                         or _granted_keywords(lines) & {"hexproof", "indestructible", "shroud", "ward"}
+                         or _worn_for_keywords(lines)
                          or any(profile["hive"].get(k) for k in ("materia", "shuriken", "per_color", "scope", "boots", "plating", "orb", "chopper", "microsizer", "torch", "cudgels", "rapier", "hone_sting"))):
         plain = equip_cost if equip_cost is not None else equip_legend if equip_legend is not None else 3
         profile["equipment"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double,
@@ -4477,7 +4477,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     if is_aura and any(re.match(r"^enchanted creature gets [+0-9/]+ and has mentor\.?$", x) for x in lines):
         profile["hive"]["aura_mentor"] = True
     if is_aura and (equip_bonus or equip_haste or equip_double or walls["gear_toughness"] or profile["global_haste"] or _entry_keywords(lines)
-                    or _granted_keywords(lines) & {"hexproof", "indestructible", "shroud", "ward"}
+                    or _worn_for_keywords(lines)
                     or any(k == "unblockable" or k.startswith(("smalls ", "bigs ")) for k in _granted_keywords(lines)) or any(profile["hive"].get(k) for k in ("curiosity", "fly_aura", "wisdom", "ordeal", "impetus"))):
         profile["aura"] = {"bonus": equip_bonus, "haste": bool(equip_haste), "double": equip_double, "kw": _granted_keywords(lines),
                            "kw_turn": _entry_keywords(lines), **gear_rules}
@@ -4603,6 +4603,12 @@ def _keyword_evasion(lines: list[str]) -> set:
 
 def _entry_keywords(lines: list[str]) -> frozenset:
     return frozenset(k for ln in lines if (m := _ENTRY_GRANT_RE.match(ln)) for k in _COMBAT_KEYWORDS if k in m.group(1))
+
+
+def _worn_for_keywords(lines: list[str]) -> bool:
+    """Whether the keywords it gives make it worth putting on a creature of yours: not one that holds a creature down."""
+    held_down = any(x.startswith("enchanted") and re.search(r"can't (?:attack|block)|doesn't untap|loses all|base power|gets -", x) for x in lines)
+    return not held_down and bool(_granted_keywords(lines) - {"defender"})
 
 
 def _granted_keywords(lines: list[str]) -> frozenset:
@@ -5480,6 +5486,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     held_later: dict = {}    # turn -> holds that carry over to it (stun counters, a Saga's later chapters)
     held_unpaid: list = []   # holds waiting for their price to be paid
     landed = [0]             # the last turn a land was played
+    stripped = [0]           # cards you have made them discard: each may have been the answer they'd have used
+    loans = []               # creatures of theirs you have for now: (the creature, the turn it goes back after)
     grave_stops = [0]        # their creature cards you have already taken out of reach
     flight = [False]         # Wonder is in your graveyard and you have an Island
     thinned = [0]            # blockers of theirs that were destroyed, exiled, stolen or shrunk away, and so stay gone
@@ -12005,6 +12013,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     made["ready"] = max(made["ready"], made["floor"])
 
     def remove_creature(creature: dict, turn: int, exiled: bool = False) -> None:
+        if not exiled and (perm := next((p for p in permanents if p["creature"] is creature), None)):
+            stripped[0] += perm["card"].get("strips_dies", 0)
+        if perm := next((p for p in permanents if p["creature"] is creature), None):
+            for held in perm["card"].get("holds") or ():
+                if held["when"] == "dies":
+                    hold(held, turn)
         """A creature leaves the battlefield, whether it is a card or a token."""
         back = creature.pop("bestowed", None)  # Bestow: the card becomes a creature when its host leaves
         if back is not None:
@@ -13283,6 +13297,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def opponents_draw(cards: int, extra: int) -> None:
         """Each opponent draws `cards`, `extra` of them beyond the one in their draw step (Nekusar and friends)."""
         deal_each(sum(hit(d["amount"], d["red"]) * (extra if d["extra_only"] else cards) for d in draw_punishers))
+        for perm, watch in watching("second") if cards >= 2 or extra else []:
+            for _ in range(len(standing())):
+                if watch["do"] == "counter_draw":
+                    add_counters(perm["creature"], 1)
+                    table.draw(1)
+                elif watch["do"] == "treasure":
+                    treasures(turn_now, 1)
+                elif watch["do"] == "steal_draw":
+                    table.draw(max(extra, 1))
         if cards >= 2:  # Princess Irulan: each one's second card of the turn
             for _ in hive("irulan"):
                 deal_each(2)
@@ -13392,9 +13415,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if held["when"] == "noncreature" and "Creature" not in (card.get("type_line") or "") and card.get("mv", 0) >= held["least"] \
                         or held["when"] == "second" and spells_this_turn == 2:
                     hold(held, turn)
-        if fight and turn >= rivals.FROM_TURN and card.get("mv", 0) >= rivals.COUNTER_MV and fight.random() < rivals.COUNTER_CHANCE and not uncounterable(card):
+        if fight and turn >= rivals.FROM_TURN and card.get("mv", 0) >= rivals.COUNTER_MV and fight.random() < rivals.COUNTER_CHANCE and not uncounterable(card) and not they_lack_it():
             countered[0] = card
         if countered[0] is not card:
+            stripped[0] += card.get("strips", 0)
+            if card.get("strips"):
+                they_discard(card["strips"], turn)
             for held in card.get("holds") or ():
                 if held["when"] in ("spell", "aura"):
                     hold(held, turn)
@@ -16060,6 +16086,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def answer_lands(answer: dict, turn: int) -> None:
         """A removal spell or wipe resolves against the imagined blockers."""
         wipe, single = answer.get("wipe"), answer.get("single")
+        if wipe and "cost" in wipe:
+            wipe = None  # the overloaded spell: only when its own price was paid (solo_answers)
         if single and single["mode"] == "hold":
             return  # the card's holds are played as it resolves
         if wipe and (lost := wipe_takes(wipe)) is not None:
@@ -16084,10 +16112,21 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return paid
 
     def hold(held: dict, turn: int) -> None:
-        """One card holding their creatures down: for good (lock), weakened (meek), or tapped for your attack."""
+        """One card holding their creatures down: for good (lock), weakened (meek), or tapped for your attack; or taking them."""
         if link or not BLOCKS:
             return
-        if held["do"] == "lock":
+        if held["do"] == "rocks":  # their mana rocks are yours now
+            for _ in range(held["n"]):
+                table.battlefield.append({"makes": set("WUBRG"), "amount": 1, "ready_turn": turn, "land": False, "artifact": True})
+        elif held["do"] in ("take", "borrow"):
+            size, theirs = _blockers_at(turn)[2], their_creatures(turn)
+            count = min(held["n"], int(theirs * held["part"] + 0.5) if held.get("part") else theirs)
+            for _ in range(count):
+                thinned[0] += 1
+                body = new_creature(size, set(), False, turn, held["do"] == "borrow", tough=size, kw=frozenset({"haste"}))
+                if held["do"] == "borrow":
+                    loans.append((body, turn + held.get("span", 0)))
+        elif held["do"] == "lock":
             thin(turn, held["n"])
         elif held["do"] == "meek":
             if their_creatures(turn):
@@ -16119,6 +16158,67 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def open_blockers(turn: int) -> int:
         return their_creatures(turn) - (no_block[1] if no_block[0] == turn else 0)
+
+    def they_lack_it() -> bool:
+        """Whether what they would have done to you went to their graveyard earlier."""
+        if stripped[0] <= 0:
+            return False
+        stripped[0] -= 1
+        return fight.random() < rivals.DISCARD_HITS
+
+    def watching(of: str) -> list:
+        return [(p, w) for p in hive("watches") for w in p["card"]["watches"] if w["of"] == of]
+
+    def their_doings(turn: int) -> None:
+        """What opponents did on their turns that your permanents answer, at the assumed rates (quell.FOE_RATES)."""
+        nonlocal gained
+        if not hive("watches"):
+            return
+        foes = len(standing())
+        for of in ("spell", "noncreature", "instant_sorcery", "wu_instant", "blue_black", "small", "named", "paid_spell", "creature", "draw", "rock", "rack", "keep"):
+            rate = quell.FOE_RATES.get(of, 1.0)
+            if int(turn * rate + 1e-9) == int((turn - 1) * rate + 1e-9):
+                continue  # not this turn cycle
+            for perm, watch in watching(of):
+                do, n = watch["do"], watch["n"]
+                if do == "counter":
+                    add_counters(perm["creature"], foes)
+                elif do == "life":
+                    gain_life(n * foes)
+                elif do == "damage":
+                    deal_each(n * (quell.their_rocks(turn) if of == "rock" else 1))
+                elif do == "damage_mv":
+                    deal_each(quell.NONCREATURE_MV)
+                elif do == "recruit":
+                    for _ in range(foes):
+                        table.draw(1)
+                        discard(1)
+                        make_tokens([(1, 1, frozenset({"Human", "Soldier"}), False, 1, frozenset())], turn - 1)
+                elif do == "paid_draw":  # Mind's Eye: from the mana you left open
+                    for _ in range(foes):
+                        if (paid := _pay(held_open[:], {}, 1)) is None:
+                            break
+                        held_open[:] = paid
+                        table.draw(1)
+                elif do == "mana":  # Treasure Nabber: their mana artifacts, for your turn
+                    table.battlefield.append({"makes": set("WUBRG"), "amount": quell.their_rocks(turn) * foes or 1, "ready_turn": turn, "land": False, "once": True})
+                elif do == "rack":
+                    deal_one(max(0, 3 - quell.their_hand(turn)))
+                elif do == "keep" and BLOCKS and not link:
+                    thin(turn, max(0, their_creatures(turn) - n))
+
+    def they_discard(count: int, turn: int) -> None:
+        """Your card made them discard `count` cards: Megrim, Waste Not. A third are taken to be creatures, a third lands."""
+        for i in range(count):
+            for perm, watch in watching("discard"):
+                if watch["do"] == "damage":
+                    deal_one(watch["n"])
+                elif watch["do"] == "zombie" and i % 3 == 0:
+                    make_tokens([(1, 2, frozenset({"Zombie"}), False, 2, frozenset())], turn)
+                elif watch["do"] == "mana_bb" and i % 3 == 1:
+                    table.battlefield.append({"makes": {"B"}, "amount": 2, "ready_turn": turn, "land": False, "once": True})
+                elif watch["do"] == "third_draw" and i % 3 == 2:
+                    table.draw(1)
 
     def their_yard(turn: int) -> int:
         """Cards in one opponent's graveyard: what they have cast and lost by now, plus what you milled."""
@@ -16217,6 +16317,16 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if half:
                 card = {**whole, **{k: whole["answer_side"][k] for k in ("mv", "pips", "devo", "type_line")}, "permanent": False, "creature": False, "profile": None,
                         "draw": None, "solo_answer": answer}
+            if "cost" in (wipe := answer.get("wipe") or {}):  # Overload: every one of them, for its own price
+                pips, mv = wipe["cost"]
+                swept = {**card, "mv": mv, "pips": pips, "solo_answer": {"wipe": {k: v for k, v in wipe.items() if k != "cost"}}}
+                if their_creatures(turn) >= 2 and pay_for(swept, sources) is not None and answer_wanted(swept["solo_answer"]):
+                    paid = cast_from_hand_as(whole, swept, turn, sources)
+                    if paid is not None:
+                        sources = paid
+                        continue
+                answer = {k: v for k, v in answer.items() if k != "wipe"}
+                card = {**card, "solo_answer": answer}
             price = (answer.get("extra_cost") or {}).get("sacrifice")
             if not answer_wanted(answer) or price and not any(c["token"] for c in creatures):
                 continue
@@ -16229,7 +16339,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     continue
                 sources = paid
             else:
-                paid = cast_from_hand(card, turn, left)  # the removal itself lands as the spell is cast (on_spell_cast)
+                # the removal itself lands as the spell is cast (on_spell_cast)
+                paid = cast_from_hand(card, turn, left) if card is whole else cast_from_hand_as(whole, card, turn, left)
                 if paid is None:
                     continue
                 sources = paid
@@ -16446,6 +16557,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def fight_stops(target: dict, turn: int) -> bool | None:
         """Whether their removal on that creature is stopped; when it lands, whether it exiles (False) or destroys (None)."""
+        if they_lack_it():
+            return True
         stopped, left = counter_theirs(turn, held_open[:], "instant")
         held_open[:] = left
         if stopped:
@@ -18564,6 +18677,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     for t in perm["profile"]["opp_lost"]:
                         for _ in range(opponents):
                             apply_effects(t, turn, perm["creature"])
+            their_doings(turn)
             for perm in list(permanents):  # Sauron: assumed one spell from each opponent a turn cycle
                 if perm["profile"]["opp_cast"]:
                     for _ in range(opponents):
@@ -18582,6 +18696,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if fight and creatures:
                 stopped, left = counter_theirs(turn, held_open[:], "sorcery")
                 held_open[:] = left
+                stopped = stopped or they_lack_it()
             guard = next((c for c in table.hand if c.get("protect")), None)
             paid = pay_for(guard, held_open if fight else sources) if guard and creatures and not stopped else None
             if stopped:
@@ -19036,6 +19151,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         sources = cast_bestows(turn, sources)
         if fight:
             sources = clear_tax(turn, sources)
+        if fight or watching("discard"):
+            for card in [c for c in table.hand if c.get("strips") and not c.get("profile") and not c.get("draw")]:  # Duress
+                paid = cast_from_hand(card, turn, sources, as_itself=False)
+                if paid is not None:
+                    sources = paid
         sources = cast_encores(turn, sources)
         sources = use_yard(turn, sources)
         sources = foretell_spare(turn, sources)
@@ -20202,6 +20322,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for t in perm["profile"]["end_if"]:
                 if t["when"] == "end" and turn_cond_holds(t["cond"], turn, perm):
                     apply_effects(t, turn, perm["creature"])
+        for loan in [x for x in loans if turn >= x[1]]:  # borrowed creatures go back
+            loans.remove(loan)
+            creatures[:] = [c for c in creatures if c is not loan[0]]
+            thinned[0] -= 1
         for perm in [p for p in permanents if p["profile"]["fleeting"]]:
             goes_home = perm["profile"]["fleeting"] == "returns"
             kill_permanent(perm, turn, exiled=goes_home)
@@ -20643,7 +20767,7 @@ _HOLD_BOARD = ("activated", "attack", "equipped", "noncreature", "second", "draw
 def _quell_marks(card: dict, info: dict, stats: dict) -> None:
     """How a card holds their creatures down or taxes their attacks (see quell.py)."""
     text, type_line = info.get("oracle_text") or "", card.get("type_line") or info.get("type_line") or ""
-    held = quell.holds_of(card.get("name", ""), type_line, text)
+    held = quell.holds_of(card.get("name", ""), type_line, text) + quell.takes_of(card.get("name", ""), type_line, text)
     low = text.lower()
     grave = card.get("grave_hate") or {}
     if grave.get("how") in ("static", "activated") and card.get("permanent"):  # it has to stay out
@@ -20657,6 +20781,13 @@ def _quell_marks(card: dict, info: dict, stats: dict) -> None:
         card["profile"]["hive"] = {**card["profile"].get("hive", {}), "grave_grown": True}
     if card.get("profile") and re.search(r"when (?:this creature|~) enters, for each opponent, you may put up to one target creature card from that player's graveyard onto the battlefield", low):
         card["profile"]["etb_special"] = [*card["profile"]["etb_special"], {**_effects_in(""), "foe_raise": True}]
+    if watches := quell.watches_of(card.get("name", ""), text):
+        card["watches"] = watches
+        if card.get("permanent"):
+            if not card.get("profile"):
+                face = SimpleNamespace(name=card["name"], type_line=type_line, cmc=card.get("mv", 0), mana_cost=info.get("mana_cost") or "")
+                card["profile"] = _profile(face, info, stats, keep=True)
+            card["profile"]["hive"] = {**card["profile"].get("hive", {}), "watches": True}
     prison, shrinks = quell.prison_of(text), quell.shrinks_theirs(text)
     if held:
         card["holds"] = held
@@ -20713,6 +20844,11 @@ def _fight_marks(card: dict, info: dict) -> None:
         card["team_shield"] = shield
     if rivals.flash_guard_of(type_line, text):
         card["flash_guard"] = True
+    dies = [ln for ln in text.split("\n") if re.match(r"(?i)when [^,]+ dies,", ln)]  # Black Cat: only when it does
+    if lost := rivals.discards_of("\n".join(ln for ln in text.split("\n") if ln not in dies)):
+        card["strips"] = lost
+    if lost := rivals.discards_of("\n".join(dies)):
+        card["strips_dies"] = lost
     if rivals.you_hexproof_of(text):
         card["you_hexproof"] = True
     if re.search(r"when (?:~|the one ring) enters, if you cast it, you gain protection from everything until your next turn", text.lower()):
@@ -20741,6 +20877,8 @@ def _solo_answers(cards: list[dict], gameplay: dict) -> None:
             answer = {k: v for k, v in answer.items() if k != "single"}  # their creatures never attack here, so none is tapped on your turn
         if swarm := _kin_wipe(info.get("oracle_text") or ""):
             answer = {"wipe": swarm}
+        if answer and re.search(r"gets -\d+/-0", (info.get("oracle_text") or "").lower()) and (answer.get("single") or {}).get("mode") == "shrink":
+            answer = {}  # Downsize: it takes their power, not the creature (a hold, see quell.py)
         if answer:
             answer = {k: v for k, v in answer.items() if k in ("single", "wipe", "extra_cost", "enters")}
             shape = card.get("profile") or card.get("body_profile") or {}

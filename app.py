@@ -6346,7 +6346,7 @@ function renderFightClock(fight, alone) {{
     statTile(fight.table_median_turn ? 'Turn ' + fight.table_median_turn : fight.table_kill_rate + '%', 'Whole table dead',
       (fight.table_median_turn ? 'all ' + fight.opponents + ' opponents, in half of games' : 'of games by turn ' + fight.max_turn) + ' &middot; left alone: ' + (alone.table_median_turn ? 'turn ' + alone.table_median_turn : alone.table_kill_rate + '%'), '', ''),
     statTile(fight.died_rate + '%', 'You die first', 'of games', '', 'Share of games where their attacks take you to 0 life.'),
-  ]) + `<p class="hint" style="margin:6px 0 0;">Assumed: each turn from turn ${{fight.rates.from_turn}}, a ${{Math.round(fight.rates.removal * 100)}}% chance of removal on your best creature; a board wipe in ${{Math.round(fight.rates.wipe_games * 100)}}% of games; ${{Math.round(fight.rates.counter * 100)}}% of your bigger spells countered; each opponent attacks you a third of the time and now and then brings a creature back from the graveyard; sometimes you discard a card or an artifact or enchantment of theirs makes your spells cost {{1}} more. Your counterspells, protection, fogs, graveyard cards and artifact or enchantment removal answer them.</p>`;
+  ]) + `<p class="hint" style="margin:6px 0 0;">Assumed: each turn from turn ${{fight.rates.from_turn}}, a ${{Math.round(fight.rates.removal * 100)}}% chance of removal on your best creature; a board wipe in ${{Math.round(fight.rates.wipe_games * 100)}}% of games; ${{Math.round(fight.rates.counter * 100)}}% of your bigger spells countered; each opponent attacks you a third of the time and now and then brings a creature back from the graveyard; sometimes you discard a card or an artifact or enchantment of theirs makes your spells cost {{1}} more. Your counterspells, protection, fogs, discard, graveyard cards and artifact or enchantment removal answer them.</p>`;
 }}
 function renderTurnClock(clock) {{
   const turns = [];
@@ -6377,7 +6377,7 @@ function renderTurnClock(clock) {{
   const fought = '<div id="fight-clock"><p class="hint" style="margin:12px 0 6px;"><b>If they fight back</b>: playing the games...</p></div>';
   document.getElementById('turn-clock-heading').style.display = '';
   document.getElementById('turn-clock').innerHTML = pairsToggleHtml() +
-    `<p class="hint" style="margin:0 0 10px;">${{clock.games.toLocaleString()}} simulated games. Left alone, opponents start at ${{clock.life}} life and remove nothing${{clock.blocks ? '; from turn 4 the one you attack blocks with a few plain creatures' : ' and never block'}}. 21 commander damage, 10 poison or a winning combo also kills.</p>`
+    `<p class="hint" style="margin:0 0 10px;">${{clock.games.toLocaleString()}} simulated games. Left alone, opponents start at ${{clock.life}} life and remove nothing${{clock.blocks ? '; from turn 4 the one you attack blocks with a few plain creatures' : ' and never block'}}. They are taken to cast a spell and draw a card each turn, for the cards that react to that. 21 commander damage, 10 poison or a winning combo also kills.</p>`
     + tiles
     + fought
     + '<p class="hint" style="margin:14px 0 6px;"><b>Left alone, turn by turn</b></p>'
