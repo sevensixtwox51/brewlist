@@ -864,7 +864,7 @@ def _counters_in(effect: str) -> dict | None:
 _FOE_NUMBERS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3}
 _FOE_CREATURE = r"(?:nonland permanent|permanent|creature|nonartifact creature|nonblack creature)"
 _FOE_RULES = (  # what a spell or ability does to the creatures of the other side, read for a duel: (regex, how)
-    (re.compile(r"destroy (?:up to (one|two) )?target (?:nonland permanent|creature|nonartifact creature|nonblack creature|non-?\w+ creature)(?! you control| you own)(?: an opponent controls| you don't control| that player controls)?"), "destroy"),
+    (re.compile(r"destroy (?:up to (one|two) )?target (?:nonland permanent|creature|(?:non-?\w+,? (?:and/or )?)+creature)(?! you control| you own)(?: an opponent controls| you don't control| that player controls)?"), "destroy"),
     (re.compile(r"exile (?:up to (one|two) )?target (?:nonland permanent|creature|nonartifact creature|nonblack creature)(?! you control| you own)(?: an opponent controls| you don't control| that player controls)?"), "exile"),
     (re.compile(r"deals? (\d+) damage to (?:up to (one|two) )?(?:another )?target creature(?: or planeswalker)?(?! you control| you own)(?: an opponent controls| you don't control| that player controls)?"), "damage"),
     (re.compile(r"target creature(?: an opponent controls| you don't control)? gets -(\d+)/-(\d+) until end of turn"), "shrink"),
@@ -16115,7 +16115,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return open_blockers(turn_now) > 0
         if single["mode"] in ("damage", "shrink") and amount_of(single) < size:
             return False
-        if single["mode"] == "bite" and not any(power_of(c) >= size for c in creatures):
+        if single["mode"] == "bite" and not any(power_of(c) * (2 if single.get("twice") else 1) >= size for c in creatures):
             return False
         return single.get("min_power", 0) <= size <= single.get("max_power", 99) and single.get("min_mv", 0) <= size <= single.get("max_mv", 99)
 
@@ -17478,6 +17478,19 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             out.add("unblockable")
         return out
 
+    def mode_fits(v: dict, turn: int) -> bool:
+        """Whether the mode this version does is the one the moment calls for: removal when they have creatures, a regrown card when
+        there is one to take back, life when it is low."""
+        if link:
+            return False
+        answer = v.get("solo_answer")
+        if answer and BLOCKS and any(c["ready"] <= turn for c in creatures) and answer_wanted(answer):
+            return True
+        shape = v.get("profile") or {}
+        if any(a.get("regrow") or a.get("raise") or a.get("reanimate") for a in shape.get("etb_special", ())) and any(c.get("creature") for c in yard):
+            return True
+        return bool(v.get("gain") and fight and life_banked < 20)
+
     def pick_variants(turn: int, sources: list) -> None:
         """Swap a card in hand for its kicked or teamwork version on a turn that can pay for it: kicked when the other plays still fit
         beside it, teamwork when creatures that couldn't attack can be tapped. (Warp is cast with what is left: see cast_warps.)"""
@@ -17488,6 +17501,28 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     continue
                 if v["variant"] in ("evoke", "prototype") and pay_for(c, sources) is not None:
                     continue  # it can be cast in full: that is the better play
+                if v["variant"] == "mode" and not mode_fits(v, turn):
+                    continue
+                if v.get("exile_black"):
+                    fodder = next((x for x in table.hand if x is not c and "B" in (x.get("pips") or {}) and not x.get("is_commander")), None)
+                    if fodder is None or not any(f["life"] > 0 for f in standing()):
+                        continue
+                    table.hand.remove(fodder)  # exiled as the cost
+                    i = table.hand.index(c)
+                if v.get("kick_price"):
+                    price = v["kick_price"]
+                    lands_out = [e for e in table.battlefield if e["land"]]
+                    weak = min((x for x in creatures if x["token"] or power_of(x) <= 1), key=power_of, default=None)
+                    if price == "creature" and weak is None or price == "land" and len(lands_out) < 6 or price == "return_land" and len(lands_out) < 4:
+                        continue
+                    if price == "creature":
+                        give_up(weak, turn)
+                    elif price == "land":
+                        give_up_land(lands_out[-1], turn)
+                    else:
+                        back = lands_out[-1]
+                        table.battlefield.remove(back)
+                        table.hand.append(back.get("card") or {"kind": "land", "name": "Land", "makes": set("WUBRG")})
                 if v["variant"] == "dash" and not any(f["life"] <= v["profile"]["power"] for f in standing()):
                     continue  # nothing removes creatures here, so staying on the battlefield is worth more than haste, except to finish someone
                 if v["variant"] == "bestow" and (v.get("evidence") or not any(x["ready"] <= turn for x in creatures)):
@@ -20881,7 +20916,7 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
             return
         made = made[0]
         made.update(extra, variant=kind)
-        effect_keys = ("profile", "draw", "tutor", "ritual", "reanimate", "look", "treasure", "lose", "gain")
+        effect_keys = ("profile", "draw", "tutor", "ritual", "reanimate", "look", "treasure", "lose", "gain", "solo_answer", "holds", "protect", "fog", "strips", "boons", "theirs", "mills", "watches", "counter")
         if kind in ("foretell", "evoke", "encore", "unearth", "dash", "bestow", "prototype"):
             if not any(made.get(k) for k in effect_keys):
                 return  # a card the goldfish gets nothing from: nothing to save mana on
@@ -20910,9 +20945,22 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
     kick = _KICKER_RE.search(plain)
     if kick:
         build(cost + kick.group(1), cmc + mana(kick.group(1)), _paid_text(text), "kick")
+    if costly := re.search(r"(?im)^kicker\u2014(sacrifice a creature|sacrifice a land|sacrifice an artifact or creature|return a land you control to its owner's hand)", plain):
+        build(cost, cmc, _paid_text(text), "kick", kick_price={"sacrifice a creature": "creature", "sacrifice a land": "land", "sacrifice an artifact or creature": "creature",
+                                                               "return a land you control to its owner's hand": "return_land"}[costly.group(1).lower()])
+    if re.search(r"(?im)^evoke\u2014exile a black card from your hand", plain) and card["permanent"]:
+        build(cost, 0, re.sub(r"(?im)^evoke\u2014[^\n]*$", "", plain), "evoke", exile_black=True)
+        if out and out[-1].get("variant") == "evoke" and out[-1].get("profile"):
+            out[-1]["profile"] = {**out[-1]["profile"], "fleeting": "dies"}
+            out[-1]["pips"], out[-1]["mv"] = {}, 0
     team = _TEAMWORK_RE.search(plain)
     if team:
         build(cost, cmc, _paid_text(text), "team", tap_power=int(team.group(1)))
+    if ("Instant" in (e.type_line or "") or "Sorcery" in (e.type_line or "")) and (modal := re.search(r"(?im)^choose one(?: or both)?\s*\u2014\s*\n((?:\u2022[^\n]*\n?)+)", plain)):
+        bullets = [b.lstrip("\u2022 ").strip() for b in modal.group(1).strip().split("\n")]
+        for i, bullet in enumerate(bullets):  # each other mode, as the card that does only it
+            only = (plain[:modal.start()] + re.sub(r"^[^\u2014]{3,30} \u2014 (?=[A-Z~])", "", bullet) + plain[modal.end():])
+            build(cost, cmc, only, "mode", mode_of=i)
     over = _OVERLOAD_RE.search(plain)
     if over:  # every "target" becomes "each"
         build(over.group(1), mana(over.group(1)), re.sub(r"\btarget\b", "each", _OVERLOAD_RE.sub("", plain)), "overload")
@@ -20934,7 +20982,8 @@ def _variants_of(e: CardEntry, info: dict, card: dict) -> list[dict]:
             if made.get("profile"):
                 made["profile"] = {**made["profile"], "fleeting": "dies"}
             bodiless = {**made["profile"], "creature": False, "power": 0, "crew": 0, "station": 0} if made.get("profile") else None
-            if not (made.get("draw") or (bodiless and _useful(bodiless))):  # a body that is given up at once is worth nothing: Shriekmaw's removal is for the other side
+            hits = bool(made.get("profile") and any(a.get("foe_hit") for a in made["profile"]["etb_special"])) or bool(made.get("strips"))
+            if not (made.get("draw") or hits or (bodiless and _useful(bodiless))):  # a body that is given up at once is worth nothing, but its removal of theirs is not
                 out.pop()
     encore = _ENCORE_RE.search(plain)
     if encore and card["permanent"] and card.get("profile") and card.get("creature"):  # from the graveyard: a hasty copy for each opponent, sacrificed at the end step

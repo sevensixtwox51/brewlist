@@ -92,7 +92,7 @@ check('Jousting Lance: +2/+0 and the equip cost are read', marks('Jousting Lance
 check('Baleful Strix: flying and deathtouch are read, not skipped', marks('Baleful Strix')[0] == 'read', marks('Baleful Strix'))
 check('Bilbo, Luckwearer: "can\'t be blocked" is read', marks('Bilbo, Luckwearer // Burglar\'s Plot')[0] == 'read', marks('Bilbo, Luckwearer // Burglar\'s Plot'))
 check('Relic Runner: the historic condition is read', marks('Relic Runner') == ['read'], marks('Relic Runner'))
-check('Shriekmaw: fear and its arrival are played; evoke is still unread', marks('Shriekmaw') == ['read', 'read', 'unread'], marks('Shriekmaw'))
+check('Shriekmaw: fear, its arrival and its evoke are all played', marks('Shriekmaw') == ['read', 'read', 'read'], marks('Shriekmaw'))
 check('Hare Apparent: the deck-building line is ignored', 'ignored' in marks('Hare Apparent'), marks('Hare Apparent'))
 
 # the Collection Insights panel: nothing audited yet, then counts, a stale card and grouped wordings

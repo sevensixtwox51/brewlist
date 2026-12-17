@@ -40,8 +40,8 @@ for name in ('Arcane Denial', 'Remand'):
 isildur = getc('Scroll of Isildur')['profile']['chapters']
 check('Scroll of Isildur: nothing is drawn for the opponents\' tapped creatures', not any(ch and ch.get('draw') for ch in isildur), isildur)
 check('Secret Rendezvous still draws three for you', getc('Secret Rendezvous')['draw']['net'] == 3, '')
-# a body given up at once is worth nothing without its enter trigger being useful: Shriekmaw is cast whole, Mulldrifter is still evoked
-check('Shriekmaw has no evoke version', not any(v['variant'] == 'evoke' for v in getc('Shriekmaw').get('variants') or ()), '')
+# a body given up at once is worth something only if its enter trigger is: Shriekmaw's kills their creature, so it can be evoked
+check('Shriekmaw has an evoke version', any(v['variant'] == 'evoke' for v in getc('Shriekmaw').get('variants') or ()), '')
 check('Mulldrifter keeps its evoke version', any(v['variant'] == 'evoke' for v in getc('Mulldrifter').get('variants') or ()), '')
 
 # removal with nothing to remove: the surveil, the Ring and the amass are not worth a cast, and its controller's card isn't yours

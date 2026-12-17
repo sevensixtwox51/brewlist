@@ -17,7 +17,7 @@ def variants(name):
     deck, *_ = prep([(name, 1), ('Forest', 1)])
     return next(x for x in deck if x['name'] == name).get('variants', [])
 check('Fangs of Kalonia: overload is a second version at 6 mana', [(v['variant'], v['mv']) for v in variants('Fangs of Kalonia')] == [('overload', 6)], '')
-check('Cyclonic Rift: overload only touches the opponents, no second version', variants('Cyclonic Rift') == [], '')
+check('Cyclonic Rift: overload bounces everything of theirs, so it is a second version', [v['variant'] for v in variants('Cyclonic Rift')] == ['overload'], '')
 check('Scorn Effigy: foretold, it costs {0}', [(v['variant'], v['mv']) for v in variants('Scorn Effigy')] == [('foretell', 0)], '')
 deck, *_ = prep([('Wild Ride', 1), ('Mountain', 1)])
 check('Harmonize is cast from the graveyard like flashback', next(x for x in deck if x['name'] == 'Wild Ride').get('again') is not None, '')

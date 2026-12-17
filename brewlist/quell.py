@@ -257,17 +257,25 @@ _SPELL_REMOVAL = tuple((re.compile(rx), single) for rx, single in (
     # a creature counterspell takes one of the creatures they were about to have
     (r"counter target (?:creature|artifact or creature|creature or legendary|creature or enchantment|artifact, creature, or planeswalker) spell with power or toughness 2 or less", {"mode": "exile", "amount": 0, "max_power": 2}),
     (r"counter target (?:creature|artifact or creature|creature or legendary|creature or enchantment|artifact, creature, or planeswalker) spell", {"mode": "exile", "amount": 0}),
+    (r"put target attacking or blocking creature on top of its owner's library", {"mode": "exile", "amount": 0}),
+    (r"^return (?:one or two )?target nonland permanents? to (?:its|their) owners?'? ?s?'? ?hands?", {"mode": "bounce", "amount": 0}),
+    (r"^each opponent sacrifices a nontoken creature of their choice", {"mode": "edict", "amount": 0}),
+    (r"^each opponent sacrifices a creature token of their choice", {"mode": "edict", "amount": 0, "max_power": 2}),
+    (r"^exile target skeleton, spirit, or zombie", {"mode": "exile", "amount": 0, "half": True}),
+    (r"^~ deals 4 damage to target creature or planeswalker", {"mode": "damage", "amount": 4}),
     (r"deals damage to target creature equal to the number of lands you control", {"mode": "damage", "amount": "lands"}),
     (r"deals damage equal to the number of creatures you control plus the number of equipment you control to target creature", {"mode": "damage", "amount": "creatures"}),
     (r"deals damage equal to twice the number of creatures you control to target creature", {"mode": "damage", "amount": "creatures2"}),
     (r"deals damage equal to the number of creatures you control to target creature", {"mode": "damage", "amount": "creatures"}),
     (r"deals x damage to target attacking or blocking creature, where x is 2 plus the number of creatures", {"mode": "damage", "amount": "creatures+2"}),
+    (r"^the creature you control deals twice that much damage", {"mode": "bite", "amount": 0, "twice": True}),
     (r"target creature you control deals damage equal to its power to target creature|deals damage equal to the power of the creature you chose", {"mode": "bite", "amount": 0}),
     (r"deals (\d+) damage to target (?:attacking or blocking |black or green )?creature", {"mode": "damage"}),
     (r"destroy target (?:blocked creature|green or white creature)", {"mode": "destroy", "amount": 0}),
     (r"target creature(?: or spacecraft)?'s owner puts it on their choice of the top or bottom of their library", {"mode": "exile", "amount": 0}),
     (r"(?:return two target creatures|choose two target creatures controlled by different players\. return those creatures) to their owners' hands", {"mode": "bounce", "amount": 0, "count": 2}),
-    (r"exile target creature with mana value 3 or less|choose target creature with mana value 3 or less", {"mode": "exile", "amount": 0}),
+    (r"exile target creature with mana value 3 or less|choose target creature with mana value 3 or less", {"mode": "exile", "amount": 0, "max_mv": 3}),
+    (r"^choose target creature\.(?: if [^.]*\.)? exile the chosen creature", {"mode": "exile", "amount": 0}),
 ))
 
 
