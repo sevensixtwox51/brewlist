@@ -26,7 +26,39 @@ DISCARD_CHANCE = 0.05  # each turn: you discard a card
 HATE_CHANCE = 0.08     # each turn from HATE_FROM: an artifact or enchantment that makes your spells cost {1} more
 HATE_FROM = 4
 PRISON_STOPS = 0.3     # for each mana an attack costs them, the chance that attacker stays home
+GRAVE_CHANCE = 0.08    # each turn from GRAVE_FROM: one of their creatures comes back from a graveyard
+GRAVE_FROM = 5
 ATTACK_SHARE = 1 / 3   # how often each opponent attacks you and not someone else
+
+
+_GRAVE_STATIC = re.compile(r"if a card(?: or token)?(?: you didn't control)? would be put into (?:a|an opponent's) graveyard from anywhere[^.]*exile it")
+_GRAVE_TAKE = re.compile(r"(?:exile|put) (?:up to (?:one|two|x) )?(?:all graveyards|target player's graveyard|target opponent's graveyard|any number of target players' graveyards"
+                         r"|each opponent's graveyard|(?:target )?cards? from (?:a|a single) graveyard|(?:target )?cards? from graveyards)")
+
+
+def grave_hate_of(type_line: str, text: str) -> dict | None:
+    """How a card keeps their graveyards from coming back: {"how": "static" (while it is out) | "cast" | "enters" |
+    "activated", "cost": N}."""
+    low = _plain(text)
+    static = bool(_GRAVE_STATIC.search(low))
+    enters = bool(re.search(r"(?m)(?:^when [^,\n]+ enters, |^•[^\n]*)" + _GRAVE_TAKE.pattern, low))
+    if static:  # "once": it also takes what is there as it arrives (Rest in Peace)
+        return {"how": "static", "cost": 0, **({"once": True} if enters else {})}
+    if not _GRAVE_TAKE.search(low):
+        return None
+    if "Instant" in type_line or "Sorcery" in type_line:
+        return {"how": "cast", "cost": 0}
+    for line in low.split("\n"):
+        if not _GRAVE_TAKE.search(line):
+            continue
+        if re.match(r"^whenever ~ attacks|^at the beginning of combat|^whenever this [a-z]+ attacks", line):
+            return {"how": "static", "cost": 0}  # one every turn it is out
+        cost, colon, _ = line.partition(":")
+        if colon and "{" in cost:
+            return {"how": "activated", "cost": sum(int(x) if x.isdigit() else 1 for x in re.findall(r"\{([^}]+)\}", cost) if x != "t")}
+        if re.search(r"\benters\b|^when you cast|^•", line):
+            return {"how": "enters", "cost": 0}
+    return None
 
 
 def summary() -> dict:

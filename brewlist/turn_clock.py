@@ -5476,6 +5476,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     held_later: dict = {}    # turn -> holds that carry over to it (stun counters, a Saga's later chapters)
     held_unpaid: list = []   # holds waiting for their price to be paid
     landed = [0]             # the last turn a land was played
+    grave_stops = [0]        # their creature cards you have already taken out of reach
+    flight = [False]         # Wonder is in your graveyard and you have an Island
     thinned = [0]            # blockers of theirs that were destroyed, exiled, stolen or shrunk away, and so stay gone
     pending_gear: list = []  # (card, every piece) to attach once its creature is down
 
@@ -12235,6 +12237,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             base = sum(1 for x in yard if not _types_of(x) & {"instant", "sorcery"})
         if c.get("cda") == "all_yards":
             base += len(yard) + foe_yard[0]
+        if their_yard(turn_now) >= 10 and any(p["creature"] is c for p in hive("grave_grown")):  # Jace's Phantasm
+            base += 4
         if c.get("cda") == "foe_yards":
             base += foe_yard[0]
         if c.get("cda") == "artifacts":  # Urza's Saga's Construct: +1/+1 for each artifact you control (itself too)
@@ -12449,6 +12453,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             elif card.get("permanent", True):
                 yard.append(card)
             return 0
+        if (card.get("grave_hate") or {}).get("how") in ("cast", "enters") or (card.get("grave_hate") or {}).get("once"):
+            grave_stops[0] += 1
         if card.get("profile"):
             arrive_holds(card, turn)
         if taxing[0] and (card.get("hate_answer") or {}).get("how") == "enters" and taxing[0] in card["hate_answer"]["kinds"]:
@@ -14128,6 +14134,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def apply_effects(a: dict, turn: int, source: dict | None = None) -> None:
         nonlocal lost, junk_artifacts
+        if a.get("foe_raise") and turn >= 5 and not link:  # Sepulchral Primordial: a creature from each opponent's graveyard
+            size = _blockers_at(turn)[2]
+            make_tokens([(len(standing()), size, frozenset(), False, size, frozenset())], turn)
         if a.get("blight_price") and not blight(a["blight_price"], source):
             return
         if a.get("spew_price"):  # you may pay {2}; if you don't, blight 2
@@ -16107,8 +16116,30 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def open_blockers(turn: int) -> int:
         return their_creatures(turn) - (no_block[1] if no_block[0] == turn else 0)
 
+    def their_yard(turn: int) -> int:
+        """Cards in one opponent's graveyard: what they have cast and lost by now, plus what you milled."""
+        return max(0, turn - 2) + foe_yard[0] // 3
+
+    def they_dig(turn: int, sources: list) -> list:
+        """An opponent brings a creature back from the graveyard, unless your graveyard cards stop it."""
+        if hive("grave_static"):
+            return sources
+        if grave_stops[0]:
+            grave_stops[0] -= 1
+            return sources
+        for card in [c for c in table.hand if (c.get("grave_hate") or {}).get("how") == "cast" and "Instant" in (c.get("type_line") or "")]:
+            if (paid := respond(card, turn, sources)) is not None:
+                grave_stops[0] = 0
+                return paid
+        for perm in hive("grave_activated"):
+            if (paid := _pay(sources, {}, perm["card"]["grave_hate"]["cost"])) is not None:
+                return paid
+        thinned[0] -= 1  # it is back on their side
+        return sources
+
     def hold_them(turn: int, sources: list) -> list:
         """Before your attack: what carries over, then the abilities that tap a creature of theirs."""
+        flight[0] = any(c.get("yard_flight") for c in yard) and any(e["land"] and ("island" in (e.get("types") or ()) or "Island" in ((e.get("card") or {}).get("type_line") or "")) for e in table.battlefield)
         for held in held_later.pop(turn, ()):
             hold(held, turn)
         if link or not BLOCKS or not any(c["ready"] <= turn for c in creatures):
@@ -16361,6 +16392,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             mv = max(sum(pips.values()), mv - 2)
         if card.get("arcanum"):  # cast from under Urianger
             mv = max(sum(pips.values()), mv - 2)
+        if card.get("story_less") and their_yard(turn_now) >= 7:  # Into the Story
+            mv = max(sum(pips.values()), mv - card["story_less"])
         if hive("undaunted"):  # Vox: the first artifact creature and Spacecraft spell each turn cost {1} less for each opponent
             kinds_here = _types_of(card)
             if "artifact" in kinds_here and any(word in kinds_here and ("undaunted", word) not in used_this_turn for word in ("creature", "spacecraft")):
@@ -16494,6 +16527,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         sources = their_attack(turn, sources)
         if table.hand and fight.random() < rivals.DISCARD_CHANCE:
             discard(1)
+        if turn >= rivals.GRAVE_FROM and fight.random() < rivals.GRAVE_CHANCE:
+            sources = they_dig(turn, sources)
         if taxing[0] is None and turn >= rivals.HATE_FROM and fight.random() < rivals.HATE_CHANCE:
             kind = fight.choice(("artifact", "enchantment"))
             stopped = False
@@ -17010,7 +17045,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             out.add("vigilance")
         if "Demon" in c["subtypes"] and hive("demon_lord"):
             out |= {"menace", "lifelink"}
-        if c.get("flies") == turn_now:
+        if c.get("flies") == turn_now or flight[0]:
             out.add("flying")
         if c.get("first") == turn_now:
             out.add("first strike")
@@ -18363,6 +18398,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             history.append((damage, cast_count, life_banked, len(table.hand), len(table.battlefield), table_damage, len(creatures), len(table.mana_sources(turn))))
         used_this_turn.clear()
         damage_before[0] = damage
+        if gone := [c for c in yard if c.get("goes_back")]:  # Ulamog and Darksteel Colossus don't stay in the graveyard
+            returned = [c for c in yard if c.get("goes_back") != "exiled"] if any(c["goes_back"] == "all" for c in gone) else [c for c in gone if c["goes_back"] == "self"]
+            yard[:] = [c for c in yard if not (c.get("goes_back") or any(c is x for x in returned))]
+            for c in returned:
+                table.library.insert(rng.randrange(len(table.library) + 1), c)
         clock_untaps(turn)  # what happened on the opponents' turns since your last one
         start_of_turn(turn)
         if link:
@@ -20569,6 +20609,19 @@ def _quell_marks(card: dict, info: dict, stats: dict) -> None:
     """How a card holds their creatures down or taxes their attacks (see quell.py)."""
     text, type_line = info.get("oracle_text") or "", card.get("type_line") or info.get("type_line") or ""
     held = quell.holds_of(card.get("name", ""), type_line, text)
+    low = text.lower()
+    grave = card.get("grave_hate") or {}
+    if grave.get("how") in ("static", "activated") and card.get("permanent"):  # it has to stay out
+        if not card.get("profile"):
+            face = SimpleNamespace(name=card["name"], type_line=type_line, cmc=card.get("mv", 0), mana_cost=info.get("mana_cost") or "")
+            card["profile"] = _profile(face, info, stats, keep=True)
+        card["profile"]["hive"] = {**card["profile"].get("hive", {}), "grave_" + grave["how"]: True}
+    if re.search(r"this spell costs \{3\} less to cast if an opponent has seven or more cards in their graveyard", low):
+        card["story_less"] = 3
+    if re.search(r"gets \+4/\+4 as long as an opponent has ten or more cards in their graveyard", low) and card.get("profile"):
+        card["profile"]["hive"] = {**card["profile"].get("hive", {}), "grave_grown": True}
+    if card.get("profile") and re.search(r"when (?:this creature|~) enters, for each opponent, you may put up to one target creature card from that player's graveyard onto the battlefield", low):
+        card["profile"]["etb_special"] = [*card["profile"]["etb_special"], {**_effects_in(""), "foe_raise": True}]
     prison, shrinks = quell.prison_of(text), quell.shrinks_theirs(text)
     if held:
         card["holds"] = held
@@ -20609,6 +20662,16 @@ def _fight_marks(card: dict, info: dict) -> None:
         card["uncounterable"] = True
     if kept:
         card["keeps_uncounterable"] = kept
+    if grave := rivals.grave_hate_of(type_line, text):
+        card["grave_hate"] = grave
+    if re.search(r"when (?:~|this card|[a-z ,']+) is put into a graveyard from anywhere, its owner shuffles their graveyard into their library", text.lower()):
+        card["goes_back"] = "all"  # Ulamog, Kozilek
+    elif re.search(r"would be put into a graveyard from anywhere, reveal [^.]* and shuffle it into its owner's library instead", text.lower()):
+        card["goes_back"] = "self"  # Darksteel Colossus
+    elif re.search(r"would be put into a graveyard from anywhere, exile it instead", text.lower()) and not re.search(r"if a card|if an instant", text.lower()):
+        card["goes_back"] = "exiled"
+    if re.search(r"as long as this card is in your graveyard and you control an island, creatures you control have flying", text.lower()):
+        card["yard_flight"] = True
     if shield := rivals.self_shield_of(card.get("name", ""), text):
         card["self_shield"] = shield
     if rivals.warded_of(card.get("name", ""), text):
