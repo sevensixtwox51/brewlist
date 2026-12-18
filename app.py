@@ -1543,6 +1543,7 @@ form.addEventListener('submit', (e) => {{
 
 BUILDER_STYLE = """
 main.builder { max-width: min(2200px, 98vw); }
+main.builder > .page-header { padding-top:40px; }   /* the same space above the title as on the other pages */
 body::before {
   content: ""; position: fixed; inset: -40px;
   background-image: var(--commander-bg-url, none);
@@ -2469,8 +2470,8 @@ def render_builder_page(deck_id: str | None = None) -> str:
 <main class="builder">
   <div class="page-header">
     <div>
-      <h1>Deck Builder</h1>
-      <p class="subtitle">Build a new deck using only cards you already own.</p>
+      <a class="wordmark" href="/" title="Back to the Brewlist home page" style="text-decoration:none;"><img class="logo" src="/static/logo.svg" alt=""><h1>Brewlist</h1></a>
+      <p class="subtitle">Deck Builder: build a new deck using only cards you already own.</p>
     </div>
     <div class="header-actions">
       <button type="button" class="btn small danger" id="shutdown-btn" title="Stops the local server">&#9209; Shut Down</button>
