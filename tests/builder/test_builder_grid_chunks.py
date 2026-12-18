@@ -24,7 +24,7 @@ check("a browser without IntersectionObserver still gets every tile", "else addM
 check("the 'Showing N of M' line is there", "more as you scroll" in body)
 check("on a narrow screen the card list, deck list and suggestions are not scrolling boxes of their own",
       "@media (max-width: 900px) { .collection-grid, #deck-list, #suggestions-panel { max-height:none; overflow-y:visible; padding-right:0; } }" in html)
-check("a touch screen gets the backdrop without the blur", "@media (hover: none) { body::before { filter:none; inset:0; } }" in html)
+check("a touch screen gets the same blur, drawn small and scaled up (cheap to scroll)", "transform:scale(4); transform-origin:10px 10px; filter:blur(1.5px);" in html and "filter:none; inset:0" not in html)
 check("the phone layout's column can shrink (minmax(0, 1fr)), so a wide child can't stretch the page", "@media (max-width: 900px) { .builder-layout { grid-template-columns: minmax(0, 1fr); }" in html)
 check("the card grid's minimum column width yields to a narrow screen", "minmax(min(260px, 100%), 1fr)" in html and "minmax(min(340px, 100%), 1fr)" in html)
 print("FAILURES:", fails if fails else "none")

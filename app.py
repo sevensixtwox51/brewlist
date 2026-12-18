@@ -2084,8 +2084,13 @@ body.compact .deck-row .card-thumb { display:none; }
 /* One column, so the page itself scrolls: the card list, the deck list and the suggestions are not boxes of their own to get caught in
    (a swipe that starts on one scrolls that box, not the page, which felt broken on a phone). */
 @media (max-width: 900px) { .collection-grid, #deck-list, #suggestions-panel { max-height:none; overflow-y:visible; padding-right:0; } }
-/* A phone repaints a full-screen blurred layer as it scrolls, which makes scrolling choppy: the picture stays, unblurred. */
-@media (hover: none) { body::before { filter:none; inset:0; } }
+/* A phone repaints a full-screen blurred layer as it scrolls, which makes scrolling choppy. So on a touch screen the same picture is drawn at a
+   quarter of the size (a sixteenth of the pixels to blur), blurred a quarter as much, and scaled back up 4x as its own layer: it looks like the
+   desktop's blur, and the phone blurs it once instead of on every scroll. */
+@media (hover: none) {
+  body::before { inset:auto; top:-10px; left:-10px; width:calc(25% + 20px); height:calc(25% + 20px);
+    transform:scale(4); transform-origin:10px 10px; filter:blur(1.5px); will-change:transform; }
+}
 @media print {
   body * { visibility:hidden; }
   body::before, body::after { display:none !important; }
