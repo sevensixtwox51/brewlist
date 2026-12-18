@@ -28,12 +28,13 @@ CARDBOX_CSS = """.br-lb { display: none; position: fixed; inset: 0; z-index: 350
   background: linear-gradient(115deg, transparent 18%, rgba(255,0,150,0.55) 32%, rgba(255,220,0,0.5) 42%, rgba(0,255,190,0.5) 52%, rgba(0,150,255,0.55) 62%, transparent 78%);
   background-size: 280% 280%; background-position: var(--gx, 50%) var(--gy, 50%); }
 .br-tilt.holo .br-glare::after { opacity: 0.55; }
-/* The shine follows the pointer, and a finger is not one (the card must not tilt under it): on a touch screen a foil's shine sweeps slowly on its
-   own instead, so a foil still looks like one. The card itself does not move. */
-@media (hover: none) {
-  .br-tilt.holo .br-glare { opacity: 1; }
-  .br-tilt.holo .br-glare::after { animation: br-sheen 4.5s ease-in-out infinite alternate; }
-}
+/* A foil shimmers on its own while no mouse is on it, so it always looks like a foil (on a touch screen that is always: a finger does not drive the
+   card). With the mouse on the card (.live) the shine is where the mouse is. The card itself only moves for a mouse. */
+.br-tilt.holo .br-glare { opacity: 1; }
+.br-tilt.holo .br-glare::before { opacity: 0; transition: opacity 0.4s ease; }   /* the white spot of light belongs to the mouse */
+.br-tilt.holo.live .br-glare::before { opacity: 1; }
+.br-tilt.holo .br-glare::after { animation: br-sheen 4.5s ease-in-out infinite alternate; }
+.br-tilt.holo.live .br-glare::after, .br-tilt.surge.holo .br-glare::after { animation: none; }
 @keyframes br-sheen { from { background-position: 0% 0%; } to { background-position: 100% 100%; } }
 @media (prefers-reduced-motion: reduce) { .br-tilt.holo .br-glare::after { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .br-tilt, .br-tilt.live { transition: none; } }

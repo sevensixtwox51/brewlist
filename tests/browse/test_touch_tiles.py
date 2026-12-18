@@ -55,8 +55,9 @@ check("on a phone the lightbox's X is pinned to the screen's corner, not the top
 from brewlist.sitenav import NAV_CSS
 check("the tab bar cannot be dragged up and down (no vertical scrolling, and no tab overlapping the bar's edge to make one)",
       "overflow-y:hidden" in NAV_CSS.split(".site-nav::")[0] and "margin-bottom:-1px" not in re.sub(r"/\*.*?\*/", "", NAV_CSS, flags=re.S))
-check("on a touch screen a foil's shine sweeps on its own (a finger no longer drives it, so it would never show)",
-      "@media (hover: none) {\n  .br-tilt.holo .br-glare { opacity: 1; }" in CARDBOX_CSS and "@keyframes br-sheen" in CARDBOX_CSS)
+check("a foil's shine sweeps on its own while no mouse is on it, on a phone and on a computer",
+      "\n.br-tilt.holo .br-glare::after { animation: br-sheen" in CARDBOX_CSS and "@media (hover: none)" not in CARDBOX_CSS.split("br-sheen")[0][-400:])
+check("with the mouse on the card the shine follows the mouse instead", ".br-tilt.holo.live .br-glare::after," in CARDBOX_CSS)
 from brewlist import brewlist_core, report_lightbox
 for path in ("/builder", "/collection", "/legalizer", "/research", "/fastest"):
     served = c.get(path).get_data(as_text=True)
