@@ -66,6 +66,10 @@ The app is dark by default and switches to light with your system.
 Build a deck from what you own at `/builder` (or the **Brew something new**
 tile). A saved brew can be run through the same report a compared deck gets.
 
+Can't decide who leads? **🎲 Random commander** shows one you own, full size,
+with **Make this my commander** and **Roll again**. Nothing repeats until every
+commander you own has come up.
+
 ### Find cards
 
 - Filter by name, type, color or set. Colors go beyond WUBRG to every named

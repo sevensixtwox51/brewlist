@@ -1570,6 +1570,16 @@ body::after {
 .builder-top-row.builder-settings { justify-content:space-between; }
 .builder-top-row.builder-actions { align-items:center; }
 .builder-utility-actions { align-self:flex-start; position:relative; }
+/* The random commander is the card lightbox with two buttons under the card (which is that much smaller, to keep them on screen). */
+.rc-actions { display:none; }
+.br-lb.rc .rc-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:14px; }
+.br-lb.rc .br-lb-art { width:min(calc((94vh - 130px) * 5 / 7), 52vw); width:min(calc((94dvh - 130px) * 5 / 7), 52vw); }
+@media (max-width: 760px) { .br-lb.rc .br-lb-art { width:min(380px, 70vw); } }
+@keyframes rc-in { from { transform:rotateY(90deg) scale(.92); opacity:.3; } to { transform:none; opacity:1; } }
+.br-lb.rc .br-tilt img.rc-in { animation:rc-in .45s ease-out; }
+.br-lb.rc.rc-loading .br-lb-info .sum, .br-lb.rc.rc-loading .br-lb-info h4, .br-lb.rc.rc-loading .br-lb-info .br-pr, .br-lb.rc.rc-loading .br-lb-info .br-hist { display:none; }
+.br-lb.rc.rc-loading .br-lb-info::after { content:"Loading your printings and prices…"; display:block; margin-top:14px; color:var(--text-dim); font-size:0.88rem; }
+@media (prefers-reduced-motion: reduce) { .br-lb.rc .br-tilt img.rc-in { animation:none; } }
 /* The message after Copy (and the like) floats under the buttons: in the row it was wider than the space left, so it pushed Save and the
    buttons beside it onto a new line at the far left. */
 #save-label { position:absolute; top:calc(100% + 8px); right:0; z-index:60; width:max-content; max-width:min(460px, 90vw); padding:8px 12px; pointer-events:none;
@@ -2337,6 +2347,52 @@ function lbClickable(img) { return !!img.closest('.builder-tile, .deck-row, .com
 """
 
 
+RANDOM_COMMANDER_JS = r"""// ---- roll the dice for a commander: the card lightbox on a random one you own, with "make it mine" and "roll again" ----
+let rcCard = null, rcBag = [];     // the bag holds the names not rolled yet, so none repeats until every one has come up
+const rcActions = Object.assign(document.createElement('div'), { className: 'rc-actions' });
+rcActions.innerHTML = '<button type="button" class="btn" id="rc-take">Make this my commander</button>'
+  + '<button type="button" class="btn ghost" id="rc-roll" title="Another random commander">&#127922; Roll again</button>';
+brEl('br-lb').querySelector('.br-lb-art').appendChild(rcActions);
+const rcPool = () => collection.filter((c) => isCommanderEligible(c) && c.scryfall_id && legalityFor(c) !== 'Banned'
+  && !(brew.commander && brew.commander.name === c.name));
+function rcDraw(pool) {
+  const byName = new Map(pool.map((c) => [c.name, c]));
+  rcBag = rcBag.filter((n) => byName.has(n));
+  if (!rcBag.length) {
+    rcBag = [...byName.keys()];
+    for (let i = rcBag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rcBag[i], rcBag[j]] = [rcBag[j], rcBag[i]]; }
+  }
+  return byName.get(rcBag.pop());
+}
+function rcRoll() {
+  const pool = rcPool();
+  if (!pool.length) { showError(collection.length ? 'You have no other commander to roll.' : 'Your collection is still loading.'); return; }
+  const card = rcDraw(pool);
+  rcCard = card;
+  const info = { name: card.name, id: card.scryfall_id, layout: layoutFor(card), type_line: card.type_line, ownedQty: card.quantity, offer: null, face: 'front' };
+  const rows = () => { lbInfos = [info]; BR.rows = [rowFor(info)]; return BR.rows; };
+  const img = brEl('br-lb-img');
+  img.classList.remove('rc-in');
+  img.addEventListener('load', () => img.classList.add('rc-in'), { once: true });
+  brEl('br-lb').classList.add('rc');
+  brEl('br-lb').classList.toggle('rc-loading', !BR.loaded);   // the first roll waits for your collection; say so, not "no price"
+  lbOpen(0, rows());
+  loadBrowse().then(() => {     // your printings and their prices, once the collection has been read
+    brEl('br-lb').classList.remove('rc-loading');
+    if (rcCard === card && brEl('br-lb').classList.contains('rc')) { LB.list = rows(); LB.p = lbStart(); lbRender(); }
+  });
+}
+document.addEventListener('click', (e) => { if (e.target.closest('[data-random-commander]')) rcRoll(); });
+brEl('rc-roll').addEventListener('click', rcRoll);
+brEl('rc-take').addEventListener('click', () => { const card = rcCard; lbClose(); if (card) setCommander(card); });
+// however the lightbox is closed, the next card opened in it is an ordinary one
+new MutationObserver(() => {
+  const box = brEl('br-lb');
+  if (box.classList.contains('rc') && !box.classList.contains('show')) { box.classList.remove('rc'); rcCard = null; }
+}).observe(brEl('br-lb'), { attributes: true, attributeFilter: ['class'] });
+"""
+
+
 def render_builder_page(deck_id: str | None = None) -> str:
     brew = load_project(deck_id) if deck_id else {}
     if deck_id and brew.get("type") != "brew":
@@ -2438,6 +2494,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
     </div>
     <div class="builder-top-row builder-actions">
       <div class="action-group">
+        <button type="button" class="btn ghost" data-random-commander title="Roll the dice: a random commander from your cards">&#127922; Random commander</button>
         <button type="button" class="btn ghost" id="guided-suggest-btn" title="Review the autopicker's choices one deck role at a time, and swap any you disagree with">Suggest cards</button>
         <button type="button" class="btn ghost small" id="suggest-btn" title="One click: drop the autopicker's suggestions into a list below, no review step">Quick suggest</button>
         <select id="deck-type-select" style="display:none;" title="Which way of building this commander EDHREC's synergy data comes from (its tags on EDHREC). Each has its own card synergies, so this changes which cards are suggested. Separate from Preferred theme, which boosts cards you own that carry a theme's tags."></select>
@@ -3014,7 +3071,7 @@ document.addEventListener('click', (e) => {{
 
 // Lightbox: clicking a card picture opens the Browse cards lightbox (thumb_lightbox.py): the card held in the hand, the
 // printings you own with their value, the price history, and the arrow keys to step through the section it is in.
-{BUILDER_LIGHTBOX_JS}{THUMB_LIGHTBOX_JS}
+{BUILDER_LIGHTBOX_JS}{THUMB_LIGHTBOX_JS}{RANDOM_COMMANDER_JS}
 
 // Instant tooltips. The browser's own title tooltip waits about a second before showing
 // and that delay cannot be changed, so on this page every [title] is shown by this small
@@ -3939,7 +3996,8 @@ function renderCommanderSlot() {{
     const showing = document.getElementById('filter-category').value === 'Commander';
     wrap.innerHTML = '<div class="commander-slot commander-cta"><div class="cta-title">Pick your commander</div>'
       + '<div class="hint" style="margin:2px 0 0;">' + (showing ? 'Showing the commanders you own. Click &#9733; on one to start the deck.' : 'List the commanders you own, then click &#9733; on one.') + '</div>'
-      + (showing ? '' : '<button type="button" class="btn small" id="show-commanders-btn" style="margin-top:8px;">Show my commanders</button>') + '</div>';
+      + (showing ? '' : '<button type="button" class="btn small" id="show-commanders-btn" style="margin-top:8px;">Show my commanders</button> ')
+      + '<button type="button" class="btn ghost small" data-random-commander style="margin-top:8px;">&#127922; Random commander</button></div>';
     const showBtn = wrap.querySelector('#show-commanders-btn');
     if (showBtn) showBtn.addEventListener('click', () => setCategoryFilter('Commander'));
     return;

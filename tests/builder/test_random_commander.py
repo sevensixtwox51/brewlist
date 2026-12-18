@@ -1,0 +1,38 @@
+"""The Deck Builder's dice: the card lightbox on a random commander you own, with "make it mine" and "roll again"."""
+import json
+import shutil
+import subprocess
+
+import app as A
+
+fails = []
+
+
+def check(what, ok, detail=""):
+    print("ok  " if ok else "FAIL", what, "" if ok else detail)
+    if not ok:
+        fails.append(what)
+
+
+page = A.render_builder_page()
+check("a dice button sits with the Suggest buttons, and one in the empty commander box", page.count("data-random-commander") >= 3)
+check("it is the card lightbox, after the script it builds on", A.RANDOM_COMMANDER_JS in page
+      and page.index(A.RANDOM_COMMANDER_JS) > page.index("function lbOpen("))
+js = A.RANDOM_COMMANDER_JS
+check("banned cards and the commander already picked are never rolled",
+      "legalityFor(c) !== 'Banned'" in js and "brew.commander.name === c.name" in js)
+check("closing it turns the lightbox back into an ordinary one", "new MutationObserver" in js and "classList.remove('rc')" in js)
+
+check("the first roll says it is loading your printings (not 'no price')", 'content:"Loading your printings and prices\u2026";' in page)
+node = shutil.which("node")
+if node:
+    bag = js[js.index("function rcDraw(pool)"):js.index("function rcRoll()")]
+    prog = "let rcBag = [];\n" + bag + """
+const pool = ['a','b','c','d','e'].map(n => ({name: n}));
+const first = [0,1,2,3,4].map(() => rcDraw(pool).name), second = [0,1,2,3,4].map(() => rcDraw(pool).name);
+rcBag = ['a','b']; const only = [rcDraw([{name:'a'}]).name];
+console.log(JSON.stringify({first, second, only}));"""
+    got = json.loads(subprocess.run([node, "-e", prog], capture_output=True, text=True, check=True).stdout)
+    check("every commander comes up once before any repeats", sorted(got["first"]) == list("abcde") and sorted(got["second"]) == list("abcde"), got)
+    check("a card that has left the pool is not rolled from the bag", got["only"] == ["a"], got)
+print("FAILURES:", fails if fails else "none")
