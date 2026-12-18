@@ -21,7 +21,7 @@ check("it is the card lightbox, after the script it builds on", A.RANDOM_COMMAND
 js = A.RANDOM_COMMANDER_JS
 check("banned cards and the commander already picked are never rolled",
       "legalityFor(c) !== 'Banned'" in js and "brew.commander.name === c.name" in js)
-check("closing it turns the lightbox back into an ordinary one", "new MutationObserver" in js and "classList.remove('rc')" in js)
+check("closing it turns the lightbox back into an ordinary one", "new MutationObserver" in js and "classList.remove('rc', 'rc-solo')" in js)
 
 check("the first roll says it is loading your printings (not 'no price')", 'content:"Loading your printings and prices\u2026";' in page)
 check("the buttons sit outside the box the card's tilt is worked out from", "rcCol.append(rcArt, rcActions);" in js and ".br-lb-art').appendChild" not in js)
@@ -31,6 +31,11 @@ check("the whole card (foil layers too) lands, not just the picture", ".br-lb.rc
 check("a roll flicks other commanders past before the pick lands", "rcTumble(faces, land)" in js and "const RC_STEPS" in js)
 check("nothing about the pick shows while it rolls (card, name, flip button)",
       ".br-tilt > :not(.rc-shuffle), .br-lb.rc.rc-rolling .br-lb-info, .br-lb.rc.rc-rolling .br-lb-art .flip { visibility:hidden; }" in page)
+check("the first open is just the card: no panel, details, buttons or X",
+      ".br-lb.rc.rc-solo .br-lb-info { display:none; }" in page and ".br-lb.rc.rc-solo .rc-actions, .br-lb.rc.rc-solo .br-lb-close { visibility:hidden; }" in page)
+check("only the first open, and it opens out after the card lands",
+      "classList.toggle('rc-solo', first)" in js and "setTimeout(rcExpand, 450)" in js)
+check("closing before it opens out leaves nothing behind", "box.classList.remove('rc', 'rc-solo'); rcStop();" in js)
 check("no tumbling with reduced motion, and closing mid-roll stops it", "if (noMotion) land(); else" in js and "rcStop(); rcCard = null;" in js)
 node = shutil.which("node")
 if node:

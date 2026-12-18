@@ -1587,6 +1587,10 @@ body::after {
 .br-lb.rc.rc-rolling .rc-shuffle { display:flex; }
 .br-lb.rc.rc-rolling .br-tilt { box-shadow:none; }
 .br-lb.rc.rc-rolling .br-tilt > :not(.rc-shuffle), .br-lb.rc.rc-rolling .br-lb-info, .br-lb.rc.rc-rolling .br-lb-art .flip { visibility:hidden; }
+/* first open: the card on its own (the buttons keep their room, so the card doesn't jump when they appear) */
+.br-lb.rc.rc-solo .br-lb-panel { width:auto; background:transparent; border-color:transparent; box-shadow:none; overflow:visible; }
+.br-lb.rc.rc-solo .br-lb-info { display:none; }
+.br-lb.rc.rc-solo .rc-actions, .br-lb.rc.rc-solo .br-lb-close { visibility:hidden; }
 .br-lb.rc.rc-rolling .rc-die { display:inline-block; animation:rc-die .5s linear infinite; }
 @keyframes rc-die { to { transform:rotate(360deg); } }
 @keyframes rc-in {
@@ -2414,6 +2418,20 @@ function rcTumble(faces, land) {
   };
   tick();
 }
+// The first open is just the card; once it has landed, the panel opens out around it.
+function rcExpand() {
+  const box = brEl('br-lb'), panel = box.querySelector('.br-lb-panel');
+  const was = rcCol.getBoundingClientRect();
+  box.classList.remove('rc-solo');
+  const p = panel.getBoundingClientRect(), now = rcCol.getBoundingClientRect(), pad = getComputedStyle(panel);
+  const cut = (n, side) => Math.max(0, n - parseFloat(pad['padding' + side])) + 'px';
+  panel.animate([     // from a frame just round the card, where the card already is, out to the full panel
+    { transform: 'translate(' + (was.left - now.left) + 'px,' + (was.top - now.top) + 'px)',
+      clipPath: 'inset(' + cut(now.top - p.top, 'Top') + ' ' + cut(p.right - now.right, 'Right') + ' ' + cut(p.bottom - now.bottom, 'Bottom') + ' ' + cut(now.left - p.left, 'Left') + ' round 16px)' },
+    { transform: 'none', clipPath: 'inset(0px 0px 0px 0px round 16px)' }
+  ], { duration: 450, easing: 'cubic-bezier(.22,.8,.3,1)' });
+  [brEl('br-lb-info'), rcActions, brEl('br-lb-close')].forEach((el) => el.animate([{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1 }], { duration: 550 }));
+}
 function rcDraw(pool) {
   const byName = new Map(pool.map((c) => [c.name, c]));
   rcBag = rcBag.filter((n) => byName.has(n));
@@ -2444,9 +2462,11 @@ function rcRoll() {
   const tilt = brEl('br-tilt');
   tilt.classList.remove('rc-in');
   const faces = rcNextFaces.length ? rcNextFaces : rcFaces(pool, card.name);
+  const first = !brEl('br-lb').classList.contains('show');
   brEl('br-lb').classList.add('rc');
   if (!noMotion) {      // nothing about the card shows until it lands
     brEl('br-lb').classList.add('rc-rolling');
+    brEl('br-lb').classList.toggle('rc-solo', first);
     rcActions.querySelectorAll('button').forEach((b) => { b.disabled = true; });
   }
   brEl('br-lb').classList.toggle('rc-loading', !BR.loaded);   // the first roll waits for your collection; say so, not "no price"
@@ -2461,6 +2481,7 @@ function rcRoll() {
     void tilt.offsetWidth;                  // start the landing animation afresh
     tilt.classList.add('rc-in');
     rcNextFaces = rcFaces(rcPool(), card.name);     // ready for the next roll
+    if (brEl('br-lb').classList.contains('rc-solo')) rcTimer = setTimeout(rcExpand, 450);     // after the landing flash
   };
   if (noMotion) land(); else rcTumble(faces, land);
 }
@@ -2470,7 +2491,7 @@ brEl('rc-take').addEventListener('click', () => { const card = rcCard; lbClose()
 // however the lightbox is closed, the next card opened in it is an ordinary one
 new MutationObserver(() => {
   const box = brEl('br-lb');
-  if (box.classList.contains('rc') && !box.classList.contains('show')) { box.classList.remove('rc'); rcStop(); rcCard = null; }
+  if (box.classList.contains('rc') && !box.classList.contains('show')) { box.classList.remove('rc', 'rc-solo'); rcStop(); rcCard = null; }
 }).observe(brEl('br-lb'), { attributes: true, attributeFilter: ['class'] });
 """
 
