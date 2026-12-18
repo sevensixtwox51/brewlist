@@ -55,4 +55,12 @@ check("on a phone the lightbox's X is pinned to the screen's corner, not the top
 from brewlist.sitenav import NAV_CSS
 check("the tab bar cannot be dragged up and down (no vertical scrolling, and no tab overlapping the bar's edge to make one)",
       "overflow-y:hidden" in NAV_CSS.split(".site-nav::")[0] and "margin-bottom:-1px" not in re.sub(r"/\*.*?\*/", "", NAV_CSS, flags=re.S))
+check("on a touch screen a foil's shine sweeps on its own (a finger no longer drives it, so it would never show)",
+      "@media (hover: none) {\n  .br-tilt.holo .br-glare { opacity: 1; }" in CARDBOX_CSS and "@keyframes br-sheen" in CARDBOX_CSS)
+from brewlist import brewlist_core, report_lightbox
+for path in ("/builder", "/collection", "/legalizer", "/research", "/fastest"):
+    served = c.get(path).get_data(as_text=True)
+    check(f"{path}: its card lightbox has the phone fixes (foil shine, pinned X, visible-height size)",
+          "br-sheen" in served and ".br-lb-close { position: fixed;" in served and "94dvh" in served)
+check("the reports' lightbox is the same stylesheet", report_lightbox.REPORT_LIGHTBOX_CSS is CARDBOX_CSS)
 print("FAILURES:", fails if fails else "none")
