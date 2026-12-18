@@ -1569,7 +1569,12 @@ body::after {
 .builder-top-row { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; }
 .builder-top-row.builder-settings { justify-content:space-between; }
 .builder-top-row.builder-actions { align-items:center; }
-.builder-utility-actions { align-self:flex-start; }
+.builder-utility-actions { align-self:flex-start; position:relative; }
+/* The message after Copy (and the like) floats under the buttons: in the row it was wider than the space left, so it pushed Save and the
+   buttons beside it onto a new line at the far left. */
+#save-label { position:absolute; top:calc(100% + 8px); right:0; z-index:60; width:max-content; max-width:min(460px, 90vw); padding:8px 12px; pointer-events:none;
+  background:var(--bg-elevated); border:1px solid var(--accent); border-radius:10px; box-shadow:var(--shadow); color:var(--text); }
+@media (max-width: 900px) { #save-label { right:auto; left:0; max-width:calc(100vw - 64px); } }
 .builder-top .field { display:flex; flex-direction:column; gap:4px; }
 .builder-top label { margin:0; }
 .builder-top input[type=text], .builder-top select {
