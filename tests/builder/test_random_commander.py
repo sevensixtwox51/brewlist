@@ -38,6 +38,8 @@ check("only the first open, and it opens out after the card lands",
 check("it opens only once your printings and the price chart are there, and never stays stuck",
       "#br-lb-hist .load-bar" in js and "waited > 10000" in js and "setTimeout(loadBrowse, 1200)" in js)
 check("closing before it opens out leaves nothing behind", "box.classList.remove('rc', 'rc-solo'); rcStop();" in js)
+check("the server reads the collection as it starts, so the first roll after a restart doesn't wait",
+      "target=_read_collection_ahead" in open("app.py").read())
 check("no tumbling with reduced motion, and closing mid-roll stops it", "if (noMotion) land(); else" in js and "rcStop(); rcCard = null;" in js)
 node = shutil.which("node")
 if node:

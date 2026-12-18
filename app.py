@@ -296,6 +296,16 @@ def _check_for_updates_on_launch() -> None:
         STARTUP_UPDATE.update(checked=True, **result)
 
 
+def _read_collection_ahead() -> None:
+    """Read the collection as the server starts, in the background: the first time takes a few seconds, and the first
+    card opened (or the first random commander) shouldn't have to wait for it."""
+    try:
+        with app.app_context():
+            collection_browse_data()
+    except Exception:
+        app.logger.warning("Could not read the collection ahead of time", exc_info=True)
+
+
 def _commander_summary(entries) -> dict | None:
     """The deck's commander as the Decks page tile needs it (name, art id, colour identity), from a list of CardEntry."""
     cmd = next((e for e in entries if e.section == "commander"), None)
@@ -9740,6 +9750,7 @@ if __name__ == "__main__":
         # that permission's state.
         threading.Thread(target=_open_browser_when_ready, args=(f"http://127.0.0.1:{port}",), daemon=True).start()
     threading.Thread(target=_check_for_updates_on_launch, daemon=True).start()
+    threading.Thread(target=_read_collection_ahead, daemon=True).start()
     _start_idle_exit_if_configured()
     # use_reloader=False: the reloader runs the app in a child process and
     # respawns it on exit, which would silently undo the /shutdown route above.
