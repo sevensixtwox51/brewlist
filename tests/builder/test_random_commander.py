@@ -27,7 +27,11 @@ check("the first roll says it is loading your printings (not 'no price')", 'cont
 check("the buttons sit outside the box the card's tilt is worked out from", "rcCol.append(rcArt, rcActions);" in js and ".br-lb-art').appendChild" not in js)
 check("a foil commander shows its foil, from the first roll and when you own the printing both ways",
       "BR.rows[0].foil = !!card.foil" in js and "BR.surge.add(card.scryfall_id)" in js and js.count("showFoil();") == 2)
-check("the whole card (foil layers too) flips in, not just the picture", ".br-lb.rc .br-tilt.rc-in {" in page)
+check("the whole card (foil layers too) lands, not just the picture", ".br-lb.rc .br-tilt.rc-in {" in page)
+check("a roll flicks other commanders past before the pick lands", "rcTumble(faces, land)" in js and "const RC_STEPS" in js)
+check("nothing about the pick shows while it rolls (card, name, flip button)",
+      ".br-tilt > :not(.rc-shuffle), .br-lb.rc.rc-rolling .br-lb-info, .br-lb.rc.rc-rolling .br-lb-art .flip { visibility:hidden; }" in page)
+check("no tumbling with reduced motion, and closing mid-roll stops it", "if (noMotion) land(); else" in js and "rcStop(); rcCard = null;" in js)
 node = shutil.which("node")
 if node:
     bag = js[js.index("function rcDraw(pool)"):js.index("function rcRoll()")]

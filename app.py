@@ -1578,8 +1578,23 @@ body::after {
 .br-lb.rc .rc-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:14px; width:0; min-width:100%; }   /* as wide as the card, never wider */
 .br-lb.rc .br-lb-art { width:min(calc((94vh - 130px) * 5 / 7), 52vw); width:min(calc((94dvh - 130px) * 5 / 7), 52vw); }
 @media (max-width: 760px) { .br-lb.rc .br-lb-art { width:min(380px, 70vw); } }
-@keyframes rc-in { from { transform:rotateY(90deg) scale(.92); opacity:.3; } to { transform:none; opacity:1; } }
-.br-lb.rc .br-tilt.rc-in { animation:rc-in .45s ease-out; }
+/* the roll: a stack flicking past over the card (nothing of the drawn card shows), then it lands with a gold flash */
+.rc-shuffle { display:none; position:absolute; inset:0; align-items:center; justify-content:center; box-sizing:border-box; border-radius:4.8%; overflow:hidden;
+  border:10px solid #0d0a07; background:radial-gradient(circle at 50% 45%, #7a5526, #2a1b0d 70%); box-shadow:0 10px 34px rgba(0,0,0,0.7); }
+.rc-shuffle span { font-size:4.2rem; animation:rc-die .5s linear infinite; }
+.br-lb .br-tilt .rc-shuffle img { position:absolute; left:-10px; top:-10px; width:calc(100% + 20px); height:calc(100% + 20px); aspect-ratio:auto; object-fit:cover; }   /* (more specific than the lightbox's own picture rule) */
+.br-lb .br-tilt .rc-shuffle img:not([src]) { display:none; }
+.br-lb.rc.rc-rolling .rc-shuffle { display:flex; }
+.br-lb.rc.rc-rolling .br-tilt { box-shadow:none; }
+.br-lb.rc.rc-rolling .br-tilt > :not(.rc-shuffle), .br-lb.rc.rc-rolling .br-lb-info, .br-lb.rc.rc-rolling .br-lb-art .flip { visibility:hidden; }
+.br-lb.rc.rc-rolling .rc-die { display:inline-block; animation:rc-die .5s linear infinite; }
+@keyframes rc-die { to { transform:rotate(360deg); } }
+@keyframes rc-in {
+  0% { transform:scale(1.14) rotate(-3deg); box-shadow:0 0 0 4px var(--gold), 0 0 70px 18px var(--gold); }
+  55% { transform:scale(.96) rotate(1deg); box-shadow:0 0 0 2px var(--gold), 0 0 40px 8px var(--gold); }
+  100% { transform:none; box-shadow:0 6px 26px rgba(0,0,0,0.6); }
+}
+.br-lb.rc .br-tilt.rc-in { animation:rc-in .6s ease-out; }
 .br-lb.rc.rc-loading .br-lb-info .sum, .br-lb.rc.rc-loading .br-lb-info h4, .br-lb.rc.rc-loading .br-lb-info .br-pr, .br-lb.rc.rc-loading .br-lb-info .br-hist { display:none; }
 .br-lb.rc.rc-loading .br-lb-info::after { content:"Loading your printings and prices…"; display:block; margin-top:14px; color:var(--text-dim); font-size:0.88rem; }
 @media (prefers-reduced-motion: reduce) { .br-lb.rc .br-tilt.rc-in { animation:none; } }
@@ -2354,7 +2369,7 @@ RANDOM_COMMANDER_JS = r"""// ---- roll the dice for a commander: the card lightb
 let rcCard = null, rcBag = [];     // the bag holds the names not rolled yet, so none repeats until every one has come up
 const rcActions = Object.assign(document.createElement('div'), { className: 'rc-actions' });
 rcActions.innerHTML = '<button type="button" class="btn" id="rc-take">Make this my commander</button>'
-  + '<button type="button" class="btn ghost" id="rc-roll" title="Another random commander">&#127922; Roll again</button>';
+  + '<button type="button" class="btn ghost" id="rc-roll" title="Another random commander"><span class="rc-die">&#127922;</span> Roll again</button>';
 // The buttons go UNDER the card's box, not in it: the tilt is worked out from that box, and pointing at a button must not move the card.
 // (The wrapper takes no part in the layout for an ordinary card.)
 const rcCol = Object.assign(document.createElement('div'), { className: 'rc-col' });
@@ -2363,6 +2378,42 @@ rcArt.before(rcCol);
 rcCol.append(rcArt, rcActions);
 const rcPool = () => collection.filter((c) => isCommanderEligible(c) && c.scryfall_id && legalityFor(c) !== 'Banned'
   && !(brew.commander && brew.commander.name === c.name));
+// The roll: other commanders flick past on top of the card, fast and then slowing, before the one that was drawn lands.
+const rcShuffle = Object.assign(document.createElement('div'), { className: 'rc-shuffle' });
+rcShuffle.innerHTML = '<span aria-hidden="true">&#127922;</span><img alt="">';
+brEl('br-tilt').appendChild(rcShuffle);
+const RC_STEPS = [70, 70, 70, 75, 80, 90, 100, 115, 135, 160, 200, 260];     // ms each card shows: slowing to a stop
+let rcTimer = 0, rcSpin = 0, rcNextFaces = [];
+const rcReady = (i) => i.complete && i.naturalWidth > 0;
+function rcFaces(pool, not) {     // a handful of other commanders to flick past, fetched ahead
+  const others = pool.filter((c) => c.name !== not), out = [];
+  while (out.length < 12 && others.length) out.push(others.splice(Math.floor(Math.random() * others.length), 1)[0]);
+  return out.map((c) => { const i = new Image(); i.src = scryfallImg(c.scryfall_id, 'normal'); return i; });
+}
+function rcStop() {
+  clearTimeout(rcTimer);
+  rcSpin++;
+  brEl('br-lb').classList.remove('rc-rolling');
+  rcActions.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+}
+function rcTumble(faces, land) {
+  const spin = ++rcSpin, img = rcShuffle.querySelector('img'), began = performance.now();
+  img.removeAttribute('src');
+  let step = 0, at = 0;
+  const tick = () => {
+    if (spin !== rcSpin) return;                 // closed, or rolled again
+    const ready = faces.filter(rcReady);
+    // a moment for the first pictures to arrive (the card back shows meanwhile), but never a long wait
+    if (!step && ready.length < 4 && performance.now() - began < 600) { rcTimer = setTimeout(tick, 60); return; }
+    if (step >= RC_STEPS.length) { land(); return; }
+    if (ready.length) img.src = ready[at++ % ready.length].src;
+    const wild = 1 - step / RC_STEPS.length;     // the wobble dies down as it slows
+    const jig = (n) => (Math.random() - 0.5) * n * wild;
+    rcShuffle.style.transform = 'translate(' + jig(30) + 'px,' + jig(22) + 'px) rotate(' + jig(16) + 'deg)';
+    rcTimer = setTimeout(tick, RC_STEPS[step++]);
+  };
+  tick();
+}
 function rcDraw(pool) {
   const byName = new Map(pool.map((c) => [c.name, c]));
   rcBag = rcBag.filter((n) => byName.has(n));
@@ -2373,6 +2424,7 @@ function rcDraw(pool) {
   return byName.get(rcBag.pop());
 }
 function rcRoll() {
+  if (brEl('br-lb').classList.contains('rc-rolling')) return;
   const pool = rcPool();
   if (!pool.length) { showError(collection.length ? 'You have no other commander to roll.' : 'Your collection is still loading.'); return; }
   const card = rcDraw(pool);
@@ -2391,8 +2443,12 @@ function rcRoll() {
   };
   const tilt = brEl('br-tilt');
   tilt.classList.remove('rc-in');
-  brEl('br-lb-img').addEventListener('load', () => tilt.classList.add('rc-in'), { once: true });   // the whole card, foil and all, flips in
+  const faces = rcNextFaces.length ? rcNextFaces : rcFaces(pool, card.name);
   brEl('br-lb').classList.add('rc');
+  if (!noMotion) {      // nothing about the card shows until it lands
+    brEl('br-lb').classList.add('rc-rolling');
+    rcActions.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+  }
   brEl('br-lb').classList.toggle('rc-loading', !BR.loaded);   // the first roll waits for your collection; say so, not "no price"
   lbOpen(0, rows());
   showFoil();
@@ -2400,6 +2456,13 @@ function rcRoll() {
     brEl('br-lb').classList.remove('rc-loading');
     if (rcCard === card && brEl('br-lb').classList.contains('rc')) { LB.list = rows(); LB.p = lbStart(); lbRender(); showFoil(); }
   });
+  const land = () => {
+    rcStop();
+    void tilt.offsetWidth;                  // start the landing animation afresh
+    tilt.classList.add('rc-in');
+    rcNextFaces = rcFaces(rcPool(), card.name);     // ready for the next roll
+  };
+  if (noMotion) land(); else rcTumble(faces, land);
 }
 document.addEventListener('click', (e) => { if (e.target.closest('[data-random-commander]')) rcRoll(); });
 brEl('rc-roll').addEventListener('click', rcRoll);
@@ -2407,7 +2470,7 @@ brEl('rc-take').addEventListener('click', () => { const card = rcCard; lbClose()
 // however the lightbox is closed, the next card opened in it is an ordinary one
 new MutationObserver(() => {
   const box = brEl('br-lb');
-  if (box.classList.contains('rc') && !box.classList.contains('show')) { box.classList.remove('rc'); rcCard = null; }
+  if (box.classList.contains('rc') && !box.classList.contains('show')) { box.classList.remove('rc'); rcStop(); rcCard = null; }
 }).observe(brEl('br-lb'), { attributes: true, attributeFilter: ['class'] });
 """
 
