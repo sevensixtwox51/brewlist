@@ -1571,15 +1571,17 @@ body::after {
 .builder-top-row.builder-actions { align-items:center; }
 .builder-utility-actions { align-self:flex-start; position:relative; }
 /* The random commander is the card lightbox with two buttons under the card (which is that much smaller, to keep them on screen). */
+.rc-col { display:contents; }
 .rc-actions { display:none; }
-.br-lb.rc .rc-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:14px; }
+.br-lb.rc .rc-col { display:flex; flex-direction:column; align-items:center; flex:0 0 auto; }
+.br-lb.rc .rc-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:14px; width:0; min-width:100%; }   /* as wide as the card, never wider */
 .br-lb.rc .br-lb-art { width:min(calc((94vh - 130px) * 5 / 7), 52vw); width:min(calc((94dvh - 130px) * 5 / 7), 52vw); }
 @media (max-width: 760px) { .br-lb.rc .br-lb-art { width:min(380px, 70vw); } }
 @keyframes rc-in { from { transform:rotateY(90deg) scale(.92); opacity:.3; } to { transform:none; opacity:1; } }
-.br-lb.rc .br-tilt img.rc-in { animation:rc-in .45s ease-out; }
+.br-lb.rc .br-tilt.rc-in { animation:rc-in .45s ease-out; }
 .br-lb.rc.rc-loading .br-lb-info .sum, .br-lb.rc.rc-loading .br-lb-info h4, .br-lb.rc.rc-loading .br-lb-info .br-pr, .br-lb.rc.rc-loading .br-lb-info .br-hist { display:none; }
 .br-lb.rc.rc-loading .br-lb-info::after { content:"Loading your printings and prices…"; display:block; margin-top:14px; color:var(--text-dim); font-size:0.88rem; }
-@media (prefers-reduced-motion: reduce) { .br-lb.rc .br-tilt img.rc-in { animation:none; } }
+@media (prefers-reduced-motion: reduce) { .br-lb.rc .br-tilt.rc-in { animation:none; } }
 /* The message after Copy (and the like) floats under the buttons: in the row it was wider than the space left, so it pushed Save and the
    buttons beside it onto a new line at the far left. */
 #save-label { position:absolute; top:calc(100% + 8px); right:0; z-index:60; width:max-content; max-width:min(460px, 90vw); padding:8px 12px; pointer-events:none;
@@ -2352,7 +2354,12 @@ let rcCard = null, rcBag = [];     // the bag holds the names not rolled yet, so
 const rcActions = Object.assign(document.createElement('div'), { className: 'rc-actions' });
 rcActions.innerHTML = '<button type="button" class="btn" id="rc-take">Make this my commander</button>'
   + '<button type="button" class="btn ghost" id="rc-roll" title="Another random commander">&#127922; Roll again</button>';
-brEl('br-lb').querySelector('.br-lb-art').appendChild(rcActions);
+// The buttons go UNDER the card's box, not in it: the tilt is worked out from that box, and pointing at a button must not move the card.
+// (The wrapper takes no part in the layout for an ordinary card.)
+const rcCol = Object.assign(document.createElement('div'), { className: 'rc-col' });
+const rcArt = brEl('br-lb').querySelector('.br-lb-art');
+rcArt.before(rcCol);
+rcCol.append(rcArt, rcActions);
 const rcPool = () => collection.filter((c) => isCommanderEligible(c) && c.scryfall_id && legalityFor(c) !== 'Banned'
   && !(brew.commander && brew.commander.name === c.name));
 function rcDraw(pool) {
@@ -2370,16 +2377,27 @@ function rcRoll() {
   const card = rcDraw(pool);
   rcCard = card;
   const info = { name: card.name, id: card.scryfall_id, layout: layoutFor(card), type_line: card.type_line, ownedQty: card.quantity, offer: null, face: 'front' };
-  const rows = () => { lbInfos = [info]; BR.rows = [rowFor(info)]; return BR.rows; };
-  const img = brEl('br-lb-img');
-  img.classList.remove('rc-in');
-  img.addEventListener('load', () => img.classList.add('rc-in'), { once: true });
+  const rows = () => {
+    lbInfos = [info];
+    BR.rows = [rowFor(info)];
+    if (!BR.rows[0].pr.length) BR.rows[0].foil = !!card.foil;                 // foil from the start, before the collection is read
+    if (surgeIds.has(card.scryfall_id)) BR.surge.add(card.scryfall_id);
+    return BR.rows;
+  };
+  const showFoil = () => {     // the printing the Builder would use: its foil copy, where you own that printing both ways
+    const k = card.foil ? (BR.rows[0].pr || []).findIndex((x) => x.id === card.scryfall_id && x.f > 0) : -1;
+    if (k >= 0 && k !== LB.p) { LB.p = k; lbRender(); }
+  };
+  const tilt = brEl('br-tilt');
+  tilt.classList.remove('rc-in');
+  brEl('br-lb-img').addEventListener('load', () => tilt.classList.add('rc-in'), { once: true });   // the whole card, foil and all, flips in
   brEl('br-lb').classList.add('rc');
   brEl('br-lb').classList.toggle('rc-loading', !BR.loaded);   // the first roll waits for your collection; say so, not "no price"
   lbOpen(0, rows());
+  showFoil();
   loadBrowse().then(() => {     // your printings and their prices, once the collection has been read
     brEl('br-lb').classList.remove('rc-loading');
-    if (rcCard === card && brEl('br-lb').classList.contains('rc')) { LB.list = rows(); LB.p = lbStart(); lbRender(); }
+    if (rcCard === card && brEl('br-lb').classList.contains('rc')) { LB.list = rows(); LB.p = lbStart(); lbRender(); showFoil(); }
   });
 }
 document.addEventListener('click', (e) => { if (e.target.closest('[data-random-commander]')) rcRoll(); });

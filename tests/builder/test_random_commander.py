@@ -24,6 +24,10 @@ check("banned cards and the commander already picked are never rolled",
 check("closing it turns the lightbox back into an ordinary one", "new MutationObserver" in js and "classList.remove('rc')" in js)
 
 check("the first roll says it is loading your printings (not 'no price')", 'content:"Loading your printings and prices\u2026";' in page)
+check("the buttons sit outside the box the card's tilt is worked out from", "rcCol.append(rcArt, rcActions);" in js and ".br-lb-art').appendChild" not in js)
+check("a foil commander shows its foil, from the first roll and when you own the printing both ways",
+      "BR.rows[0].foil = !!card.foil" in js and "BR.surge.add(card.scryfall_id)" in js and js.count("showFoil();") == 2)
+check("the whole card (foil layers too) flips in, not just the picture", ".br-lb.rc .br-tilt.rc-in {" in page)
 node = shutil.which("node")
 if node:
     bag = js[js.index("function rcDraw(pool)"):js.index("function rcRoll()")]
