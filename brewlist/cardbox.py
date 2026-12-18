@@ -8,9 +8,9 @@ money, FLIPS, cardImg(id, face), smallImg(id), PRICE_INFO, hideZoom(), lbStart()
 lines under the card's name (the Legalizer says what a card to buy costs there).
 """
 
-CARDBOX_CSS = """.br-lb { display: none; position: fixed; inset: 0; z-index: 350; background: rgba(8, 6, 4, 0.86); align-items: center; justify-content: center; padding: 3vh 16px; }
+CARDBOX_CSS = """.br-lb { display: none; position: fixed; inset: 0; z-index: 350; background: rgba(8, 6, 4, 0.86); align-items: center; justify-content: center; padding: 3vh 16px; padding: 3dvh 16px; }
 .br-lb.show { display: flex; }
-.br-lb-panel { position: relative; display: flex; flex-wrap: nowrap; gap: 32px; align-items: flex-start; width: min(1240px, 100%); max-height: 94vh; overflow: auto; background: var(--bg-elevated); border: 1px solid var(--card-border); border-radius: 16px; padding: 28px 36px; box-shadow: var(--shadow); }
+.br-lb-panel { position: relative; display: flex; flex-wrap: nowrap; gap: 32px; align-items: flex-start; width: min(1240px, 100%); max-height: 94vh; max-height: 94dvh; overflow: auto; background: var(--bg-elevated); border: 1px solid var(--card-border); border-radius: 16px; padding: 28px 36px; box-shadow: var(--shadow); }
 /* The card is as big as the window allows: its height fills the panel (94vh less padding), its width follows at 5:7. The panel has a fixed width, so it
    cannot shrink to fit its text and flip a card between side-by-side and stacked (A.I.M. Labs vs A.I.M. Synthoids did). */
 .br-lb-art { position: relative; flex: 0 0 auto; width: min(calc((94vh - 64px) * 5 / 7), 52vw); }
@@ -74,6 +74,13 @@ CARDBOX_CSS = """.br-lb { display: none; position: fixed; inset: 0; z-index: 350
 .br-pr .tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent); font-size: 0.68rem; font-weight: 700; }
 .br-lb-close { position: absolute; top: 8px; right: 12px; background: none; border: none; color: var(--text-dim); font-size: 1.7rem; line-height: 1; cursor: pointer; z-index: 3; }
 .br-lb-close:hover { color: var(--accent); }
+/* On a phone, `vh` is the height with the address bar hidden, so a panel sized in vh is taller than what is showing and, centred, its top (where the
+   X is) slid up under the address bar: the sizes above have a `dvh` version (the height actually showing) after the `vh` one for older browsers. And
+   the X is a round button pinned to the top corner of the screen instead of the top of a panel that scrolls, so it is always there to tap. */
+@media (max-width: 760px) {
+  .br-lb-close { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); right: 12px; width: 42px; height: 42px; border-radius: 50%; z-index: 5;
+    display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.65); border: 1px solid var(--card-border); color: var(--text); font-size: 1.7rem; }
+}
 /* price history: the chart, the change chips, the Insights panel */
 .ph { position: relative; }
 .ph svg { display: block; width: 100%; height: auto; overflow: visible; }

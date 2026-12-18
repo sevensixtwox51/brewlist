@@ -47,4 +47,9 @@ check("home tile hover effects are only for devices that can hover", all(".hub-t
 from brewlist.cardbox import CARDBOX_LIGHTBOX_JS
 check("the lightbox card does not tilt under a finger (touch pointers are ignored; a mouse or pen still tilts it)",
       "if (noMotion || e.pointerType === 'touch') return;" in CARDBOX_LIGHTBOX_JS)
+from brewlist.cardbox import CARDBOX_CSS
+check("the lightbox is sized by the height actually showing (dvh, after a vh fallback), so its top is not under a phone's address bar",
+      "padding: 3vh 16px; padding: 3dvh 16px;" in CARDBOX_CSS and "max-height: 94vh; max-height: 94dvh;" in CARDBOX_CSS)
+check("on a phone the lightbox's X is pinned to the screen's corner, not the top of a scrolling panel",
+      "@media (max-width: 760px) {\n  .br-lb-close { position: fixed;" in CARDBOX_CSS)
 print("FAILURES:", fails if fails else "none")
