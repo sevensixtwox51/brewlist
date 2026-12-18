@@ -44,4 +44,7 @@ home = c.get("/").get_data(as_text=True)
 loose_home = outside_hover_blocks(home)
 tile_hovers = [m for m in re.findall(r"[^\n]*\.hub-tile[^\n]*:hover[^\n]*", loose_home) if "prefers-reduced" not in m]
 check("home tile hover effects are only for devices that can hover", all(".hub-tile:hover .hub-bg img.in { transform:none; }" in m for m in tile_hovers), tile_hovers[:3])
+from brewlist.cardbox import CARDBOX_LIGHTBOX_JS
+check("the lightbox card does not tilt under a finger (touch pointers are ignored; a mouse or pen still tilts it)",
+      "if (noMotion || e.pointerType === 'touch') return;" in CARDBOX_LIGHTBOX_JS)
 print("FAILURES:", fails if fails else "none")

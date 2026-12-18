@@ -204,7 +204,7 @@ const lbArt = brEl('br-lb').querySelector('.br-lb-art'), lbTilt = brEl('br-tilt'
 const noMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let sgPrev = null;  // where the pointer was last, to know which way it moved
 lbArt.addEventListener('pointermove', (e) => {
-  if (noMotion) return;
+  if (noMotion || e.pointerType === 'touch') return;  // a finger dragging across the card is not "holding it in the hand": it only made it tilt and stick
   const r = lbArt.getBoundingClientRect();
   const nx = Math.max(-1, Math.min(1, (e.clientX - r.left) / r.width * 2 - 1)), ny = Math.max(-1, Math.min(1, (e.clientY - r.top) / r.height * 2 - 1));
   lbTilt.classList.add('live');
