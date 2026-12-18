@@ -25,17 +25,34 @@ NAV_CSS = """
   border-bottom:2px solid transparent; border-radius:8px 8px 0 0; }
 .site-nav a:hover { color:var(--text); background:color-mix(in srgb, var(--accent) 7%, transparent); }
 .site-nav a.on { color:var(--accent); font-weight:600; border-bottom-color:var(--accent); background:color-mix(in srgb, var(--accent) 10%, transparent); }
+/* A page inside a section (the Deck Builder is inside Decks): the tab says where you are, and on hover that it takes you back. The two
+   labels share one spot, so the tab is as wide as the longer one and the tabs beside it don't move. */
+.site-nav a.crumb { display:inline-grid; justify-items:center; }
+.site-nav a.crumb > span { grid-area:1 / 1; }
+.site-nav a.crumb .back { visibility:hidden; }
+@media (hover: hover) {
+  .site-nav a.crumb:hover .now, .site-nav a.crumb:focus-visible .now { visibility:hidden; }
+  .site-nav a.crumb:hover .back, .site-nav a.crumb:focus-visible .back { visibility:visible; }
+}
+@media (hover: none) { .site-nav a.crumb .now::before { content:"‹ "; } }   /* no hover on a phone: an arrow says it goes back */
 .site-nav .site-gear { margin-left:auto; font-size:1.15rem; line-height:1; padding:8px 12px 7px; }
 """
 
 
-def site_nav(active: str | None) -> str:
-    """The tab row with `active` ("decks", "collection", "research", "fastest" or "legalizer") lit; nothing for another value."""
+def site_nav(active: str | None, inside: str | None = None) -> str:
+    """The tab row with `active` ("decks", "collection", "research", "fastest" or "legalizer") lit; nothing for another value.
+    `inside` names a page within that section ("Builder" within Decks): the lit tab then reads "Decks: Builder", and on hover
+    "Back to Decks", which is what clicking it does."""
     here = ' class="on" aria-current="page"'
-    tabs = "".join(
-        f'<a href="{href}" title="{html.escape(hint)}"{here if key == active else ""}>{html.escape(label)}</a>'
-        for key, href, label, hint in TABS
-    )
+
+    def tab(key, href, label, hint):
+        if key == active and inside:
+            name, sub = html.escape(label), html.escape(inside)
+            return (f'<a href="{href}" class="on crumb" aria-current="true" aria-label="{name}: {sub}. Back to {name}">'
+                    f'<span class="now">{name}: {sub}</span><span class="back" aria-hidden="true">&#8592; Back to {name}</span></a>')
+        return f'<a href="{href}" title="{html.escape(hint)}"{here if key == active else ""}>{html.escape(label)}</a>'
+
+    tabs = "".join(tab(*t) for t in TABS)
     gear = (f'<a class="site-gear{" on" if active == "setup" else ""}" href="/setup" title="Collection &amp; settings" aria-label="Collection and settings"'
             f'{" aria-current=\"page\"" if active == "setup" else ""}>&#9881;</a>')
     return f'<style>{NAV_CSS}</style><nav class="site-nav" aria-label="Brewlist sections">{tabs}{gear}</nav>'

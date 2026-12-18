@@ -2477,7 +2477,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
       <button type="button" class="btn small danger" id="shutdown-btn" title="Stops the local server">&#9209; Shut Down</button>
     </div>
   </div>
-  {site_nav("decks")}
+  {site_nav("decks", inside="Builder")}
   <div id="error-box" class="error" style="display:none;"></div>
 
   <div class="card builder-top">
