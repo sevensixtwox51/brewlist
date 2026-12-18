@@ -468,6 +468,8 @@ input[type="text"], input[type="url"], input[type="file"] {
   margin: 0 -24px; padding: 40px 24px 4px;
 }
 .header-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+/* On a phone the title, buttons and tabs are a third of the screen: they scroll away with the page instead of staying pinned over it. */
+@media (max-width: 700px) { .sticky-top { position: static; backdrop-filter: none; } .header-actions { flex-shrink: 1; flex-wrap: wrap; } }
 .kofi-link { display: flex; align-items: center; border-radius: 8px; overflow: hidden; }
 .kofi-link img { display: block; height: 30px; width: auto; }
 .kofi-link:hover { opacity: 0.85; }

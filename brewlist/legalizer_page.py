@@ -486,7 +486,7 @@ function listText() {
 }
 
 // the site header sticks to the top of the window too, so the bar sticks just under it
-const stickTop = () => { const h = document.querySelector('.sticky-top'); document.documentElement.style.setProperty('--lg-top', (h ? Math.round(h.getBoundingClientRect().height) : 0) + 'px'); };
+const stickTop = () => { const h = document.querySelector('.sticky-top'); const pinned = h && getComputedStyle(h).position === 'sticky'; document.documentElement.style.setProperty('--lg-top', (pinned ? Math.round(h.getBoundingClientRect().height) : 0) + 'px'); };
 stickTop(); window.addEventListener('resize', stickTop); window.addEventListener('load', stickTop);
 // Makes a loaded deck the one the page works on.
 async function openDeck(data, useBracket) {

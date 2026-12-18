@@ -3697,7 +3697,7 @@ details.combos-panel > summary::before {{
 details.combos-panel[open] > summary::before {{ transform: rotate(90deg); }}
 .grid {{
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
   gap: 10px;
   padding: 4px 16px 16px;
 }}
@@ -3879,7 +3879,7 @@ a.badge:hover {{ text-decoration: underline; }}
 .combos-note {{ color: var(--text-dim); font-size: 0.85rem; margin: 4px 0 14px; }}
 .combo-list {{
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
   gap: 10px;
   padding: 4px 16px 16px;
 }}
@@ -4152,6 +4152,15 @@ body:not(.compact):not(.gallery) .card:hover .card-thumb {{ transform: scale(1.0
 .card .override-toggle {{ position: absolute; top: 6px; right: 8px; z-index: 3; width: auto; margin: 0; padding: 2px 9px; border: 1px solid var(--card-border); border-radius: 999px; background: var(--bg-elevated); opacity: 0; transition: opacity .15s ease; }}
 .card:hover .override-toggle, .card .override-toggle:focus-within, .card .override-toggle:has(input:checked) {{ opacity: 1; }}
 @media (hover: none) {{ .card .override-toggle {{ opacity: 1; }} }}
+/* On a phone the title, tabs and every filter are over half the screen: the header scrolls away with the page instead of staying pinned
+   over it, its buttons wrap instead of running off the edge, and the lists use the width there is. */
+@media (max-width: 700px) {{
+  header {{ position: static; padding: 14px 16px; }}
+  .header-top {{ flex-wrap: wrap; }}
+  .header-actions {{ margin-left: 0; flex-shrink: 1; flex-wrap: wrap; }}
+  main {{ padding-left: 12px; padding-right: 12px; }}
+  .grid, .combo-list {{ padding-left: 6px; padding-right: 6px; }}
+}}
 body.gallery .grid {{ grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 14px; padding: 10px 16px 18px; }}
 body.gallery .card {{ padding: 0; gap: 0; background: none; box-shadow: none; border-left: none; border-radius: 0; }}
 body.gallery .card:hover {{ box-shadow: none; }}
