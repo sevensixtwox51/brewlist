@@ -17,9 +17,11 @@ TABS = (
 )
 
 NAV_CSS = """
-.site-nav { display:flex; align-items:flex-end; gap:2px; margin:10px 0 14px; border-bottom:1px solid var(--card-border); overflow-x:auto; scrollbar-width:none; }
+.site-nav { display:flex; align-items:flex-end; gap:2px; margin:10px 0 14px; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:none;
+  box-shadow:inset 0 -1px 0 var(--card-border); }   /* the bar's bottom line is drawn inside it: a tab overlapping a real border (margin-bottom:-1px) made the tabs
+                                                       1px taller than the bar, so on a phone the bar could be dragged up and down */
 .site-nav::-webkit-scrollbar { display:none; }
-.site-nav a { color:var(--text-dim); text-decoration:none; font-size:0.92rem; white-space:nowrap; padding:9px 16px 8px; margin-bottom:-1px;
+.site-nav a { color:var(--text-dim); text-decoration:none; font-size:0.92rem; white-space:nowrap; padding:9px 16px 8px;
   border-bottom:2px solid transparent; border-radius:8px 8px 0 0; }
 .site-nav a:hover { color:var(--text); background:color-mix(in srgb, var(--accent) 7%, transparent); }
 .site-nav a.on { color:var(--accent); font-weight:600; border-bottom-color:var(--accent); background:color-mix(in srgb, var(--accent) 10%, transparent); }

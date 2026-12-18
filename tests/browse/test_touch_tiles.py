@@ -52,4 +52,7 @@ check("the lightbox is sized by the height actually showing (dvh, after a vh fal
       "padding: 3vh 16px; padding: 3dvh 16px;" in CARDBOX_CSS and "max-height: 94vh; max-height: 94dvh;" in CARDBOX_CSS)
 check("on a phone the lightbox's X is pinned to the screen's corner, not the top of a scrolling panel",
       "@media (max-width: 760px) {\n  .br-lb-close { position: fixed;" in CARDBOX_CSS)
+from brewlist.sitenav import NAV_CSS
+check("the tab bar cannot be dragged up and down (no vertical scrolling, and no tab overlapping the bar's edge to make one)",
+      "overflow-y:hidden" in NAV_CSS.split(".site-nav::")[0] and "margin-bottom:-1px" not in NAV_CSS)
 print("FAILURES:", fails if fails else "none")
