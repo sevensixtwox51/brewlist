@@ -2432,6 +2432,23 @@ function rcExpand() {
   ], { duration: 450, easing: 'cubic-bezier(.22,.8,.3,1)' });
   [brEl('br-lb-info'), rcActions, brEl('br-lb-close')].forEach((el) => el.animate([{ opacity: 0 }, { opacity: 0, offset: .35 }, { opacity: 1 }], { duration: 550 }));
 }
+// ...and not before there is something to put in it: your printings, their prices and the price chart.
+function rcExpandWhenReady(collectionRead) {
+  const spin = rcSpin, landed = performance.now();
+  let read = false;
+  collectionRead.then(() => { read = true; });
+  const tick = () => {
+    if (spin !== rcSpin) return;                 // closed
+    const info = brEl('br-lb-info'), waited = performance.now() - landed;
+    info.querySelectorAll('img[loading="lazy"]').forEach((i) => { i.loading = 'eager'; });     // the little printing pictures too
+    const ready = read && !info.querySelector('#br-lb-hist .load-bar');
+    if (waited >= 450 && (ready || waited > 10000)) rcExpand();      // 450: the landing flash; 10s: never leave the card stuck
+    else rcTimer = setTimeout(tick, 60);
+  };
+  tick();
+}
+// fetched ahead, quietly, so the first roll rarely has to wait for it
+window.addEventListener('load', () => setTimeout(loadBrowse, 1200));
 function rcDraw(pool) {
   const byName = new Map(pool.map((c) => [c.name, c]));
   rcBag = rcBag.filter((n) => byName.has(n));
@@ -2472,7 +2489,7 @@ function rcRoll() {
   brEl('br-lb').classList.toggle('rc-loading', !BR.loaded);   // the first roll waits for your collection; say so, not "no price"
   lbOpen(0, rows());
   showFoil();
-  loadBrowse().then(() => {     // your printings and their prices, once the collection has been read
+  const collectionRead = loadBrowse().then(() => {     // your printings and their prices, once the collection has been read
     brEl('br-lb').classList.remove('rc-loading');
     if (rcCard === card && brEl('br-lb').classList.contains('rc')) { LB.list = rows(); LB.p = lbStart(); lbRender(); showFoil(); }
   });
@@ -2481,7 +2498,7 @@ function rcRoll() {
     void tilt.offsetWidth;                  // start the landing animation afresh
     tilt.classList.add('rc-in');
     rcNextFaces = rcFaces(rcPool(), card.name);     // ready for the next roll
-    if (brEl('br-lb').classList.contains('rc-solo')) rcTimer = setTimeout(rcExpand, 450);     // after the landing flash
+    if (brEl('br-lb').classList.contains('rc-solo')) rcExpandWhenReady(collectionRead);
   };
   if (noMotion) land(); else rcTumble(faces, land);
 }

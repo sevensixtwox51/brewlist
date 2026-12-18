@@ -34,7 +34,9 @@ check("nothing about the pick shows while it rolls (card, name, flip button)",
 check("the first open is just the card: no panel, details, buttons or X",
       ".br-lb.rc.rc-solo .br-lb-info { display:none; }" in page and ".br-lb.rc.rc-solo .rc-actions, .br-lb.rc.rc-solo .br-lb-close { visibility:hidden; }" in page)
 check("only the first open, and it opens out after the card lands",
-      "classList.toggle('rc-solo', first)" in js and "setTimeout(rcExpand, 450)" in js)
+      "classList.toggle('rc-solo', first)" in js and "rcExpandWhenReady(collectionRead)" in js)
+check("it opens only once your printings and the price chart are there, and never stays stuck",
+      "#br-lb-hist .load-bar" in js and "waited > 10000" in js and "setTimeout(loadBrowse, 1200)" in js)
 check("closing before it opens out leaves nothing behind", "box.classList.remove('rc', 'rc-solo'); rcStop();" in js)
 check("no tumbling with reduced motion, and closing mid-roll stops it", "if (noMotion) land(); else" in js and "rcStop(); rcCard = null;" in js)
 node = shutil.which("node")
