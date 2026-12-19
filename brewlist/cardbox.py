@@ -226,7 +226,7 @@ lbArt.addEventListener('pointermove', (e) => {
   lbTilt.classList.add('live');
   const st = lbTilt.style;
   if (lbTilt.classList.contains('surge')) { if (sgPrev) sgWiggle((nx - sgPrev[0]) + 0.7 * (ny - sgPrev[1])); sgPrev = [nx, ny]; }
-  st.setProperty('--ry', (nx * 14).toFixed(2) + 'deg'); st.setProperty('--rx', (-ny * 14).toFixed(2) + 'deg'); st.setProperty('--sc', '1.02');
+  st.setProperty('--ry', (nx * 10).toFixed(2) + 'deg'); st.setProperty('--rx', (-ny * 10).toFixed(2) + 'deg'); st.setProperty('--sc', '1.02');
   st.setProperty('--sh', (-nx * 22).toFixed(1) + 'px ' + (-ny * 22 + 14).toFixed(1) + 'px 38px rgba(0,0,0,0.65)');
   st.setProperty('--gx', ((nx + 1) * 50).toFixed(1) + '%'); st.setProperty('--gy', ((ny + 1) * 50).toFixed(1) + '%'); st.setProperty('--go', '1');
 });
