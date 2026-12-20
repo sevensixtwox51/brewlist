@@ -18,8 +18,8 @@ CSS = """
 .art-credit .ac-more { display:none; }
 *:hover > .art-credit .ac-more { display:inline; }
 *:hover > .art-credit .ac-less { display:none; }
-.deck-art .bracket-badge { bottom:20px; }
-.deck-art:hover .bracket-badge { bottom:33px; }
+.deck-art .bracket-badge { left:8px; right:auto; bottom:6px; }
+.deck-art > .art-credit.art-credit { max-width:calc(100% - 66px); white-space:normal; }
 .commander-slot.commander-banner { padding-bottom:20px; }
 """
 

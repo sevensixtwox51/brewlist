@@ -259,7 +259,7 @@ def _bracket_badge(value: list | None, project: dict) -> dict | None:
     aim = project.get("intended_bracket")
     if aim and aim != short:
         title += f" You aim for {aim}."
-    return {"text": f"Bracket {short}", "title": title}
+    return {"text": f"B{short}", "title": title}
 
 
 def collection_meta() -> dict | None:
