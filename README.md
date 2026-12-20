@@ -441,11 +441,17 @@ hours.) In that full search:
    leaders get this, to save time, so a deck ranked fifth or lower might still
    have more in it.
 
-In bracket 4+ each of the ten is also taken by way of its bracket 3 deck:
-swapped as a bracket 3 search would, then carried on with 4+ cards, and
-whichever route ends up faster is the one shown. Swapping only finds the best
-deck near where it starts, and without this a 4+ deck could come out slower
-than the same commander's bracket 3 deck, which 4+ allows.
+In brackets 4 and 5 each of the ten is also taken by way of its bracket 3 deck:
+swapped as a bracket 3 search would, then carried on with the higher bracket's
+cards, and whichever route ends up faster is the one shown. Swapping only finds
+the best deck near where it starts, and without this a deck could come out
+slower than the same commander's bracket 3 deck, which is also allowed.
+
+**Run all brackets** searches 1-2, 3, 4 and 5 one after another, for leaving
+overnight, and can swap cards in all ten decks of each while it's at it. The
+queue runs on the server, so the page can be closed. One bracket failing
+doesn't stop the rest, **Stop all** ends the whole run, and on a Mac the
+computer is kept from idle sleep while a search is running.
 
 Opponents block, with made-up creatures: from turn 4 the player being attacked has plain
 creatures (one on turn 4, up to four from turn 10) that block the biggest attackers.

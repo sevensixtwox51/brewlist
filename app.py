@@ -6959,7 +6959,8 @@ def commander_research_page():
 # --------------------------------------------------------------------------
 
 _FAST_LOCK = threading.Lock()
-_FAST_JOB: dict = {"running": False, "bracket": None, "blocks": True, "two_card": True, "improving": None, "done": 0, "total": 0, "stage": "", "error": None, "decks": [], "started": 0}
+_FAST_JOB: dict = {"running": False, "bracket": None, "blocks": True, "two_card": True, "improving": None, "done": 0, "total": 0, "stage": "", "error": None, "decks": [], "started": 0,
+                   "queue": [], "queue_total": 0, "failed": []}    # the last three are "Run all brackets": what is still to come
 _FAST_PROC: subprocess.Popen | None = None
 
 
@@ -7005,22 +7006,32 @@ def _fast_watch(proc: subprocess.Popen) -> None:
         else:
             ok, error = bool(message.get("ok")), message.get("error")
     code = proc.wait()
+    failed = None if ok else error or f"it ended unexpectedly (code {code})"
     with _FAST_LOCK:
         if _FAST_PROC is not proc:    # stopped
             return
-        failed = None if ok else error or f"it ended unexpectedly (code {code})"
-        _FAST_JOB.update(running=False, error=failed)
-    if failed:
-        log.error("FASTEST failed: %s\n%s", failed, "\n".join(tail))
-    else:
-        log.info("FASTEST done")
+        if failed:
+            log.error("FASTEST failed, bracket %s: %s\n%s", _FAST_JOB["bracket"], failed, "\n".join(tail))
+        else:
+            log.info("FASTEST done, bracket %s", _FAST_JOB["bracket"])
+        if _FAST_JOB["queue_total"] and failed:     # one bracket failing doesn't end the night: note it and go on
+            _FAST_JOB["failed"].append(f"Bracket {'5' if _FAST_JOB['bracket'] == '4+' else _FAST_JOB['bracket']}: {failed}")
+        while _FAST_JOB["queue"]:
+            bracket, two_card, swap = _FAST_JOB["queue"].pop(0)
+            try:
+                _fast_search(bracket, _FAST_JOB["blocks"], two_card, swap, started=_FAST_JOB["started"])
+                return
+            except Exception as e:  # noqa: BLE001 -- the same: note it and try the next
+                log.error("FASTEST could not start bracket %s", bracket, exc_info=True)
+                _FAST_JOB["failed"].append(f"Bracket {bracket}: {e}")
+        _FAST_JOB.update(running=False, error="; ".join(_FAST_JOB["failed"]) or failed)
 
 
 def _fast_stop() -> None:
     global _FAST_PROC
     with _FAST_LOCK:
         proc, _FAST_PROC = _FAST_PROC, None
-        _FAST_JOB.update(running=False, error=None)
+        _FAST_JOB.update(running=False, error=None, queue=[], queue_total=0, failed=[])
     if proc and proc.poll() is None:
         proc.terminate()
 
@@ -7280,16 +7291,38 @@ def fastest_data():
     return jsonify(job=job, result=result, stale=stale, has_collection=os.path.isfile(COLLECTION_PATH))
 
 
-def _fast_launch(bracket: str, blocks: bool, two_card: bool, improving: str | None = None) -> None:
+def _keep_awake(pid: int) -> None:
+    """A search can run for hours: on a Mac, hold off idle sleep until that process ends (the screen may still turn off).
+    Elsewhere the computer's own sleep setting applies."""
+    if sys.platform == "darwin":
+        try:
+            subprocess.Popen(["caffeinate", "-i", "-w", str(pid)])
+        except OSError:
+            pass
+
+
+def _fast_search(bracket: str, blocks: bool, two_card: bool, swap: bool = False, started: float | None = None) -> None:
+    """Notes what the collection was like (so the page can say when results are out of date) and starts a search.
+    Call with _FAST_LOCK held."""
+    keys = {**_fast_keys(), _fast_mode(bracket, blocks, two_card): _packing_key()}
+    with open(_fast_key_path(), "w", encoding="utf-8") as f:
+        json.dump(keys, f)
+    _fast_launch(bracket, blocks, two_card, swap=swap, started=started)
+    logging.getLogger("brewlist").info("FASTEST started, bracket %s, opponents %s%s%s", bracket, "block" if blocks else "never block",
+                                       "" if two_card else ", no two-card combos", ", swapping all ten" if swap else "")
+
+
+def _fast_launch(bracket: str, blocks: bool, two_card: bool, improving: str | None = None, swap: bool = False, started: float | None = None) -> None:
     """Starts the search, or with `improving` the swapping of one of its decks. Call with _FAST_LOCK held."""
     global _FAST_PROC
     args = [sys.executable, "-m", "brewlist.fastest", bracket, DATA_DIR] + ([] if blocks else ["--open"]) + ([] if two_card else ["--no-pairs"])
     _FAST_PROC = subprocess.Popen(
-        args + ([f"--improve={improving}"] if improving else []), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        args + ([f"--improve={improving}"] if improving else []) + (["--full"] if swap else []), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, encoding="utf-8", errors="replace", cwd=APP_DIR,
     )
     _FAST_JOB.update(running=True, bracket=bracket, blocks=blocks, two_card=two_card, improving=improving, done=0, total=0, stage="Starting",
-                     error=None, decks=[], started=time.time())
+                     error=None, decks=[], started=started or time.time())
+    _keep_awake(_FAST_PROC.pid)
     threading.Thread(target=_fast_watch, args=(_FAST_PROC,), daemon=True).start()
 
 
@@ -7305,6 +7338,7 @@ def fastest_improve():
     with _FAST_LOCK:
         if _FAST_JOB["running"]:
             return jsonify(error="Wait for the search that is running, or stop it first."), 409
+        _FAST_JOB.update(queue=[], queue_total=0, failed=[])
         _fast_launch(bracket, blocks, two_card, improving=key)
     logging.getLogger("brewlist").info("FASTEST swapping one deck, bracket %s", bracket)
     return jsonify(started=True)
@@ -7324,12 +7358,29 @@ def fastest_start():
     with _FAST_LOCK:
         if _FAST_JOB["running"]:
             return jsonify(started=False)
-        keys = {**_fast_keys(), _fast_mode(bracket, blocks, two_card): _packing_key()}
-        with open(_fast_key_path(), "w", encoding="utf-8") as f:
-            json.dump(keys, f)
-        _fast_launch(bracket, blocks, two_card)
-    logging.getLogger("brewlist").info("FASTEST started, bracket %s, opponents %s%s", bracket, "block" if blocks else "never block",
-                                       "" if two_card else ", no two-card combos")
+        _FAST_JOB.update(queue=[], queue_total=0, failed=[])
+        _fast_search(bracket, blocks, two_card)
+    return jsonify(started=True)
+
+
+@app.route("/fastest/run-all", methods=["POST"])
+def fastest_run_all():
+    """Every bracket, one after another, for leaving overnight. `swap` also swaps cards in all ten decks of each (hours);
+    `pairs` says, per bracket that has the choice, whether two-card combos are allowed."""
+    body = request.get_json(silent=True) or {}
+    blocks, swap = body.get("blocks", True) is not False, body.get("swap") is True
+    pairs = body.get("pairs") or {}
+    if not os.path.isfile(COLLECTION_PATH):
+        return jsonify(error="No ManaBox collection on file yet."), 400
+    if not game_changers_in_index():
+        return jsonify(error="The card database isn't built yet. Open Collection & Settings first."), 400
+    queue = [(b, b in ("1-2", "3") or pairs.get(b, True) is not False, swap) for b in fastest.BRACKETS]
+    with _FAST_LOCK:
+        if _FAST_JOB["running"]:
+            return jsonify(error="Wait for the search that is running, or stop it first."), 409
+        bracket, two_card, _ = queue[0]
+        _FAST_JOB.update(queue=queue[1:], queue_total=len(queue), failed=[])
+        _fast_search(bracket, blocks, two_card, swap)
     return jsonify(started=True)
 
 
@@ -9588,7 +9639,8 @@ def _running_work() -> list[str]:
         job = dict(_FAST_JOB)
     if job["running"]:
         kept = "decks it has finished are kept." if job["decks"] and job["done"] else "it will have to start over."
-        work.append(f"Fastest table kill search (bracket {job['bracket']}): {kept}")
+        more = f" {len(job['queue'])} more bracket(s) are waiting and won't run." if job["queue"] else ""
+        work.append(f"Fastest table kill search (bracket {job['bracket']}): {kept}{more}")
     with _SCORES_LOCK:
         job = dict(_SCORES_JOB)
     if job["running"]:

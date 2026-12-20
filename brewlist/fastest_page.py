@@ -25,6 +25,9 @@ FASTEST_STYLE = LANDSCAPE_CSS + CARDBOX_CSS + CARDPIC_CSS + """
 .fk-brackets button.on { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, var(--bg)); }
 @media (max-width:600px) { .fk-brackets { grid-template-columns:minmax(0, 1fr); } }
 .fk-run { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px; }
+.fk-all { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin-top:12px; padding-top:12px; border-top:1px solid var(--card-border); }
+.fk-all label { display:flex; align-items:center; gap:6px; margin:0; cursor:pointer; font-weight:400; font-size:0.85rem; }
+.fk-all small { flex:1 1 100%; color:var(--text-dim); font-size:0.76rem; line-height:1.45; max-width:640px; }
 .fk-progress { margin-top:12px; }
 .fk-progress .progress-track { height:8px; border-radius:99px; background:var(--bg); border:1px solid var(--card-border); overflow:hidden; }
 .fk-progress .progress-fill { height:100%; }
@@ -91,6 +94,11 @@ FASTEST_BODY = """
     <div class="fk-run">
       <button type="button" class="btn" id="fk-go">Find my fastest deck</button>
       <button type="button" class="btn ghost small" id="fk-stop" hidden>Stop</button>
+    </div>
+    <div class="fk-all">
+      <button type="button" class="btn ghost small" id="fk-all">Run all brackets</button>
+      <label><input type="checkbox" id="fk-swap" checked> Also swap cards to make all ten decks faster</label>
+      <small>Searches 1-2, 3, 4 and 5 one after another, with the choices above. About an hour and a half as it stands; with the swapping, plan on leaving it overnight. You can close this page, but leave the app running. A Mac is kept awake while it searches (leave a laptop open and plugged in).</small>
     </div>
     <div class="fk-progress" id="fk-progress" hidden>
       <img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">
@@ -187,12 +195,15 @@ function render() {
   $('fk-go').disabled = job.running || !data.has_collection;
   $('fk-go').textContent = !data.has_collection ? 'Upload your collection first' : mine ? (job.improving ? 'Swapping one deck…' : 'Searching…') : other ? 'Searching bracket ' + bracketName(job.bracket) + (job.blocks ? '' : ' (open board)') + (job.two_card ? '' : ' (no combos)') + '…' : data.result ? 'Search again' : 'Find my fastest deck';
   $('fk-stop').hidden = !job.running;
+  $('fk-stop').textContent = job.queue_total ? 'Stop all' : 'Stop';
+  $('fk-all').disabled = job.running || !data.has_collection;
   $('fk-progress').hidden = !job.running && !job.error;
   // while the last decks are being worked on, the bar follows how far along each one is, not just how many are done
   const decks = job.running ? job.decks || [] : [];
   const done = decks.length ? decks.reduce((sum, d) => sum + d.share, 0) : job.done;
   $('fk-fill').style.width = job.total ? (100 * done / job.total).toFixed(1) + '%' : '0%';
-  $('fk-stage').textContent = job.running ? job.stage + (job.total > 1 ? ' (' + job.done + ' of ' + job.total + (decks.length ? ' finished' : '') + ')' : '') : job.error ? 'The search failed: ' + job.error : '';
+  const which = job.queue_total ? 'Bracket ' + bracketName(job.bracket) + ' (' + (job.queue_total - job.queue.length) + ' of ' + job.queue_total + '): ' : '';
+  $('fk-stage').textContent = job.running ? which + job.stage + (job.total > 1 ? ' (' + job.done + ' of ' + job.total + (decks.length ? ' finished' : '') + ')' : '') : job.error ? 'The search failed: ' + job.error : '';
   $('fk-decks').innerHTML = decks.map((d) => '<li><span>' + esc(d.name) + '</span><span class="step">' + (d.share > 0 && d.share < 1 ? '<span class="dot"></span>' : '') + esc(d.step) + '</span><span class="progress-track' + (d.share > 0 && d.share < 1 ? ' live' : '') + '"><span class="progress-fill" style="display:block;width:' + (100 * d.share).toFixed(0) + '%"></span></span></li>').join('');
   $('fk-elapsed').textContent = job.running ? 'Running for ' + (job.elapsed >= 60 ? Math.floor(job.elapsed / 60) + ' min ' : '') + (job.elapsed % 60) + ' s' : '';
   const key = JSON.stringify([bracket, blocks, twoCard(), data.stale, job.running, data.result && data.result.results.map((r) => r.key + r.score), data.result && data.result.when]);
@@ -235,6 +246,15 @@ $('fk-pairs').addEventListener('change', () => {
 $('fk-go').addEventListener('click', async () => {
   $('fk-go').disabled = true;
   try { await post('/fastest/start', { bracket, blocks, two_card: twoCard() }); } catch (e) { alert(e.message); }
+  shownKey = ''; refresh();
+});
+$('fk-all').addEventListener('click', async () => {
+  const swap = $('fk-swap').checked;
+  if (!confirm('Search all four brackets, one after another' + (swap ? ', swapping cards in every deck? This runs for many hours.' : '?') + '\\nThe new results replace the saved ones for these settings.')) return;
+  const pairs = {};     // brackets 4 and 5 each remember their own two-card combo tick
+  ['4', '4+'].forEach((b) => { pairs[b] = localStorage.getItem('brewlist-fastest-pairs-' + b) !== '0'; });
+  $('fk-all').disabled = true;
+  try { await post('/fastest/run-all', { blocks, swap, pairs }); } catch (e) { alert(e.message); }
   shownKey = ''; refresh();
 });
 $('fk-stop').addEventListener('click', async () => { try { await post('/fastest/stop'); } catch (e) { alert(e.message); } shownKey = ''; refresh(); });
