@@ -6,19 +6,21 @@
     mv<=2  mv:3  cmc>=6              mana value, with = < > <= >= !=
     c:rg  c:green  c>=u              the card's colors (from its mana cost); id:wub / ci:  its color identity
     s:2x2  set:mh3                   printed in that set
+    a:avon  artist:"john avon"       painted by (any printing you own)
     is:commander                     can lead a Commander deck
     -t:land  -o:"enters tapped"      a leading - means NOT
     t:elf or t:goblin                OR between terms
 
 Anything it does not understand (r:rare, pow>3, ...) is left out of the match and reported, so the box can say so.
 bwSearch.compile(text, adapter) -> {empty, match(card), unsupported[]}, where adapter says how to read a card:
-{name(c), type(c), oracle(c), cost(c), cmc(c), identity(c) [letters], sets(c) [codes], commander(c), bare(c) [text a plain word looks in]}.
+{name(c), type(c), oracle(c), cost(c), cmc(c), identity(c) [letters], sets(c) [codes], commander(c), artist(c) (optional), bare(c) [text a plain word looks in]}.
 """
 
 SEARCH_SYNTAX_JS = r"""
 (function () {
   const KEYS = { t: 'type', type: 'type', o: 'oracle', oracle: 'oracle', c: 'color', color: 'color', id: 'id', ci: 'id', identity: 'id',
-    mv: 'mv', cmc: 'mv', manavalue: 'mv', s: 'set', set: 'set', e: 'set', is: 'is', name: 'name', n: 'name' };
+    mv: 'mv', cmc: 'mv', manavalue: 'mv', s: 'set', set: 'set', e: 'set', is: 'is', name: 'name', n: 'name', a: 'artist', art: 'artist',
+    artist: 'artist' };
   const LETTER = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
   const GROUPS = { azorius: 'WU', dimir: 'UB', rakdos: 'BR', gruul: 'RG', selesnya: 'GW', orzhov: 'WB', izzet: 'UR', golgari: 'BG', boros: 'RW', simic: 'GU',
     bant: 'GWU', esper: 'WUB', grixis: 'UBR', jund: 'BRG', naya: 'RGW', abzan: 'WBG', jeskai: 'URW', sultai: 'BGU', mardu: 'RWB', temur: 'GUR',
@@ -66,6 +68,7 @@ SEARCH_SYNTAX_JS = r"""
     const v = t.val;
     if (!key) return (c) => ad.bare(c).includes(v);
     if (key === 'name') return (c) => ad.name(c).toLowerCase().includes(v);
+    if (key === 'artist') return (c) => String((ad.artist && ad.artist(c)) || '').toLowerCase().includes(v);
     if (key === 'type') return (c) => String(ad.type(c) || '').toLowerCase().includes(v);
     if (key === 'oracle') return (c) => String(ad.oracle(c) || '').toLowerCase().includes(v);
     if (key === 'set') return (c) => ad.sets(c).some((s) => String(s).toLowerCase() === v);
@@ -113,6 +116,7 @@ SEARCH_SYNTAX_JS = r"""
     ['o:"draw a card"', 'words in the rules text'], ['mv<=2', 'mana value: = < > <= >= !='],
     ['c:rg', 'colors (c:green, c:azorius also work)'], ['id:wub', 'color identity, as in Commander'],
     ['s:mh3', 'printed in a set'], ['is:commander', 'can lead a Commander deck'],
+    ['a:"john avon"', 'painted by (a name alone finds it too)'],
     ['-t:land', 'a leading - means NOT'], ['t:elf or t:goblin', 'either one'],
     ['t:creature o:flying mv<=3 c:w', 'put them together'],
   ];

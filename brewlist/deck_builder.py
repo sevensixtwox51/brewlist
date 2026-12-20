@@ -2000,6 +2000,8 @@ def owned_collection_gameplay_view(owned: dict[str, OwnedCard], gameplay: dict[s
             "layout": gp.get("layout") or "",
             # Whether the printing shown on the tile (and its image) is foil.
             "foil": bool(printing and (printing.foil or printing.etched)),
+            # every printing owned, so a search for an artist finds the card by any of them
+            "print_ids": [p.scryfall_id for p in owned_card.printings if p.scryfall_id],
         })
     view.sort(key=lambda c: c["name"])
     return view

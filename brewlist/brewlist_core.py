@@ -38,7 +38,7 @@ __all__ = [
     "parse_deck_ref", "deck_key", "split_deck_key", "fetch_deck", "extract_entries",
     "normalize_name", "find_collection_candidates", "load_collection", "load_overrides",
     "fetch_scryfall_prices_by_id", "price_for_printing", "select_used_printings", "check_image_versions", "cached_image_version",
-    "printing_info_fetch_running", "printing_progress", "artists_for", "flavor_names_in_cache", "surge_foil_ids", "ensure_printing_info", "colors_produced", "price_index_age_days", "price_index_built_at", "token_prices_in_index", "rebuild_price_index", "rebuild_price_index_isolated", "download_spellbook_combos_isolated", "ensure_price_index", "game_changers_in_index",
+    "printing_info_fetch_running", "printing_progress", "artists_for", "artists_in_cache", "flavor_names_in_cache", "surge_foil_ids", "ensure_printing_info", "colors_produced", "price_index_age_days", "price_index_built_at", "token_prices_in_index", "rebuild_price_index", "rebuild_price_index_isolated", "download_spellbook_combos_isolated", "ensure_price_index", "game_changers_in_index",
     "load_store_prefs", "save_store_prefs", "active_price_stores", "best_offer", "STORE_LABELS", "STORE_DISPLAY_NAMES", "update_from_git",
     "EXTRA_STORE_LABELS", "PICKABLE_STORE_LABELS",
     "commander_legality_in_index", "deck_is_commander_format",
@@ -2130,6 +2130,11 @@ def ensure_printing_info(scryfall_ids, max_fetch: int = 450, need_pt: bool = Fal
     return fetched
 
 
+def artists_in_cache() -> dict[str, str]:
+    """{scryfall_id: artist} for every printing whose artist is saved."""
+    return {sid: e["ar"] for sid, e in _read_printing_info().items() if e.get("ar")}
+
+
 def artists_for(scryfall_ids, timeout: float = 8) -> dict[str, str]:
     """{scryfall_id: artist} for these printings, looking up the ones not saved yet (two requests at most). A printing that
     can't be looked up right now is left out."""
@@ -2152,7 +2157,7 @@ def ensure_printing_info_async(scryfall_ids, need_pt: bool = False) -> None:
     global _printing_fetch_running
     ids = list(scryfall_ids)
     cache = _read_printing_info()
-    if not any(sid and _printing_info_missing(cache, sid, need_pt=need_pt, need_rel=True) for sid in ids):
+    if not any(sid and _printing_info_missing(cache, sid, need_pt=need_pt, need_rel=True, need_ar=True) for sid in ids):
         return
     with _printing_fetch_lock:
         if _printing_fetch_running:
@@ -2162,7 +2167,7 @@ def ensure_printing_info_async(scryfall_ids, need_pt: bool = False) -> None:
     def _work():
         global _printing_fetch_running
         try:
-            while ensure_printing_info(ids, max_fetch=150, need_pt=need_pt, need_rel=True):
+            while ensure_printing_info(ids, max_fetch=150, need_pt=need_pt, need_rel=True, need_ar=True):
                 pass
         finally:
             with _printing_fetch_lock:

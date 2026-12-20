@@ -48,6 +48,7 @@ from brewlist.brewlist_core import (
     check_image_versions,
     cached_image_version,
     artists_for,
+    artists_in_cache,
     BUCKET_ORDER,
     PICKABLE_STORE_LABELS,
     STORE_DISPLAY_NAMES,
@@ -2698,7 +2699,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
     <div>
       <div class="builder-filters">
         <div class="filter-row">
-          <input type="text" id="search" placeholder="Search name, t:elf, o:&quot;draw a card&quot;...">
+          <input type="text" id="search" placeholder="Search name or artist, t:elf, o:&quot;draw a card&quot;...">
           <select id="filter-category"><option value="">All types</option><option value="Commander">Commander</option>{category_options}</select>
           <select id="filter-color"><option value="">Any color</option><option value="C">Colorless</option><optgroup label="One-Color">{color_options}</optgroup>{color_family_optgroups}</select>
           <div class="theme-picker tag-search"><input type="text" id="tag-input" placeholder="Search by tag (sacrifice outlet, landfall...)" autocomplete="off" title="Scryfall's Oracle Tags: what a card does. Pick one or more to show only the cards you own that have them."><div class="theme-dropdown" id="tag-dropdown"></div></div>
@@ -3955,7 +3956,7 @@ function commanderPopularityFor(card) {{
 
 const BUILDER_SEARCH = {{ name: c => c.name, type: c => c.type_line, oracle: c => c.oracle_text, cost: c => c.mana_cost, cmc: c => c.cmc,
   identity: c => c.color_identity || [], sets: c => [c.set_code], commander: c => isCommanderEligible(c),
-  bare: c => (c.name + ' ' + (c.flavor_name || '')).toLowerCase() }};
+  artist: c => c.artist, bare: c => (c.name + ' ' + (c.flavor_name || '') + ' ' + (c.artist || '')).toLowerCase() }};
 // The grid draws a screenful of tiles and adds more as you scroll toward the end. Drawing a tile for every card you own (several
 // thousand, each with its pictures and buttons) made the page far too heavy for a phone.
 const GRID_CHUNK = 40;
@@ -5732,6 +5733,18 @@ function loadFlavorNames(attempt) {{
     }});
     if (changed) renderGrid();
     if (data.pending && attempt < 40) setTimeout(() => loadFlavorNames(attempt + 1), 5000);
+    else if (collection.some(c => !c.artist)) loadArtists();   // looked up after the cards were sent
+  }}).catch(() => {{}});
+}}
+
+function loadArtists() {{
+  fetch('/builder/artists').then(r => r.json()).then(data => {{
+    let changed = false;
+    collection.forEach(c => {{
+      const who = (data.artists || {{}})[c.name];
+      if (who && who !== c.artist) {{ c.artist = who; changed = true; }}
+    }});
+    if (changed && document.getElementById('search').value.trim()) renderGrid();
   }}).catch(() => {{}});
 }}
 
@@ -7600,6 +7613,11 @@ def collection_browse_data():
     # Which foil printings are surge foils: only foils can be, so look up just those (cached after the first time).
     foil_ids = [x["id"] for c in data["cards"] for x in c.get("pr", []) if x.get("f")]
     ensure_printing_info(foil_ids, max_fetch=2000, need_pt=True)
+    # Artists for the search box, of every printing owned; ones not saved yet are looked up behind and are there next load.
+    painted = lambda c: [c.get("id")] + [x["id"] for x in c.get("pr", [])]
+    ensure_printing_info_async([sid for c in data["cards"] for sid in painted(c)])
+    saved = artists_in_cache()
+    data = {**data, "cards": [{**c, "artist": "; ".join(dict.fromkeys(saved[s] for s in painted(c) if s in saved))} for c in data["cards"]]}
     hist = price_history.load(DATA_DIR)
     rel = _set_release_dates()
     cards = [dict(c, **price_history.card_changes([dict(x, rel=rel.get(x.get("set"))) for x in c.get("pr", [])], hist)) for c in data["cards"]] if hist else data["cards"]
@@ -7869,6 +7887,27 @@ def builder():
     return render_builder_page(deck_id=request.args.get("id"))
 
 
+def _add_artists(cards: list[dict]) -> None:
+    """Puts "artist" on each card: who painted any printing of it you own, as far as looked up (the search box reads it)."""
+    saved = artists_in_cache()
+    for c in cards:
+        c["artist"] = "; ".join(dict.fromkeys(saved[sid] for sid in c.pop("print_ids", []) if sid in saved))
+
+
+@app.route("/builder/artists", methods=["GET"])
+def builder_artists():
+    """{card name: artists}, for a page that loaded while they were still being looked up."""
+    if not os.path.isfile(COLLECTION_PATH):
+        return jsonify(artists={})
+    try:
+        owned = load_collection(COLLECTION_PATH)
+    except ValueError:
+        return jsonify(artists={})
+    cards = owned_collection_gameplay_view(owned, gameplay_data_in_index())
+    _add_artists(cards)
+    return jsonify(artists={c["name"]: c["artist"] for c in cards if c["artist"]})
+
+
 @app.route("/builder/collection-data", methods=["GET"])
 def builder_collection_data():
     if not os.path.isfile(COLLECTION_PATH):
@@ -7880,15 +7919,16 @@ def builder_collection_data():
     # Art data for printings of cards owned more than once is fetched in the
     # background (cached forever after); the view below uses whatever is cached
     # so far to show the nicer printing.
-    multi_ids = [p.scryfall_id for oc in owned.values() if len(oc.printings) > 1 for p in oc.printings]
     cards = owned_collection_gameplay_view(owned, gameplay_data_in_index())
+    printed = [sid for c in cards for sid in c["print_ids"]]
     # Also look up the printing each card is shown with, for its flavor name (searchable: "Chekov" finds Tatyova's Star Trek printing).
     # Which of the foils shown are surge foils (promo types, cached after the first look; like the art data it fills in in the background).
     foil_ids = [c.get("scryfall_id") for c in cards if c.get("foil") and c.get("scryfall_id")]
-    ensure_printing_info_async(multi_ids + [c.get("scryfall_id") for c in cards] + foil_ids, need_pt=True)
+    ensure_printing_info_async(printed + foil_ids, need_pt=True)
     flavor = flavor_names_in_cache()
     for c in cards:
         c["flavor_name"] = flavor.get(c.get("scryfall_id")) or ""
+    _add_artists(cards)
     sets = sets_data_in_index()
     for c in cards:
         c["set_release"] = (sets.get((c.get("set_code") or "").upper()) or {}).get("release_date", "")

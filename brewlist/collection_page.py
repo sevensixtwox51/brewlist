@@ -265,7 +265,7 @@ COLLECTION_BODY = """
       <h2>Browse your cards</h2>
       <p class="ins-sub">Every card you own. Filter it any way you like and the totals follow.</p>
       <div class="br-filters">
-        <input type="text" id="br-q" placeholder="Search name, t:elf, o:&quot;draw a card&quot;&hellip;" autocomplete="off">
+        <input type="text" id="br-q" placeholder="Search name or artist, t:elf, o:&quot;draw a card&quot;&hellip;" autocomplete="off">
         <select id="br-cat"><option value="">All types</option></select>
         <span class="br-pips" id="br-pips" title="Click a color to allow it, click again to require it (every card shown has it), a third time to clear"></span>
         <label class="br-check" title="Only cards whose color identity is exactly the selected colors, not also smaller ones that fit inside them"><input type="checkbox" id="br-exact" checked> Exact colors</label>
@@ -639,7 +639,8 @@ function brMatchesColor(ci) {
   return BR.colorless ? ci.length === 0 : true;
 }
 const BR_SEARCH = { name: (c) => c.name, type: (c) => c.type_line, oracle: (c) => c.o, cost: (c) => c.mana_cost, cmc: (c) => c.cmc, identity: (c) => c.ci || [],
-  sets: (c) => c.sets || [], commander: (c) => c.cmdr, bare: (c) => (c.name + ' ' + (c.type_line || '')).toLowerCase() };
+  sets: (c) => c.sets || [], commander: (c) => c.cmdr, artist: (c) => c.artist,
+  bare: (c) => (c.name + ' ' + (c.type_line || '') + ' ' + (c.artist || '')).toLowerCase() };
 function brFiltered() {
   const sq = bwSearch.compile(BR.q, BR_SEARCH);
   bwSearch.hint(brEl('br-q'), sq);

@@ -50,7 +50,7 @@ SCRIPT = r"""
     line.className = 'art-credit';
     line.dataset.art = id;
     line.title = 'Art by ' + names[id] + '. \u2122 & \u00a9 Wizards of the Coast';
-    line.append(names[id] + ' \u00b7 ');
+    line.append(names[id] + '\u2002');
     for (const [kind, words] of [['ac-less', '\u00a9 WotC'], ['ac-more', '\u2122 & \u00a9 Wizards of the Coast']]) {
       line.appendChild(Object.assign(document.createElement('span'), { className: kind, textContent: words }));
     }
@@ -79,7 +79,7 @@ def line(scryfall_id: str, artist: str) -> str:
     """The same line written into a page, for a report that may be opened without the app."""
     name = html.escape(artist)
     return (f'<span class="art-credit" data-art="{html.escape(scryfall_id)}" title="Art by {name}. &trade; &amp; &copy; Wizards of the Coast">'
-            f'{name} &middot; <span class="ac-less">&copy; WotC</span><span class="ac-more">&trade; &amp; &copy; Wizards of the Coast</span></span>')
+            f'{name}&ensp;<span class="ac-less">&copy; WotC</span><span class="ac-more">&trade; &amp; &copy; Wizards of the Coast</span></span>')
 
 
 def add_art_credit(page: str) -> str:

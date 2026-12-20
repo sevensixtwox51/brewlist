@@ -58,5 +58,19 @@ client = brew_app.app.test_client()
 for where in ("/", "/decks", "/builder"):
     check(f"{where} carries it", "/art-credits" in client.get(where).get_data(as_text=True))
 
+# the card search: a printing you own brings its artist with it, whichever picture is shown
+saved = brew_app.artists_in_cache
+brew_app.artists_in_cache = lambda: {ONE: "Ada Painter", TWO: "Bo Brush"}
+try:
+    cards = [{"name": "Twice", "print_ids": [ONE, TWO, ONE]}, {"name": "Unknown", "print_ids": [GONE]}]
+    brew_app._add_artists(cards)
+finally:
+    brew_app.artists_in_cache = saved
+check("every printing's artist, once each, and the ids are not sent on", cards == [{"name": "Twice", "artist": "Ada Painter; Bo Brush"},
+      {"name": "Unknown", "artist": ""}], cards)
+from brewlist.searchsyntax import SEARCH_SYNTAX_JS
+check("the search knows a: and artist:", "a: 'artist'" in SEARCH_SYNTAX_JS and "key === 'artist'" in SEARCH_SYNTAX_JS)
+check("a name alone finds an artist too", "(c.artist || '')" in client.get("/builder").get_data(as_text=True))
+
 print("FAILURES:", fails or "none")
 raise SystemExit(1 if fails else 0)
