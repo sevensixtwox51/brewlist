@@ -15,7 +15,7 @@ cp "$HERE/sample/projects/"*.json "$BOX/data/projects/"
 for f in price_index.json edhrec_cache.json printing_info.json spellbook_combos.sqlite card_stats.json image_versions.json matchup_prints.json image_cache; do
   [ -e "$BOX/data/$f" ] || { [ -e "$REPO/data/$f" ] && ln -s "$REPO/data/$f" "$BOX/data/$f"; } || true
 done
-cp "$HERE/cdp.mjs" "$HERE/shoot.mjs" "$BOX/"; mkdir -p "$BOX/out"
+cp "$HERE/cdp.mjs" "$HERE/shoot.mjs" "$HERE/fastest_sample.py" "$BOX/"; mkdir -p "$BOX/out"
 if ! lsof -ti tcp:5053 >/dev/null 2>&1; then
   cd "$BOX"; PORT=5053 nohup python3 app.py > out/app.out 2>&1 < /dev/null &
   disown; cd "$REPO"
@@ -26,5 +26,7 @@ if ! curl -s http://127.0.0.1:5053/collection/history/status | grep -q '"has_his
   curl -s -X POST http://127.0.0.1:5053/collection/history/build >/dev/null
   for i in $(seq 1 90); do curl -s http://127.0.0.1:5053/collection/history/status | grep -q '"running": *false' && break; sleep 3; done
 fi
+# a saved Fastest Table Kill result to show (a few minutes, once)
+ls "$BOX/data/"fastest_3*.json >/dev/null 2>&1 || (cd "$BOX" && BREWLIST_WORKERS="${BREWLIST_WORKERS:-4}" python3 fastest_sample.py)
 echo "Sandbox ready in $BOX (port 5053). Take the pictures with: node $BOX/shoot.mjs   (pictures land in $BOX/out)"
 echo "Stop it with: lsof -ti tcp:5053 | xargs kill"

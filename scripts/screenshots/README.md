@@ -4,7 +4,7 @@ The pictures in `screenshots/` are taken from a copy of the app that runs on a m
 real collection or decks ends up in the public repo.
 
 ```bash
-scripts/screenshots/setup.sh            # about a minute and a half: builds the sandbox in /tmp/brewlist-shots, starts it on port 5053
+scripts/screenshots/setup.sh            # a few minutes the first time: builds the sandbox in /tmp/brewlist-shots, starts it on port 5053
 node /tmp/brewlist-shots/shoot.mjs      # every picture, in a few minutes; they land in /tmp/brewlist-shots/out/shots
 lsof -ti tcp:5053 | xargs kill          # stop the sandbox (never `pkill -f app.py`: it can hit your own server)
 ```
@@ -17,3 +17,5 @@ lsof -ti tcp:5053 | xargs kill          # stop the sandbox (never `pkill -f app.
   to your `collection.csv`, projects or scores.
 * `shoot.mjs` takes pictures by name (`node shoot.mjs decks analyze`); read each one before copying it into `screenshots/`.
   It needs node 22 or newer and Chrome.
+* `collection-health` (and the score on `collection-insights`) needs the sample commanders rated: press **Rate commanders**
+  on the sandbox's Collection page first, or `curl -X POST http://127.0.0.1:5053/builder/commander-scores/start`, and wait.

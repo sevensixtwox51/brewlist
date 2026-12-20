@@ -10,6 +10,9 @@ mkdirSync(out, { recursive: true });
 const B = 'http://127.0.0.1:5053';
 const KUTZIL = B + '/builder?id=brew-3c7a404d94d0';   // a saved sample brew (scripts/screenshots/sample/projects)
 const only = process.argv.slice(2);
+// a sticky header lies over whatever is cut from further down a page, so let it stay at the top for those pictures
+const UNSTICK = `document.querySelectorAll('.sticky-top').forEach((e) => { e.style.position = 'static'; }); window.scrollTo(0, 0); 1`;
+const port = Number(process.env.SHOOT_PORT || 9341);   // give a second run its own to take pictures side by side
 const log = (ok, name, e) => console.log(ok ? 'ok  ' : 'FAIL', name, e ? String(e).slice(0, 300) : '');
 
 // a comparison report, made by the app and kept in its static folder so its pictures and links work
@@ -29,11 +32,36 @@ async function report(archidekt) {
 }
 
 // 1280 x 800 CSS pixels at 1.5625 = 2000 x 1250: the size of the builder pictures; the others are narrower, at 2x
-const wide = await launch(1280, 800, 9341, 1.5625);
-const narrow = await launch(1000, 700, 9342, 2);
-const insights = await launch(800, 800, 9343, 2);
+const wide = await launch(1280, 800, port, 1.5625);
+const narrow = await launch(1000, 700, port + 1, 2);
+const insights = await launch(800, 800, port + 2, 2);
 
 const shots = {
+  async home() {   // the launch page: a tile for each part of Brewlist
+    await narrow.resize(1000, 800);
+    await narrow.goto(B + '/', 4000);
+    const h = await narrow.ev('document.body.scrollHeight');
+    await narrow.shot(out + 'home.png', { x: 0, y: 0, width: 1000, height: h });
+  },
+  async fastest() {   // needs a saved result in the sandbox: setup.sh makes one (fastest_sample.py)
+    await narrow.resize(1000, 900);
+    await narrow.goto(B + '/fastest', 1500);
+    await narrow.ev(`localStorage.setItem('brewlist-fastest-bracket', '3'); 1`);
+    await narrow.goto(B + '/fastest', 1500);
+    await narrow.wait(`document.querySelectorAll('#fk-results .fk-deck').length > 0`, 60000); await sleep(2500);
+    await narrow.shot(out + 'fastest.png', { x: 0, y: 0, width: 1000, height: 1100 });
+  },
+  async legalizer() {   // a public high-powered list against bracket 3, so there is something to fix
+    await wide.goto(B + '/legalizer', 2500);
+    await wide.ev(`document.getElementById('lg-url').value = 'https://archidekt.com/decks/6541122'; document.getElementById('lg-go').click(); 1`);
+    await wide.wait(`!document.getElementById('lg-bracket-box').hidden`, 90000); await sleep(1500);
+    await wide.ev(`document.querySelector('#lg-brackets [data-b="3"]').click(); 1`);
+    await sleep(5000);
+    await wide.ev(`document.getElementById('lg-result').scrollIntoView({block: 'start'}); window.scrollBy(0, -200); 1`);
+    // the header is a touch see-through as it sticks: in a still picture the text under it reads as a smudge
+    await wide.ev(`document.querySelector('.sticky-top').style.background = 'var(--bg)'; 1`);
+    await sleep(1500); await wide.shot(out + 'legalizer.png');
+  },
   async decks() {
     await narrow.goto(B + '/decks', 2500);
     const h = await narrow.ev('document.body.scrollHeight');
@@ -79,6 +107,67 @@ const shots = {
     await wide.wait(`document.body.innerText.includes('Tokens You May Need') && !document.body.innerText.includes('Analyzing')`, 240000); await sleep(3000);
     await wide.ev(`[...document.querySelectorAll('*')].find(x => x.children.length === 0 && x.textContent.trim().endsWith('Deck Shape')).scrollIntoView({block: 'start'}); 1`);
     await sleep(800); await wide.shot(out + 'analyze.png');
+  },
+  async 'budget-alternatives'() {   // two missing cards of a public list, with what could stand in for them
+    const url = await report(6541122);
+    await narrow.resize(1100, 900);
+    await narrow.goto(url, 3500);
+    await narrow.ev(UNSTICK);
+    const box = await narrow.ev(`(() => {
+      const notes = [...document.querySelectorAll('.card.missing .budget-alt-note')];
+      const note = notes.find((n) => /already own/i.test(n.textContent) && /cheaper to buy/i.test(n.textContent)) || notes[0];
+      const card = note.closest('.card');
+      for (let d = card.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+      const row = [...card.parentElement.children].filter((c) => c.offsetParent && Math.abs(c.offsetTop - card.offsetTop) < 4).map((c) => c.getBoundingClientRect());
+      const x = Math.min(...row.map((r) => r.left)), right = Math.max(...row.map((r) => r.right)), h = Math.max(...row.map((r) => r.height));
+      return { x: x + scrollX - 6, y: card.getBoundingClientRect().top + scrollY - 6, width: right - x + 12, height: h + 12 };
+    })()`);
+    await sleep(2000); await narrow.shot(out + 'budget-alternatives.png', box);
+  },
+  async 'collection-browse'() {   // green creatures worth $1 or more, dearest first
+    await narrow.resize(1000, 800);
+    await narrow.goto(B + '/collection#browse', 2500);
+    await narrow.wait(`typeof BR !== 'undefined' && BR.loaded`, 120000); await sleep(1000);
+    await narrow.ev(`(() => {
+      const set = (id, v, kind) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event(kind, { bubbles: true })); };
+      set('br-cat', [...document.getElementById('br-cat').options].find((o) => /creature/i.test(o.textContent)).value, 'change');
+      document.querySelector('#br-pips .br-pip[data-c="G"]').click();
+      set('br-pmin', '1', 'input'); set('br-sort', 'value', 'change');
+    })()`);
+    await sleep(4000);
+    await narrow.ev(UNSTICK);
+    const top = await narrow.ev(`document.getElementById('ins-view-tabs').getBoundingClientRect().top + scrollY - 6`);
+    await narrow.shot(out + 'collection-browse.png', { x: 0, y: top, width: 1000, height: 615 });
+  },
+  async 'collection-health'() {   // needs the sample commanders rated (the button on that card, a few minutes)
+    await insights.goto(B + '/collection', 3000);
+    await insights.wait(`/Commanders you can build/.test(document.body.innerText)`, 120000); await sleep(2000);
+    if (await insights.ev(`!!document.getElementById('hl-pack-go')`)) {
+      await insights.ev(`document.getElementById('hl-pack-go').click(); 1`);
+      await insights.wait(`/at once/i.test(document.body.innerText) && /Show the \\d+ deck/.test(document.body.innerText)`, 400000);
+    }
+    await sleep(3000);
+    await insights.ev(UNSTICK);
+    const box = await insights.ev(`(() => { const c = [...document.querySelectorAll('.card')].find((x) => /^Collection health/.test(x.innerText.trim())); const r = c.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height }; })()`);
+    await insights.shot(out + 'collection-health.png', box);
+  },
+  async 'view-modes'() {   // the builder's three views side by side, put together from a strip of each
+    await wide.goto(B + '/builder', 4000);
+    await wide.ev(`const f = document.getElementById('filter-category'); f.value = ''; f.dispatchEvent(new Event('change', { bubbles: true })); 1`);
+    await sleep(2000);
+    const views = [['cards', 'Cards', 'Art, type, cost and details'], ['gallery', 'Gallery', 'Just the cards; details on hover'], ['compact', 'Compact', 'One line per card']];
+    let columns = '';
+    for (const [mode, title, words] of views) {
+      await wide.ev(`setViewMode('${mode}'); 1`); await sleep(3500);
+      const r = await wide.rect('#collection-grid');
+      await wide.shot(here + 'out/view-' + mode + '.png', { x: r.x, y: r.y, width: 372, height: 490 });
+      columns += `<div><h2>${title}</h2><p>${words}</p><img src="view-${mode}.png" width="372" height="490"></div>`;
+    }
+    await wide.ev(`localStorage.removeItem('brewlist-view-mode'); 1`);
+    writeFileSync(here + 'out/views.html', `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#15110f;color:#9d9484;font:14px -apple-system,sans-serif;display:flex;gap:24px;padding:18px}h2{margin:0;color:#e9c46a;font:600 24px Georgia,serif}p{margin:4px 0 14px}img{display:block}</style>${columns}`);
+    await narrow.resize(1200, 570);
+    await narrow.goto('file://' + here + 'out/views.html', 2000);
+    await narrow.shot(out + 'view-modes.png');
   },
   async 'works-with'() {
     await wide.goto(KUTZIL, 4000);

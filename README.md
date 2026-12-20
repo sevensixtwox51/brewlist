@@ -1,6 +1,6 @@
 # Brewlist
 
-<p align="center"><img src="static/logo.svg" width="120" alt="Brewlist logo: a cauldron with the five mana symbols bubbling out"></p>
+<p align="center"><img src="static/logo.svg" width="120" alt="Brewlist logo: a cauldron with five colored letter bubbles, W U B R G, rising out"></p>
 
 <p align="center">
   <a href="https://ko-fi.com/imtotallymeh"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="ko-fi"></a>
@@ -52,12 +52,13 @@ estimated bracket (hover for how it was worked out, and your intended bracket
 if it differs). The first visit fills these in one at a time (from the
 [downloaded combo list](#combo-list) when you have it, otherwise by sending each
 deck's card names to Commander Spellbook); after that they're remembered, and
-worked out again when you change a deck or after a month. It opens to a home page of big tiles, one for each part of Brewlist; the glow and the
+worked out again when you change a deck or after a month. Brewlist itself opens on a home page of big tiles, one for each part of it; the glow and the
 tiles follow your cursor. Past it, every page has the same row of tabs under the title:
 **Decks**, **Collection**, **Commander Research**, **Fastest Table Kill** and **Legalizer**, with the
 page you are on lit, and a gear at the right end that goes to Setup (the
 collection and settings). The Brewlist name at the top goes back to the home page.
-The app is dark by default and switches to light with your system.
+The app follows your computer's light or dark setting; the sun or moon button at the
+top of each page switches it, and that browser remembers the choice.
 
 ![Decks page: Compare panel, Brew and Comparison tiles](screenshots/decks.png)
 
@@ -200,7 +201,9 @@ commander you own has come up.
 
 ## Compare a decklist
 
-Paste a Moxfield or Archidekt link on the Decks page:
+Paste a Moxfield or Archidekt link on the Decks page. (Or drag **Compare this
+deck** from that panel to your bookmarks bar once, and click it on any deck page
+at either site to bring the deck over.)
 
 - See what you own and what's missing, with prices at today's market. Owned
   cards are priced by the *exact printing you have*, missing ones by the
@@ -335,7 +338,8 @@ card database and Scryfall's Oracle Tags.
   price paid, a flag on the day you added it, and a "vs. what you paid" figure.
   (ManaBox often fills the purchase price in with that day's market price unless
   you edited it, so it is only as real as what you entered there.)
-- **Search like Scryfall** in the builder's card search and in Browse: plain words match the name, and
+- **Search like Scryfall** in the builder's card search and in Browse: plain words match the name or the
+  artist, `a:"john avon"` searches artists alone (any printing you own counts), and
   `t:elf` (type or creature type), `o:"draw a card"` (rules text), `mv<=2` (mana value), `c:rg` (colors),
   `id:wub` (color identity), `s:mh3` (set), `is:commander`, `-t:land` (not) and `t:elf or t:goblin` all work and
   combine. The **?** in the box lists examples and types one in when you click it
@@ -412,8 +416,10 @@ so only the first look at one that isn't saved yet needs the internet.
 
 ## Fastest table kill
 
-The **Fastest table kill** link on the Decks page opens `/fastest`. Pick a
-bracket (1-2, 3, 4, or 5 with no limits) and it searches for the deck you can
+![Fastest table kill: a bracket's ten fastest decks built from your cards](screenshots/fastest.png)
+
+On the **Fastest Table Kill** tab, pick a bracket (1-2, 3, 4, or 5 with no
+limits) and it searches for the deck you can
 build from your own cards that finishes all three opponents soonest on the
 Turn Clock:
 
@@ -453,6 +459,10 @@ queue runs on the server, so the page can be closed. One bracket failing
 doesn't stop the rest, **Stop all** ends the whole run, and on a Mac the
 computer is kept from idle sleep while a search is running.
 
+In brackets 4 and 5 the **Allow two-card combos** box starts ticked; untick it
+to search only decks without them. Each bracket and choice keeps its own saved
+results, and you can look at those while another one is searching.
+
 Opponents block, with made-up creatures: from turn 4 the player being attacked has plain
 creatures (one on turn 4, up to four from turn 10) that block the biggest attackers.
 A blocked creature that has no trample deals nothing to the player and dies if the
@@ -475,11 +485,9 @@ interaction, and again against removal), the typical turn, what was swapped and 
 it holds up against a board wipe and removal. **Save as a deck and open it**
 puts it in your saved decks. Each card also says how the deck wins: by a
 combo, by attacking, by damage and life loss without attacking, by commander
-damage, or by poison, as a share of games. A bracket 3 search with a large
-collection (504 commanders) took 90 minutes on an 8-core Mac using 7 processes,
-with opponents blocking; bracket 4+ gives each of the ten three rounds of swaps
-instead of one, and took 134 minutes. Expect longer on battery or in a low power
-mode. A search uses up to four processor cores by default (`BREWLIST_WORKERS`
+damage, or by poison, as a share of games. With several hundred commanders on an 8-core Mac a search takes about
+20 minutes per bracket, and swapping all ten decks as well takes hours. Expect
+longer on battery or in a low power mode. A search uses up to four processor cores by default (`BREWLIST_WORKERS`
 sets the number) and a few GB of memory; results are kept per bracket until you search again, with a note when
 your collection has changed since. Searching again with the same collection and
 card data should give the same answer.
@@ -541,6 +549,16 @@ there. Picking
 another bracket checks the same deck again from the original list, so you don't
 have to paste the link twice. The checks run on this computer (the card database
 and the combo list from Setup), so changing the bracket is instant.
+
+![Legalizer: a deck checked against a bracket, with what is not legal and why](screenshots/legalizer.png)
+
+**Check several decks at once** takes a list of deck links and checks them all
+against one bracket; the **Send decks to Brewlist** bookmark brings in every
+deck on a Moxfield or Archidekt folder page. Swaps are remembered for each deck
+and bracket, so loading a deck again picks up where you left off. The **Card
+list** panel keeps the cards you mean to proxy-print or buy, from any deck (the
++ on a replacement, or paste a list): mark each one printed or purchased, and
+copy or download the rest.
 
 ## Requirements
 
@@ -832,6 +850,35 @@ ManaPool's, are built by Brewlist and are plain links to the store. Brewlist
 itself earns nothing from any of them; the Ko-fi button above is the only
 thing in the app that does.
 
+## Legal
+
+Brewlist is unofficial Fan Content permitted under the
+[Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy).
+Not approved/endorsed by Wizards. Portions of the materials used are property of
+Wizards of the Coast. ©Wizards of the Coast LLC.
+
+**Where things come from:** card images and Oracle Tags from
+[Scryfall](https://scryfall.com), card and price data from
+[MTGJSON](https://mtgjson.com), combos from
+[Commander Spellbook](https://commanderspellbook.com), and commander popularity
+and synergy from [EDHREC](https://edhrec.com). Brewlist is not affiliated with,
+endorsed by or sponsored by any of them, or by Moxfield, Archidekt, ManaBox,
+TCGplayer, Card Kingdom, ManaPool or Cardmarket. Their names and trademarks
+belong to their owners.
+
+**Symbols:** costs and colors are shown with Brewlist's own letter bubbles, not
+Wizards' mana symbols.
+
+**Card art:** where a picture is cropped to the art alone, the artist's name and
+the copyright line are shown in its corner.
+
+**Licence:** Brewlist's own code is under the [MIT License](LICENSE). That
+doesn't cover what belongs to others: card images, names and text, and the data
+from the sources above.
+
+**No warranty:** prices, legality, bracket estimates and simulation results can
+be wrong or out of date. Check before you buy, sell or rely on them.
+
 ## Project layout
 
 The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and `data/` sit in the project folder. Everything they share lives in the `brewlist/` package next to them.
@@ -867,7 +914,7 @@ The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and
 | `brewlist/focal.py` | Frames commander art in banners and deck tiles: a quarter of the way down, sideways on the part that stands out, or wherever you clicked with Adjust art. |
 | `brewlist/tokens.py`, `brewlist/tokens_ui.py` | The Tokens You May Need panel: which tokens a deck's cards make (Scryfall, saved per card) and the panel shared by Analyze and the report. |
 | `brewlist/matchups_ui.py` | The Matchups panel's look and HTML, shared by Analyze and Commander research. |
-| `app.py` | Flask web app, including the Deck Builder (`/builder`). The `static/` folder next to it holds the mana-symbol SVGs. |
+| `app.py` | Flask web app, including the Deck Builder (`/builder`). The `static/` folder next to it holds the logo and the cost and color symbols. |
 | `brewlist_cli.py` | Terminal CLI (interactive menu or scriptable flags). |
 | `Brewlist.command` | macOS double-click launcher for the web app. |
 | `Brewlist (other devices).command` | The same, open to other devices on your network (asks for a password to require). |
