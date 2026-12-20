@@ -37,6 +37,7 @@ from datetime import datetime, timezone
 
 from flask import Flask, Response, abort, jsonify, make_response, redirect, request, send_file
 
+from brewlist.theme import add_theme
 from brewlist.brewlist_core import (
     BRACKET_RULES_VERSION,
     categorize,
@@ -411,12 +412,18 @@ PAGE_STYLE = """
   --scroll-thumb: #8a7d68; --scroll-track: #221d19;
 }
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme="dark"]) {
     --bg: #f6f0e4; --bg-elevated: #fffaf0; --card-bg: #fffaf0; --card-border: #e3d7bd;
     --text: #2a2218; --text-dim: #7a6c55; --accent: #9a6a14; --owned: #2f8a4a;
     --missing: #c0392b; --gold: #e0b04a; --shadow: 0 2px 10px rgba(60,40,10,0.1); --series-a: #2f7ea1;
-    --scroll-thumb: #a89677; --scroll-track: #ece3cf;
+    --scroll-thumb: #a89677; --scroll-track: #ece3cf; --tc-ink: 55%;
   }
+}
+:root[data-theme="light"] {
+  --bg: #f6f0e4; --bg-elevated: #fffaf0; --card-bg: #fffaf0; --card-border: #e3d7bd;
+  --text: #2a2218; --text-dim: #7a6c55; --accent: #9a6a14; --owned: #2f8a4a;
+  --missing: #c0392b; --gold: #e0b04a; --shadow: 0 2px 10px rgba(60,40,10,0.1); --series-a: #2f7ea1;
+  --scroll-thumb: #a89677; --scroll-track: #ece3cf; --tc-ink: 55%;
 }
 a { color: var(--accent); }
 /* Scrollbars in the app's own colors -- the default dark one disappears into the dark theme. */
@@ -9374,6 +9381,14 @@ def card_image(size, face, a, b, sid):
     resp = send_file(path, mimetype="image/jpeg", max_age=0 if implicit else 60 * 60 * 24 * 30)
     if implicit:
         resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+@app.after_request
+def _add_theme_switch(resp):
+    """The light/dark button, on every page (the comparison report included)."""
+    if resp.mimetype == "text/html" and not resp.direct_passthrough:
+        resp.set_data(add_theme(resp.get_data(as_text=True)))
     return resp
 
 

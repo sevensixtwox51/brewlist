@@ -3398,7 +3398,7 @@ HTML_TEMPLATE = """<!doctype html>
   --scroll-track: #221d19;
 }}
 @media (prefers-color-scheme: light) {{
-  :root {{
+  :root:not([data-theme="dark"]) {{
     --bg: #f6f0e4;
     --bg-elevated: #fffaf0;
     --card-bg: #fffaf0;
@@ -3414,6 +3414,22 @@ HTML_TEMPLATE = """<!doctype html>
     --scroll-thumb: #a89677;
     --scroll-track: #ece3cf;
   }}
+}}
+:root[data-theme="light"] {{
+  --bg: #f6f0e4;
+  --bg-elevated: #fffaf0;
+  --card-bg: #fffaf0;
+  --card-border: #e3d7bd;
+  --text: #2a2218;
+  --text-dim: #7a6c55;
+  --accent: #9a6a14;
+  --owned: #2f8a4a;
+  --missing: #c0392b;
+  --gold: #e0b04a;
+  --shadow: 0 2px 10px rgba(60,40,10,0.1);
+  --series-a: #2f7ea1;
+  --scroll-thumb: #a89677;
+  --scroll-track: #ece3cf;
 }}
 a {{ color: var(--accent); }}
 :root {{ scrollbar-color: var(--scroll-thumb) var(--scroll-track); }}
