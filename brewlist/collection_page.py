@@ -626,7 +626,8 @@ const PAGE = 96;
 // the tile shows one printing (the best one you own); it shimmers when that printing is a foil
 const shownIsFoil = (c) => { const x = (c.pr || []).find((p) => p.id === c.id); return x ? x.f > 0 : c.foil > 0; };
 // Sorted by date added, a card is shown as the printing you added last (not your best one): that is the one the date is about.
-const shownPr = (c) => (BR.sort === 'added' && c.newest) || null;
+// Found by its artist (c.artId, set by the filter), it is shown as the printing they painted.
+const shownPr = (c) => (c.artId ? (c.pr || []).find((p) => p.id === c.artId) : (BR.sort === 'added' && c.newest)) || null;
 const shownId = (c) => { const x = shownPr(c); return x ? x.id : c.id; };
 function brMatchesColor(ci) {
   const must = 'WUBRG'.split('').filter((c) => BR.pips[c] === 2), allowed = 'WUBRG'.split('').filter((c) => BR.pips[c] >= 1);
@@ -647,7 +648,10 @@ function brFiltered() {
   const role = BR.role === '' ? -1 : Number(BR.role), theme = BR.theme === '' ? -1 : Number(BR.theme);
   const priceOn = BR.pmin != null || BR.pmax != null;
   const rows = BR.data.cards.filter((c) => {
+    c.artWho = null; c.artId = null;
     if (!sq.empty && !sq.match(c)) return false;
+    c.artWho = sq.empty ? null : sq.painter(c, c.art_prints ? Object.keys(c.art_prints) : (c.artist ? [c.artist] : []));
+    c.artId = (c.artWho && c.art_prints && c.art_prints[c.artWho]) || null;
     if (BR.cat && c.category !== BR.cat) return false;
     if (!brMatchesColor(c.ci || [])) return false;
     if (role >= 0 && !c.roles.includes(role)) return false;
@@ -697,12 +701,13 @@ function brRender() {
   const chgSort = BR.sort === 'chg7' || BR.sort === 'chg30' || BR.sort === 'gain';
   const chgWhen = { chg7: '7 days', chg30: '30 days', gain: 'Vs. paid' }[BR.sort];
   const byAdded = BR.sort === 'added';
+  const artLine = (c) => c.artWho ? '<div class="ty">Art by ' + esc(c.artWho) + '</div>' : '';
   const addedTxt = (c) => c.added ? new Date(c.added.slice(0, 10) + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
   let html;
   if (!rows.length) html = '<div class="ins-empty">No cards match these filters.</div>';
   else if (BR.view === 'list') {
     html = '<table class="br-list"><thead><tr><th>Card</th><th>Type</th><th>Sets</th><th class="num" title="EDHREC popularity rank (lower is more popular)">Popularity</th><th class="num">Copies</th><th class="num">Each copy</th><th class="num">Value</th>' + (chgSort ? '<th class="num">' + chgWhen + '</th>' : '') + (byAdded ? '<th class="num" title="The last time you added a copy">Added</th>' : '') + '</tr></thead><tbody>'
-      + shownRows.map((c, i) => '<tr class="ins-card" data-i="' + i + '" data-id="' + esc(shownId(c) || '') + '"><td>' + esc(c.name) + (c.foil ? ' ✦' : '') + '</td><td class="ty">' + esc(c.type_line || '') + '</td><td>' + esc(c.sets.join(', ')) + '</td><td class="num">' + (c.rank ? '#' + fmt(c.rank) : '—') + '</td><td class="num">' + c.qty + '</td><td class="num">' + eachTxt(c) + '</td><td class="num">' + (c.value != null ? money(c.value) : '—') + '</td>' + (chgSort ? '<td class="num">' + chgHtml(c[BR.sort]) + '</td>' : '') + (byAdded ? '<td class="num">' + addedTxt(c) + '</td>' : '') + '</tr>').join('')
+      + shownRows.map((c, i) => '<tr class="ins-card" data-i="' + i + '" data-id="' + esc(shownId(c) || '') + '"><td>' + esc(c.name) + (c.foil ? ' ✦' : '') + artLine(c) + '</td><td class="ty">' + esc(c.type_line || '') + '</td><td>' + esc(c.sets.join(', ')) + '</td><td class="num">' + (c.rank ? '#' + fmt(c.rank) : '—') + '</td><td class="num">' + c.qty + '</td><td class="num">' + eachTxt(c) + '</td><td class="num">' + (c.value != null ? money(c.value) : '—') + '</td>' + (chgSort ? '<td class="num">' + chgHtml(c[BR.sort]) + '</td>' : '') + (byAdded ? '<td class="num">' + addedTxt(c) + '</td>' : '') + '</tr>').join('')
       + '</tbody></table>';
   } else {
     html = '<div class="ins-cards" style="padding:0;">' + shownRows.map((c, i) => {
@@ -711,7 +716,7 @@ function brRender() {
       const worthTxt = c.value != null ? '<span class="worth">' + money(c.value) + (c.qty > 1 ? ' <small>(' + eachTxt(c) + (c.top === c.low ? ' each' : '') + ')</small>' : '') + '</span>' : '<span class="worth"><small>no price</small></span>';
       const chgLine = chgSort ? '<span class="worth">' + chgHtml(c[BR.sort]) + ' <small>' + (BR.sort === 'gain' ? 'vs. paid' : (BR.sort === 'chg7' ? 'in 7 days' : 'in 30 days')) + '</small></span>' : '';
       return '<div class="ins-card" data-i="' + i + '" data-id="' + esc(id || '') + '"><div class="pic' + (shownFoil ? ' foil' : '') + (shownFoil && id && BR.surge.has(id) ? ' surge' : '') + '">' + img + (shownFoil && id && BR.surge.has(id) ? '<span class="br-surge"><i></i><i></i><i></i></span>' : '') + flipBtn({ scryfall_id: id, layout: c.layout }) + (c.qty > 1 ? '<span class="qty">×' + c.qty + '</span>' : '') + (c.rank ? '<span class="rank" title="EDHREC popularity rank (lower is more popular)">#' + fmt(c.rank) + '</span>' : '') + '</div>'
-        + '<div class="nm">' + esc(c.name) + (c.foil ? ' ✦' : '') + '</div><div class="ty">' + esc(c.type_line || '') + '</div>' + worthTxt + chgLine + (byAdded ? '<span class="worth"><small>' + (c.added ? 'added ' + addedTxt(c) : 'no date on file') + '</small></span>' : '') + '</div>';
+        + '<div class="nm">' + esc(c.name) + (c.foil ? ' ✦' : '') + '</div><div class="ty">' + esc(c.type_line || '') + '</div>' + artLine(c) + worthTxt + chgLine + (byAdded ? '<span class="worth"><small>' + (c.added ? 'added ' + addedTxt(c) : 'no date on file') + '</small></span>' : '') + '</div>';
     }).join('') + '</div>';
   }
   const left = rows.length - shownRows.length;

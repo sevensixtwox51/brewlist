@@ -2352,6 +2352,8 @@ body.gallery .builder-tile > .ci-stripe { display:none; }
 .color-pip.muted { opacity:0.2; cursor:not-allowed; }
 .pip-clear { width:26px; height:26px; margin-left:4px; padding:0; border-radius:50%; border:1px solid var(--card-border); background:transparent; color:var(--text-dim); font-size:1rem; line-height:1; cursor:pointer; }
 .pip-clear:hover { color:var(--accent); border-color:var(--accent); }
+.art-by { margin:0 0 2px; font-size:0.74rem; color:var(--text-dim); }
+body.compact .art-by, body.gallery .art-by { display:none; }
 .flavor-name { margin:0 0 2px; font-size:0.74rem; font-style:italic; color:var(--accent); }
 body.compact .flavor-name, body.gallery .flavor-name { display:none; }
 """
@@ -4018,8 +4020,12 @@ function renderGrid() {{
   }}
 
   const buildTile = (card) => {{
+    // Found by its artist: picture the printing they painted and say who, or there is no telling why the card is listed.
+    const who = sq.empty ? null : sq.painter(card, card.art_prints ? Object.keys(card.art_prints) : (card.artist ? [card.artist] : []));
+    const sid = (who && card.art_prints && card.art_prints[who]) || card.scryfall_id;
+    const seen = sid === card.scryfall_id ? card : {{ ...card, scryfall_id: sid, foil: (card.art_foil || []).includes(sid) }};
     const tile = document.createElement('div');
-    tile.className = 'builder-tile' + (card.foil ? ' foil' : '');
+    tile.className = 'builder-tile' + (seen.foil ? ' foil' : '');
     tile.draggable = true;
     tile.addEventListener('dragstart', (e) => {{
       dragCard = card;
@@ -4028,7 +4034,7 @@ function renderGrid() {{
       tile.classList.add('dragging');
       window.beginCardDrag();
     }});
-    tile.dataset.full = scryfallImg(card.scryfall_id, 'normal') || '';
+    tile.dataset.full = scryfallImg(sid, 'normal') || '';
     const legality = legalityFor(card);
     const warnHtml = (legality && legality !== 'Legal') ? `<div class="warn">&#9888; ${{legality}} in ${{brew.format === 'commander' ? 'Commander' : brew.target_format}}</div>` : '';
     const inDeck = findCard(card.name);
@@ -4047,9 +4053,10 @@ function renderGrid() {{
     }}
     tile.innerHTML = `
       ${{ciStripeHtml(card)}}
-      ${{thumbColHtml(card, category)}}
+      ${{thumbColHtml(seen, category)}}
       <div class="tile-body">
-        <div class="name"><span class="name-text">${{card.name}}</span>${{card.foil ? '<span class="foil-tag" title="Foil">✦</span>' : ''}}</div>
+        <div class="name"><span class="name-text">${{card.name}}</span>${{seen.foil ? '<span class="foil-tag" title="Foil">✦</span>' : ''}}</div>
+        ${{who ? '<div class="art-by">Art by ' + escapeHtml(who) + '</div>' : ''}}
         ${{card.flavor_name ? '<div class="flavor-name" title="The name printed on this card (a crossover or flavor name) -- search finds both names">' + escapeHtml(card.flavor_name) + '</div>' : ''}}
         <div class="meta">${{card.type_line || 'Unknown type'}} &middot; CMC ${{card.cmc}} &middot; own ${{card.quantity}}</div>
         ${{warnHtml}}
@@ -5741,8 +5748,8 @@ function loadArtists() {{
   fetch('/builder/artists').then(r => r.json()).then(data => {{
     let changed = false;
     collection.forEach(c => {{
-      const who = (data.artists || {{}})[c.name];
-      if (who && who !== c.artist) {{ c.artist = who; changed = true; }}
+      const found = (data.artists || {{}})[c.name];
+      if (found && found.artist !== c.artist) {{ Object.assign(c, found); changed = true; }}
     }});
     if (changed && document.getElementById('search').value.trim()) renderGrid();
   }}).catch(() => {{}});
@@ -7617,7 +7624,9 @@ def collection_browse_data():
     painted = lambda c: [c.get("id")] + [x["id"] for x in c.get("pr", [])]
     ensure_printing_info_async([sid for c in data["cards"] for sid in painted(c)])
     saved = artists_in_cache()
-    data = {**data, "cards": [{**c, "artist": "; ".join(dict.fromkeys(saved[s] for s in painted(c) if s in saved))} for c in data["cards"]]}
+    by_art = [(c, _art_by(painted(c), saved)) for c in data["cards"]]
+    data = {**data, "cards": [{**c, "artist": "; ".join(by), **({"art_prints": by} if any(s != c.get("id") for s in by.values()) else {})}
+                              for c, by in by_art]}
     hist = price_history.load(DATA_DIR)
     rel = _set_release_dates()
     cards = [dict(c, **price_history.card_changes([dict(x, rel=rel.get(x.get("set"))) for x in c.get("pr", [])], hist)) for c in data["cards"]] if hist else data["cards"]
@@ -7887,11 +7896,26 @@ def builder():
     return render_builder_page(deck_id=request.args.get("id"))
 
 
+def _art_by(ids, saved: dict[str, str]) -> dict[str, str]:
+    """{artist: printing they painted}. The first printing given wins, so put the one already pictured first."""
+    by: dict[str, str] = {}
+    for sid in ids:
+        if sid in saved:
+            by.setdefault(saved[sid], sid)
+    return by
+
+
 def _add_artists(cards: list[dict]) -> None:
-    """Puts "artist" on each card: who painted any printing of it you own, as far as looked up (the search box reads it)."""
+    """Puts "artist" on each card: who painted any printing of it you own, as far as looked up (the search box reads it). Where one
+    of them painted a printing other than the one pictured, "art_prints" says which, so a search for them can show it."""
     saved = artists_in_cache()
     for c in cards:
-        c["artist"] = "; ".join(dict.fromkeys(saved[sid] for sid in c.pop("print_ids", []) if sid in saved))
+        shown, foils = c.get("scryfall_id"), set(c.pop("foil_print_ids", []))
+        by = _art_by([shown, *c.pop("print_ids", [])], saved)
+        c["artist"] = "; ".join(by)
+        if any(sid != shown for sid in by.values()):
+            c["art_prints"] = by
+            c["art_foil"] = [sid for sid in by.values() if sid in foils]
 
 
 @app.route("/builder/artists", methods=["GET"])
@@ -7905,7 +7929,7 @@ def builder_artists():
         return jsonify(artists={})
     cards = owned_collection_gameplay_view(owned, gameplay_data_in_index())
     _add_artists(cards)
-    return jsonify(artists={c["name"]: c["artist"] for c in cards if c["artist"]})
+    return jsonify(artists={c["name"]: {k: c[k] for k in ("artist", "art_prints", "art_foil") if k in c} for c in cards if c["artist"]})
 
 
 @app.route("/builder/collection-data", methods=["GET"])
@@ -7929,6 +7953,7 @@ def builder_collection_data():
     for c in cards:
         c["flavor_name"] = flavor.get(c.get("scryfall_id")) or ""
     _add_artists(cards)
+    foil_ids += [sid for c in cards for sid in c.get("art_foil", [])]     # an artist search pictures these too
     sets = sets_data_in_index()
     for c in cards:
         c["set_release"] = (sets.get((c.get("set_code") or "").upper()) or {}).get("release_date", "")

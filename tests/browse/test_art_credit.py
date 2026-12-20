@@ -62,12 +62,17 @@ for where in ("/", "/decks", "/builder"):
 saved = brew_app.artists_in_cache
 brew_app.artists_in_cache = lambda: {ONE: "Ada Painter", TWO: "Bo Brush"}
 try:
-    cards = [{"name": "Twice", "print_ids": [ONE, TWO, ONE]}, {"name": "Unknown", "print_ids": [GONE]}]
+    cards = [{"name": "Twice", "scryfall_id": ONE, "print_ids": [TWO, ONE], "foil_print_ids": [TWO]},
+             {"name": "Once", "scryfall_id": ONE, "print_ids": [ONE], "foil_print_ids": []},
+             {"name": "Unknown", "scryfall_id": GONE, "print_ids": [GONE]}]
     brew_app._add_artists(cards)
 finally:
     brew_app.artists_in_cache = saved
-check("every printing's artist, once each, and the ids are not sent on", cards == [{"name": "Twice", "artist": "Ada Painter; Bo Brush"},
-      {"name": "Unknown", "artist": ""}], cards)
+check("every printing's artist, the pictured one first, and the lists of ids are not sent on",
+      [c["artist"] for c in cards] == ["Ada Painter; Bo Brush", "Ada Painter", ""] and not any("print_ids" in c or "foil_print_ids" in c for c in cards), cards)
+check("an artist of a printing not pictured says which printing, and whether it is foil",
+      cards[0]["art_prints"] == {"Ada Painter": ONE, "Bo Brush": TWO} and cards[0]["art_foil"] == [TWO], cards[0])
+check("nothing extra where the picture already shows their work", "art_prints" not in cards[1] and "art_prints" not in cards[2], cards)
 from brewlist.searchsyntax import SEARCH_SYNTAX_JS
 check("the search knows a: and artist:", "a: 'artist'" in SEARCH_SYNTAX_JS and "key === 'artist'" in SEARCH_SYNTAX_JS)
 check("a name alone finds an artist too", "(c.artist || '')" in client.get("/builder").get_data(as_text=True))

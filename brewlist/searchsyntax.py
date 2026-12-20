@@ -12,7 +12,8 @@
     t:elf or t:goblin                OR between terms
 
 Anything it does not understand (r:rare, pow>3, ...) is left out of the match and reported, so the box can say so.
-bwSearch.compile(text, adapter) -> {empty, match(card), unsupported[]}, where adapter says how to read a card:
+bwSearch.compile(text, adapter) -> {empty, match(card), painter(card, names), unsupported[]} (painter: which of these artists
+the search is asking for, or null when the card matched without them), where adapter says how to read a card:
 {name(c), type(c), oracle(c), cost(c), cmc(c), identity(c) [letters], sets(c) [codes], commander(c), artist(c) (optional), bare(c) [text a plain word looks in]}.
 """
 
@@ -101,7 +102,17 @@ SEARCH_SYNTAX_JS = r"""
       groups[groups.length - 1].push(t.neg ? (c) => !p(c) : p);
     });
     const live = groups.filter((g) => g.length);
-    return { empty: !live.length, unsupported, match: (c) => live.some((g) => g.every((p) => p(c))) };
+    // What an artist could have answered: a: terms and plain words. A plain word found elsewhere on the card is not about the artist.
+    const asks = toks.filter((t) => !t.or && !t.neg && (!t.key || KEYS[t.key] === 'artist'));
+    function painter(c, names) {
+      if (!asks.length || !names.length) return null;
+      const rest = Object.assign({}, c, { artist: '' });
+      const want = asks.filter((t) => t.key || !ad.bare(rest).includes(t.val)).map((t) => t.val);
+      let best = null, hits = 0;
+      names.forEach((n) => { const k = want.filter((v) => n.toLowerCase().includes(v)).length; if (k > hits) { best = n; hits = k; } });
+      return best;
+    }
+    return { empty: !live.length, unsupported, painter, match: (c) => live.some((g) => g.every((p) => p(c))) };
   }
   // The box gets an amber outline and a note when part of what was typed is not understood.
   function hint(input, res) {

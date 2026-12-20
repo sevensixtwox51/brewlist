@@ -2002,6 +2002,7 @@ def owned_collection_gameplay_view(owned: dict[str, OwnedCard], gameplay: dict[s
             "foil": bool(printing and (printing.foil or printing.etched)),
             # every printing owned, so a search for an artist finds the card by any of them
             "print_ids": [p.scryfall_id for p in owned_card.printings if p.scryfall_id],
+            "foil_print_ids": [p.scryfall_id for p in owned_card.printings if p.scryfall_id and (p.foil or p.etched)],
         })
     view.sort(key=lambda c: c["name"])
     return view
