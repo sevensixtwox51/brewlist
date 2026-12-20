@@ -13,8 +13,8 @@ CSS = """
   text-shadow:0 0 2px var(--bg, #000), 0 0 3px var(--bg, #000), 0 0 5px var(--bg, #000);
   font:400 9px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; letter-spacing:.01em; text-transform:none;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:right; }
-*:hover > .art-credit.art-credit { background:color-mix(in srgb, var(--bg, #000) 90%, transparent); color:var(--text, #fff);
-  text-shadow:none; white-space:normal; }
+*:hover > .art-credit.art-credit { color:var(--text, #fff); white-space:normal;
+  text-shadow:0 0 2px var(--bg, #000), 0 0 2px var(--bg, #000), 0 0 3px var(--bg, #000), 0 0 5px var(--bg, #000), 0 0 7px var(--bg, #000); }
 .art-credit .ac-more { display:none; }
 *:hover > .art-credit .ac-more { display:inline; }
 *:hover > .art-credit .ac-less { display:none; }
