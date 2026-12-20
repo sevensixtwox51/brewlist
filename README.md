@@ -395,7 +395,11 @@ card database and Scryfall's Oracle Tags.
 The **Commander research** link on the Decks page opens `/research`. Pick any
 Commander-legal commander, one you own or one you're thinking of buying, and it
 shows (the list is sorted by how popular each commander is as a commander on
-EDHREC, with the same past 2 years / month / week choice the builder has):
+EDHREC, with the same past 2 years / month / week choice the builder has).
+The search box takes a name or an artist: `a:ortiz` lists the commanders that
+artist painted, owned or not, showing that printing. Artists are asked of
+Scryfall, so this part needs the internet.
+
 
 - **How people build it:** EDHREC's deck types for that commander, most played
   first, each with its share of all the commander's tags (the Deck Builder shows

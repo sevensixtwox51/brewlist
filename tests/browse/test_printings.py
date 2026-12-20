@@ -71,5 +71,42 @@ finally:
 page = client.get("/collection").get_data(as_text=True)
 check("the lightbox has the section", "br-optoggle" in page and "/cards/printings" in page)
 
+# who painted which commander
+from brewlist import research
+
+check("artist terms are split from name words", research.split_artist('teysa a:ortiz artist:"john avon"') == ("teysa", ["ortiz", "john", "avon"]), research.split_artist('teysa a:ortiz artist:"john avon"'))
+check("a name with a colon or an 'a' in it is left alone", research.split_artist("Kenrith: a king") == ("Kenrith: a king", []))
+painted = [{"data": [card("p1", name="Teysa // Back", artist="Karla Ortiz"), card("p2", name="Other", artist="Viktor Titov"),
+                     card("p3", name="Gone", artist="Karla Ortiz", digital=True), card("p4", name="Teysa // Back", artist="Karla Ortiz"),
+                     card("p5", name="Two Faces", card_faces=[{"artist": "Someone"}, {"artist": "Rébecca Guay"}])], "has_more": False}]
+with tempfile.TemporaryDirectory() as tmp:
+    path = os.path.join(tmp, "printings_cache.json")
+    del asked[:]
+    got = printings.commanders_by_artist(["ortiz"], path, urlopen=answer(list(painted)))
+    check("only cards whose artist really matches, the newest printing of each", got == {"teysa": {"id": "p1", "artist": "Karla Ortiz"}}, got)
+    check("asked as commanders by artist", "is%3Acommander" in asked[0] and "a%3A%22ortiz%22" in asked[0], asked[0])
+    check("kept for next time", printings.commanders_by_artist(["ortiz"], path, urlopen=answer([])) == got and len(asked) == 1)
+    got = printings.commanders_by_artist(["rebecca"], path, urlopen=answer(list(painted)))
+    check("accents don't matter, and a back face's artist counts", got == {"two faces": {"id": "p5", "artist": "Rébecca Guay"}}, got)
+    check("a word not marked as an artist must start one of the artist's words", printings.commanders_by_artist(["rtiz"], path, word_starts=True, urlopen=answer(list(painted))) == {})
+    check("nothing is asked for one letter or symbols alone", printings.commanders_by_artist(["a", '"'], path, urlopen=answer([])) == {})
+
+rows = [{"name": "Teysa Karlov", "type_line": "Legendary Creature", "scryfall_id": "own"}, {"name": "Krenko, Mob Boss", "type_line": "Legendary Creature", "scryfall_id": "k"}]
+research._commander_rows, research._ranks = (lambda: rows), (lambda: {})
+by = {"teysa karlov": {"id": "art1", "artist": "Karla Ortiz"}, "krenko, mob boss": {"id": "art2", "artist": "Karla Ortiz"}}
+got = research.painted_commanders(by, "", {})
+check("painted commanders show the artist's printing", sorted((c["name"], c["id"]) for c in got) == [("Krenko, Mob Boss", "art2"), ("Teysa Karlov", "art1")], got)
+check("and a name narrows them", [c["name"] for c in research.painted_commanders(by, "teysa", {})] == ["Teysa Karlov"])
+asked_by = []
+brew_app.printings.commanders_by_artist = lambda words, path, word_starts=False: asked_by.append((words, word_starts)) or by
+brew_app.search_commanders = lambda *a, **k: []
+d = client.get("/research/search?q=a:ortiz").get_json()
+check("a: search answers nothing from the database and asks for the artist", d["results"] == [] and d["artist"] and d["only_artist"] and not asked_by, d)
+d = client.get("/research/search?q=a:ortiz&by=artist").get_json()
+check("by artist", [c["artist"] for c in d["results"]] == ["Karla Ortiz"] * 2 and asked_by == [(["ortiz"], False)], (d, asked_by))
+client.get("/research/search?q=karla%20ortiz&by=artist")
+check("plain words are tried as an artist, whole words from the start", asked_by[-1] == (["karla", "ortiz"], True), asked_by)
+check("two letters are not worth asking about", client.get("/research/search?q=ka").get_json()["artist"] is False)
+
 print("FAILURES:", fails or "none")
 raise SystemExit(1 if fails else 0)

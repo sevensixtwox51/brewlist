@@ -1,12 +1,16 @@
 """Every paper printing of one card with its market price, for the lightbox's "Other printings". The local card database has
 a price for each printing but not which printings a card has, so Scryfall is asked when someone looks, and the answer is kept
-for a day. Gold-bordered, oversized and digital copies are left out, as they are everywhere else."""
+for a day. Gold-bordered, oversized and digital copies are left out, as they are everywhere else.
+
+Also who painted which commander (Commander research's artist search): the database has no artists, so Scryfall answers that too."""
 from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -61,9 +65,8 @@ def _ask(url: str, urlopen) -> dict:
         _last[0] = time.monotonic()
 
 
-def fetch(name: str, path: str, urlopen=urllib.request.urlopen) -> dict:
-    """{"printings": [...], "more": how many older ones are not listed} for the card with this exact name, newest first."""
-    key = name.casefold()
+def _kept(key: str, path: str, work):
+    """work()'s answer, remembered under `key` for a day in the small cache file at `path`."""
     with _lock:
         try:
             with open(path, encoding="utf-8") as f:
@@ -73,18 +76,8 @@ def fetch(name: str, path: str, urlopen=urllib.request.urlopen) -> dict:
         kept = kept if isinstance(kept, dict) else {}
         found = kept.get(key)
         if isinstance(found, dict) and time.time() - found.get("at", 0) < KEEP_SECONDS:
-            return {"printings": found["printings"], "more": found.get("more", 0)}
-        query = '!"%s" game:paper' % name.replace('"', "")
-        url = SEARCH_URL + "?" + urllib.parse.urlencode({"q": query, "unique": "prints", "order": "released"})
-        cards, total = [], 0
-        for _ in range(PAGES):
-            page = _ask(url, urlopen)
-            cards += page.get("data") or []
-            total = total or page.get("total_cards") or 0
-            url = page.get("next_page")
-            if not page.get("has_more") or not url:
-                break
-        result = {"printings": [x for x in map(trim, cards) if x], "more": max(0, total - len(cards))}   # total: as the first page counted
+            return {k: v for k, v in found.items() if k != "at"}
+        result = work()
         kept[key] = {"at": time.time(), **result}
         for old in sorted(kept, key=lambda k: kept[k].get("at", 0))[:-KEEP_CARDS]:
             del kept[old]
@@ -96,3 +89,53 @@ def fetch(name: str, path: str, urlopen=urllib.request.urlopen) -> dict:
         except OSError:
             pass
         return result
+
+
+def _search(query: str, urlopen) -> tuple[list[dict], int]:
+    """Scryfall's cards for this search, newest printing first (PAGES pages at most), and how many there are in all."""
+    url = SEARCH_URL + "?" + urllib.parse.urlencode({"q": query, "unique": "prints", "order": "released"})
+    cards, total = [], 0
+    for _ in range(PAGES):
+        page = _ask(url, urlopen)
+        cards += page.get("data") or []
+        total = total or page.get("total_cards") or 0
+        url = page.get("next_page")
+        if not page.get("has_more") or not url:
+            break
+    return cards, total
+
+
+def fetch(name: str, path: str, urlopen=urllib.request.urlopen) -> dict:
+    """{"printings": [...], "more": how many older ones are not listed} for the card with this exact name, newest first."""
+    def work():
+        cards, total = _search('!"%s" game:paper' % name.replace('"', ""), urlopen)
+        return {"printings": [x for x in map(trim, cards) if x], "more": max(0, total - len(cards))}   # total: as the first page counted
+    return _kept(name.casefold(), path, work)
+
+
+def _plain(text: str) -> str:
+    """Lower case without accents, so "rebecca" finds Rébecca."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(c))
+
+
+def commanders_by_artist(words: list[str], path: str, word_starts: bool = False, urlopen=urllib.request.urlopen) -> dict[str, dict]:
+    """{front-face name, lower case: {"id": the newest printing they painted, "artist"}} for the commanders painted by an artist
+    whose name has all these words (`word_starts`: each must begin a word of it, for words that were not marked as an artist)."""
+    words = [w for w in (re.sub(r"[^\w.'-]", "", w) for w in words) if w][:6]
+    if not words or sum(map(len, words)) < 2:
+        return {}
+    wanted = [re.compile((r"\b" if word_starts else "") + re.escape(_plain(w))) for w in words]
+
+    def work():
+        cards, _ = _search("is:commander legal:commander game:paper " + " ".join('a:"%s"' % w for w in words), urlopen)
+        found: dict[str, dict] = {}
+        for card in cards:
+            if not trim(card):
+                continue
+            faces = card.get("card_faces") or []
+            for artist in [card.get("artist")] + [f.get("artist") for f in faces]:
+                if artist and all(w.search(_plain(artist)) for w in wanted):
+                    found.setdefault(str(card.get("name") or "").split(" // ")[0].lower(), {"id": card["id"], "artist": artist})
+                    break
+        return {"by": found}
+    return _kept("artist:" + str(int(word_starts)) + " ".join(words).casefold(), path, work)["by"]

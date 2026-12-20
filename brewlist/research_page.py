@@ -61,6 +61,8 @@ RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + CARDBOX_CSS + CARDPIC_CSS + """
 .rs-card .cp-star { position:absolute; right:6px; top:6px; margin:0; padding:0 6px; border-radius:999px; background:rgba(0,0,0,0.8); z-index:3; }
 .rs-card .pill { position:absolute; left:6px; bottom:6px; background:rgba(0,0,0,0.78); color:var(--text); font-weight:600; font-size:0.68rem; padding:1px 7px; border-radius:999px; }
 .rs-card .price { display:inline-block; margin-top:2px; font-size:0.72rem; font-weight:600; color:var(--gold); }
+.rs-by { grid-column:1 / -1; font-size:0.85rem; color:var(--text-dim); margin:6px 0 -4px; }
+.rs-tile .art-by { font-size:0.72rem; color:var(--text-dim); margin-top:2px; }
 .rs-loading { color:var(--text-dim); padding:26px 0; text-align:center; grid-column:1 / -1; }   /* the search results are a grid: take the whole row */
 """
 
@@ -70,7 +72,7 @@ RESEARCH_BODY = """
     <h2>Find a commander</h2>
     <p class="rs-sub">Any Commander-legal commander, owned or not, most popular first. Pick one to see how people build it, how much of that you own, and what that build is weak to.</p>
     <div class="rs-controls">
-      <input type="text" id="rs-search" placeholder="Search by name, e.g. Teysa Karlov" autocomplete="off">
+      <input type="text" id="rs-search" placeholder="Name or artist, e.g. Teysa Karlov or a:ortiz" autocomplete="off">
       <select id="rs-window" aria-label="Popularity window" title="How popular each commander is, counted over this period (the same choice the builder offers)">
         <option value="2years">Popularity: past 2 years</option>
         <option value="month">Popularity: past month</option>
@@ -105,30 +107,43 @@ const deckCache = {};
 
 // ---------- finding a commander ----------
 function tileHtml(c) {
-  return '<div class="rs-tile" data-name="' + esc(c.name) + '">'
+  return '<div class="rs-tile" data-name="' + esc(c.name) + '"' + (c.artist ? ' data-art="' + esc(c.id) + '"' : '') + '>'
     + cardPic(c.id, { name: c.name, layout: c.layout })
     + '<div class="nm">' + esc(c.name) + cpStar(c.id) + '</div>'
     + '<div class="meta">' + icons(c.color_identity) + (c.rank ? '<span title="Rank as a commander, ' + WINDOW_LABEL[windowEl.value] + '">#' + fmt(c.rank) + '</span>' : '<span title="Not played as a commander in this period">unranked</span>')
-    + '<span class="rs-badge ' + (c.owned ? 'own' : 'no') + '">' + (c.owned ? '&#10003; Owned' : 'Not owned') + '</span></div></div>';
+    + '<span class="rs-badge ' + (c.owned ? 'own' : 'no') + '">' + (c.owned ? '&#10003; Owned' : 'Not owned') + '</span></div>'
+    + (c.artist ? '<div class="art-by">Art by ' + esc(c.artist) + '</div>' : '') + '</div>';
 }
 function runSearch() {
   const mine = ++searchSeq;
-  resultsEl.innerHTML = '<div class="rs-loading"><img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">Searching&hellip;</div>';
-  fetch('/research/search?q=' + encodeURIComponent(searchEl.value.trim()) + '&scope=' + scopeEl.value + '&window=' + windowEl.value).then((r) => r.json()).then((d) => {
+  const waiting = '<div class="rs-loading"><img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">Searching&hellip;</div>';
+  const note = (text) => '<div class="rs-loading">' + esc(text) + '</div>';
+  const url = '/research/search?q=' + encodeURIComponent(searchEl.value.trim()) + '&scope=' + scopeEl.value + '&window=' + windowEl.value;
+  resultsEl.innerHTML = waiting;
+  fetch(url).then((r) => r.json()).then((d) => {
     if (mine !== searchSeq) return;
-    if (d.error) { resultsEl.innerHTML = '<div class="rs-loading">' + esc(d.error) + '</div>'; return; }
-    resultsEl.innerHTML = d.results.length ? d.results.map(tileHtml).join('') : '<div class="rs-loading">No commanders match.</div>';
-  }).catch(() => { if (mine === searchSeq) resultsEl.innerHTML = '<div class="rs-loading">Could not reach the server.</div>'; });
+    if (d.error) { resultsEl.innerHTML = note(d.error); return; }
+    const named = d.results;
+    if (named.length || !d.artist) resultsEl.innerHTML = named.length ? named.map(tileHtml).join('') : note('No commanders match.');
+    if (!d.artist) return;
+    // then the ones painted by an artist of that name, under the ones called it (Scryfall knows the artists, so this takes a moment)
+    return fetch(url + '&by=artist').then((r) => r.json()).then((a) => {
+      if (mine !== searchSeq) return;
+      const painted = (a.results || []).filter((x) => !named.some((n) => n.name === x.name));
+      if (named.length) { if (painted.length) resultsEl.insertAdjacentHTML('beforeend', '<div class="rs-by">Painted by a matching artist</div>' + painted.map(tileHtml).join('')); return; }
+      resultsEl.innerHTML = painted.length ? painted.map(tileHtml).join('') : note(a.error || 'No commanders match.');
+    });
+  }).catch(() => { if (mine === searchSeq) resultsEl.innerHTML = note('Could not reach the server.'); });
 }
 let searchTimer = null;
 searchEl.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 200); });
 scopeEl.addEventListener('change', runSearch);
 windowEl.addEventListener('change', runSearch);
-resultsEl.addEventListener('click', (e) => { if (e.target.closest('.cp-flip')) return; const t = e.target.closest('.rs-tile'); if (t) chooseCommander(t.dataset.name); });
+resultsEl.addEventListener('click', (e) => { if (e.target.closest('.cp-flip')) return; const t = e.target.closest('.rs-tile'); if (t) chooseCommander(t.dataset.name, t.dataset.art); });
 changeBtn.addEventListener('click', () => { selected = null; deckSeq++; detailEl.innerHTML = ''; pickEl.style.display = ''; changeBtn.style.display = 'none'; cpHide(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 
 // ---------- one commander ----------
-function chooseCommander(name) {
+function chooseCommander(name, art) {
   const mine = ++deckSeq;
   pickEl.style.display = 'none'; changeBtn.style.display = ''; cpHide();
   detailEl.innerHTML = '<div class="rs-loading"><img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">Looking up ' + esc(name) + '&hellip; (the first look at a commander that isn’t saved yet needs the internet)</div>';
@@ -136,7 +151,8 @@ function chooseCommander(name) {
   fetch('/research/commander?name=' + encodeURIComponent(name) + '&window=' + windowEl.value).then((r) => r.json()).then((d) => {
     if (mine !== deckSeq) return;
     if (d.error) { detailEl.innerHTML = '<div class="rs-pick"><p>' + esc(d.error) + '</p></div>'; return; }
-    selected = d; archetype = null;
+    if (art) d.commander.id = art;
+    selected = d; archetype = null; selected.art = art;
     renderCommander(d);
     if (d.archetypes.length) chooseArchetype(d.archetypes[0].slug);
   }).catch(() => { if (mine === deckSeq) detailEl.innerHTML = '<div class="rs-pick"><p>Could not reach the server.</p></div>'; });
@@ -203,7 +219,7 @@ function renderDeck(d) {
   // The banner already says whether you own the commander, so this tile only appears when there is something to add:
   // what it costs to get one.
   const cmdTile = c.owned ? '' : '<div class="stat-tile"><div class="stat-value">' + (c.price != null ? money(c.price) : '&mdash;') + '</div>'
-    + '<div class="stat-label">To buy the commander</div><div class="stat-sub">' + (c.price != null ? 'Price of the copy shown.' : 'No price found.') + '</div></div>';
+    + '<div class="stat-label">To buy the commander</div><div class="stat-sub">' + (c.price != null ? (selected.art ? 'Price of its usual printing.' : 'Price of the copy shown.') : 'No price found.') + '</div></div>';
   deckEl.innerHTML =
     '<div class="rs-section"><h2>What you own of it</h2><p class="rs-sub">' + esc(d.note) + '</p>'
     + '<div class="stat-tiles">'

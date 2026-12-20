@@ -138,7 +138,7 @@ from brewlist.focal import FOCAL_JS
 from brewlist import applog
 import logging
 from brewlist import tokens as deck_token_data
-from brewlist.research import archetypes as research_archetypes, commander_summary, popular_in_colors, search_commanders, typical_deck
+from brewlist.research import archetypes as research_archetypes, commander_summary, painted_commanders, popular_in_colors, search_commanders, split_artist, typical_deck
 from brewlist.research_page import render_research_page
 from brewlist.collection_page import render_collection_page
 from brewlist.edhrec_data import top_list_status as edhrec_top_list_status
@@ -7458,15 +7458,30 @@ def fastest_save():
 
 @app.route("/research/search", methods=["GET"])
 def commander_research_search():
+    """Commanders by name, or (by=artist) by who painted them. A search by name answers at once from the database and says
+    ("artist") whether the page should go on to ask by artist, which needs Scryfall."""
     owned_ids = _owned_print_ids()
     scope = request.args.get("scope", "all")
     window = request.args.get("window", "2years")
-    results = search_commanders(request.args.get("q", ""), owned_ids, limit=4000 if scope != "all" else 24, window=window)
+    query = request.args.get("q", "")[:200]
+    name, artist = split_artist(query)
+    by_artist = request.args.get("by") == "artist"
+    if by_artist:
+        try:
+            painted = printings.commanders_by_artist(artist or query.split(), os.path.join(DATA_DIR, "printings_cache.json"), word_starts=not artist)
+        except LookupError as e:
+            return jsonify(error=str(e)), 502
+        results = painted_commanders(painted, name if artist else "", owned_ids, window)
+    elif artist:
+        results = []
+    else:
+        results = search_commanders(query, owned_ids, limit=4000 if scope != "all" else 24, window=window)
     if scope == "owned":
         results = [r for r in results if r["owned"]]
     elif scope == "unowned":
         results = [r for r in results if not r["owned"]]
-    return jsonify(results=results[:24], has_collection=bool(owned_ids))
+    return jsonify(results=results[:60 if by_artist else 24], has_collection=bool(owned_ids),
+                   artist=bool(artist) or len(query.strip()) >= 3, only_artist=bool(artist))
 
 
 def _cached_commander_score(name: str) -> dict | None:
