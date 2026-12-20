@@ -850,6 +850,10 @@ ManaPool's, are built by Brewlist and are plain links to the store. Brewlist
 itself earns nothing from any of them; the Ko-fi button above is the only
 thing in the app that does.
 
+The enlarged card can also list the printings you don't own with their market
+prices. That list is asked of Scryfall when you open it, and its TCGplayer
+links are Scryfall's own affiliate links.
+
 ## Legal
 
 Brewlist is unofficial Fan Content permitted under the

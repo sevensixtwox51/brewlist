@@ -81,6 +81,13 @@ CARDBOX_CSS = """.br-lb { display: none; position: fixed; inset: 0; z-index: 350
 .br-pr .px small { display: block; color: var(--text-dim); font-weight: 400; font-size: 0.72rem; }
 .br-pr .star { margin-left: 6px; color: var(--accent); font-size: 0.9em; }
 .br-pr .tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent); font-size: 0.68rem; font-weight: 700; }
+.br-other { margin: 16px 0 14px; }
+.br-optoggle { display: block; width: 100%; text-align: left; font: inherit; font-size: 0.85rem; font-weight: 600; color: var(--text); background: none; border: 1px dashed var(--card-border); border-radius: 10px; padding: 8px 10px; margin: 0 0 8px; cursor: pointer; }
+.br-optoggle:hover { color: var(--accent); border-color: var(--accent); }
+.br-other .ph-note { margin: 0 0 8px; }
+.br-po .px small { font-size: 0.76rem; }
+.br-po a { color: var(--accent); }
+@media (min-width: 761px) { .br-lb-art { position: sticky; top: 0; } }
 .br-lb-close { position: absolute; top: 8px; right: 12px; background: none; border: none; color: var(--text-dim); font-size: 1.7rem; line-height: 1; cursor: pointer; z-index: 3; }
 .br-lb-close:hover { color: var(--accent); }
 /* On a phone, `vh` is the height with the address bar hidden, so a panel sized in vh is taller than what is showing and, centred, its top (where the
@@ -236,18 +243,70 @@ lbArt.addEventListener('pointerleave', () => {
   ['--rx', '--ry', '--sc', '--sh', '--go'].forEach((k) => lbTilt.style.removeProperty(k));
 });
 
+// ---- printings you don't own, with what they cost: asked for when the section is opened, and it stays open until closed ----
+const OP = { open: false, all: false, cache: {}, timer: 0, first: 20 };
+try { OP.open = localStorage.getItem('brewlist-other-printings') === '1'; } catch (e) {}
+const opServed = location.protocol.indexOf('http') === 0;   // a report opened from a file has no app to ask
+const opLow = (left) => Math.min(...left.map(([, p]) => (p == null ? Infinity : p)));
+// the printings (and finishes) of this card you don't have, cheapest first
+function opRows(c, data) {
+  const own = {};
+  if (c.qty > 0) (c.pr || []).forEach((x) => { (own[x.id] || (own[x.id] = new Set())).add(String(x.f)); });
+  return data.printings.map((x) => ({ x, left: Object.entries(x.prices).filter(([f]) => !(own[x.id] && own[x.id].has(f))).sort() }))
+    .filter((r) => r.left.length).sort((a, b) => (opLow(a.left) - opLow(b.left)) || b.x.year.localeCompare(a.x.year));
+}
+function opRow(r) {
+  const x = r.x, on = LB.alt && LB.alt.id === x.id;
+  const price = ([f, p]) => (f === '0' ? '' : '&#10022; ') + (p == null ? '—' : money(p));
+  return '<div class="br-pr br-po' + (on ? ' on' : '') + '" data-o="' + esc(x.id) + '" role="button" tabindex="0">'
+    + '<img loading="lazy" alt="" src="' + smallImg(x.id) + '">'
+    + '<span class="nm">' + esc(x.set_name || x.set) + (x.surge && r.left.some(([f]) => f === '1') ? '<span class="tag">&#10022; Surge foil</span>' : '') + '</span>'
+    + '<span class="px">' + price(r.left[0]) + r.left.slice(1).map((l) => '<small>' + price(l) + '</small>').join('') + '</span>'
+    + '<span class="sub">' + esc(x.set) + ' #' + esc(x.n) + ' · ' + esc(x.year) + (x.url ? ' · <a href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">TCGplayer ↗</a>' : '') + '</span></div>';
+}
+function opHtml(c) {
+  if (!opServed) return '';
+  let h = '<button type="button" class="br-optoggle" aria-expanded="' + OP.open + '">' + (OP.open ? '&#9662;' : '&#9656;') + ' ' + (c.qty > 0 ? 'Printings you don’t own' : 'All printings') + ' and their prices</button>';
+  if (OP.open) {
+    const data = OP.cache[c.name];
+    if (!data) h += '<p class="ph-note">Looking up the printings…</p><div class="load-bar ind"><i></i></div>';
+    else if (data.error) h += '<p class="ph-note">' + esc(data.error) + '</p>';
+    else {
+      const rows = opRows(c, data), shown = OP.all ? rows : rows.slice(0, OP.first);
+      h += '<p class="ph-note">' + (rows.length ? rows.length + ' printing' + (rows.length === 1 ? '' : 's') + ', cheapest first. TCGplayer market price, from Scryfall; &#10022; is foil.' : 'You own every printing of this card.')
+        + (data.more ? ' The ' + data.more + ' oldest are not listed.' : '') + '</p>' + shown.map(opRow).join('')
+        + (rows.length > shown.length ? '<button type="button" class="br-optoggle br-opall">Show all ' + rows.length + '</button>' : '');
+    }
+  }
+  return '<div class="br-other">' + h + '</div>';
+}
+// a short wait first, so arrowing through cards does not ask about each one passed
+function opLoad(c) {
+  clearTimeout(OP.timer);
+  if (!opServed || !OP.open || OP.cache[c.name]) return;
+  OP.timer = setTimeout(() => {
+    fetch('/cards/printings?name=' + encodeURIComponent(c.name)).then((r) => r.json()).catch(() => ({ error: 'Couldn’t reach the app.' })).then((d) => {
+      OP.cache[c.name] = d.printings ? d : { error: d.error || 'Couldn’t look up the printings.' };
+      const now = (LB.list || [])[LB.i];
+      if (brEl('br-lb').classList.contains('show') && now && now.name === c.name) lbRender();
+      if (OP.cache[c.name].error) setTimeout(() => { delete OP.cache[c.name]; }, 4000);      // ask again next time
+    });
+  }, 300);
+}
+
 // ---- click a card: a lightbox with every printing of it you own ----
-const LB = { i: -1, p: 0, face: 'front', list: [] };  // list: the cards the lightbox steps through (Browse's listing, or a list of movers)
+const LB = { i: -1, p: 0, face: 'front', list: [], alt: null };  // alt: a printing you don't own, picked to look at  // list: the cards the lightbox steps through (Browse's listing, or a list of movers)
 const finishName = (f) => f === 2 ? 'Etched' : (f === 1 ? 'Foil' : 'Nonfoil');
 function lbRender() {
   const c = (LB.list || [])[LB.i]; if (!c) return;
   const pr = c.pr && c.pr.length ? c.pr : [{ id: c.id, set: (c.sets || [])[0] || '', n: '', f: c.foil ? 1 : 0, q: c.qty, p: c.each }];
   if (LB.p >= pr.length) LB.p = 0;
-  const cur = pr[LB.p];
+  const alt = LB.alt;
+  const cur = alt ? { id: alt.id, f: alt.f } : pr[LB.p];
   const img = brEl('br-lb-img');
   img.src = cardImg(cur.id, LB.face); img.alt = c.name;
   brEl('br-tilt').classList.toggle('holo', cur.f > 0);
-  const isSurge = cur.f > 0 && BR.surge.has(cur.id);
+  const isSurge = cur.f > 0 && (BR.surge.has(cur.id) || !!(alt && alt.surge));
   brEl('br-tilt').classList.toggle('surge', isSurge);
   if (isSurge) { sgDraw(); sgStart(); }
   const canFlip = FLIPS.includes(c.layout);
@@ -260,15 +319,16 @@ function lbRender() {
     + (have ? '<div class="sum">' + c.qty + (c.qty === 1 ? ' copy' : ' copies') + ' · ' + total + (c.unpriced ? ' <span class="ty">(' + c.unpriced + ' unpriced)</span>' : '') + '</div>' : '<div class="sum">Not in your collection</div>')
     + (typeof lbExtra === 'function' ? lbExtra(c) : '')
     + (have ? '<h4>' + (pr.length > 1 ? 'Your ' + pr.length + ' printings' : 'Your printing') + '</h4>' : '')
-    + (have ? pr : []).map((x, k) => '<button type="button" class="br-pr' + (k === LB.p ? ' on' : '') + '" data-k="' + k + '">'
+    + (have ? pr : []).map((x, k) => '<button type="button" class="br-pr' + (!alt && k === LB.p ? ' on' : '') + '" data-k="' + k + '">'
       + '<img loading="lazy" alt="" src="' + smallImg(x.id) + '">'
       + '<span class="nm">' + esc(names[x.set] || x.set || 'Unknown set') + (x.f ? (BR.surge.has(x.id) || x.f === 2 ? '<span class="tag">&#10022; ' + (BR.surge.has(x.id) ? 'Surge foil' : finishName(x.f)) + '</span>' : '<span class="star" title="Foil">&#10022;</span>') : '') + '</span>'
       + '<span class="px">' + (x.p != null ? money(x.p * x.q) + (x.q > 1 ? '<small>' + money(x.p) + ' each</small>' : '') : '—') + '</span>'
-      + '<span class="sub">' + esc(x.set) + (x.n ? ' #' + esc(x.n) : '') + ' · ×' + x.q + '</span></button>').join('');
-  if (have) {
-    brEl('br-lb-info').insertAdjacentHTML('beforeend', '<div class="br-hist"><h4>Price history ' + PRICE_INFO + '</h4><div id="br-lb-hist"></div></div>');
-    lbHist(cur);
-  }
+      + '<span class="sub">' + esc(x.set) + (x.n ? ' #' + esc(x.n) : '') + ' · ×' + x.q + '</span></button>').join('')
+    // yours first, with their history; the printings you don't have come after (the history stays put while one of those is picked)
+    + (have ? '<div class="br-hist"><h4>Price history' + (alt ? ' of your ' + esc(pr[LB.p].set) + ' copy ' : ' ') + PRICE_INFO + '</h4><div id="br-lb-hist"></div></div>' : '')
+    + opHtml(c);
+  opLoad(c);
+  if (have) lbHist(pr[LB.p]);
   const many = (LB.list || []).length > 1;
   brEl('br-lb-prev').style.display = brEl('br-lb-next').style.display = many ? '' : 'none';
 }
@@ -304,17 +364,34 @@ function lbHist(cur) {
 }
 function lbOpen(i, list) {
   LB.list = list || BR.rows || [];
-  hideZoom(); LB.i = i; LB.p = lbStart(); LB.face = 'front'; brEl('br-lb').classList.add('show'); document.body.style.overflow = 'hidden'; lbRender(); }
+  hideZoom(); LB.i = i; LB.p = lbStart(); LB.alt = null; OP.all = false; LB.face = 'front'; brEl('br-lb').classList.add('show'); document.body.style.overflow = 'hidden'; lbRender(); }
 """
 
 CARDBOX_LIGHTBOX_END_JS = r"""function lbClose() { brEl('br-lb').classList.remove('show'); document.body.style.overflow = ''; LB.i = -1; }
-function lbStep(d) { const n = (LB.list || []).length; if (!n) return; LB.i = (LB.i + d + n) % n; LB.p = lbStart(); LB.face = 'front'; lbRender(); }
+function lbStep(d) { const n = (LB.list || []).length; if (!n) return; LB.i = (LB.i + d + n) % n; LB.p = lbStart(); LB.alt = null; OP.all = false; LB.face = 'front'; lbRender(); }
 brEl('br-lb').addEventListener('click', (e) => { if (e.target === brEl('br-lb')) lbClose(); });
 brEl('br-lb-close').addEventListener('click', lbClose);
 brEl('br-lb-prev').addEventListener('click', () => lbStep(-1));
 brEl('br-lb-next').addEventListener('click', () => lbStep(1));
 brEl('br-lb-flip').addEventListener('click', () => { LB.face = LB.face === 'back' ? 'front' : 'back'; lbRender(); });
-brEl('br-lb-info').addEventListener('click', (e) => { const b = e.target.closest('.br-pr'); if (b) { LB.p = Number(b.dataset.k); LB.face = 'front'; lbRender(); } });
+function opPick(row) {
+  const c = LB.list[LB.i], data = OP.cache[c.name], found = data && opRows(c, data).find((r) => r.x.id === row.dataset.o);
+  if (!found) return;
+  LB.alt = { id: found.x.id, surge: found.x.surge, f: Number(found.left[0][0]) }; LB.face = 'front'; lbRender();
+  if (window.matchMedia('(max-width: 760px)').matches) brEl('br-lb').querySelector('.br-lb-panel').scrollTo({ top: 0, behavior: 'smooth' });   // the picture is above the list on a phone
+}
+brEl('br-lb-info').addEventListener('click', (e) => {
+  if (e.target.closest('a')) return;
+  if (e.target.closest('.br-opall')) { OP.all = true; lbRender(); return; }
+  if (e.target.closest('.br-optoggle')) {
+    OP.open = !OP.open; LB.alt = null;
+    try { localStorage.setItem('brewlist-other-printings', OP.open ? '1' : '0'); } catch (err) {}
+    lbRender(); return;
+  }
+  const other = e.target.closest('[data-o]'); if (other) { opPick(other); return; }
+  const b = e.target.closest('.br-pr'); if (b) { LB.p = Number(b.dataset.k); LB.alt = null; LB.face = 'front'; lbRender(); }
+});
+brEl('br-lb-info').addEventListener('keydown', (e) => { const other = e.target.closest('[data-o]'); if (other && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); opPick(other); } });
 document.addEventListener('keydown', (e) => {
   if (!brEl('br-lb').classList.contains('show')) return;
   if (e.key === 'Escape') lbClose(); else if (e.key === 'ArrowLeft') lbStep(-1); else if (e.key === 'ArrowRight') lbStep(1);

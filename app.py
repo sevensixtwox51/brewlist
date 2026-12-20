@@ -92,7 +92,7 @@ from brewlist.fastest_page import render_fastest_page
 from brewlist.legalizer import check_deck, measure_bracket, replacement_options
 from brewlist.legalizer_page import render_legalizer_page
 from brewlist.hub_page import random_art as random_hub_art, render_hub_page
-from brewlist import access, card_list, legalizer_work
+from brewlist import access, card_list, legalizer_work, printings
 from brewlist.sitenav import site_nav
 from brewlist import duel
 from brewlist.deck_builder import (
@@ -7164,6 +7164,18 @@ def _card_names_by_front() -> dict[str, dict]:
         if " // " in key:
             found.setdefault(key.split(" // ")[0], info)
     return found
+
+
+@app.route("/cards/printings", methods=["GET"])
+def card_printings():
+    """Every printing of one card with its market price, for the lightbox. Only a card the database knows is looked up."""
+    info = _card_names_by_front().get(normalize_name(request.args.get("name", "")[:200]))
+    if not info:
+        return jsonify(error="No printings to show for this card."), 404
+    try:
+        return jsonify(printings.fetch(info["name"], os.path.join(DATA_DIR, "printings_cache.json")))
+    except LookupError as e:
+        return jsonify(error=str(e)), 502
 
 
 def _legalizer_work_path() -> str:
