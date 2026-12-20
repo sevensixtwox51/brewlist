@@ -30,7 +30,7 @@ import urllib.request
 from collections import Counter
 from dataclasses import dataclass, field
 
-from . import spellbook, symbols
+from . import art_credit, spellbook, symbols
 from .sitenav import site_nav
 
 __all__ = [
@@ -38,7 +38,7 @@ __all__ = [
     "parse_deck_ref", "deck_key", "split_deck_key", "fetch_deck", "extract_entries",
     "normalize_name", "find_collection_candidates", "load_collection", "load_overrides",
     "fetch_scryfall_prices_by_id", "price_for_printing", "select_used_printings", "check_image_versions", "cached_image_version",
-    "printing_info_fetch_running", "printing_progress", "flavor_names_in_cache", "surge_foil_ids", "ensure_printing_info", "colors_produced", "price_index_age_days", "price_index_built_at", "token_prices_in_index", "rebuild_price_index", "rebuild_price_index_isolated", "download_spellbook_combos_isolated", "ensure_price_index", "game_changers_in_index",
+    "printing_info_fetch_running", "printing_progress", "artists_for", "flavor_names_in_cache", "surge_foil_ids", "ensure_printing_info", "colors_produced", "price_index_age_days", "price_index_built_at", "token_prices_in_index", "rebuild_price_index", "rebuild_price_index_isolated", "download_spellbook_combos_isolated", "ensure_price_index", "game_changers_in_index",
     "load_store_prefs", "save_store_prefs", "active_price_stores", "best_offer", "STORE_LABELS", "STORE_DISPLAY_NAMES", "update_from_git",
     "EXTRA_STORE_LABELS", "PICKABLE_STORE_LABELS",
     "commander_legality_in_index", "deck_is_commander_format",
@@ -2039,13 +2039,13 @@ def best_printing(printings: list, prices: dict | None = None) -> "OwnedPrinting
     )[1]
 
 
-def _printing_info_missing(cache: dict, sid: str, need_pt: bool = False, need_rel: bool = False) -> bool:
+def _printing_info_missing(cache: dict, sid: str, need_pt: bool = False, need_rel: bool = False, need_ar: bool = False) -> bool:
     """True when a printing still needs fetching: never seen, or cached before flavor names were kept (a looked-up printing
     with no "fn" key), or, when need_pt, cached before promo types ("pt": surge foil and the like) were kept, or, when
-    need_rel, cached before the card's own release date ("rel") was kept. A printing Scryfall didn't know is cached as {}
+    need_rel, cached before the card's own release date ("rel") was kept, or, when need_ar, before the artist ("ar") was. A printing Scryfall didn't know is cached as {}
     and not asked about again."""
     entry = cache.get(sid)
-    return entry is None or (bool(entry) and ("fn" not in entry or (need_pt and "pt" not in entry) or (need_rel and "rel" not in entry)))
+    return entry is None or (bool(entry) and ("fn" not in entry or (need_pt and "pt" not in entry) or (need_rel and "rel" not in entry) or (need_ar and "ar" not in entry)))
 
 
 def printing_info_fetch_running() -> bool:
@@ -2071,7 +2071,8 @@ def printing_progress() -> dict:
     return dict(_printing_progress)
 
 
-def ensure_printing_info(scryfall_ids, max_fetch: int = 450, need_pt: bool = False, need_rel: bool = False) -> int:
+def ensure_printing_info(scryfall_ids, max_fetch: int = 450, need_pt: bool = False, need_rel: bool = False, need_ar: bool = False,
+                         progress: bool = True, timeout: float = 20) -> int:
     """Fetch and cache art data for printings not seen yet (Scryfall's
     75-per-request collection endpoint). At most `max_fetch` ids per call so a
     first load stays quick -- the rest are picked up on the next one. Network
@@ -2079,9 +2080,10 @@ def ensure_printing_info(scryfall_ids, max_fetch: int = 450, need_pt: bool = Fal
     ids were fetched."""
     import time as _time
     cache = dict(_read_printing_info())
-    need = [sid for sid in dict.fromkeys(scryfall_ids) if sid and _printing_info_missing(cache, sid, need_pt, need_rel)][:max_fetch]
+    need = [sid for sid in dict.fromkeys(scryfall_ids) if sid and _printing_info_missing(cache, sid, need_pt, need_rel, need_ar)][:max_fetch]
     fetched = 0
-    if need:
+    found_now: dict = {}
+    if need and progress:
         _printing_progress.update(running=True, done=0, total=len(need))
     for i in range(0, len(need), 75):
         chunk = need[i:i + 75]
@@ -2091,39 +2093,54 @@ def ensure_printing_info(scryfall_ids, max_fetch: int = 450, need_pt: bool = Fal
                 data=json.dumps({"identifiers": [{"id": sid} for sid in chunk]}).encode(),
                 headers={"User-Agent": "brewlist/1.0 (personal use)", "Accept": "application/json", "Content-Type": "application/json"},
             )
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
                 found = json.loads(resp.read().decode("utf-8")).get("data") or []
         except (urllib.error.URLError, TimeoutError, OSError, ValueError):
             break
-        seen = set()
         for card in found:
-            seen.add(card.get("id"))
-            cache[card["id"]] = {
+            faces = card.get("card_faces") or [{}]
+            found_now[card["id"]] = {
                 "b": card.get("border_color"), "fa": bool(card.get("full_art")),
                 "fe": card.get("frame_effects") or [], "l": card.get("lang"),
                 "fn": card.get("flavor_name") or "",   # the crossover name ("Chekov, Young Wayfinder" on a Tatyova)
                 "pt": card.get("promo_types") or [],   # "surgefoil", "boosterfun", ...
                 "rel": card.get("released_at") or "",  # when this card came out (a Secret Lair drop's date, not the set's 2019)
+                "ar": faces[0].get("artist") or card.get("artist") or "",   # of the front, which is the side that is cropped
             }
         for sid in chunk:
-            cache.setdefault(sid, {})  # not found: remember, don't ask again
+            if sid not in found_now and sid not in cache:
+                found_now[sid] = {}  # not found: remember, don't ask again
         fetched += len(chunk)
-        _printing_progress["done"] = fetched
+        if progress:
+            _printing_progress["done"] = fetched
         _time.sleep(0.11)  # Scryfall asks for <=10 requests/second
-    _printing_progress["running"] = False
+    if progress:
+        _printing_progress["running"] = False
     if fetched:
-        try:
-            os.makedirs(os.path.dirname(PRINTING_INFO_PATH), exist_ok=True)
-            tmp = f"{PRINTING_INFO_PATH}.{os.getpid()}.tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(cache, f)
-            os.replace(tmp, PRINTING_INFO_PATH)
-        except OSError:
-            pass
+        with _printing_write_lock:      # read again first: another lookup may have saved its own since this one started
+            merged = {**_read_printing_info(), **found_now}
+            try:
+                os.makedirs(os.path.dirname(PRINTING_INFO_PATH), exist_ok=True)
+                tmp = f"{PRINTING_INFO_PATH}.{os.getpid()}.{threading.get_ident()}.tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(merged, f)
+                os.replace(tmp, PRINTING_INFO_PATH)
+            except OSError:
+                pass
     return fetched
 
 
+def artists_for(scryfall_ids, timeout: float = 8) -> dict[str, str]:
+    """{scryfall_id: artist} for these printings, looking up the ones not saved yet (two requests at most). A printing that
+    can't be looked up right now is left out."""
+    ids = [sid for sid in dict.fromkeys(scryfall_ids) if sid]
+    ensure_printing_info(ids, max_fetch=150, need_ar=True, progress=False, timeout=timeout)
+    cache = _read_printing_info()
+    return {sid: cache[sid]["ar"] for sid in ids if (cache.get(sid) or {}).get("ar")}
+
+
 _printing_fetch_lock = threading.Lock()
+_printing_write_lock = threading.Lock()
 _printing_fetch_running = False
 
 
@@ -5238,10 +5255,12 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         hero_style = f' style="--hero-art: url(\'{html.escape(hero_art)}\');"' if hero_art else ""
         hero_pips = "".join(f'<img class="mana-icon" src="{html.escape(mana_symbol_url(c))}" alt="{c}" loading="lazy">' for c in hero_colors)
         hero_stripe = "".join(f'<span style="background:{_HERO_MANA_HEX[c]}"></span>' for c in hero_colors)
+        artist = artists_for([hero_sid]).get(hero_sid) if hero_art else None
+        credit = art_credit.line(hero_sid, artist) if artist else ""
         hero_banner_html = (
-            f'<div class="hero-banner"{hero_style}><div class="hero-text"><div class="hero-label">Commander</div>'
+            f'<style>{art_credit.CSS}</style><div class="hero-banner"{hero_style}><div class="hero-text"><div class="hero-label">Commander</div>'
             f'<div class="hero-name">{html.escape(c0.entry.name)}</div><span class="color-icons">{hero_pips}</span></div>'
-            f'<div class="hero-stripe">{hero_stripe}</div></div>'
+            f'<div class="hero-stripe">{hero_stripe}</div>{credit}</div>'
         )
     color_pips_html = "".join(
         f'<button type="button" class="color-pip" data-c="{c}" aria-label="{n}"><img src="{html.escape(mana_symbol_url(c))}" alt="" loading="lazy"></button>'

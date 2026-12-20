@@ -37,6 +37,7 @@ from datetime import datetime, timezone
 
 from flask import Flask, Response, abort, jsonify, make_response, redirect, request, send_file
 
+from brewlist.art_credit import add_art_credit
 from brewlist.theme import add_theme
 from brewlist.brewlist_core import (
     BRACKET_RULES_VERSION,
@@ -46,6 +47,7 @@ from brewlist.brewlist_core import (
     scryfall_image_versions,
     check_image_versions,
     cached_image_version,
+    artists_for,
     BUCKET_ORDER,
     PICKABLE_STORE_LABELS,
     STORE_DISPLAY_NAMES,
@@ -8941,6 +8943,15 @@ def _is_fraction(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1
 
 
+@app.route("/art-credits", methods=["POST"])
+def art_credits():
+    """Who drew these pictures: {"ids": [scryfall ids]} -> {"credits": {id: artist}}. See art_credit."""
+    body = request.get_json(silent=True)
+    ids = body.get("ids") if isinstance(body, dict) else None
+    ids = [i for i in ids if isinstance(i, str) and re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", i)] if isinstance(ids, list) else []
+    return jsonify({"credits": artists_for(ids[:150])})
+
+
 @app.route("/art-focus", methods=["GET"])
 def art_focus():
     """The hand-set points focal.py uses in place of its own guess."""
@@ -9389,6 +9400,14 @@ def _add_theme_switch(resp):
     """The light/dark button, on every page (the comparison report included)."""
     if resp.mimetype == "text/html" and not resp.direct_passthrough:
         resp.set_data(add_theme(resp.get_data(as_text=True)))
+    return resp
+
+
+@app.after_request
+def _add_art_credit_line(resp):
+    """Artist and copyright on every cropped picture."""
+    if resp.mimetype == "text/html" and not resp.direct_passthrough:
+        resp.set_data(add_art_credit(resp.get_data(as_text=True)))
     return resp
 
 

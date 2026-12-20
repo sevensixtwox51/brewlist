@@ -18,7 +18,7 @@ def check(what, ok, detail=""):
 
 html = A.app.test_client().get("/decks").get_data(as_text=True)
 check("the page has the bookmark", 'id="cmp-bm"' in html)
-script = re.findall(r"<script>(.*?)</script>", html, re.S)[-1]
+script = next(s for s in re.findall(r"<script>(.*?)</script>", html, re.S) if "cmp-bm" in s)
 with tempfile.TemporaryDirectory() as tmp:
     path = os.path.join(tmp, "page.js")
     with open(path, "w") as f:
