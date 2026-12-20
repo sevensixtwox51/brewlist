@@ -1677,9 +1677,29 @@ def rebuild_price_index(path: str = PRICE_INDEX_PATH, on_progress=None) -> dict[
         "budget_alt_groups": budget_alt_groups.get("groups") or {},
         "bracket_flags": bracket_flags,
     }
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(payload, f)
+    _save_whole(path, payload)
     return index
+
+
+def _save_whole(path: str, payload: dict) -> None:
+    """Write the database beside the old one and swap it in, so anything reading it (the web server, while the rebuild runs
+    in its own process) sees the old database or the new one, never half of one. A half-written file reads as no database,
+    which showed pages full of zeros."""
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+        for attempt in range(40):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:      # Windows refuses while somebody is reading the old file: wait and try again
+                if attempt == 39:
+                    raise
+                time.sleep(0.25)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 def scryfall_prices_in_index(path: str = PRICE_INDEX_PATH) -> dict[str, dict]:

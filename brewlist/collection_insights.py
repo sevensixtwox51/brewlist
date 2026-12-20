@@ -582,6 +582,8 @@ def _browse_payload(owned: dict, owned_rows: list[dict], prices: dict, sets: dic
 def get_insights(collection_path: str, collection_mtime: float, load_owned, owned_view) -> dict:
     """build_insights with an in-memory cache keyed on the collection file and the card database's build time."""
     gp = gameplay_data_in_index()
+    if not gp:      # never built, or unreadable: say so, rather than work out (and keep) a page of zeros
+        raise ValueError("The card database isn't ready yet. Build or refresh it on the Setup page, then reload this page.")
     key = (collection_mtime, len(gp), id(gp), tuple(active_price_stores()))  # prices follow the picked stores
     with _cache_lock:
         if _cache["key"] == key and _cache["data"] is not None:
