@@ -29,6 +29,8 @@ FASTEST_STYLE = LANDSCAPE_CSS + CARDBOX_CSS + CARDPIC_CSS + """
 .fk-all label { display:flex; align-items:center; gap:6px; margin:0; cursor:pointer; font-weight:400; font-size:0.85rem; }
 .fk-all small { flex:1 1 100%; color:var(--text-dim); font-size:0.76rem; line-height:1.45; max-width:640px; }
 .fk-progress { margin-top:12px; }
+/* a search for some other choice than the one being looked at: one line and a bar, so these results stay in view */
+.fk-progress.elsewhere img, .fk-progress.elsewhere #fk-decks, .fk-progress.elsewhere #fk-elapsed { display:none !important; }
 .fk-progress .progress-track { height:8px; border-radius:99px; background:var(--bg); border:1px solid var(--card-border); overflow:hidden; }
 .fk-progress .progress-fill { height:100%; }
 .fk-progress p { margin:6px 0 0; font-size:0.82rem; color:var(--text-dim); }
@@ -175,7 +177,11 @@ function deckHtml(r, i) {
 
 function renderResults() {
   const box = $('fk-results'), res = data && data.result;
-  if (!res) { box.innerHTML = ''; return; }
+  if (!res) {
+    const j = data.job, here = j.running && j.bracket === bracket && j.blocks === blocks && j.two_card === twoCard();
+    box.innerHTML = here ? '' : '<div class="fk-panel"><p class="fk-sub">Nothing saved yet for bracket ' + esc(bracketName(bracket)) + ' with these choices. ' + (j.running ? 'It can be searched when the running search is done.' : 'Search it to see its decks here.') + '</p></div>';
+    return;
+  }
   const running = data.job.running && data.job.bracket === bracket && data.job.blocks === blocks && data.job.two_card === twoCard();
   let notes = '';
   if (data.stale && !running) notes += '<p class="fk-note">Your collection or the card database has changed since this was worked out. Search again for an up-to-date answer.</p>';
@@ -198,15 +204,17 @@ function render() {
   $('fk-stop').textContent = job.queue_total ? 'Stop all' : 'Stop';
   $('fk-all').disabled = job.running || !data.has_collection;
   $('fk-progress').hidden = !job.running && !job.error;
+  $('fk-progress').classList.toggle('elsewhere', other);
   // while the last decks are being worked on, the bar follows how far along each one is, not just how many are done
   const decks = job.running ? job.decks || [] : [];
   const done = decks.length ? decks.reduce((sum, d) => sum + d.share, 0) : job.done;
   $('fk-fill').style.width = job.total ? (100 * done / job.total).toFixed(1) + '%' : '0%';
-  const which = job.queue_total ? 'Bracket ' + bracketName(job.bracket) + ' (' + (job.queue_total - job.queue.length) + ' of ' + job.queue_total + '): ' : '';
+  const place = job.queue_total ? ' (' + (job.queue_total - job.queue.length) + ' of ' + job.queue_total + ')' : '';
+  const which = other ? 'Still searching bracket ' + bracketName(job.bracket) + (job.blocks ? '' : ', open board') + (job.two_card ? '' : ', no combos') + place + ': ' : job.queue_total ? 'Bracket ' + bracketName(job.bracket) + place + ': ' : '';
   $('fk-stage').textContent = job.running ? which + job.stage + (job.total > 1 ? ' (' + job.done + ' of ' + job.total + (decks.length ? ' finished' : '') + ')' : '') : job.error ? 'The search failed: ' + job.error : '';
   $('fk-decks').innerHTML = decks.map((d) => '<li><span>' + esc(d.name) + '</span><span class="step">' + (d.share > 0 && d.share < 1 ? '<span class="dot"></span>' : '') + esc(d.step) + '</span><span class="progress-track' + (d.share > 0 && d.share < 1 ? ' live' : '') + '"><span class="progress-fill" style="display:block;width:' + (100 * d.share).toFixed(0) + '%"></span></span></li>').join('');
   $('fk-elapsed').textContent = job.running ? 'Running for ' + (job.elapsed >= 60 ? Math.floor(job.elapsed / 60) + ' min ' : '') + (job.elapsed % 60) + ' s' : '';
-  const key = JSON.stringify([bracket, blocks, twoCard(), data.stale, job.running, data.result && data.result.results.map((r) => r.key + r.score), data.result && data.result.when]);
+  const key = JSON.stringify([bracket, blocks, twoCard(), data.stale, job.running, mine, data.result && data.result.results.map((r) => r.key + r.score), data.result && data.result.when]);
   if (key !== shownKey) { shownKey = key; renderResults(); }
 }
 

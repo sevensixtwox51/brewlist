@@ -96,5 +96,12 @@ client.post("/fastest/start", json={"bracket": "4"})
 finish_all()
 check("a single search afterwards is just that one", [a[3] for a in searches()] == ["4"] and app._FAST_JOB["queue_total"] == 0)
 
+from brewlist.fastest_page import FASTEST_STYLE
+import brewlist.fastest_page
+with open(brewlist.fastest_page.__file__, encoding="utf-8") as f:
+    PAGE_SOURCE = f.read()
+check("another search shrinks to a line, so these results stay in view", ".fk-progress.elsewhere #fk-decks" in FASTEST_STYLE)
+check("a bracket with nothing saved says so", "Nothing saved yet for bracket " in PAGE_SOURCE)
+
 print("FAILURES:", fails or "none")
 raise SystemExit(1 if fails else 0)
