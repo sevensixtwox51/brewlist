@@ -4268,6 +4268,7 @@ details.combos-panel > summary {{ font-family: var(--serif); font-size: 1.08rem;
 {combos_html}
 {deck_analysis_html}
 {buckets_html}
+<p style="max-width:760px;margin:28px auto 0;text-align:center;font-size:0.7rem;line-height:1.5;opacity:0.65;">Brewlist is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. &copy;Wizards of the Coast LLC.<br>Data from Scryfall, MTGJSON, Commander Spellbook and EDHREC. Brewlist is not affiliated with or endorsed by any of them.</p>
 </main>
 <footer>Generated {generated} &middot; {deck_name}</footer>
 

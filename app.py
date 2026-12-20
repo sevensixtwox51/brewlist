@@ -615,6 +615,7 @@ input[type="text"], input[type="url"], input[type="file"] {
 @media (prefers-reduced-motion: reduce) { #submit-btn.needs-click { animation: none; box-shadow: 0 0 0 3px var(--gold), 0 0 18px -2px var(--gold); } }
 .ai-disclosure { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 32px; }
 .ai-disclosure img { height: 24px; width: auto; display: block; }
+.legal-note { max-width: 760px; margin: 10px auto 0; text-align: center; color: var(--text-dim); font-size: 0.7rem; line-height: 1.5; }
 .card-part { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--card-border); }
 /* Setup: one column on a phone, in the order written; two once there's room, so a laptop shows every tile without
    scrolling. */
@@ -666,6 +667,13 @@ def _update_banner_html() -> str:
     return ""
 
 
+# Wizards' Fan Content Policy asks for its first three sentences word for word (company.wizards.com/en/legal/fancontentpolicy).
+LEGAL_NOTE_HTML = (
+    '<p class="legal-note">Brewlist is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. '
+    'Portions of the materials used are property of Wizards of the Coast. &copy;Wizards of the Coast LLC.<br>'
+    'Data from Scryfall, MTGJSON, Commander Spellbook and EDHREC. Brewlist is not affiliated with or endorsed by any of them.</p>')
+
+
 def _page_chrome(subtitle: str, error: str | None, active: str | None = None) -> tuple[str, str]:
     """(header_html, footer_html) shared by the pages. `active` lights that tab in the row under the title (the launch screen
     passes none and has no row)."""
@@ -695,7 +703,7 @@ def _page_chrome(subtitle: str, error: str | None, active: str | None = None) ->
     <a href="https://www.realgoodai.org/real-rating" target="_blank" rel="noopener noreferrer" title="REAL Rating: Level 5, Full AI">
       <img src="https://images.squarespace-cdn.com/content/v1/677c1269fe60517a0976d6fc/fbf2122d-5b3f-474d-8466-bc18298c15e2/5+REAL+rating%404x.png" alt="REAL Rating: Level 5, Full AI">
     </a>
-  </div>"""
+  </div>""" + LEGAL_NOTE_HTML
     return header, footer
 
 
@@ -2747,6 +2755,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
       <div id="deck-list"></div>
     </div>
   </div>
+  {LEGAL_NOTE_HTML}
 </main>
 
 <div class="modal-overlay" id="analyze-modal">
