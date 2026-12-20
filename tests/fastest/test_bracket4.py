@@ -57,5 +57,8 @@ finally:
 from brewlist.fastest_page import FASTEST_BODY
 check("the page has the button", 'data-b="4">Bracket 4' in FASTEST_BODY)
 
+from brewlist.fastest_page import FASTEST_STYLE
+check("the two-card combo box is really hidden in brackets 1 to 3", ".fk-blocks[hidden] { display:none; }" in FASTEST_STYLE)
+
 print("FAILURES:", fails or "none")
 raise SystemExit(1 if fails else 0)

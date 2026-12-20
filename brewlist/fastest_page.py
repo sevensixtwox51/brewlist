@@ -14,6 +14,7 @@ FASTEST_STYLE = LANDSCAPE_CSS + CARDBOX_CSS + CARDPIC_CSS + """
 .fk-panel h2 { font-family:var(--serif); font-weight:600; font-size:1.3rem; color:var(--accent); margin:0 0 6px; }
 .fk-sub { color:var(--text-dim); font-size:0.85rem; margin:0 0 12px; }
 .fk-blocks { display:block; margin:10px 0 2px; cursor:pointer; }
+.fk-blocks[hidden] { display:none; }   /* (the rule above would otherwise show it anyway) */
 .fk-blocks small { display:block; font-weight:400; line-height:1.45; color:var(--text-dim); font-size:0.76rem; margin:2px 0 0 24px; max-width:640px; }
 /* four in a row, all one size; two by two, then one under another, as the window narrows */
 .fk-brackets { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; margin:0 0 6px; }
@@ -86,7 +87,7 @@ FASTEST_BODY = """
     <label class="fk-blocks"><input type="checkbox" id="fk-blocks" checked> Opponents block
       <small>From turn 4 the player you attack has a few plain creatures that block your biggest attackers; ones that would only die stay home. Untick for the older search where every attacker connects (results are kept separately).</small></label>
     <label class="fk-blocks"><input type="checkbox" id="fk-pairs" checked> Allow two-card combos
-      <small>Brackets 1&ndash;3 never have the ones that loop, lock or win, so there is nothing to tick there. In brackets 4 and 5 they start ticked; unticked, only decks without them are searched. Results are kept separately.</small></label>
+      <small>Unticked, only decks without them are searched. Results are kept separately.</small></label>
     <div class="fk-run">
       <button type="button" class="btn" id="fk-go">Find my fastest deck</button>
       <button type="button" class="btn ghost small" id="fk-stop" hidden>Stop</button>
