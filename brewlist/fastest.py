@@ -11,9 +11,10 @@ Four stages, each narrower and slower than the last:
      often finds swaps the first set missed. Only the leaders get this, to keep the search to a reasonable time, so a
      deck further down might still have caught up
 
-A 4+ search also takes each finalist's bracket 3 deck, swaps it as a bracket 3 search would and then carries on with 4+
-cards, and keeps whichever route is faster. Swapping only ever finds the best deck near where it started, and without
-this a 4+ deck could come out slower than the same commander's bracket 3 deck, which 4+ allows.
+A bracket 4 or 5 search also takes each finalist's bracket 3 deck, swaps it as a bracket 3 search would and then carries
+on with the higher bracket's cards, and keeps whichever route is faster. Swapping only ever finds the best deck near where
+it started, and without this a deck could come out slower than the same commander's bracket 3 deck, which is also allowed.
+(The bracket 5 search, with no limits, is kept under its old name, "4+".)
 
 It is a search, not a proof: "strongest" here means fastest against opponents who block with a few plain creatures and remove nothing, among the
 decks the search tried. Interaction and card draw that don't speed up a kill are fair game for cutting, which is why each
@@ -40,6 +41,7 @@ from . import brewlist_core as core
 from .brewlist_core import (
     CardEntry, commander_eligible, estimate_deck_bracket, estimate_wotc_bracket, find_deck_combos, game_changers_in_index,
     gameplay_data_in_index, load_collection, normalize_name, EXTRA_TURN_LOW_QUANTITY_MAX, PERMANENT_FAST_MANA, WOTC_BRACKET_GAME_CHANGER_MAX,
+    WOTC_BRACKET_FAST_MANA_MAX,
     creates_loop_lock_or_win,
 )
 from .deck_builder import (
@@ -48,8 +50,9 @@ from .deck_builder import (
 from . import deck_builder as builder
 from . import turn_clock as clock
 
-BRACKETS = ("1-2", "3", "4+")
+BRACKETS = ("1-2", "3", "4", "4+")
 _RANK = {"1-2": 0, "3": 1, "4": 2, "5": 3, "4+": 3}    # "4+" is the search with no limits: Bracket 5
+_LIMITED = {"1-2": 2, "3": 3, "4": 4}      # the brackets that cap Game Changers, by their number in WotC's limits
 PAIRS = os.environ.get("BREWLIST_PAIRS") != "0"    # False: no deck with a two-card combo (main's --no-pairs)
 SCREEN_GAMES = 300
 SECOND_LOOK = 40
@@ -167,17 +170,18 @@ def _build(key: str, bracket: str, banned: set[str], combos: bool) -> tuple[dict
 
 def _within_game_changers(key: str, cards: list[dict], bracket: str) -> list[dict]:
     """Swaps Game Changers beyond the bracket's allowance for a basic land the deck already runs."""
-    cap = {"1-2": WOTC_BRACKET_GAME_CHANGER_MAX[2], "3": WOTC_BRACKET_GAME_CHANGER_MAX[3]}.get(bracket)
-    if cap is None:
+    if bracket not in _LIMITED:
         return cards
-    left = cap - (1 if key in _STATE["game_changers"] else 0)
+    left = WOTC_BRACKET_GAME_CHANGER_MAX[_LIMITED[bracket]] - (1 if key in _STATE["game_changers"] else 0)
+    fast_left = WOTC_BRACKET_FAST_MANA_MAX[_LIMITED[bracket]]     # how many of those may be Permanent Fast Mana
     basic = next((c for c in cards if "Basic" in (c.get("type_line") or "")), None)
     kept = []
     for c in cards:
         if normalize_name(c["name"]) in _STATE["game_changers"]:
-            no_fast_mana = bracket == "3" and normalize_name(c["name"]) in PERMANENT_FAST_MANA    # Bracket 3 allows none of those
-            if left > 0 and not no_fast_mana:
+            fast = normalize_name(c["name"]) in PERMANENT_FAST_MANA
+            if left > 0 and not (fast and fast_left <= 0):
                 left -= 1
+                fast_left -= fast
             elif basic is not None:
                 basic["quantity"] += c["quantity"]
                 continue
@@ -243,7 +247,7 @@ def _second(job: tuple) -> dict | None:
     key, bracket = job
     try:
         found = _first_clock(key, bracket)
-        if found and bracket == "4+":
+        if found and bracket in ("4", "4+"):
             within = _first_clock(key, "3")
             if within:
                 found["within"] = (within["commander"], within["cards"])
@@ -297,7 +301,8 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
     takes the place of one with the same role (ramp for ramp, removal for removal, and so on), so the deck keeps the shape it
     was built with instead of turning into whatever kills fastest. `memo` holds what earlier passes over this commander played."""
     rows, gameplay, game_changers = _STATE["rows"], _STATE["gameplay"], _STATE["game_changers"]
-    cap = {"1-2": WOTC_BRACKET_GAME_CHANGER_MAX[2], "3": WOTC_BRACKET_GAME_CHANGER_MAX[3]}.get(bracket, 999)
+    cap = WOTC_BRACKET_GAME_CHANGER_MAX[_LIMITED[bracket]] if bracket in _LIMITED else 999
+    fast_cap = WOTC_BRACKET_FAST_MANA_MAX[_LIMITED[bracket]] if bracket in _LIMITED else 999
     entries = _entries(commander_card, cards)
     pool_rows = _filter_candidates(brew_to_card_entries({"commander": commander_card, "cards": []}), _STATE["view"], "commander", None,
                                    commander_card.get("color_identity"), bracket, None, banned or None)
@@ -339,8 +344,10 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
         if held >= min(owned, limit if limit is not None else owned):
             return False
         if normalize_name(name) in game_changers:
-            if bracket == "3" and normalize_name(name) in PERMANENT_FAST_MANA:
-                return False    # Bracket 3 allows no Game Changer from the Permanent Fast Mana category
+            if normalize_name(name) in PERMANENT_FAST_MANA:
+                fast = sum(1 for i, c in enumerate(deck) if i != at and normalize_name(c["name"]) in PERMANENT_FAST_MANA)
+                if fast >= fast_cap:
+                    return False
             others = sum(1 for i, c in enumerate(deck) if i != at and normalize_name(c["name"]) in game_changers)
             if others + (normalize_name(commander["name"]) in game_changers) >= cap:
                 return False
@@ -456,11 +463,11 @@ def _bracket_problems(commander: dict, entries: list[CardEntry], combos: list[di
     bad: set[str] = set()
     if found is not None and _RANK[found[0]] > _RANK[bracket]:
         bad = set(denial)
-        bad |= set(turns[EXTRA_TURN_LOW_QUANTITY_MAX:])
-        cap = WOTC_BRACKET_GAME_CHANGER_MAX[2 if bracket == "1-2" else 3]
-        bad |= set(changers[cap:])
-        if bracket == "3":
-            bad |= set(fast)
+        if bracket != "4":      # brackets 1 to 3 allow one extra-turn card; bracket 4 has no limit on them
+            bad |= set(turns[EXTRA_TURN_LOW_QUANTITY_MAX:])
+        number = _LIMITED.get(bracket, 4)
+        bad |= set(changers[WOTC_BRACKET_GAME_CHANGER_MAX[number]:])
+        bad |= set(fast[WOTC_BRACKET_FAST_MANA_MAX[number]:])
     if not pairs_allowed(bracket):
         cmd = normalize_name(commander["name"])
         for uses in pairs:
@@ -486,7 +493,7 @@ def _list_deck(job: tuple) -> dict | None:
     try:
         _tell(slot, "Checking the bracket", 0.1)
         choices = [_inside(key, candidate["commander"], candidate["cards"], bracket)]
-        if candidate.get("within"):     # 4+: its bracket 3 build is allowed too, and is sometimes the faster one
+        if candidate.get("within"):     # brackets 4 and 5: its bracket 3 build is allowed too, and is sometimes the faster one
             choices.append(_inside(key, *candidate["within"], "3"))
         _tell(slot, "Measuring on fresh games", 0.4)
         measured = [(_measure(deck), deck) for deck in choices if deck]
@@ -624,7 +631,7 @@ def _result(key: str, begun: dict, best: dict, base: dict, final: dict) -> dict:
 
 def _tune_deck(candidate: dict, bracket: str, slot: int) -> tuple[dict, dict] | None:
     """One finalist's first stage: get the plain build inside the bracket, give it a pass of swaps, check the bracket again
-    (leaving out whatever pushed it over and swapping again), measure. In 4+, by way of the bracket 3 deck as well.
+    (leaving out whatever pushed it over and swapping again), measure. In brackets 4 and 5, by way of the bracket 3 deck as well.
     Returns (its result, what a second stage needs: "begun", the deck the result is compared with, and "on", where further
     passes would carry on from, None when the pass changed nothing)."""
     key = candidate["key"]
@@ -641,7 +648,7 @@ def _tune_deck(candidate: dict, bracket: str, slot: int) -> tuple[dict, dict] | 
         if within:
             three = _climb(within, "3", slot, "Swapping its bracket 3 deck", 1, parts)
             routes.append((within, within, three))
-            routes.append((within, three, _climb(three, bracket, slot, "Carrying on with 4+ cards", 2, parts)))
+            routes.append((within, three, _climb(three, bracket, slot, "Carrying on with bracket " + ("5" if bracket == "4+" else bracket) + " cards", 2, parts)))
             swapped.append(routes[-1])
 
         _tell(slot, "Measuring on fresh games", 0.82)

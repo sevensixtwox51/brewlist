@@ -413,7 +413,7 @@ so only the first look at one that isn't saved yet needs the internet.
 ## Fastest table kill
 
 The **Fastest table kill** link on the Decks page opens `/fastest`. Pick a
-bracket (1-2, 3, or 5 with no limits) and it searches for the deck you can
+bracket (1-2, 3, 4, or 5 with no limits) and it searches for the deck you can
 build from your own cards that finishes all three opponents soonest on the
 Turn Clock:
 

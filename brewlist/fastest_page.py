@@ -78,12 +78,13 @@ FASTEST_BODY = """
     <div class="fk-brackets" id="fk-brackets">
       <button type="button" data-b="1-2">Bracket 1-2<small>No Game Changers, no two-card combos that loop, lock or win, at most one extra turn</small></button>
       <button type="button" data-b="3">Bracket 3<small>Up to 3 Game Changers, none Permanent Fast Mana, no two-card combos that loop, lock or win, at most one extra turn, no mass land denial</small></button>
+      <button type="button" data-b="4">Bracket 4<small>Up to 6 Game Changers, at most 3 of them Permanent Fast Mana, no mass land denial</small></button>
       <button type="button" data-b="4+">Bracket 5<small>No limits</small></button>
     </div>
     <label class="fk-blocks"><input type="checkbox" id="fk-blocks" checked> Opponents block
       <small>From turn 4 the player you attack has a few plain creatures that block your biggest attackers; ones that would only die stay home. Untick for the older search where every attacker connects (results are kept separately).</small></label>
     <label class="fk-blocks"><input type="checkbox" id="fk-pairs" checked> Allow two-card combos
-      <small>Brackets 1&ndash;3 never have the ones that loop, lock or win, so there is nothing to tick there. In bracket 5 they start ticked; unticked, only decks without them are searched. Results are kept separately.</small></label>
+      <small>Brackets 1&ndash;3 never have the ones that loop, lock or win, so there is nothing to tick there. In brackets 4 and 5 they start ticked; unticked, only decks without them are searched. Results are kept separately.</small></label>
     <div class="fk-run">
       <button type="button" class="btn" id="fk-go">Find my fastest deck</button>
       <button type="button" class="btn ghost small" id="fk-stop" hidden>Stop</button>
@@ -110,8 +111,8 @@ const $ = (id) => document.getElementById(id);
 let bracket = localStorage.getItem('brewlist-fastest-bracket') || '3';
 let blocks = localStorage.getItem('brewlist-fastest-blocks') !== '0';
 const bracketName = (b) => b === '4+' ? '5' : b;    // the search with no limits is saved as "4+"; it is Bracket 5
-const pairsKey = () => 'brewlist-fastest-pairs-' + bracket;    // each bracket remembers its own tick: only 4+ starts with one
-const pairsOn = () => { const said = localStorage.getItem(pairsKey()); return said === null ? bracket === '4+' : said === '1'; };
+const pairsKey = () => 'brewlist-fastest-pairs-' + bracket;    // each bracket remembers its own tick: 4 and 5 start with one
+const pairsOn = () => { const said = localStorage.getItem(pairsKey()); return said === null ? !noPairs() : said === '1'; };
 const noPairs = () => bracket === '1-2' || bracket === '3';    // brackets 1 to 3 bar two-card combos that loop, lock or win
 const twoCard = () => noPairs() || pairsOn();    // what the server files the search under
 let data = null, timer = null, shownKey = '';

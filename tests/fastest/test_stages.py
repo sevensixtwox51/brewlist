@@ -65,7 +65,7 @@ def tune(bracket, within=None):
     return fastest._tune_deck(candidate, bracket, 0)
 
 
-FIRST, THREE, CARRY = "Swapping cards", "Swapping its bracket 3 deck", "Carrying on with 4+ cards"
+FIRST, THREE, CARRY = "Swapping cards", "Swapping its bracket 3 deck", "Carrying on with bracket 5 cards"
 answers = {(("a", "b"), "3", FIRST): deck("a", "fast1")}
 result, further = tune("3")
 check("first stage is one pass", climbs == [(["a", "b"], "3", FIRST, 1)], climbs)
