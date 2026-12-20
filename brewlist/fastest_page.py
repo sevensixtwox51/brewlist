@@ -14,13 +14,15 @@ FASTEST_STYLE = LANDSCAPE_CSS + CARDBOX_CSS + CARDPIC_CSS + """
 .fk-panel h2 { font-family:var(--serif); font-weight:600; font-size:1.3rem; color:var(--accent); margin:0 0 6px; }
 .fk-sub { color:var(--text-dim); font-size:0.85rem; margin:0 0 12px; }
 .fk-blocks { display:block; margin:10px 0 2px; cursor:pointer; }
-.fk-blocks small { display:block; color:var(--text-dim); font-size:0.76rem; margin:2px 0 0 24px; max-width:640px; }
-.fk-brackets { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 6px; }
-.fk-brackets button { cursor:pointer; text-align:left; padding:9px 14px; border-radius:10px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-size:0.95rem; }
+.fk-blocks small { display:block; font-weight:400; line-height:1.45; color:var(--text-dim); font-size:0.76rem; margin:2px 0 0 24px; max-width:640px; }
+/* four in a row, all one size; two by two, then one under another, as the window narrows */
+.fk-brackets { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; margin:0 0 6px; }
+@media (max-width:1100px) { .fk-brackets { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+.fk-brackets button { display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-start; cursor:pointer; text-align:left; padding:9px 14px; border-radius:10px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-size:0.95rem; }
 .fk-brackets button small { display:block; color:var(--text-dim); font-size:0.74rem; margin-top:2px; }
 .fk-brackets button:hover { border-color:var(--accent); }
 .fk-brackets button.on { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, var(--bg)); }
-@media (max-width:600px) { .fk-brackets button { flex:1 1 100%; } }
+@media (max-width:600px) { .fk-brackets { grid-template-columns:minmax(0, 1fr); } }
 .fk-run { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px; }
 .fk-progress { margin-top:12px; }
 .fk-progress .progress-track { height:8px; border-radius:99px; background:var(--bg); border:1px solid var(--card-border); overflow:hidden; }
