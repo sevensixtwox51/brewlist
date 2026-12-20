@@ -36,6 +36,8 @@ no terminal needed) and the original **CLI** (menu-driven, generates
 Markdown/HTML/CSV reports on disk) — the CLI only does the comparison; the
 Deck Builder is web-app only.
 
+![The home page: a tile for each part of Brewlist](screenshots/home.png)
+
 ![Deck Builder — build a Commander deck from your own collection](screenshots/deck-builder.png)
 
 ![Comparison results — pricing, Game Changers, Commander legality, deck completion](screenshots/results.png)
@@ -601,8 +603,6 @@ Either one runs a plain `git pull`, so it only works if you installed with
 code.
 
 ## Usage: web app (recommended)
-
-![Home page](screenshots/home.png)
 
 Launch it:
 
