@@ -83,7 +83,7 @@ main.hub-main > .sticky-top { z-index:50; }
   transform:perspective(900px) rotateX(var(--rx)) rotateY(var(--ry)); transition:transform .16s ease-out, box-shadow .3s, border-color .3s;
   animation:hub-rise .6s cubic-bezier(.2,.8,.25,1) both; animation-delay:calc(var(--i, 0) * 70ms); }
 .hub-tile.wide { grid-column:span 2; }
-.hub-tile::before { content:""; position:absolute; inset:0; z-index:-1; opacity:0; transition:opacity .3s;
+.hub-tile::before { content:""; position:absolute; inset:0; z-index:-3; opacity:0; transition:opacity .3s;
   background:radial-gradient(380px circle at var(--mx) var(--my), color-mix(in srgb, var(--tc) 30%, transparent), transparent 65%); }
 .hub-tile::after { content:""; position:absolute; inset:0; border-radius:inherit; padding:2px; pointer-events:none;
   background:radial-gradient(260px circle at var(--mx) var(--my), var(--tc), transparent 72%);
@@ -91,11 +91,9 @@ main.hub-main > .sticky-top { z-index:50; }
 .hub-tile:focus-visible { outline:2px solid var(--tc); outline-offset:3px; }
 .hub-bg { position:absolute; inset:0; z-index:-2; overflow:hidden; border-radius:inherit; pointer-events:none; isolation:isolate;
   -webkit-mask-image:linear-gradient(to bottom left, #000 8%, transparent 80%); mask-image:linear-gradient(to bottom left, #000 8%, transparent 80%); }
-.hub-bg img { position:absolute; inset:-6%; width:112%; height:112%; object-fit:cover; opacity:0; filter:saturate(.85) contrast(1.05);
+.hub-bg img { position:absolute; inset:-6%; width:112%; height:112%; object-fit:cover; opacity:0;
   transition:opacity .9s ease, transform .5s ease-out; }
-.hub-bg img.in { opacity:.62; }
-.hub-bg .hub-tint { position:absolute; inset:0; background:var(--tc); opacity:.62; mix-blend-mode:color; }
-.hub-bg .hub-wash { position:absolute; inset:0; background:linear-gradient(to bottom left, color-mix(in srgb, var(--tc) 22%, transparent), transparent 70%); }
+.hub-bg img.in { opacity:.5; }
 .hub-ico { width:54px; height:54px; border-radius:15px; display:grid; place-items:center; margin-bottom:10px; flex:none;
   color:var(--tc); background:color-mix(in srgb, var(--tc) 15%, transparent); border:1px solid color-mix(in srgb, var(--tc) 35%, transparent);
   box-shadow:0 0 22px -6px var(--tc); transition:box-shadow .3s, transform .3s; }
@@ -196,7 +194,7 @@ def _art_html(sid: str | None) -> str:
     if not sid or not _UUID.fullmatch(sid):
         return ""
     return (f'<div class="hub-bg" aria-hidden="true"><img alt="" decoding="async" src="/img/art_crop/front/{sid[0]}/{sid[1]}/{sid}.jpg" '
-            f'onload="this.classList.add(\'in\')" onerror="this.remove()"><div class="hub-tint"></div><div class="hub-wash"></div></div>')
+            f'onload="this.classList.add(\'in\')" onerror="this.remove()"></div>')
 
 
 def _tile_html(t: dict, i: int, sid: str | None = None) -> str:

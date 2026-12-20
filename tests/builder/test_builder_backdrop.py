@@ -1,4 +1,4 @@
-"""The Deck Builder's blurred commander backdrop fades in once its picture has loaded and fades out when the commander is cleared."""
+"""The Deck Builder's commander backdrop fades in once its picture has loaded and fades out when the commander is cleared."""
 import os
 import re
 import subprocess
@@ -21,6 +21,7 @@ check("it is shown by a class on the body", "body.has-backdrop::before { opacity
 check("reduced motion drops the transition", "prefers-reduced-motion: reduce) { body::before { transition: none; }" in html)
 check("the picture is preloaded before it is shown", "const img = new Image();" in html and "function setBackdrop(url)" in html)
 check("clearing the commander no longer drops the picture at once", "removeProperty('--commander-bg-url')" not in html)
+check("the picture is dimmed, not blurred", "filter: blur(" not in html and "filter:blur(" not in html)
 scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
 with tempfile.TemporaryDirectory() as tmp:
     path = os.path.join(tmp, "builder.js")

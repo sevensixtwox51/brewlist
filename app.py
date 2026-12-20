@@ -474,7 +474,7 @@ input[type="text"], input[type="url"], input[type="file"] {
 .btn.ghost:hover { color: var(--accent); border-color: var(--accent); filter: none; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px 16px; flex-wrap: wrap; }
 .sticky-top {
-  position: sticky; top: 0; z-index: 50; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(8px);
+  position: sticky; top: 0; z-index: 50; background: color-mix(in srgb, var(--bg) 96%, transparent);
   margin: 0 -24px; padding: 40px 24px 4px;
 }
 .header-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
@@ -548,7 +548,7 @@ input[type="text"], input[type="url"], input[type="file"] {
 .deck-foot .pips img { width: 18px; height: 18px; display: block; }
 .deck-foot .sep { margin-left: auto; white-space: nowrap; }
 .deck-tile .delete-deck-btn { position: absolute; top: 8px; right: 8px; padding: 2px 9px; font-size: 1rem; line-height: 1.3; opacity: 0; transition: opacity .15s;
-  background: color-mix(in srgb, var(--bg) 78%, transparent); backdrop-filter: blur(4px); }
+  background: color-mix(in srgb, var(--bg) 85%, transparent); }
 .deck-tile .delete-deck-btn:focus-visible { opacity: 1; }
 @media (hover: none) { .deck-tile .delete-deck-btn { opacity: .85; } }   /* always there on a touch screen (it asks before deleting) */
 .deck-tile.new-deck { background: transparent; border: 1.5px dashed color-mix(in srgb, var(--gold) 45%, var(--card-border)); box-shadow: none; display: flex; }
@@ -557,14 +557,14 @@ input[type="text"], input[type="url"], input[type="file"] {
 .deck-tile.new-deck .t { font-family: var(--serif); font-size: 1.1rem; }
 .deck-tile.new-deck .s { font-size: 0.78rem; color: var(--text-dim); }
 .deck-tile.compare-deck .deck-art { height: 116px; }
-.kind-badge { position: absolute; top: 9px; left: 9px; z-index: 2; padding: 2px 9px; border-radius: 999px; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; backdrop-filter: blur(4px); }
+.kind-badge { position: absolute; top: 9px; left: 9px; z-index: 2; padding: 2px 9px; border-radius: 999px; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
 .bracket-badge { position: absolute; right: 9px; bottom: 9px; z-index: 2; padding: 2px 9px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em;
-  background: color-mix(in srgb, var(--bg) 82%, transparent); color: var(--text); border: 1px solid var(--card-border); backdrop-filter: blur(4px); }
+  background: color-mix(in srgb, var(--bg) 82%, transparent); color: var(--text); border: 1px solid var(--card-border); }
 .deck-tile.compare-deck:hover .bracket-badge, .bracket-badge { filter: none; }
 .kind-badge.brew { background: color-mix(in srgb, var(--gold) 88%, #000); color: #241f00; }
 .kind-badge.compare { background: color-mix(in srgb, var(--series-a) 88%, #000); color: #04202e; }
 .deck-tile.compare-deck { border-color: color-mix(in srgb, var(--series-a) 45%, var(--card-border)); border-style: dashed; }
-.deck-tile.compare-deck .deck-art { filter: saturate(0.7); }
+.deck-tile.compare-deck .deck-art { filter: brightness(0.78); }
 .deck-tile.compare-deck .deck-name { color: var(--series-a); }
 .deck-search { flex: 0 1 290px; min-width: 180px; margin-left: 10px; }
 .deck-search input[type="text"] { margin: 0; padding-top: 6px; padding-bottom: 6px; font-size: 0.85rem; border-radius: 999px; }
@@ -1589,17 +1589,17 @@ BUILDER_STYLE = """
 main.builder { max-width: min(2200px, 98vw); }
 main.builder > .page-header { padding-top:40px; }   /* the same space above the title as on the other pages */
 body::before {
-  content: ""; position: fixed; inset: -40px;
+  content: ""; position: fixed; inset: 0;
   background-image: var(--commander-bg-url, none);
   background-size: cover; background-position: center top; background-repeat: no-repeat;
-  filter: blur(6px); z-index: -2; pointer-events: none;
+  z-index: -2; pointer-events: none;
   opacity: 0; transition: opacity .9s ease;    /* faded in once the picture has loaded, and out when the commander is cleared */
 }
 body.has-backdrop::before { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { body::before { transition: none; } }
 body::after {
   content: ""; position: fixed; inset: 0;
-  background: color-mix(in srgb, var(--bg) 68%, transparent);
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
   z-index: -1; pointer-events: none;
 }
 .more-menu { position:relative; }
@@ -1796,7 +1796,7 @@ body.compact .thumb-wrap { display:none; }
 .commander-banner .cb-stripe { position:absolute; left:0; right:0; bottom:0; height:3px; display:flex; }
 .commander-banner .cb-stripe span { flex:1; }
 .commander-banner .mana-icon { width:18px; height:18px; }
-.commander-banner .btn { background:color-mix(in srgb, var(--bg) 72%, transparent); backdrop-filter:blur(3px); }
+.commander-banner .btn { background:color-mix(in srgb, var(--bg) 85%, transparent); }
 .deck-panel::before { content:""; position:absolute; top:-1px; left:14px; right:14px; height:3px; border-radius:0 0 3px 3px; background:var(--identity-stripe, transparent); }
 .builder-tile { transition:border-color .15s ease, box-shadow .15s ease; }
 .builder-tile:hover { border-color:color-mix(in srgb, var(--identity-glow, var(--gold)) 75%, var(--card-border)); box-shadow:0 0 14px -6px var(--identity-glow, var(--gold)); }
@@ -1931,7 +1931,7 @@ a.unowned-badge:hover { background:color-mix(in srgb, var(--gold) 28%, transpare
 .wz-sub { margin:18px 0 8px; font-family:var(--serif); font-style:italic; font-size:0.92rem; color:var(--text-dim); }
 .wz-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(136px, 1fr)); gap:10px; }
 .wz-tile { position:relative; border:2px solid transparent; border-radius:12px; padding:6px 6px 8px; cursor:pointer; background:transparent; transition:transform .15s ease, border-color .15s ease, box-shadow .15s ease, background .15s ease; }
-.wz-tile .wz-img { filter:grayscale(0.55) brightness(0.72); transition:filter .15s ease, box-shadow .15s ease; box-shadow:0 3px 10px rgba(0,0,0,0.4); }
+.wz-tile .wz-img { filter:brightness(0.62); transition:filter .15s ease, box-shadow .15s ease; box-shadow:0 3px 10px rgba(0,0,0,0.4); }
 .wz-tile .wz-name, .wz-tile .wz-reason { opacity:0.6; transition:opacity .15s ease; }
 .wz-tile:hover { transform:translateY(-3px); background:var(--bg-elevated); }
 .wz-tile:hover .wz-img, .wz-tile.selected .wz-img { filter:none; }
@@ -2035,7 +2035,7 @@ body.compact .deck-row .card-thumb { display:none; }
 .wz-fan { display:flex; justify-content:center; align-items:flex-end; height:104px; margin:14px 0 8px; padding-left:28px; overflow:visible; }
 .wz-fan-card { width:60px; flex:0 0 60px; height:auto; aspect-ratio:488 / 680; margin-left:-28px; border-radius:4.75% / 3.4%; box-shadow:0 4px 12px rgba(0,0,0,0.55); background:var(--card-border);
   transform:rotate(var(--tilt, 0deg)) translateY(calc(var(--tilt, 0deg) * var(--tilt, 0deg) * 0.12)); transform-origin:bottom center; transition:transform .2s ease, margin .2s ease, filter .2s ease; }
-.wz-fan-card.unowned { filter:saturate(0.4) brightness(0.82); }
+.wz-fan-card.unowned { filter:brightness(0.62); }
 .wz-fan-card:not(.unowned) { box-shadow:0 4px 12px rgba(0,0,0,0.55), 0 0 0 1.5px var(--owned); }
 .wz-type:hover .wz-fan-card, .wz-type.selected .wz-fan-card { margin-left:-22px; }
 .wz-type:hover .wz-fan-card:hover { transform:rotate(0deg) translateY(-12px) scale(1.18); z-index:30 !important; filter:none; }
@@ -2146,7 +2146,7 @@ body.compact .deck-row .card-thumb { display:none; }
   margin:-16px -18px 14px; padding:10px 14px; background:var(--bg-elevated); border-bottom:1px solid var(--card-border);
   box-shadow:var(--shadow); font-size:0.82rem; color:var(--text); }
 .modal-body.analyzing #analyze-busy { display:flex; }
-.modal-body.analyzing > :not(#analyze-busy) { opacity:0.4; pointer-events:none; filter:saturate(0.6); transition:opacity .2s; }
+.modal-body.analyzing > :not(#analyze-busy) { opacity:0.4; pointer-events:none; transition:opacity .2s; }
 .analyze-spinner { width:15px; height:15px; border-radius:50%; border:2px solid var(--card-border); border-top-color:var(--accent);
   animation:analyze-spin .8s linear infinite; flex:0 0 auto; }
 @keyframes analyze-spin { to { transform:rotate(360deg); } }
@@ -2165,13 +2165,6 @@ body.compact .deck-row .card-thumb { display:none; }
 /* One column, so the page itself scrolls: the card list, the deck list and the suggestions are not boxes of their own to get caught in
    (a swipe that starts on one scrolls that box, not the page, which felt broken on a phone). */
 @media (max-width: 900px) { .collection-grid, #deck-list, #suggestions-panel { max-height:none; overflow-y:visible; padding-right:0; } }
-/* A phone repaints a full-screen blurred layer as it scrolls, which makes scrolling choppy. So on a touch screen the same picture is drawn at a
-   quarter of the size (a sixteenth of the pixels to blur), blurred a quarter as much, and scaled back up 4x as its own layer: it looks like the
-   desktop's blur, and the phone blurs it once instead of on every scroll. */
-@media (hover: none) {
-  body::before { inset:auto; top:-10px; left:-10px; width:calc(25% + 20px); height:calc(25% + 20px);
-    transform:scale(4); transform-origin:10px 10px; filter:blur(1.5px); will-change:transform; }
-}
 @media print {
   body * { visibility:hidden; }
   body::before, body::after { display:none !important; }
@@ -4117,7 +4110,7 @@ function identityColors(colorIdentity) {{
   const colors = WUBRG.filter(c => (colorIdentity || []).includes(c));
   return colors.length ? colors : ['C'];
 }}
-// The blurred picture behind the page. It waits until the picture has loaded, then fades in; clearing the commander fades it out (the
+// The commander picture behind the page. It waits until the picture has loaded, then fades in; clearing the commander fades it out (the
 // picture stays set meanwhile, so it fades where it is); another commander fades the old one out and the new one in.
 let backdropUrl = null, backdropToken = 0;
 function setBackdrop(url) {{
@@ -4134,7 +4127,7 @@ function setBackdrop(url) {{
   img.src = url;
 }}
 function updateCommanderBackdrop() {{
-  const bg = (brew.format === 'commander' && brew.commander) ? scryfallImg(brew.commander.scryfall_id, 'large') : null;
+  const bg = (brew.format === 'commander' && brew.commander) ? scryfallImg(brew.commander.scryfall_id, 'art_crop') : null;
   const body = document.body.style;
   setBackdrop(bg);
   if (bg) {{

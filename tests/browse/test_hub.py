@@ -51,7 +51,9 @@ ids = ["0123abcd-0123-4abc-8def-0123456789ab", "fedcba98-7654-4321-8abc-fedcba98
 body = lambda h: h.split("</style>", 2)[-1]
 art = hub_page.render_hub_page("", "", "", "", {**base, "art": ids})
 check("card art is put behind the first tiles", body(art).count('class="hub-bg"') == 2 and "/img/art_crop/front/0/1/" + ids[0] in art and "/img/art_crop/front/f/e/" + ids[1] in art)
-check("each piece of art has the colour overlay", body(art).count('class="hub-tint"') == 2)
+css = hub_page.HUB_STYLE
+check("the art is only dimmed: no colour laid over it and no filter on it (Scryfall's rules for card pictures)",
+      "hub-tint" not in art and "mix-blend-mode" not in css and "saturate(" not in css and ".hub-bg img.in { opacity:.5; }" in css)
 check("no art means no art layer", 'class="hub-bg"' not in body(ready))
 check("an id that isn't a picture id is ignored", 'class="hub-bg"' not in body(hub_page.render_hub_page("", "", "", "", {**base, "art": ["../../x"]})))
 with tempfile.TemporaryDirectory() as tmp:

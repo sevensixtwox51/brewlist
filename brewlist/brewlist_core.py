@@ -3433,12 +3433,11 @@ body {{
 body::before {{
   content: "";
   position: fixed;
-  inset: -40px;
+  inset: 0;
   background-image: var(--commander-bg-url, none);
   background-size: cover;
   background-position: center top;
   background-repeat: no-repeat;
-  filter: blur(6px);
   z-index: -2;
   pointer-events: none;
   opacity: 0;
@@ -3450,7 +3449,7 @@ body::after {{
   content: "";
   position: fixed;
   inset: 0;
-  background: color-mix(in srgb, var(--bg) 68%, transparent);
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
   z-index: -1;
   pointer-events: none;
 }}
@@ -4191,7 +4190,7 @@ body.gallery .thumb-wrap {{ display: block; }}
 body.compact .thumb-wrap {{ display: none; }}
 body.gallery .card .card-thumb {{ display: block; width: 100%; height: auto; aspect-ratio: 488 / 680; border-radius: 4.75% / 3.4%; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }}
 body.gallery .card:hover .card-thumb {{ transform: translateY(-4px) scale(1.04); box-shadow: 0 14px 26px rgba(0,0,0,0.55), 0 0 0 2px var(--accent); }}
-body.gallery .card.missing .card-thumb {{ outline: 2px solid var(--missing); outline-offset: -2px; filter: saturate(0.75); }}
+body.gallery .card.missing .card-thumb {{ outline: 2px solid var(--missing); outline-offset: -2px; filter: brightness(0.75); }}
 body.gallery .card-body {{ position: absolute; left: 0; right: 0; bottom: 0; padding: 36px 9px 9px; border-radius: 0 0 5% 5% / 0 0 3.6% 3.6%; background: linear-gradient(transparent, rgba(0,0,0,0.92)); color: #fff; opacity: 0; transition: opacity .15s ease; flex-direction: column; align-items: stretch; gap: 6px; pointer-events: none; }}
 body.gallery .card:hover .card-body {{ opacity: 1; pointer-events: auto; transform: translateY(-4px) scale(1.04); transform-origin: bottom center; }}
 body.gallery .card-name {{ font-size: 0.82rem; }}
@@ -4893,7 +4892,7 @@ if (showAlmostCombos && almostCombosList) {{
 applyFilter();
 </script>
 <script>
-// The blurred commander picture behind the page waits until it has loaded, then fades in.
+// The commander picture behind the page waits until it has loaded, then fades in.
 (function () {{
   const m = /([^'"()]+[.]jpg[^'"()]*)/.exec(document.body.style.getPropertyValue('--commander-bg-url'));
   if (!m) return;
@@ -5243,7 +5242,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
 
     body_attrs = ""
     if commanders:
-        bg_url = scryfall_image_url(_display_scryfall_id(commanders[0]), size="large")
+        bg_url = scryfall_image_url(_display_scryfall_id(commanders[0]), size="art_crop")
         if bg_url:
             body_attrs = f' style="--commander-bg-url: url(\'{html.escape(bg_url)}\');"'
 

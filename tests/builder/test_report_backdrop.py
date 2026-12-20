@@ -1,4 +1,4 @@
-"""The comparison report's blurred commander backdrop fades in once its picture has loaded (the same behaviour as the Deck Builder's)."""
+"""The comparison report's commander backdrop fades in once its picture has loaded (the same behaviour as the Deck Builder's)."""
 import os
 import re
 import subprocess
@@ -21,7 +21,8 @@ check("a class on the body shows it", "body.has-backdrop::before {{ opacity: 1; 
 check("reduced motion drops the transition", "prefers-reduced-motion: reduce) {{ body::before {{ transition: none; }} }}" in t)
 check("a page without scripts still shows it", "<noscript><style>body::before {{ opacity: 1; }}</style></noscript>" in t)
 check("the picture is preloaded before the class is added", "new Image()" in t and "classList.add('has-backdrop')" in t)
-script = t.split("The blurred commander picture behind the page waits")[1].split("</script>")[0]
+check("the picture is dimmed, not blurred", "blur(6px)" not in t)
+script = t.split("The commander picture behind the page waits")[1].split("</script>")[0]
 script = "// " + script.replace("{{", "{").replace("}}", "}")      # what .format() turns the doubled braces into
 with tempfile.TemporaryDirectory() as tmp:
     path = os.path.join(tmp, "s.js")
