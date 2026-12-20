@@ -89,6 +89,7 @@ FASTEST_BODY = """
       <button type="button" class="btn ghost small" id="fk-stop" hidden>Stop</button>
     </div>
     <div class="fk-progress" id="fk-progress" hidden>
+      <img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">
       <div class="progress-track"><div class="progress-fill" id="fk-fill"></div></div>
       <p id="fk-stage"></p>
       <ul id="fk-decks"></ul>

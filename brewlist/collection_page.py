@@ -250,7 +250,7 @@ table.br-list { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
 
 COLLECTION_BODY = """
   <div class="ins-view-tabs" id="ins-view-tabs" role="tablist"><button type="button" data-view="insights" class="on">Insights</button><button type="button" data-view="browse" title="See, filter and add up the cards you own">Browse cards</button></div>
-  <div id="insights"><div class="ins-loading"><div id="ins-prog-label">Reading your collection&hellip;</div><div class="ph-progress" style="max-width:340px;margin:12px auto 0;"><i id="ins-prog-bar" style="width:4%"></i></div></div></div>
+  <div id="insights"><div class="ins-loading"><img src="/static/brew-loader.svg" alt="" width="120" height="120" style="display:block;margin:0 auto 10px"><div id="ins-prog-label">Reading your collection&hellip;</div><div class="ph-progress" style="max-width:340px;margin:12px auto 0;"><i id="ins-prog-bar" style="width:4%"></i></div></div></div>
   <div id="browse" hidden>
     <div class="card ins-section">
       <h2>Browse your cards</h2>
@@ -280,7 +280,7 @@ COLLECTION_BODY = """
       </div>
       <div class="stat-tiles br-summary" id="br-summary"></div>
       <p class="br-note" id="br-note"></p>
-      <div id="br-results"><div class="ins-loading"><div id="br-prog-label">Loading your cards&hellip;</div><div class="ph-progress" style="max-width:340px;margin:12px auto 0;"><i id="br-prog-bar" style="width:4%"></i></div></div></div>
+      <div id="br-results"><div class="ins-loading"><img src="/static/brew-loader.svg" alt="" width="120" height="120" style="display:block;margin:0 auto 10px"><div id="br-prog-label">Loading your cards&hellip;</div><div class="ph-progress" style="max-width:340px;margin:12px auto 0;"><i id="br-prog-bar" style="width:4%"></i></div></div></div>
     </div>
   </div>
   <div id="ins-tip" role="tooltip"></div>
@@ -488,7 +488,7 @@ function loadModalMode() {
   modalFilter.value = '';
   if (modalCache[modalMode]) { modalCards = modalCache[modalMode]; renderModalCards(); return; }
   document.getElementById('ins-modal-count').textContent = '';
-  modalBody.innerHTML = '<div class="ins-empty">Loading…<div class="load-bar ind"><i></i></div></div>';
+  modalBody.innerHTML = '<div class="ins-empty"><img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">Loading…</div>';
   fetch('/collection/cards?key=' + encodeURIComponent(modalKey) + (modalMode === 'missing' ? '&missing=1' : '')).then((r) => r.json()).then((d) => {
     if (mine !== modalSeq) return;
     if (d.error) { modalBody.innerHTML = '<div class="ins-empty">' + esc(d.error) + '</div>'; return; }
@@ -973,7 +973,7 @@ function hlOpenIdeas(ci) {
   const label = ci ? ci.split('').map((c) => ({ W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' }[c])).join('-') : 'Colorless';
   document.getElementById('hl-modal-title').textContent = 'Popular ' + label + ' commanders';
   document.getElementById('hl-modal-sub').textContent = 'Most played first. Click one to research it.';
-  body.innerHTML = '<div class="hl-ideas"><div class="ph-note" style="margin:0;">Finding popular commanders…</div><div class="load-bar ind"><i></i></div></div>';
+  body.innerHTML = '<div class="hl-ideas"><img src="/static/brew-loader.svg" alt="" width="72" height="72" style="display:block;margin:0 auto 10px"><div class="ph-note" style="margin:0;text-align:center;">Finding popular commanders…</div></div>';
   hlModal.classList.add('show'); document.body.style.overflow = 'hidden';
   fetch('/collection/commander-ideas?ci=' + encodeURIComponent(ci)).then((r) => r.json()).then((d) => {
     if (mine !== hlIdeasSeq) return;

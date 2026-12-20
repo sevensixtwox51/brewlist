@@ -1251,6 +1251,7 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
       </details>
     </div>
     <div id="progress-wrap">
+      <img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">
       <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
       <div id="progress-label">Fetching deck from Moxfield&hellip;</div>
     </div>
@@ -2190,12 +2191,7 @@ body.gallery .builder-tile.in-deck::after { content:"\2713"; position:absolute; 
 @keyframes btn-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .btn.busy::before { animation-duration:2s; } }
 .brewing { display:flex; flex-direction:column; align-items:center; gap:12px; padding:34px 6px; color:var(--text-dim); font-size:0.85rem; text-align:center; }
-.brewing .brew-pips { display:flex; gap:8px; }
-.brewing .brew-pips img { width:26px; height:26px; animation:brew-bob 1.2s ease-in-out infinite; }
-.brewing .brew-pips img:nth-child(2) { animation-delay:.12s; } .brewing .brew-pips img:nth-child(3) { animation-delay:.24s; }
-.brewing .brew-pips img:nth-child(4) { animation-delay:.36s; } .brewing .brew-pips img:nth-child(5) { animation-delay:.48s; }
-@keyframes brew-bob { 0%, 100% { transform:translateY(0); opacity:.55; } 40% { transform:translateY(-9px); opacity:1; } }
-@media (prefers-reduced-motion: reduce) { .brewing .brew-pips img { animation:none; opacity:.9; } .builder-tile .card-thumb, .color-pip { transition:none; } }
+@media (prefers-reduced-motion: reduce) { .builder-tile .card-thumb, .color-pip { transition:none; } }
 .btn:active:not(:disabled) { transform:translateY(1px); }
 .btn.ghost:hover { background:color-mix(in srgb, var(--accent) 9%, transparent); }
 /* ---- Analyze modal: wide, two-column panels under a commander banner ---- */
@@ -2714,7 +2710,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
           <span class="hint" id="edhrec-status" style="margin:0;"></span>
         </div>
       </div>
-      <div class="collection-grid" id="collection-grid"><div class="hint" style="margin-top:50px;text-align:center;grid-column:1/-1;">Loading your collection&hellip;<div class="load-bar ind"><i></i></div></div></div>
+      <div class="collection-grid" id="collection-grid"><div class="hint" style="margin-top:50px;text-align:center;grid-column:1/-1;"><img src="/static/brew-loader.svg" alt="" width="120" height="120" style="display:block;margin:0 auto 10px">Loading your collection&hellip;</div></div>
     </div>
     <div class="card deck-panel">
       <div class="deck-stats" id="deck-stats"></div>
@@ -4280,8 +4276,7 @@ function renderStats() {{
 
 // A little mana-pip animation for the waits (Suggest, Quick suggest, combo checks) instead of plain text.
 function brewingHtml(text) {{
-  return '<div class="brewing"><div class="brew-pips">' + ['W', 'U', 'B', 'R', 'G'].map(c => '<img src="/static/mana/' + c + '.svg" alt="">').join('')
-    + '</div><div>' + text + '</div></div>';
+  return '<div class="brewing"><img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto"><div>' + text + '</div></div>';
 }}
 
 function parseManaPips(manaCost) {{
