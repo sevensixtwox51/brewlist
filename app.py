@@ -7200,7 +7200,7 @@ def legalizer_work_save():
 
 @app.route("/legalizer/list", methods=["GET"])
 def card_list_get():
-    """The saved card list: what was picked to proxy-print or buy, and what is marked off."""
+    """The saved card list: what was picked to get hold of, and what is marked off."""
     try:
         return jsonify(_card_list_view(card_list.load(_card_list_path())))
     except ValueError as e:
@@ -7210,7 +7210,7 @@ def card_list_get():
 @app.route("/legalizer/list", methods=["POST"])
 def card_list_change():
     """One change to the list: {"action": "add", "cards": [{name, quantity}] or "text": "2 Sol Ring\\n...", "deck", "deck_url"},
-    "status" (ids, status), "quantity" (id, quantity), "remove" (ids) or "clear" (status: "printed"/"bought": drop what is done)."""
+    "status" (ids, status), "quantity" (id, quantity), "remove" (ids) or "clear" (status: "obtained": drop what is done)."""
     body = request.get_json(silent=True)
     body = body if isinstance(body, dict) else {}
     action = body.get("action")
@@ -7246,7 +7246,7 @@ def card_list_change():
             items = card_list.set_quantity(items, str(body.get("id")), body.get("quantity"))
         elif action == "remove":
             items = card_list.remove(items, ids)
-        elif action == "clear" and body.get("status") in ("printed", "bought"):
+        elif action == "clear" and body.get("status") == "obtained":
             items = card_list.remove(items, [x["id"] for x in items if x["status"] == body["status"]])
         else:
             return jsonify(error="Unknown change."), 400
@@ -7259,9 +7259,9 @@ def card_list_change():
 
 @app.route("/legalizer/list/export", methods=["GET"])
 def card_list_export():
-    """The list as "2 Sol Ring" lines for a proxy printer or a store's bulk-entry box: ?status=need|printed|bought|all, ?deck= one deck."""
+    """The list as "2 Sol Ring" lines for a store's bulk-entry box: ?status=need|obtained|all, ?deck= one deck."""
     status = request.args.get("status", "need")
-    if status not in ("need", "printed", "bought", "all"):
+    if status not in (*card_list.STATUSES, "all"):
         abort(400)
     try:
         items = card_list.load(_card_list_path())

@@ -1,8 +1,8 @@
-"""The Legalizer's card list: cards picked to proxy-print or to buy, kept on disk so you can come back and mark them off.
+"""The Legalizer's card list: cards picked to get hold of, kept on disk so you can come back and mark them off.
 
 One list for every deck. An entry is a card for a deck: {id, name, quantity, deck, deck_url, replaces, status, added}, replaces being the card it takes the place of in that deck ("" when
 it isn't a swap), and status is
-"need" (still to get), "printed" or "bought". The same card wanted by two decks is two entries (so each deck's cards can be marked
+"need" (still to get) or "obtained". The same card wanted by two decks is two entries (so each deck's cards can be marked
 off on their own) and one line in an export, with the quantities added up.
 
 Pure logic over a file path: app.py supplies the path and the card names it recognises, and the Legalizer page draws the list.
@@ -15,7 +15,8 @@ import threading
 import time
 import uuid
 
-STATUSES = ("need", "printed", "bought")
+STATUSES = ("need", "obtained")
+_OLD_STATUSES = {"printed": "obtained", "bought": "obtained"}   # lists saved when the two were marked apart
 MAX_QUANTITY = 99
 LOCK = threading.Lock()
 
@@ -40,8 +41,9 @@ def load(path: str) -> list[dict]:
     out = []
     for x in items:
         if isinstance(x, dict) and isinstance(x.get("name"), str) and x["name"] and isinstance(x.get("id"), str):
+            status = _OLD_STATUSES.get(str(x.get("status")), x.get("status"))
             out.append({"id": x["id"], "name": x["name"], "quantity": _quantity(x.get("quantity")), "deck": str(x.get("deck") or ""),
-                        "deck_url": str(x.get("deck_url") or ""), "replaces": str(x.get("replaces") or ""), "status": x.get("status") if x.get("status") in STATUSES else "need",
+                        "deck_url": str(x.get("deck_url") or ""), "replaces": str(x.get("replaces") or ""), "status": status if status in STATUSES else "need",
                         "added": str(x.get("added") or "")})
     return out
 
@@ -87,7 +89,7 @@ def add(items: list[dict], cards: list[dict], deck: str = "", deck_url: str = ""
 
 def set_status(items: list[dict], ids: list[str], status: str) -> list[dict]:
     if status not in STATUSES:
-        raise ValueError("status must be need, printed or bought")
+        raise ValueError("status must be need or obtained")
     wanted = set(ids)
     return [{**x, "status": status} if x["id"] in wanted else dict(x) for x in items]
 
@@ -117,13 +119,13 @@ def parse_lines(text: str) -> list[dict]:
 
 
 def shown(items: list[dict], status: str = "need", deck: str | None = None) -> list[dict]:
-    """The entries a view or an export covers: a status ("need", "printed", "bought" or "all") and a deck (None is every deck)."""
+    """The entries a view or an export covers: a status ("need", "obtained" or "all") and a deck (None is every deck)."""
     return [x for x in items if (status == "all" or x["status"] == status) and (deck is None or x["deck"] == deck)]
 
 
 def export_text(entries: list[dict], keep_whole: frozenset | set = frozenset()) -> str:
     """One "2 Sol Ring" line for each card, copies added up across decks, in name order. A two-faced card is written as its front
-    face (stores and proxy printers read that); names in keep_whole (lower case: split cards) keep both halves."""
+    face (bulk-entry boxes read that); names in keep_whole (lower case: split cards) keep both halves."""
     total: dict[str, list] = {}
     for x in entries:
         at = total.setdefault(x["name"].casefold(), [x["name"], 0])
@@ -135,7 +137,7 @@ def export_text(entries: list[dict], keep_whole: frozenset | set = frozenset()) 
 
 
 def counts(items: list[dict]) -> dict:
-    out = {"need": 0, "printed": 0, "bought": 0}
+    out = {"need": 0, "obtained": 0}
     for x in items:
         out[x["status"]] += x["quantity"]
     return out

@@ -1,4 +1,4 @@
-"""The Legalizer's card list: cards picked to proxy or buy, saved, marked off, and exported as lines a printer or a store reads."""
+"""The Legalizer's card list: cards picked to obtain, saved, marked off, and exported as lines a store reads."""
 import os
 import tempfile
 
@@ -18,19 +18,19 @@ def check(what, ok, detail=""):
 items, new = cl.add([], [{"name": "Sol Ring", "quantity": 1}, {"name": "Arcane Signet", "quantity": 2}], "Krenko", "https://moxfield.com/decks/x")
 check("cards are added as still to get, for a deck", new == 2 and all(x["status"] == "need" and x["deck"] == "Krenko" for x in items), items)
 ids = {x["name"]: x["id"] for x in items}
-items = cl.set_status(items, [ids["Sol Ring"]], "printed")
+items = cl.set_status(items, [ids["Sol Ring"]], "obtained")
 again, new2 = cl.add(items, [{"name": "sol ring", "quantity": 1}], "Krenko")
-check("adding a card already listed keeps its mark and adds nothing", new2 == 0 and next(x for x in again if x["name"] == "Sol Ring")["status"] == "printed", again)
+check("adding a card already listed keeps its mark and adds nothing", new2 == 0 and next(x for x in again if x["name"] == "Sol Ring")["status"] == "obtained", again)
 more, _ = cl.add(items, [{"name": "Sol Ring", "quantity": 3}], "Krenko")
 check("asking for more copies raises the count", next(x for x in more if x["name"] == "Sol Ring")["quantity"] == 3)
 other, new3 = cl.add(items, [{"name": "Sol Ring", "quantity": 1}], "Atraxa")
 check("the same card for another deck is an entry of its own", new3 == 1 and len(other) == 3)
-check("the counts add up the copies by status", cl.counts(other) == {"need": 3, "printed": 1, "bought": 0}, cl.counts(other))
+check("the counts add up the copies by status", cl.counts(other) == {"need": 3, "obtained": 1}, cl.counts(other))
 try:
     cl.set_status(items, [], "lost"); refused = False
 except ValueError:
     refused = True
-check("a status that isn't one of the three is refused", refused)
+check("a status that isn't one of the two is refused", refused)
 
 rep, _ = cl.add([], [{"name": "Arcane Signet", "quantity": 1, "replaces": "Mox Opal"}], "Krenko")
 check("an entry remembers the card it replaces", rep[0]["replaces"] == "Mox Opal", rep)
@@ -65,6 +65,8 @@ with tempfile.TemporaryDirectory() as tmp:
     except ValueError:
         unreadable = True
     check("a file that can't be read is an error, not an empty list", unreadable)
+    cl.save(path, [{**other[0], "status": "printed"}, {**other[1], "status": "bought"}, {**other[2], "status": "need"}])
+    check("cards marked printed or bought before load as obtained", [x["status"] for x in cl.load(path)] == ["obtained", "obtained", "need"], cl.load(path))
 
     # -- the routes, on a temporary data folder (never the real one)
     real = A.DATA_DIR
@@ -84,14 +86,14 @@ with tempfile.TemporaryDirectory() as tmp:
         bad = post({"action": "add", "cards": [{"name": "Zzzz Nothing"}]})
         check("adding only unknown cards says so and changes nothing", bad.status_code == 400 and len(client.get("/legalizer/list").get_json()["items"]) == 3, bad.get_json())
         sol = next(x for x in r["items"] if x["name"] == "Sol Ring")["id"]
-        r = post({"action": "status", "ids": [sol], "status": "bought"}).get_json()
-        check("a card can be marked purchased, and it stays marked on reload", next(x for x in client.get("/legalizer/list").get_json()["items"] if x["id"] == sol)["status"] == "bought" and r["counts"]["bought"] == 1, r["counts"])
+        r = post({"action": "status", "ids": [sol], "status": "obtained"}).get_json()
+        check("a card can be marked obtained, and it stays marked on reload", next(x for x in client.get("/legalizer/list").get_json()["items"] if x["id"] == sol)["status"] == "obtained" and r["counts"]["obtained"] == 1, r["counts"])
         ex = client.get("/legalizer/list/export?status=need&deck=*").get_json()
         check("the export leaves out what is already done", "Sol Ring" not in ex["text"] and "2 Arcane Signet" in ex["text"] and "1 Delver of Secrets" in ex["text"], ex)
         check("a status that is not one of them is a 400", post({"action": "status", "ids": [sol], "status": "x"}).status_code == 400 and client.get("/legalizer/list/export?status=zzz").status_code == 400)
         r = post({"action": "quantity", "id": sol, "quantity": 4}).get_json()
         check("the number of copies can change", next(x for x in r["items"] if x["id"] == sol)["quantity"] == 4)
-        r = post({"action": "clear", "status": "bought"}).get_json()
+        r = post({"action": "clear", "status": "obtained"}).get_json()
         check("what is done can be cleared in one go", all(x["id"] != sol for x in r["items"]) and len(r["items"]) == 2, r["counts"])
         r = post({"action": "remove", "ids": [x["id"] for x in r["items"]]}).get_json()
         check("entries can be removed", r["items"] == [])

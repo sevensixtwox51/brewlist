@@ -558,8 +558,8 @@ and the combo list from Setup), so changing the bracket is instant.
 against one bracket; the **Send decks to Brewlist** bookmark brings in every
 deck on a Moxfield or Archidekt folder page. Swaps are remembered for each deck
 and bracket, so loading a deck again picks up where you left off. The **Card
-list** panel keeps the cards you mean to proxy-print or buy, from any deck (the
-+ on a replacement, or paste a list): mark each one printed or purchased, and
+list** panel keeps the cards you want to obtain, from any deck (the
++ on a replacement, or paste a list): mark each one off as you obtain it, and
 copy or download the rest.
 
 ## Requirements
