@@ -838,6 +838,13 @@ def _combo_status_text(combos: dict | None) -> str:
     return text
 
 
+def _job_to_resume(kind: str) -> str:
+    """The id of a database or combo download that is still going (or failed with nobody watching), for Setup to pick its
+    progress back up after you have been on another page; "" when there is none."""
+    with _JOBS_LOCK:
+        return next((i for i, j in JOBS.items() if j.get("kind") == kind and j.get("status") in ("running", "error")), "")
+
+
 def render_setup_page(error: str | None = None) -> str:
     meta = collection_meta()
     if meta and meta.get("uploaded"):
@@ -1067,6 +1074,24 @@ comboBtn.addEventListener('click', () => {{
     .then(data => {{ if (data.error) comboFailed(data.error); else pollCombos(data.job_id); }})
     .catch(() => comboFailed('Could not reach the server.'));
 }});
+
+// A download started before you left this page is still going on the server: show its progress again.
+const resumeDatabase = {json.dumps(_job_to_resume("database"))};
+if (resumeDatabase) {{
+  refreshIndexBtn.disabled = true;
+  refreshIndexLabel.style.display = 'block';
+  refreshIndexLabel.textContent = 'Updating\u2026';
+  pollIndexRefresh(resumeDatabase);
+}}
+const resumeCombos = {json.dumps(_job_to_resume("combos"))};
+if (resumeCombos) {{
+  comboBtn.disabled = true;
+  comboLabel.style.display = 'block';
+  comboLabel.textContent = 'Downloading\u2026';
+  pollCombos(resumeCombos);
+}}
+// the Back button can bring this page back as it was left, its progress frozen: load it afresh
+window.addEventListener('pageshow', (e) => {{ if (e.persisted) location.reload(); }});
 
 const picturesBtn = document.getElementById('pictures-check-btn');
 const picturesLabel = document.getElementById('pictures-check-label');
@@ -9039,6 +9064,12 @@ def refresh_price_index():
     step (see compare_progress's self-cleanup for jobs with no "html")."""
     job_id = uuid.uuid4().hex
     with _JOBS_LOCK:
+        # One at a time: two rebuilds would download into the same temporary files.
+        running = next((i for i, j in JOBS.items() if j.get("kind") == "database" and j.get("status") == "running"), None)
+        if running:
+            return jsonify(job_id=running)
+        for old in [i for i, j in JOBS.items() if j.get("kind") == "database"]:     # an earlier failure nobody came back to
+            del JOBS[old]
         JOBS[job_id] = {"status": "running", "done": 0, "total": 0, "stage": None, "html": None, "error": None, "kind": "database"}
 
     def _run():
@@ -9080,6 +9111,8 @@ def download_combos():
         running = next((i for i, j in JOBS.items() if j.get("kind") == "combos" and j.get("status") == "running"), None)
         if running:
             return jsonify(job_id=running)
+        for old in [i for i, j in JOBS.items() if j.get("kind") == "combos"]:
+            del JOBS[old]
         JOBS[job_id] = {"status": "running", "done": 0, "total": 0, "stage": None, "html": None, "error": None, "kind": "combos"}
 
     def _run():
