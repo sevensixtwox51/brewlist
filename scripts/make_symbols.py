@@ -1,5 +1,5 @@
 """Writes static/mana/ and the logo's five bubbles from brewlist/symbols.py, so there is one drawing of each. Run after
-changing that module, then scripts/make_brew_loader.py for the animated logo:
+changing that module (or brewlist/symbol_font.py), then scripts/make_brew_loader.py for the animated logo:
     python3 scripts/make_symbols.py
 """
 import os

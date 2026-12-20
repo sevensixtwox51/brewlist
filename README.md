@@ -1,6 +1,6 @@
 # Brewlist
 
-<p align="center"><img src="static/logo.svg" width="120" alt="Brewlist logo: a cauldron with five colored letter bubbles, W U B R G, rising out"></p>
+<p align="center"><img src="static/logo.svg" width="120" alt="Brewlist logo: a cauldron with five colored gems lettered W U B R G, rising out"></p>
 
 <p align="center">
   <a href="https://ko-fi.com/imtotallymeh"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="ko-fi"></a>
@@ -866,8 +866,10 @@ endorsed by or sponsored by any of them, or by Moxfield, Archidekt, ManaBox,
 TCGplayer, Card Kingdom, ManaPool or Cardmarket. Their names and trademarks
 belong to their owners.
 
-**Symbols:** costs and colors are shown with Brewlist's own letter bubbles, not
-Wizards' mana symbols.
+**Symbols:** costs and colors are shown with Brewlist's own letters on colored
+gems, not Wizards' mana symbols. The lettering is
+[Cinzel](https://github.com/NDISCOVER/Cinzel) by The Cinzel Project Authors,
+under the [SIL Open Font License](brewlist/symbol_font_OFL.txt).
 
 **Card art:** where a picture is cropped to the art alone, the artist's name and
 the copyright line are shown in its corner.
