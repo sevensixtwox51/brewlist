@@ -4321,12 +4321,12 @@ function parseManaPips(manaCost) {{
 function manaPipSymbolUrl(token) {{
   return `/static/mana/${{token.replace('/', '').toUpperCase()}}.svg`;
 }}
-// A symbol that isn't saved locally (a rare hybrid or Un-card symbol) falls back to Scryfall's copy.
+// A symbol there is no file for (an Un-card oddity) shows a question-mark bubble.
 document.addEventListener('error', (e) => {{
   const img = e.target;
   if (img && img.tagName === 'IMG' && img.src.includes('/static/mana/') && !img.dataset.fellBack) {{
     img.dataset.fellBack = '1';
-    img.src = 'https://svgs.scryfall.io/card-symbols/' + img.src.split('/').pop();
+    img.src = '/static/mana/unknown.svg';
   }}
 }}, true);
 

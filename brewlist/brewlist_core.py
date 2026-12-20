@@ -30,7 +30,7 @@ import urllib.request
 from collections import Counter
 from dataclasses import dataclass, field
 
-from . import spellbook
+from . import spellbook, symbols
 from .sitenav import site_nav
 
 __all__ = [
@@ -148,13 +148,10 @@ def scryfall_image_url(scryfall_id: str | None, size: str = "normal") -> str | N
     return f"{SCRYFALL_IMAGE_BASE}/{size}/front/{scryfall_id[0]}/{scryfall_id[1]}/{scryfall_id}.jpg" + (f"?{version}" if version else "")
 
 
-SCRYFALL_SYMBOL_BASE = "https://svgs.scryfall.io/card-symbols"
-
-
 def mana_symbol_url(color: str) -> str:
-    """Direct Scryfall CDN hotlink to the official mana symbol SVG for a single
-    WUBRG letter (or 'C' for colorless) -- same no-API-call approach as card art."""
-    return f"{SCRYFALL_SYMBOL_BASE}/{color}.svg"
+    """Brewlist's own bubble for a WUBRG letter (or 'C' for colorless), carried in the address itself so a saved report
+    shows it without the app running."""
+    return symbols.data_uri(color)
 
 
 @dataclass
@@ -2753,12 +2750,7 @@ def parse_mana_pips(mana_cost: str) -> list[str]:
 
 
 def mana_pip_symbol_url(token: str) -> str:
-    """Direct Scryfall CDN hotlink for one mana-cost pip token (as
-    returned by parse_mana_pips) -- confirmed live against
-    api.scryfall.com/symbology that a symbol's SVG filename is just the
-    {...} token with "/" removed (e.g. "W/U" -> "WU.svg", "2/W" ->
-    "2W.svg"), so this is mana_symbol_url generalized from a bare WUBRG
-    letter to any pip token, not a separate lookup."""
+    """The same for one mana-cost token as parse_mana_pips returns it ("W/U" is drawn as "WU", "2/W" as "2W")."""
     return mana_symbol_url(token.replace("/", "").upper())
 
 

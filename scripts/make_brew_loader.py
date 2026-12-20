@@ -9,13 +9,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BREW_X, BREW_Y = 128, 156          # where a pip surfaces
 SURFACE = 152                      # the middle of the brew's ellipse
 SECONDS = 2.5                      # one pip's trip; the five are spread evenly over it
-ORDER = ["#F8F6D8", "#C1D7E9", "#CAC5C0", "#E49977", "#A3C095"]   # W U B R G: the order they come up
+ORDER = ["W", "U", "B", "R", "G"]   # the order they come up
 
 
 def build(logo: str) -> str:
-    pips = re.findall(r'<circle cx="(\d+)" cy="(\d+)" r="(\d+)" fill="#14110f"/>\s*(<svg x=.*?</svg>)', logo, re.S)
+    pips = re.findall(r'<circle cx="(\d+)" cy="(\d+)" r="(\d+)" fill="#14110f"/>\s*(<svg [^>]*?x=.*?</svg>)', logo, re.S)
     assert len(pips) == 5, "expected the logo's five pips"
-    pips.sort(key=lambda p: next(i for i, colour in enumerate(ORDER) if colour in p[3]))
+    pips.sort(key=lambda p: next(i for i, letter in enumerate(ORDER) if f'data-mana="{letter}"' in p[3]))
     pot = logo[logo.index('<g stroke="#e9c46a"'):logo.rindex("</svg>")].strip()
 
     css, art = [], []
