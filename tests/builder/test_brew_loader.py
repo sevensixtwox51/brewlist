@@ -26,5 +26,8 @@ check("the Builder's waits use it (suggestions, combos, new cards, the collectio
 for page in ("research_page", "collection_page", "fastest_page"):
     check(page + " uses it", "/static/brew-loader.svg" in open(f"brewlist/{page}.py", encoding="utf-8").read())
 
+check("in the research results grid it takes the whole row, not the first slot",
+      "text-align:center; grid-column:1 / -1; }" in open("brewlist/research_page.py", encoding="utf-8").read())
+
 print("FAILURES:", fails or "none")
 raise SystemExit(1 if fails else 0)

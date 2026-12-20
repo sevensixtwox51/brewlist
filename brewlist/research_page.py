@@ -61,7 +61,7 @@ RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + CARDBOX_CSS + CARDPIC_CSS + """
 .rs-card .cp-star { position:absolute; right:6px; top:6px; margin:0; padding:0 6px; border-radius:999px; background:rgba(0,0,0,0.8); z-index:3; }
 .rs-card .pill { position:absolute; left:6px; bottom:6px; background:rgba(0,0,0,0.78); color:var(--text); font-weight:600; font-size:0.68rem; padding:1px 7px; border-radius:999px; }
 .rs-card .price { display:inline-block; margin-top:2px; font-size:0.72rem; font-weight:600; color:var(--gold); }
-.rs-loading { color:var(--text-dim); padding:26px 0; text-align:center; }
+.rs-loading { color:var(--text-dim); padding:26px 0; text-align:center; grid-column:1 / -1; }   /* the search results are a grid: take the whole row */
 """
 
 RESEARCH_BODY = """
