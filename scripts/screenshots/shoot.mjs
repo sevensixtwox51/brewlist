@@ -140,16 +140,20 @@ const shots = {
     await narrow.shot(out + 'collection-browse.png', { x: 0, y: top, width: 1000, height: 615 });
   },
   async 'collection-health'() {   // needs the sample commanders rated (the button on that card, a few minutes)
-    await insights.goto(B + '/collection', 3000);
-    await insights.wait(`/Commanders you can build/.test(document.body.innerText)`, 120000); await sleep(2000);
-    if (await insights.ev(`!!document.getElementById('hl-pack-go')`)) {
-      await insights.ev(`document.getElementById('hl-pack-go').click(); 1`);
-      await insights.wait(`/at once/i.test(document.body.innerText) && /Show the \\d+ deck/.test(document.body.innerText)`, 400000);
+    await narrow.resize(900, 900);
+    await narrow.goto(B + '/collection', 3000);
+    await narrow.wait(`/Commanders you can build/.test(document.body.innerText)`, 120000); await sleep(2000);
+    if (await narrow.ev(`!!document.getElementById('hl-pack-go')`)) {
+      await narrow.ev(`document.getElementById('hl-pack-go').click(); 1`);
+      await narrow.wait(`/at once/i.test(document.body.innerText) && /Show the \\d+ deck/.test(document.body.innerText)`, 400000);
     }
     await sleep(3000);
-    await insights.ev(UNSTICK);
-    const box = await insights.ev(`(() => { const c = [...document.querySelectorAll('.card')].find((x) => /^Collection health/.test(x.innerText.trim())); const r = c.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height }; })()`);
-    await insights.shot(out + 'collection-health.png', box);
+    await narrow.ev(UNSTICK);
+    // the card pictures wait to be scrolled to: ask for them all, then wait for them to arrive
+    await narrow.ev(`document.querySelectorAll('img[loading="lazy"]').forEach((i) => { i.loading = 'eager'; }); 1`);
+    await narrow.wait(`[...document.images].every((i) => i.complete)`, 90000); await sleep(1500);
+    const box = await narrow.ev(`(() => { const c = [...document.querySelectorAll('.card')].find((x) => /^Collection health/.test(x.innerText.trim())); const r = c.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height }; })()`);
+    await narrow.shot(out + 'collection-health.png', box);
   },
   async 'view-modes'() {   // the builder's three views side by side, put together from a strip of each
     await wide.goto(B + '/builder', 4000);
