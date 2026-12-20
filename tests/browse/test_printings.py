@@ -74,8 +74,6 @@ check("the lightbox has the section", "br-optoggle" in page and "/cards/printing
 # who painted which commander
 from brewlist import research
 
-check("artist terms are split from name words", research.split_artist('teysa a:ortiz artist:"john avon"') == ("teysa", ["ortiz", "john", "avon"]), research.split_artist('teysa a:ortiz artist:"john avon"'))
-check("a name with a colon or an 'a' in it is left alone", research.split_artist("Kenrith: a king") == ("Kenrith: a king", []))
 painted = [{"data": [card("p1", name="Teysa // Back", artist="Karla Ortiz"), card("p2", name="Other", artist="Viktor Titov"),
                      card("p3", name="Gone", artist="Karla Ortiz", digital=True), card("p4", name="Teysa // Back", artist="Karla Ortiz"),
                      card("p5", name="Two Faces", card_faces=[{"artist": "Someone"}, {"artist": "Rébecca Guay"}])], "has_more": False}]
@@ -94,19 +92,31 @@ with tempfile.TemporaryDirectory() as tmp:
 rows = [{"name": "Teysa Karlov", "type_line": "Legendary Creature", "scryfall_id": "own"}, {"name": "Krenko, Mob Boss", "type_line": "Legendary Creature", "scryfall_id": "k"}]
 research._commander_rows, research._ranks = (lambda: rows), (lambda: {})
 by = {"teysa karlov": {"id": "art1", "artist": "Karla Ortiz"}, "krenko, mob boss": {"id": "art2", "artist": "Karla Ortiz"}}
-got = research.painted_commanders(by, "", {})
+got = research.painted_commanders(by, {})
 check("painted commanders show the artist's printing", sorted((c["name"], c["id"]) for c in got) == [("Krenko, Mob Boss", "art2"), ("Teysa Karlov", "art1")], got)
-check("and a name narrows them", [c["name"] for c in research.painted_commanders(by, "teysa", {})] == ["Teysa Karlov"])
+listed = research.commander_list({"teysa karlov": "mine"})
+check("the list for coded searches carries what the codes read", listed[0]["key"] == "teysa karlov" and listed[0]["owned"] and listed[0]["id"] == "mine"
+      and set(listed[0]) >= {"type_line", "oracle", "cost", "cmc", "color_identity", "rank"}, listed[0])
+
+del asked[:]
+with tempfile.TemporaryDirectory() as tmp:
+    path = os.path.join(tmp, "printings_cache.json")
+    got = printings.commanders_in_set("MH3", path, urlopen=answer([{"data": [card("s1", name="Teysa // Back"), card("s2", name="Gone", digital=True)], "has_more": False}]))
+    check("a set's commanders, each with its printing there", got == {"teysa": {"id": "s1"}} and "s%3Amh3" in asked[0], (got, asked))
+    check("only a set code is sent", printings.commanders_in_set('x" or a:', path, urlopen=answer([])) == {} and len(asked) == 1)
+
 asked_by = []
 brew_app.printings.commanders_by_artist = lambda words, path, word_starts=False: asked_by.append((words, word_starts)) or by
+brew_app.printings.commanders_in_set = lambda code, path: {"teysa karlov": {"id": "s1"}}
 brew_app.search_commanders = lambda *a, **k: []
-d = client.get("/research/search?q=a:ortiz").get_json()
-check("a: search answers nothing from the database and asks for the artist", d["results"] == [] and d["artist"] and d["only_artist"] and not asked_by, d)
-d = client.get("/research/search?q=a:ortiz&by=artist").get_json()
-check("by artist", [c["artist"] for c in d["results"]] == ["Karla Ortiz"] * 2 and asked_by == [(["ortiz"], False)], (d, asked_by))
 client.get("/research/search?q=karla%20ortiz&by=artist")
 check("plain words are tried as an artist, whole words from the start", asked_by[-1] == (["karla", "ortiz"], True), asked_by)
 check("two letters are not worth asking about", client.get("/research/search?q=ka").get_json()["artist"] is False)
+check("an artist code is looked up as typed", client.get("/research/printed?artist=ortiz").get_json() == {"by": by} and asked_by[-1] == (["ortiz"], False), asked_by)
+check("a set code is looked up", client.get("/research/printed?set=mh3").get_json() == {"by": {"teysa karlov": {"id": "s1"}}})
+check("the whole list is served", [c["name"] for c in client.get("/research/all").get_json()["commanders"]] == ["Teysa Karlov", "Krenko, Mob Boss"])
+page = client.get("/research").get_data(as_text=True)
+check("the research box reads search codes", "bwSearch.compile(text" in page and "bwSearch.help(document.getElementById('rs-search'))" in page)
 
 print("FAILURES:", fails or "none")
 raise SystemExit(1 if fails else 0)

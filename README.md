@@ -396,9 +396,11 @@ The **Commander research** link on the Decks page opens `/research`. Pick any
 Commander-legal commander, one you own or one you're thinking of buying, and it
 shows (the list is sorted by how popular each commander is as a commander on
 EDHREC, with the same past 2 years / month / week choice the builder has).
-The search box takes a name or an artist: `a:ortiz` lists the commanders that
-artist painted, owned or not, showing that printing. Artists are asked of
-Scryfall, so this part needs the internet.
+The search box takes a name or an artist, and the same codes as the builder's
+search (`t:elf`, `o:"draw a card"`, `id:wub`, `mv<=3`, `-t:human`, `or`, and the
+rest; the **?** in the box lists them), over every commander, owned or not.
+`a:ortiz` and `s:mh3` show the printing that artist painted or that set has.
+Artists and sets are asked of Scryfall, so those need the internet.
 
 
 - **How people build it:** EDHREC's deck types for that commander, most played

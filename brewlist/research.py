@@ -12,8 +12,6 @@ real decklist.
 """
 from __future__ import annotations
 
-import re
-
 from .brewlist_core import commander_eligible, gameplay_data_in_index, normalize_name
 from .edhrec_data import commander_data_problem, commander_profile, commander_theme_page, theme_shares
 from .matchups import _front, _lookup, _use_best_printings, analyze_matchups, commander_ranks
@@ -61,24 +59,23 @@ def _card_for(row: dict, owned_ids: dict[str, str], window: str = "2years") -> d
             "rank": _rank_of(row, window), "owned": front in owned_ids}
 
 
-_ARTIST_TERM = re.compile(r'(?<!\S)(?:a|art|artist):(?:"([^"]*)"?|(\S*))', re.IGNORECASE)
-
-
-def split_artist(query: str) -> tuple[str, list[str]]:
-    """(the name part, the artist's words) of a search: a:ortiz, artist:"karla ortiz", with the rest matched against names."""
-    words = [w for m in _ARTIST_TERM.finditer(query or "") for w in (m.group(1) or m.group(2) or "").split()]
-    return " ".join(_ARTIST_TERM.sub(" ", query or "").split()), words
-
-
-def painted_commanders(painted: dict[str, dict], name: str, owned_ids: dict[str, str], window: str = "2years") -> list[dict]:
+def painted_commanders(painted: dict[str, dict], owned_ids: dict[str, str], window: str = "2years") -> list[dict]:
     """The commanders an artist painted (see printings.commanders_by_artist), most popular first, each with that printing
-    and its "artist". `name` narrows them by commander name."""
+    and its "artist"."""
     by = {normalize_name(k): v for k, v in painted.items()}
-    words = normalize_name(name).split()
-    rows = [r for r in _commander_rows() if _front(r["name"]) in by and all(w in normalize_name(r["name"]) for w in words)]
+    rows = [r for r in _commander_rows() if _front(r["name"]) in by]
     ranks = _ranks().get(window if window in WINDOWS else "2years", {})
     rows.sort(key=lambda r: (ranks.get(_front(r["name"]), _UNRANKED), int(r.get("edhrec_rank") or _UNRANKED)))
     return [{**_card_for(r, owned_ids, window), **by[_front(r["name"])]} for r in rows]
+
+
+def commander_list(owned_ids: dict[str, str], window: str = "2years") -> list[dict]:
+    """Every commander, most popular first, with what the search codes (t: o: mv: c: id:) read; the page does the matching
+    with the same code the builder's search box uses."""
+    ranks = _ranks().get(window if window in WINDOWS else "2years", {})
+    rows = sorted(_commander_rows(), key=lambda r: (ranks.get(_front(r["name"]), _UNRANKED), int(r.get("edhrec_rank") or _UNRANKED)))
+    return [{**_card_for(r, owned_ids, window), "key": _front(r["name"]), "type_line": r.get("type_line") or "", "oracle": r.get("oracle_text") or "",
+             "cost": r.get("mana_cost") or "", "cmc": r.get("cmc") or 0} for r in rows]
 
 
 def search_commanders(query: str, owned_ids: dict[str, str], limit: int = 24, window: str = "2years") -> list[dict]:

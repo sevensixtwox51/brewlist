@@ -12,8 +12,9 @@ from .thumb_lightbox import THUMB_LIGHTBOX_JS
 
 from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
 from .clearable import CLEARABLE_CSS, CLEARABLE_JS
+from .searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
 
-RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + CARDBOX_CSS + CARDPIC_CSS + """
+RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + CARDBOX_CSS + CARDPIC_CSS + """
 .stat-tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin:0 0 16px; }
 .stat-tile { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:10px; padding:12px 14px 13px; min-width:0; }
 .stat-value { font-family:var(--serif); font-size:1.9rem; font-weight:600; line-height:1.05; color:var(--accent); font-variant-numeric:tabular-nums; }
@@ -72,7 +73,7 @@ RESEARCH_BODY = """
     <h2>Find a commander</h2>
     <p class="rs-sub">Any Commander-legal commander, owned or not, most popular first. Pick one to see how people build it, how much of that you own, and what that build is weak to.</p>
     <div class="rs-controls">
-      <input type="text" id="rs-search" placeholder="Name or artist, e.g. Teysa Karlov or a:ortiz" autocomplete="off">
+      <input type="text" id="rs-search" placeholder="Name or artist, or codes like t:elf" autocomplete="off">
       <select id="rs-window" aria-label="Popularity window" title="How popular each commander is, counted over this period (the same choice the builder offers)">
         <option value="2years">Popularity: past 2 years</option>
         <option value="month">Popularity: past month</option>
@@ -89,8 +90,9 @@ RESEARCH_BODY = """
   <div id="rs-detail"></div>
 """ + CARDBOX_HTML + CARDPIC_HTML
 
-RESEARCH_SCRIPT = LANDSCAPE_JS + CLEARABLE_JS + CARDPIC_JS + THUMB_LIGHTBOX_JS + r"""
+RESEARCH_SCRIPT = LANDSCAPE_JS + CLEARABLE_JS + SEARCH_SYNTAX_JS + CARDPIC_JS + THUMB_LIGHTBOX_JS + r"""
 bwClearable(document.getElementById('rs-search'));
+bwSearch.help(document.getElementById('rs-search'));
 
 const escapeHtml = esc;
 const muImg = (id) => cpUrl(id, 'normal');
@@ -107,33 +109,80 @@ const deckCache = {};
 
 // ---------- finding a commander ----------
 function tileHtml(c) {
-  return '<div class="rs-tile" data-name="' + esc(c.name) + '"' + (c.artist ? ' data-art="' + esc(c.id) + '"' : '') + '>'
+  return '<div class="rs-tile" data-name="' + esc(c.name) + '"' + (c.artist || c.picked ? ' data-art="' + esc(c.id) + '"' : '') + '>'
     + cardPic(c.id, { name: c.name, layout: c.layout })
     + '<div class="nm">' + esc(c.name) + cpStar(c.id) + '</div>'
     + '<div class="meta">' + icons(c.color_identity) + (c.rank ? '<span title="Rank as a commander, ' + WINDOW_LABEL[windowEl.value] + '">#' + fmt(c.rank) + '</span>' : '<span title="Not played as a commander in this period">unranked</span>')
     + '<span class="rs-badge ' + (c.owned ? 'own' : 'no') + '">' + (c.owned ? '&#10003; Owned' : 'Not owned') + '</span></div>'
     + (c.artist ? '<div class="art-by">Art by ' + esc(c.artist) + '</div>' : '') + '</div>';
 }
+const WAITING = '<div class="rs-loading"><img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">Searching&hellip;</div>';
+const noteHtml = (text) => '<div class="rs-loading">' + esc(text) + '</div>';
+// A search with codes (t: o: c: mv: s: a: -word, or) is matched here, with the same code as the builder's search box.
+const CODED = /(^|\s)(-\S|[a-z]+(<=|>=|!=|<|>|=|:))/i;
+const ARTIST_KEYS = ['a', 'art', 'artist'], SET_KEYS = ['s', 'set', 'e'];
+const SHOWN = 60;
+const plainText = (t) => String(t).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const asked = {};                                  // address -> its answer, so each is fetched once
+function getOnce(url) {
+  if (!asked[url]) asked[url] = fetch(url).then((r) => r.json()).then((d) => { if (d.error) throw new Error(d.error); return d; })
+    .catch((e) => { delete asked[url]; throw e; });
+  return asked[url];
+}
+function codedSearch(text, mine) {
+  const toks = bwSearch.tokens(text).filter((t) => !t.or);
+  const artists = toks.filter((t) => ARTIST_KEYS.includes(t.key)).map((t) => ['artist=' + encodeURIComponent(t.val), t]);
+  const words = toks.filter((t) => !t.key && t.val.length >= 3).map((t) => ['plain=1&artist=' + encodeURIComponent(t.val), t]);
+  const sets = toks.filter((t) => SET_KEYS.includes(t.key)).map((t) => ['set=' + encodeURIComponent(t.val), t]);
+  const lookups = artists.concat(words, sets);
+  const all = getOnce('/research/all?window=' + windowEl.value);
+  // a plain word still matches names when Scryfall can't be asked about artists; a code that needs it can't be answered
+  const found = lookups.map(([q, t]) => getOnce('/research/printed?' + q).then((d) => d.by).catch((e) => { if (t.key) throw e; return {}; }));
+  return Promise.all([all, ...found]).then(([d, ...maps]) => {
+    if (mine !== searchSeq) return;
+    const byArtist = maps.slice(0, artists.length + words.length), bySet = maps.slice(artists.length + words.length);
+    const namesOf = (c) => [...new Set(byArtist.map((m) => (m[c.key] || {}).artist).filter(Boolean))];
+    const res = bwSearch.compile(text, {
+      name: (c) => c.name, type: (c) => c.type_line, oracle: (c) => c.oracle, cost: (c) => c.cost, cmc: (c) => c.cmc,
+      identity: (c) => (c.color_identity || []).filter((x) => 'WUBRG'.includes(x)), commander: () => true,
+      sets: (c) => sets.filter((s, i) => bySet[i][c.key]).map((s) => s[1].val),
+      artist: (c) => { const n = namesOf(c).join('; '); return n + ' ' + plainText(n); },
+      bare: (c) => { const n = namesOf(c).join('; '); return (c.name + ' ' + n + ' ' + plainText(n)).toLowerCase(); },
+    });
+    bwSearch.hint(searchEl, res);
+    const scope = scopeEl.value;
+    const hits = d.commanders.filter((c) => (scope === 'all' || c.owned === (scope === 'owned')) && (res.empty || res.match(c)));
+    const tiles = hits.slice(0, SHOWN).map((c) => {
+      // show the printing the search asked about: the artist's, else the set's
+      const who = res.painter(c, namesOf(c));
+      const by = who ? byArtist.map((m) => m[c.key]).find((x) => x && x.artist === who) : bySet.map((m) => m[c.key]).find(Boolean);
+      return tileHtml(by ? Object.assign({}, c, { id: by.id, artist: who || '', picked: true }) : c);
+    }).join('');
+    resultsEl.innerHTML = hits.length ? tiles + (hits.length > SHOWN ? '<div class="rs-by">The ' + SHOWN + ' most popular of ' + fmt(hits.length) + '. Add to the search to narrow it.</div>' : '') : noteHtml('No commanders match.');
+  });
+}
 function runSearch() {
   const mine = ++searchSeq;
-  const waiting = '<div class="rs-loading"><img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">Searching&hellip;</div>';
-  const note = (text) => '<div class="rs-loading">' + esc(text) + '</div>';
-  const url = '/research/search?q=' + encodeURIComponent(searchEl.value.trim()) + '&scope=' + scopeEl.value + '&window=' + windowEl.value;
-  resultsEl.innerHTML = waiting;
+  const text = searchEl.value.trim();
+  const failed = (e) => { if (mine === searchSeq) resultsEl.innerHTML = noteHtml(e && e.message && e.name === 'Error' ? e.message : 'Could not reach the server.'); };
+  resultsEl.innerHTML = WAITING;
+  if (CODED.test(text)) { codedSearch(text, mine).catch(failed); return; }
+  bwSearch.hint(searchEl, null);
+  const url = '/research/search?q=' + encodeURIComponent(text) + '&scope=' + scopeEl.value + '&window=' + windowEl.value;
   fetch(url).then((r) => r.json()).then((d) => {
     if (mine !== searchSeq) return;
-    if (d.error) { resultsEl.innerHTML = note(d.error); return; }
+    if (d.error) { resultsEl.innerHTML = noteHtml(d.error); return; }
     const named = d.results;
-    if (named.length || !d.artist) resultsEl.innerHTML = named.length ? named.map(tileHtml).join('') : note('No commanders match.');
+    if (named.length || !d.artist) resultsEl.innerHTML = named.length ? named.map(tileHtml).join('') : noteHtml('No commanders match.');
     if (!d.artist) return;
     // then the ones painted by an artist of that name, under the ones called it (Scryfall knows the artists, so this takes a moment)
     return fetch(url + '&by=artist').then((r) => r.json()).then((a) => {
       if (mine !== searchSeq) return;
       const painted = (a.results || []).filter((x) => !named.some((n) => n.name === x.name));
       if (named.length) { if (painted.length) resultsEl.insertAdjacentHTML('beforeend', '<div class="rs-by">Painted by a matching artist</div>' + painted.map(tileHtml).join('')); return; }
-      resultsEl.innerHTML = painted.length ? painted.map(tileHtml).join('') : note(a.error || 'No commanders match.');
+      resultsEl.innerHTML = painted.length ? painted.map(tileHtml).join('') : noteHtml(a.error || 'No commanders match.');
     });
-  }).catch(() => { if (mine === searchSeq) resultsEl.innerHTML = note('Could not reach the server.'); });
+  }).catch(failed);
 }
 let searchTimer = null;
 searchEl.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 200); });

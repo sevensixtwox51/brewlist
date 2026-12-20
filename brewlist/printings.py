@@ -20,6 +20,7 @@ HEADERS = {"User-Agent": "brewlist/1.0 (personal use)", "Accept": "application/j
 KEEP_SECONDS = 24 * 3600        # Scryfall's prices are updated once a day
 KEEP_CARDS = 300
 PAGES = 2                       # 175 a page; only basic lands have more than this
+LOOKUP_PAGES = 8                # for a set's or an artist's commanders (a set as big as Secret Lair has a lot)
 GAP = 0.5                       # seconds between searches, as Scryfall asks
 FINISHES = {"nonfoil": ("0", "usd"), "foil": ("1", "usd_foil"), "etched": ("2", "usd_etched")}
 _lock = threading.Lock()
@@ -91,11 +92,11 @@ def _kept(key: str, path: str, work):
         return result
 
 
-def _search(query: str, urlopen) -> tuple[list[dict], int]:
+def _search(query: str, urlopen, pages: int = PAGES) -> tuple[list[dict], int]:
     """Scryfall's cards for this search, newest printing first (PAGES pages at most), and how many there are in all."""
     url = SEARCH_URL + "?" + urllib.parse.urlencode({"q": query, "unique": "prints", "order": "released"})
     cards, total = [], 0
-    for _ in range(PAGES):
+    for _ in range(pages):
         page = _ask(url, urlopen)
         cards += page.get("data") or []
         total = total or page.get("total_cards") or 0
@@ -113,6 +114,29 @@ def fetch(name: str, path: str, urlopen=urllib.request.urlopen) -> dict:
     return _kept(name.casefold(), path, work)
 
 
+COMMANDERS = "is:commander legal:commander game:paper "
+
+
+def _front_name(card: dict) -> str:
+    return str(card.get("name") or "").split(" // ")[0].lower()
+
+
+def commanders_in_set(code: str, path: str, urlopen=urllib.request.urlopen) -> dict[str, dict]:
+    """{front-face name, lower case: {"id": its newest printing in that set}} for the commanders printed in it."""
+    code = code.strip().lower()
+    if not re.fullmatch(r"[a-z0-9]{2,8}", code):
+        return {}
+
+    def work():
+        cards, _ = _search(COMMANDERS + "s:" + code, urlopen, LOOKUP_PAGES)
+        found: dict[str, dict] = {}
+        for card in cards:
+            if trim(card):
+                found.setdefault(_front_name(card), {"id": card["id"]})
+        return {"by": found}
+    return _kept("set:" + code, path, work)["by"]
+
+
 def _plain(text: str) -> str:
     """Lower case without accents, so "rebecca" finds Rébecca."""
     return "".join(c for c in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(c))
@@ -127,7 +151,7 @@ def commanders_by_artist(words: list[str], path: str, word_starts: bool = False,
     wanted = [re.compile((r"\b" if word_starts else "") + re.escape(_plain(w))) for w in words]
 
     def work():
-        cards, _ = _search("is:commander legal:commander game:paper " + " ".join('a:"%s"' % w for w in words), urlopen)
+        cards, _ = _search(COMMANDERS + " ".join('a:"%s"' % w for w in words), urlopen, LOOKUP_PAGES)
         found: dict[str, dict] = {}
         for card in cards:
             if not trim(card):
@@ -135,7 +159,7 @@ def commanders_by_artist(words: list[str], path: str, word_starts: bool = False,
             faces = card.get("card_faces") or []
             for artist in [card.get("artist")] + [f.get("artist") for f in faces]:
                 if artist and all(w.search(_plain(artist)) for w in wanted):
-                    found.setdefault(str(card.get("name") or "").split(" // ")[0].lower(), {"id": card["id"], "artist": artist})
+                    found.setdefault(_front_name(card), {"id": card["id"], "artist": artist})
                     break
         return {"by": found}
     return _kept("artist:" + str(int(word_starts)) + " ".join(words).casefold(), path, work)["by"]

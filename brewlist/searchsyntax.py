@@ -156,7 +156,7 @@ SEARCH_SYNTAX_JS = r"""
     input.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') close(); });
     wrap.classList.add('has-help'); wrap.appendChild(btn); wrap.appendChild(pop);
   }
-  window.bwSearch = { compile, hint, help };
+  window.bwSearch = { compile, hint, help, tokens };
 })();
 """
 
