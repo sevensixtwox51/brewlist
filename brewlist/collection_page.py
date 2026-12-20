@@ -44,6 +44,15 @@ table.ins-grid { border-collapse: separate; border-spacing: 4px; width: 100%; mi
 .ins-grid th img { width: 20px; height: 20px; display: block; margin: 0 auto 2px; }
 .ins-grid th.role { text-align: left; color: var(--text); font-size: 0.9rem; white-space: nowrap; padding-right: 10px; }
 .ins-grid th.role small { color: var(--text-dim); font-weight: 400; margin-left: 4px; }
+/* phone: all five colors fit beside the job names; Multicolor and Colorless are a swipe away, the names staying put */
+@media (max-width: 700px) {
+  table.ins-grid { min-width: 372px; border-spacing: 2px; }
+  .ins-grid th { font-size: 0.6rem; padding: 2px 0 4px; }
+  .ins-grid th.role { width: 70px; white-space: normal; font-size: 0.72rem; line-height: 1.2; padding-right: 2px; position: sticky; left: 0; z-index: 1; background: var(--bg-elevated); -webkit-hyphens: auto; hyphens: auto; overflow-wrap: anywhere; }
+  .ins-grid th.role small { display: block; margin: 0; }
+  .ins-grid td { padding: 7px 0; font-size: 0.85rem; }
+  .ins-grid td .pc { font-size: 0.6rem; }
+}
 .ins-grid td { text-align: center; padding: 9px 4px; border-radius: 7px; background: var(--bg); border: 1px solid var(--card-border);
   font-variant-numeric: tabular-nums; font-weight: 600; font-size: 0.95rem; cursor: default; }
 .ins-grid td .pc { font-weight: 400; font-size: 0.68rem; color: var(--text-dim); margin-top: 1px; }
@@ -397,8 +406,8 @@ function paintHeat() {
 function rolesHtml(r) {
   const cols = r.columns;
   const colName = Object.fromEntries(cols.map((c) => [c.key, c.label]));
-  const head = '<tr><th class="role"></th>' + cols.map((c) => '<th>' + icon(c.key) + (c.key === 'M' || c.key === 'C' ? c.label : '') + '<div style="font-weight:400;">' + fmt(c.total) + '</div></th>').join('') + '</tr>';
-  const body = r.rows.map((row) => '<tr data-role="' + esc(row.role) + '"><th class="role">' + esc(row.role) + '<small>' + fmt(row.total) + '</small></th>' + cols.map((c) => {
+  const head = '<tr><th class="role"></th>' + cols.map((c) => '<th>' + icon(c.key) + (c.key === 'M' ? 'Multi&shy;color' : c.key === 'C' ? 'Color&shy;less' : '') + '<div style="font-weight:400;">' + fmt(c.total) + '</div></th>').join('') + '</tr>';
+  const body = r.rows.map((row) => '<tr data-role="' + esc(row.role) + '"><th class="role">' + esc(row.role).replace('Counterspells', 'Counter&shy;spells') + '<small>' + fmt(row.total) + '</small></th>' + cols.map((c) => {
     const cell = row.cells[c.key];
     const ok = 'WUBRG'.includes(c.key);
     const tip = tipHtml(colName[c.key] + ' ' + row.role.toLowerCase(),
