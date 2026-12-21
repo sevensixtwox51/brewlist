@@ -119,8 +119,6 @@ function tileHtml(c) {
 const loadingHtml = (text) => '<div class="rs-loading"><img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">' + text + '</div>';
 const noteHtml = (text) => '<div class="rs-loading">' + esc(text) + '</div>';
 // A search with codes (t: o: c: mv: s: a: -word, or) is matched here, with the same code as the builder's search box.
-const CODED = /(^|\s)(-\S|[a-z]+(<=|>=|!=|<|>|=|:))/i;
-const ARTIST_KEYS = ['a', 'art', 'artist'], SET_KEYS = ['s', 'set', 'e'];
 const SHOWN = 60;
 const plainText = (t) => String(t).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const asked = {};                                  // address -> its answer, so each is fetched once
@@ -137,9 +135,9 @@ function lookup(url, mine) {
 }
 function codedSearch(text, mine) {
   const toks = bwSearch.tokens(text).filter((t) => !t.or);
-  const artists = toks.filter((t) => ARTIST_KEYS.includes(t.key)).map((t) => ['artist=' + encodeURIComponent(t.val), t]);
+  const artists = toks.filter((t) => bwSearch.kind(t) === 'artist').map((t) => ['artist=' + encodeURIComponent(t.val), t]);
   const words = toks.filter((t) => !t.key && t.val.length >= 3).map((t) => ['plain=1&artist=' + encodeURIComponent(t.val), t]);
-  const sets = toks.filter((t) => SET_KEYS.includes(t.key)).map((t) => ['set=' + encodeURIComponent(t.val), t]);
+  const sets = toks.filter((t) => bwSearch.kind(t) === 'set').map((t) => ['set=' + encodeURIComponent(t.val), t]);
   const lookups = artists.concat(words, sets);
   const all = getOnce('/research/all?window=' + windowEl.value);
   // a plain word still matches names when Scryfall can't be asked about artists; a code that needs it can't be answered
@@ -172,7 +170,7 @@ function runSearch() {
   const text = searchEl.value.trim();
   const failed = (e) => { if (mine === searchSeq) resultsEl.innerHTML = noteHtml(e && e.message && e.name === 'Error' ? e.message : 'Could not reach the server.'); };
   resultsEl.innerHTML = loadingHtml('Searching&hellip;');
-  if (CODED.test(text)) { codedSearch(text, mine).catch(failed); return; }
+  if (bwSearch.coded(text)) { codedSearch(text, mine).catch(failed); return; }
   bwSearch.hint(searchEl, null);
   const url = '/research/search?q=' + encodeURIComponent(text) + '&scope=' + scopeEl.value + '&window=' + windowEl.value;
   fetch(url).then((r) => r.json()).then((d) => {

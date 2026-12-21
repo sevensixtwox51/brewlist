@@ -15,6 +15,8 @@ Anything it does not understand (r:rare, pow>3, ...) is left out of the match an
 bwSearch.compile(text, adapter) -> {empty, match(card), painter(card, names), unsupported[]} (painter: which of these artists
 the search is asking for, or null when the card matched without them), where adapter says how to read a card:
 {name(c), type(c), oracle(c), cost(c), cmc(c), identity(c) [letters], sets(c) [codes], commander(c), artist(c) (optional), bare(c) [text a plain word looks in]}.
+bwSearch.tokens(text) -> the terms; bwSearch.kind(term) -> what its code means ('artist', 'set', 'type', ... or null for a plain word or a code
+it does not know); bwSearch.coded(text) -> whether the text uses any code or a leading -, for a page that does plain searches itself otherwise.
 """
 
 SEARCH_SYNTAX_JS = r"""
@@ -37,6 +39,8 @@ SEARCH_SYNTAX_JS = r"""
     }
     return out;
   }
+  function kind(t) { return t.key ? KEYS[t.key] || null : null; }
+  function coded(text) { return tokens(text).some((t) => !t.or && (t.neg || t.key)); }
   function colorSet(v) {
     if (v === 'c' || v === 'colorless') return { set: [], colorless: true };
     if (v === 'm' || v === 'multicolor') return { multi: true, set: [] };
@@ -103,7 +107,7 @@ SEARCH_SYNTAX_JS = r"""
     });
     const live = groups.filter((g) => g.length);
     // What an artist could have answered: a: terms and plain words. A plain word found elsewhere on the card is not about the artist.
-    const asks = toks.filter((t) => !t.or && !t.neg && (!t.key || KEYS[t.key] === 'artist'));
+    const asks = toks.filter((t) => !t.or && !t.neg && (!t.key || kind(t) === 'artist'));
     function painter(c, names) {
       if (!asks.length || !names.length) return null;
       const rest = Object.assign({}, c, { artist: '' });
@@ -156,7 +160,7 @@ SEARCH_SYNTAX_JS = r"""
     input.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') close(); });
     wrap.classList.add('has-help'); wrap.appendChild(btn); wrap.appendChild(pop);
   }
-  window.bwSearch = { compile, hint, help, tokens };
+  window.bwSearch = { compile, hint, help, tokens, kind, coded };
 })();
 """
 
