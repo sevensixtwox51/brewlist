@@ -592,6 +592,9 @@ _TEAM_HITS_RE = re.compile(r"^whenever (?:(a|another) |one or more )(nontoken )?
                            r"(attacks?|deals? (?:combat )?damage to (?:a player|an opponent|that player))(?: a player| an opponent)?, (?:you may )?(.*)")
 
 
+_COLOR_NAMES = {"White": "W", "Blue": "U", "Black": "B", "Red": "R", "Green": "G"}
+
+
 def _types_in(words: str) -> frozenset | None:
     """"Ninja or Rogue" / "Heroes" / "creature" as the subtypes a trigger names (None: any creature)."""
     out = set()
@@ -1249,7 +1252,7 @@ def _attack_needs(ln: str) -> tuple | None:
     """What has to be true for an attack trigger to happen, or None when it always does."""
     if "and at least two other creatures attack" in ln:  # battalion
         return ("attackers", 3)
-    big = re.search(r"while you control a creature with power (\d+) or greater", ln)
+    big = re.search(r"(?:while|if) you control a creature with power (\d+) or greater", ln)
     if big:
         return ("big", int(big.group(1)))
     own = re.search(r"if (?:~'s|its|his|her) power is (\d+) or greater", ln)
@@ -1262,7 +1265,38 @@ def _attack_needs(ln: str) -> tuple | None:
             return ("pack", int(pack.group(1)))
         if re.match(r"an artifact entered the battlefield under your control this turn$", gate.group(1)):
             return ("artifact",)  # approximated by an artifact spell cast this turn
-        return ("counter",) if "creature with a counter on it" in gate.group(1) else ("never",)
+        if "creature with a counter on it" in gate.group(1):
+            return ("counter",)
+        return _attack_gate(gate.group(1)) or ("never",)
+    return None
+
+
+def _attack_gate(text: str) -> tuple | None:
+    """The condition of "whenever ~ attacks, if <text>," when the game can check it; None when it can't (the attack then does nothing)."""
+    def n(word: str) -> int:
+        return int(word) if word.isdigit() else _NUMBER_WORDS[word]
+    num = r"(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten)"
+    for rx, make in (
+        (rf"(?:its|~'s|his|her) toughness is {num} or less$", lambda m: ("own_tough_max", n(m[1]))),
+        (rf"(?:its|~'s|his|her) power is {num} or less$", lambda m: ("own_power_max", n(m[1]))),
+        (rf"creatures you control have total power {num} or greater$", lambda m: ("total", n(m[1]))),
+        (rf"you control {num} or more lands$", lambda m: ("lands", n(m[1]))),
+        (rf"there are {num} or more cards in your graveyard$", lambda m: ("yard", n(m[1]))),
+        (rf"there are {num} or more card types among cards in your graveyard$", lambda m: ("yard_types", n(m[1]))),
+        (rf"there are {num} or more (permanent|creature) cards in your graveyard$", lambda m: ("yard_kind", n(m[1]), m[2].capitalize())),
+        (rf"you control {num} or more artifacts$", lambda m: ("artifacts", n(m[1]))),
+        (r"you control an artifact or enchantment$", lambda m: ("art_ench", 1)),
+        (rf"you control {num} or more tokens$", lambda m: ("tokens", n(m[1]))),
+        (rf"you control {num} or more creatures with different powers$", lambda m: ("diff_powers", n(m[1]))),
+        (r"(?:your team controls|you control) another (?:nontoken )?([a-z]+)$", lambda m: ("tribe", m[1].capitalize())),
+        (rf"defending player has {num} or fewer cards in hand$", lambda m: ("their_hand_max", n(m[1]))),
+        (r"you have no cards in hand$", lambda m: ("hand_max", 0)),
+        (r"(?:it's|he's|she's) equipped$", lambda m: ("equipped", 1)),
+        (rf"you gained {num} or more life this turn$", lambda m: ("gained", n(m[1]))),
+    ):
+        found = re.match(rx, text)
+        if found:
+            return make(found)
     return None
 
 
@@ -12665,6 +12699,38 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return sum(power_of(c) // (2 if c["ds"] else 1) for c in attackers) >= needs[1]
         if kind == "artifact":
             return any("Artifact" in (c.get("type_line") or "") for c in cast_this_turn)
+        if kind == "own_tough_max":
+            return toughness_of(body) <= needs[1]
+        if kind == "own_power_max":
+            return power_of(body) // (2 if body["ds"] else 1) <= needs[1]
+        if kind == "total":
+            return sum(power_of(c) // (2 if c["ds"] else 1) for c in creatures) >= needs[1]
+        if kind == "lands":
+            return sum(1 for p in table.battlefield if p["land"]) >= needs[1]
+        if kind == "yard":
+            return len(yard) >= needs[1]
+        if kind == "yard_types":
+            return len({k for c in yard for k in (c.get("type_line") or "").split(" \u2014")[0].split() if k != "Legendary"}) >= needs[1]
+        if kind == "yard_kind":
+            return sum(1 for c in yard if (c.get("creature") if needs[2] == "Creature" else c.get("permanent"))) >= needs[1]
+        if kind == "artifacts":
+            return sum(1 for p in permanents if "Artifact" in (p["card"].get("type_line") or "")) + junk_artifacts >= needs[1]
+        if kind == "art_ench":
+            return junk_artifacts > 0 or any(w in (p["card"].get("type_line") or "") for p in permanents for w in ("Artifact", "Enchantment"))
+        if kind == "tokens":
+            return sum(1 for c in creatures if c.get("token")) >= needs[1]
+        if kind == "diff_powers":
+            return len({power_of(c) for c in creatures}) >= needs[1]
+        if kind == "tribe":
+            return any(c is not body and (needs[1] in c["subtypes"] or "Changeling" in c["subtypes"]) for c in creatures)
+        if kind == "their_hand_max":
+            return quell.their_hand(turn_now) <= needs[1]
+        if kind == "hand_max":
+            return len(table.hand) <= needs[1]
+        if kind == "equipped":
+            return any(item["on"] is body for item in equipment)
+        if kind == "gained":
+            return gained >= needs[1]
         return False
 
     def quicken(c: dict) -> None:
@@ -13970,6 +14036,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         table.draw(1)
                 if t.get("untap_ping") and source["profile"]["ping"]:  # Thermo-Alchemist untaps, and pings again
                     deal_each(hit(source["profile"]["ping"], source["profile"]["ping_red"]))
+                elif t.get("untap_ping"):  # the same, for a tap ability: one more use of it this turn
+                    done, more = source.get("extra_taps", (0, 0))
+                    source["extra_taps"] = (turn, (more if done == turn else 0) + 1)
                 if t.get("poison_one"):
                     add_poison(t["poison_one"], False)
                 if t.get("mana_damage"):
@@ -20053,12 +20122,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if a["tap"]:
                 if id(perm) in turned or body is not None and (body["ready"] > turn or effect_value(a) < strike_of(body)):
                     continue
-                repeats = 1
+                done, more = perm.get("extra_taps", (0, 0))
+                repeats = 1 + (more if done == turn else 0)    # untapped again by each spell that does it (Thermo-Alchemist)
             else:
                 repeats = 1 if a["once"] or a.get("self_sac") else 6
-            for _ in range(repeats):
+            for turns_used in range(repeats):
                 if activations >= 12:
                     break
+                if turns_used and body is not None:
+                    body["tapped"] = None
                 if a.get("raise") and not raisable():
                     break
                 if a.get("rummage") and not spare_to_discard():
@@ -20795,8 +20867,21 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 elif "toxic" in words:
                     perm = next((p for p in permanents if p["creature"] is c), None)
                     add_poison((perm["profile"]["toxic"] if perm else 1) * times(c), False)
+        def is_word(c: dict, word: str) -> bool:
+            """Whether a creature is what a trigger names: a creature type, or a color, "modified", "artifact", "historic"."""
+            if word in c["subtypes"] or "Changeling" in c["subtypes"]:
+                return True
+            card = c.get("card") or {}
+            kinds = card.get("type_line") or ""
+            colors = {k for k, v in (card.get("devo") or {}).items() if v}
+            if word in _COLOR_NAMES:
+                return _COLOR_NAMES[word] in colors
+            return {"Colorless": bool(card) and not colors, "Commander": bool(c.get("cmd")), "Artifact": "Artifact" in kinds, "Vehicle": "Vehicle" in kinds,
+                    "Land": "Land" in kinds, "Historic": any(k in kinds for k in ("Artifact", "Legendary", "Saga")),
+                    "Modified": bool(c["counters"] or c.get("auraed") or any(item["on"] is c for item in equipment))}.get(word, False)
+
         def team_matches(rule: dict, c: dict) -> bool:
-            return (any(c is x for x in creatures) and (not rule["types"] or bool(rule["types"] & c["subtypes"])) and (not rule["nontoken"] or not c.get("token"))
+            return (any(c is x for x in creatures) and (not rule["types"] or any(is_word(c, w) for w in rule["types"])) and (not rule["nontoken"] or not c.get("token"))
                     and (not rule["kw"] or rule["kw"] in keywords_of(c)))
 
         def team_fire(when: str, who: list) -> None:
