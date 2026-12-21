@@ -307,6 +307,11 @@ def _boost_term(text: str) -> dict | None:
         return {"words": ["__types__"], "other": False, "basic": False, "snow": False, "legend": False, "yard": True}
     if text in ("aura and equipment attached to it", "equipment attached to it"):
         return {"words": ["attached"], "other": False, "basic": False, "snow": False, "legend": False, "yard": False}
+    swinging = re.fullmatch(r"(other )?attacking (creatures?|[a-z]+)", text)  # Goblin Rabblemaster, Alpine Houndmaster: who else is in the attack
+    if swinging:
+        kind = swinging.group(2)
+        return {"words": ["creature"] if kind.startswith("creature") else [kind[:-3] + "y" if kind.endswith("ies") else kind.rstrip("s") if kind.endswith("s") and not kind.endswith("ss") else kind],
+                "other": bool(swinging.group(1)), "basic": False, "snow": False, "legend": False, "yard": False, "attackers": True}
     match = _BOOST_TERM_RE.match(text)
     if not match:
         return None
@@ -428,8 +433,10 @@ def _self_boosts(lines: list[str]) -> list[dict]:
 
 
 _DRAW_TRIGGER_RE = re.compile(r"^(?:[a-z' ]+ \u2014 )?whenever (?:you draw|a player draws(?= their second)) (a card|(?:your|their) second card each turn), (.*)")  # Clinquant Skymage, Psychosis Crawler, Sheoldred
-_COMBAT_PUMP_RE = re.compile(r"^at the beginning of combat on your turn, (another )?(?:up to (one|two) )?target creatures? you control (?:each )?gets? "
-                             r"\+(\d+|x)/\+(\d+|x)(?: and gains? [a-z, ]+?)? until end of turn(?:, where x is ~'s power)?\.?$")
+_COMBAT_PUMP_RE = re.compile(r"^at the beginning of combat on your turn, (?:you may have )?(another )?(?:up to (one|two) )?target creatures?(?: you control)? (?:each )?gets? "
+                             r"\+(\d+|x)/\+(\d+|x)(?: and gains? [a-z0-9, ]+?)? until end of turn(?:, where x is ~'s power)?\.?$")
+# Kamahl, Heart of Krosa: every creature you control
+_COMBAT_TEAM_RE = re.compile(r"^at the beginning of combat on your turn, creatures you control get \+(\d+)/\+(\d+)(?: and gain [a-z, ]+?)? until end of turn\.?$")
 _COMBAT_COUNTERS_RE = re.compile(r"^at the beginning of combat on your turn, put x \+1/\+1 counters on another target creature you control, where x is ~'s power\.(?P<haste> that creature gains haste until end of turn\.)?$")
 _GRAVE_COUNT_RE = re.compile(r"~ gets \+1/\+[01] for each creature card in (?:all graveyards|your graveyard)")
 _CAST_MILLED_RE = re.compile(r"play a land and cast a spell from among cards in graveyards that were put there from libraries this turn")
@@ -1434,6 +1441,16 @@ def _turn_cond(text: str) -> tuple | None:
         return "died", n(m.group(1) or "one")
     if m := re.fullmatch(r"you control a creature with power (\w+) or greater", text):
         return "big", n(m.group(1))
+    if m := re.fullmatch(r"you control another creature with power (\w+) or greater", text):
+        return "big_other", n(m.group(1))
+    if text == "you've cast a noncreature spell this turn":
+        return "noncreature", 1
+    if text == "you've cast an instant or sorcery spell this turn":
+        return "instant", 1
+    if m := re.fullmatch(r"you control (\w+) or more (creatures|artifacts)", text):
+        return m.group(2), n(m.group(1))
+    if m := re.fullmatch(r"you control another ((?!creature)[a-z]+(?: or [a-z]+)?)", text):
+        return "tribe_other", frozenset(w.capitalize() for w in m.group(1).split(" or "))
     if m := re.fullmatch(r"creatures you control have total power (\w+) or greater", text):
         return "total", n(m.group(1))
     if m := re.fullmatch(r"you've cast (\w+) or more spells this turn", text):
@@ -3202,6 +3219,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             x_power = "x" in pumped_at.group(3)
             profile["combat_pump"].append({"other": bool(pumped_at.group(1)), "targets": 2 if pumped_at.group(2) == "two" else 1,
                                            "power": None if x_power else int(pumped_at.group(3)), "x_power": x_power})
+        teamed_at = _COMBAT_TEAM_RE.match(ln)
+        if teamed_at:
+            profile["combat_pump"].append({"other": False, "targets": 99, "power": int(teamed_at.group(1)), "x_power": False})
         counters_at = _COMBAT_COUNTERS_RE.match(ln)
         if counters_at:
             profile["combat_counters"] = "haste" if counters_at.group("haste") else True  # Halana and Alena: the creature it picks can attack at once
@@ -12534,6 +12554,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         own_types = {w.lower() for w in re.findall(r"[A-Za-z]+", own.get("type_line") or "")} | {s.lower() for s in c["subtypes"]}
         if term["words"] == ["attached"]:
             return sum(1 for item in equipment if item["on"] is c)
+        if term.get("attackers"):  # whoever is in this turn's attack
+            return sum(1 for x in creatures if x.get("swung") == turn_now and not (term["other"] and x is c)
+                       and (words == {"creature"} or words & {s.lower() for s in x["subtypes"]} or "Changeling" in x["subtypes"]))
         if term["yard"]:
             if words == {"__types__"}:
                 return yard_types()
@@ -14376,6 +14399,18 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return any(power_of(c) >= need for c in creatures)
         if kind == "total":
             return sum(power_of(c) for c in creatures) >= need
+        if kind == "big_other":
+            return any(power_of(c) >= need for c in creatures if not (perm and c is perm["creature"]))
+        if kind == "noncreature":
+            return any(not c.get("creature") for c in cast_this_turn)
+        if kind == "instant":
+            return any(re.search(r"Instant|Sorcery", c.get("type_line") or "") for c in cast_this_turn)
+        if kind == "creatures":
+            return len(creatures) >= need
+        if kind == "artifacts":
+            return sum(1 for p in permanents if "Artifact" in (p["card"].get("type_line") or "")) + junk_artifacts >= need
+        if kind == "tribe_other":
+            return any((need & c["subtypes"] or "Changeling" in c["subtypes"]) for c in creatures if not (perm and c is perm["creature"]))
         if kind == "spells":
             return spells_this_turn >= need
         if kind == "both_kinds":
