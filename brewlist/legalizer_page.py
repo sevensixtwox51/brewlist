@@ -569,7 +569,8 @@ $('lg-now-back').addEventListener('click', () => { $('lg-multi').open = true; $(
 $('lg-multi-retry').addEventListener('click', () => runRows(rows.filter((r) => r.state === 'error')));
 $('lg-multi-bracket').addEventListener('change', async () => {
   localStorage.setItem('brewlist-legalizer-bracket', multiBracket());
-  for (const r of rows.filter((x) => x.state === 'done' && x.deck)) { await checkRow(r); renderRows(); }
+  const todo = rows.filter((x) => x.state === 'done' && x.deck);       // three at a time, as the first load does
+  await Promise.all([0, 1, 2].map(async () => { while (todo.length) { await checkRow(todo.shift()); renderRows(); } }));
 });
 $('lg-multi-out').addEventListener('click', async (e) => {
   const b = e.target.closest('.lg-open'); if (!b) return;

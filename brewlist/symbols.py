@@ -4,6 +4,7 @@ pictures keep what is printed on them). static/mana/ holds them as files (script
 that may be opened from disk carries its own copy in the address instead (see data_uri)."""
 from __future__ import annotations
 
+from functools import lru_cache
 from urllib.parse import quote
 
 from brewlist import symbol_font
@@ -83,5 +84,6 @@ def svg(token: str) -> str:
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">{bubble(token)}</svg>'
 
 
+@lru_cache(maxsize=None)
 def data_uri(token: str) -> str:
     return "data:image/svg+xml," + quote(svg(token))

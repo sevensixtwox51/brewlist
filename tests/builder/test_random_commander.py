@@ -36,7 +36,9 @@ check("the first open is just the card: no panel, details, buttons or X",
 check("only the first open, and it opens out after the card lands",
       "classList.toggle('rc-solo', first)" in js and "rcExpandWhenReady(collectionRead)" in js)
 check("it opens only once your printings and the price chart are there, and never stays stuck",
-      "#br-lb-hist .load-bar" in js and "waited > 10000" in js and "setTimeout(loadBrowse, 1200)" in js)
+      "#br-lb-hist .load-bar" in js and "waited > 10000" in js)
+check("your collection is fetched as a hand goes to the dice, not on every visit; the next pictures wait a moment",
+      "[data-random-commander]')) loadBrowse()" in js and "setTimeout(loadBrowse, 1200)" not in js and "rcAhead = setTimeout(" in js)
 check("closing before it opens out leaves nothing behind", "box.classList.remove('rc', 'rc-solo'); rcStop();" in js)
 check("the server reads the collection as it starts, so the first roll after a restart doesn't wait",
       "target=_read_collection_ahead" in open("app.py").read())

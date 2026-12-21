@@ -2415,7 +2415,7 @@ const rcShuffle = Object.assign(document.createElement('div'), { className: 'rc-
 rcShuffle.innerHTML = '<span aria-hidden="true">&#127922;</span><img alt="">';
 brEl('br-tilt').appendChild(rcShuffle);
 const RC_STEPS = [70, 70, 70, 75, 80, 90, 100, 115, 135, 160, 200, 260];     // ms each card shows: slowing to a stop
-let rcTimer = 0, rcSpin = 0, rcNextFaces = [];
+let rcTimer = 0, rcSpin = 0, rcNextFaces = [], rcAhead = 0;
 const rcReady = (i) => i.complete && i.naturalWidth > 0;
 function rcFaces(pool, not) {     // a handful of other commanders to flick past, fetched ahead
   const others = pool.filter((c) => c.name !== not), out = [];
@@ -2475,8 +2475,10 @@ function rcExpandWhenReady(collectionRead) {
   };
   tick();
 }
-// fetched ahead, quietly, so the first roll rarely has to wait for it
-window.addEventListener('load', () => setTimeout(loadBrowse, 1200));
+// fetched ahead, quietly, as a hand goes towards a dice button, so the first roll rarely has to wait for it (and not on every visit to the Builder)
+['pointerover', 'focusin', 'touchstart'].forEach((type) => document.addEventListener(type, (e) => {
+  if (e.target.closest && e.target.closest('[data-random-commander]')) loadBrowse();
+}, { passive: true }));
 function rcDraw(pool) {
   const byName = new Map(pool.map((c) => [c.name, c]));
   rcBag = rcBag.filter((n) => byName.has(n));
@@ -2525,7 +2527,9 @@ function rcRoll() {
     rcStop();
     void tilt.offsetWidth;                  // start the landing animation afresh
     tilt.classList.add('rc-in');
-    rcNextFaces = rcFaces(rcPool(), card.name);     // ready for the next roll
+    rcNextFaces = [];
+    clearTimeout(rcAhead);      // the next roll's pictures are fetched once you have looked at this card for a moment, not for everyone who takes it at once
+    rcAhead = setTimeout(() => { if (rcCard === card && brEl('br-lb').classList.contains('rc')) rcNextFaces = rcFaces(rcPool(), card.name); }, 2500);
     if (brEl('br-lb').classList.contains('rc-solo')) rcExpandWhenReady(collectionRead);
   };
   if (noMotion) land(); else rcTumble(faces, land);

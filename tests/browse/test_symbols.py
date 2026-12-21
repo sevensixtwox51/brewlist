@@ -27,8 +27,12 @@ for letter in "WUBRGC":
 check("the six colors look different", len({symbols.COLORS[c][0] for c in "WUBRGC"}) == 6)
 check("a hybrid shows both letters", 'data-char="W"' in symbols.svg("WU") and 'data-char="U"' in symbols.svg("WU"))
 check("letters are drawn as shapes, so they need no font on the computer showing them", not any("<text" in symbols.svg(t) for t in symbols.TOKENS))
-check("the report carries its own copy, nothing from Scryfall", core.mana_symbol_url("U").startswith("data:image/svg+xml,")
-      and core.mana_pip_symbol_url("2/W") == symbols.data_uri("2W"))
+img = core.mana_img("2/w", "mana-icon", "2/w")
+check("a symbol's picture is named, not carried, where it is used", 'data-sym="2W"' in img and "src=" not in img and 'class="mana-icon"' in img, img)
+page = core.inline_symbols("<body>" + core.mana_img("U") * 50 + core.mana_img("W/U") + "</body>")
+check("the report carries one copy of each symbol, nothing from Scryfall", page.count("data:image/svg+xml,") == 2 and page.count("<img") == 51
+      and symbols.data_uri("WU") in page and symbols.data_uri("U") in page and "scryfall" not in page.lower(), page.count("data:image/svg+xml,"))
+check("a page with none is left alone", core.inline_symbols("<body>x</body>") == "<body>x</body>")
 logo = open(os.path.join(root, "static", "logo.svg"), encoding="utf-8").read()
 check("the logo's five bubbles are letters", all(f'data-mana="{c}"' in logo and f'data-char="{c}"' in logo for c in "WUBRG") and logo.count("<path d=\"M91.965") == 0)
 

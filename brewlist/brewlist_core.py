@@ -149,10 +149,23 @@ def scryfall_image_url(scryfall_id: str | None, size: str = "normal") -> str | N
     return f"{SCRYFALL_IMAGE_BASE}/{size}/front/{scryfall_id[0]}/{scryfall_id[1]}/{scryfall_id}.jpg" + (f"?{version}" if version else "")
 
 
-def mana_symbol_url(color: str) -> str:
-    """Brewlist's own bubble for a WUBRG letter (or 'C' for colorless), carried in the address itself so a saved report
-    shows it without the app running."""
-    return symbols.data_uri(color)
+def mana_img(token: str, cls: str = "", alt: str = "") -> str:
+    """An <img> for one symbol with no address yet: inline_symbols(page) gives each symbol its address once, however many
+    times the page uses it (a 100-card report used to carry about 280 copies of a few KB each)."""
+    token = token.replace("/", "").upper()
+    css = f' class="{cls}"' if cls else ""
+    return f'<img{css} data-sym="{html.escape(token)}" alt="{html.escape(alt)}">'
+
+
+def inline_symbols(page: str) -> str:
+    """`page` with a small script that sets the address of every mana_img, from one copy of each symbol the page uses."""
+    used = sorted(set(re.findall(r'data-sym="([^"]+)"', page)))
+    if not used:
+        return page
+    table = json.dumps({t: symbols.data_uri(t) for t in used})
+    script = ("<script>(function(){const S=" + table + ";document.querySelectorAll('img[data-sym]').forEach(function(i){i.src=S[i.dataset.sym];});})();</script>\n")
+    end = page.rfind("</body>")
+    return page if end < 0 else page[:end] + script + page[end:]
 
 
 @dataclass
@@ -2768,13 +2781,9 @@ _SUBGROUP_RANK = {"Multicolor": 0, "White": 1, "Blue": 2, "Black": 3, "Red": 4, 
 def parse_mana_pips(mana_cost: str) -> list[str]:
     """Splits a mana cost string like "{2}{W/U}{W}" into its ordered pip
     tokens ["2", "W/U", "W"] (braces stripped, "/" kept) -- see
-    mana_pip_symbol_url for turning one token into an actual icon URL."""
+    mana_img for turning one token into an icon."""
     return re.findall(r"\{([^}]+)\}", mana_cost or "")
 
-
-def mana_pip_symbol_url(token: str) -> str:
-    """The same for one mana-cost token as parse_mana_pips returns it ("W/U" is drawn as "WU", "2/W" as "2W")."""
-    return mana_symbol_url(token.replace("/", "").upper())
 
 
 def mana_curve_data(entries: list[CardEntry]) -> list[dict]:
@@ -5215,7 +5224,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         hero_art = scryfall_image_url(hero_sid, size="art_crop")
         hero_colors = [c for c in WUBRG if c in c0.entry.color_identity] or ["C"]
         hero_style = f' style="--hero-art: url(\'{html.escape(hero_art)}\');"' if hero_art else ""
-        hero_pips = "".join(f'<img class="mana-icon" src="{html.escape(mana_symbol_url(c))}" alt="{c}" loading="lazy">' for c in hero_colors)
+        hero_pips = "".join(mana_img(c, "mana-icon", c) for c in hero_colors)
         hero_stripe = "".join(f'<span style="background:{_HERO_MANA_HEX[c]}"></span>' for c in hero_colors)
         artist = artists_for([hero_sid]).get(hero_sid) if hero_art else None
         credit = art_credit.line(hero_sid, artist) if artist else ""
@@ -5225,7 +5234,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
             f'<div class="hero-stripe">{hero_stripe}</div>{credit}</div>'
         )
     color_pips_html = "".join(
-        f'<button type="button" class="color-pip" data-c="{c}" aria-label="{n}"><img src="{html.escape(mana_symbol_url(c))}" alt="" loading="lazy"></button>'
+        f'<button type="button" class="color-pip" data-c="{c}" aria-label="{n}">{mana_img(c)}</button>'
         for c, n in (("W", "White"), ("U", "Blue"), ("B", "Black"), ("R", "Red"), ("G", "Green"), ("C", "Colorless"))
     )
 
@@ -5279,7 +5288,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
     total_sources = sum(source_counts.values()) or 1
     color_rows_html = "".join(
         f'<div class="color-row">'
-        f'<img class="mana-icon" src="{html.escape(mana_symbol_url(c))}" alt="{c}" loading="lazy">'
+        f'{mana_img(c, "mana-icon", c)}'
         f'<div class="color-bars">'
         f'<div class="color-bar-track" title="{pip_counts[c]} pip(s) &middot; '
         f'{pip_counts[c] / total_pips * 100:.0f}% of all symbols">'
@@ -5529,7 +5538,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
             color_icons_html = ""
             if card_colors:
                 color_icons_html = '<span class="color-icons">' + "".join(
-                    f'<img class="mana-icon" src="{html.escape(mana_symbol_url(c))}" alt="{c}" loading="lazy">'
+                    mana_img(c, "mana-icon", c)
                     for c in card_colors
                 ) + '</span>'
 
@@ -5541,7 +5550,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
             mana_cost_pips_html = ""
             if mana_pips:
                 mana_cost_pips_html = '<span class="mana-cost-pips">' + "".join(
-                    f'<img class="mana-icon" src="{html.escape(mana_pip_symbol_url(p))}" alt="{html.escape(p)}" loading="lazy">'
+                    mana_img(p, "mana-icon", p)
                     for p in mana_pips
                 ) + '</span>'
 
@@ -5779,7 +5788,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         '&#10003; Accurate pricing</span>'
     )
 
-    return HTML_TEMPLATE.format(
+    return inline_symbols(HTML_TEMPLATE.format(
         title=html.escape(deck_name),
         deck_name=html.escape(deck_name),
         deck_url=html.escape(deck_url),
@@ -5825,4 +5834,4 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         header_actions_html=header_actions_html,
         site_nav_html=site_nav_html,
         cheapest_pricing_html=cheapest_pricing_html,
-    )
+    ))
