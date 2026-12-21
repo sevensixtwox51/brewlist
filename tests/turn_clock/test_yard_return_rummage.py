@@ -5,7 +5,7 @@ for name in ('Reassembling Skeleton', "Teacher's Pest", 'Blessed Ghoul'):
 check('Blessed Ghoul returns to the hand', profile_of('Blessed Ghoul')['yard_return']['to'] == 'hand', '')
 for name in ('Ro Laren, Double Agent', 'Hallway Heckler // Vicious Verse'):
     check(name + ' rummages', any(a['rummage'] for a in profile_of(name)['activated']), '')
-KILL = 'for c in [c for c in yard if (c.get("profile") or {}).get("yard_return")]:'
+KILL = 'for c in yard.still([c for c in yard if (c.get("profile") or {}).get("yard_return")]):'
 KILLER = '        for perm in [p for p in permanents if p["card"]["name"] == "Reassembling Skeleton"][:1]:\n            kill_permanent(perm, turn)\n'
 on = instrumented(swap=('        ' + KILL, KILLER + '        ' + KILL))
 def skeletons(ns):

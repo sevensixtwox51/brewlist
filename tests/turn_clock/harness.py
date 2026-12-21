@@ -34,3 +34,27 @@ def average(cards, commander, turns, key, games=200, scenario=None):
     for seed in range(games):
         out += key(peek(cards, commander, turns, seed, scenario))
     return round(out / games, 2)
+
+def scene(cards, setup, commander=None, turn=8, seed=1):
+    """A made-up deck played (against opponents who block) up to `turn`, where `setup` is handed everything the game holds --
+    its functions and lists, by name -- and then the game ends. Returns the game's result when a loop ended it, else None."""
+    n = instrumented(swap=('        turn_now = turn\n', '        turn_now = turn\n        if turn == STAGE[0]:\n            STAGE[1](locals())\n            return\n'))
+    n['BLOCKS'], t.BLOCKS = True, True
+    n['STAGE'] = (turn, setup)
+    deck, cmd, colors, combos, _ = prep(cards, commander)
+    return n['_play'](deck, cmd, colors, combos, random.Random(seed), None)
+
+def take(g, name):
+    """A card of the deck by name, taken from wherever the game has it."""
+    for zone in (g['table'].hand, g['table'].library):
+        for c in zone:
+            if c['name'] == name:
+                zone.remove(c)
+                return c
+    return dict(next(c for c in g['deck'] if c['name'] == name))
+
+def enter(g, name):
+    """A card of the deck onto the battlefield, able to attack and use its abilities."""
+    g['deal_each'](g['resolve'](take(g, name), g['turn']))
+    for c in g['creatures']:
+        c['ready'] = 0

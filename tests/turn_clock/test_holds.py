@@ -52,4 +52,33 @@ check('Ghostly Prison keeps you alive', taxed < free, (free, taxed))
 BASE[:] = [('Plains', 15), ('Island', 15), ('Grizzly Bears', 28)]
 idle, weak = damage('Wastes')[0], damage('Witness Protection')[0]
 check('Witness Protection lets the blocked attacker live', weak != idle, (idle, weak))
+
+# a card that becomes a copy has the copied card's abilities, what they read off it included
+seen = {}
+def looter(g, model):
+    enter(g, 'Likeness Looter')
+    g['yard'].append(take(g, model))
+    g['sixth_moves'](g['turn'], [{'U'}] * 12)
+    body = next(p for p in g['permanents'] if p['card']['name'] == 'Likeness Looter')
+    text = t._text_of(body)
+    seen.update(name=text['name'], card=body['card']['name'], shrinks=text.get('shrinks'), watches=text.get('watches'), holds=text.get('holds'))
+    g['blockers_facing']([])
+    g['their_doings'](g['turn'])
+
+for model, key in (('M.O.D.O.K.', 'shrinks'), ('Taurean Mauler', 'watches'), ('Coeurl', 'holds')):
+    scene([('Likeness Looter', 1), (model, 1), ('Island', 40)], lambda g: looter(g, model))
+    check('Likeness Looter copying ' + model + ' has its ability, and is still the Looter card', seen['name'] == model and seen['card'] == 'Likeness Looter' and seen[key], seen)
+
+def irma(g):
+    enter(g, 'Irma, Part-Time Mutant')
+    enter(g, 'M.O.D.O.K.')
+    body = next(p for p in g['permanents'] if p['card']['name'].startswith('Irma'))
+    g['step_special'](next(a for a in body['profile']['end_if'] if a.get('special') == 'irma'), g['turn'])
+    seen.clear()
+    seen.update(copy=t._text_of(body)['name'], card=body['card']['name'], shrinks=t._text_of(body).get('shrinks'))
+    g['blockers_facing']([])
+
+scene([('Irma, Part-Time Mutant', 1), ('M.O.D.O.K.', 1), ('Island', 40)], irma)
+check('Irma copying M.O.D.O.K. shrinks their creatures too', seen == {'copy': 'M.O.D.O.K.', 'card': 'Irma, Part-Time Mutant', 'shrinks': 1}, seen)
+
 print('FAILURES:', fails if fails else 'none')

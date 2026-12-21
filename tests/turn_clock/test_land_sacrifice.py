@@ -28,4 +28,22 @@ W['X'] = []
 for s_ in range(30):
     peek([('Mountain', 22), ('Hill Giant', 8), ('Hammer of Purphoros', 4)], 'Tyrox, Saurid Tyrant', 12, s_, None, W)
 check('and the sacrifice never takes the table below five lands', W['X'] and min(W['X']) > 5, (len(W['X']), min(W['X'] or [0])))
+
+# Cooking Campsite is a land with no land types; its ability gives up an artifact (its own Food), not the land
+seen = {}
+def campsite(g):
+    enter(g, 'Sidequest: Catch a Fish')
+    for name in ('Grizzly Bears', 'Grizzly Bears', 'Grizzly Bears'):
+        enter(g, name)
+    g['table'].library.insert(0, take(g, 'Sol Ring'))
+    g['ninth_upkeep'](g['turn'])
+    camp = next(e for e in g['table'].battlefield if e.get('campsite'))
+    seen['types'] = camp['types']
+    g['table'].enters_tapped(take(g, 'Glacial Fortress'), g['turn'])   # a land that looks for a Plains or an Island among yours
+    g['ninth_moves'](g['turn'], [{'G'}] * 8)
+    seen.update(camp=any(e is camp for e in g['table'].battlefield), counters=sum(c['counters'] for c in g['creatures']))
+
+scene([('Sidequest: Catch a Fish', 1), ('Grizzly Bears', 3), ('Sol Ring', 1), ('Glacial Fortress', 1), ('Forest', 40)], campsite, turn=1)
+check('Cooking Campsite has no land types, and a land that looks for types can come in after it', seen['types'] == set(), seen)
+check('its counters cost its Food, and the land stays', seen['camp'] and seen['counters'] == 3, seen)
 print('FAILURES:', fails or 'none')

@@ -25,7 +25,7 @@ from contextlib import contextmanager
 from .brewlist_core import gameplay_data_in_index, normalize_name
 from .deck_builder import _BASIC_FOR_COLOR, brew_to_card_entries
 from . import research
-from .turn_clock import COMMANDER_DAMAGE, POISON_KILL, SEED, _foe_discards, _game, _prepare
+from .turn_clock import COMMANDER_DAMAGE, POISON_KILL, SEED, _LoopOver, _foe_discards, _game, _prepare
 
 MAX_TURN = 15
 GAMES = 400
@@ -886,16 +886,24 @@ def play_duel(mine: tuple, theirs: tuple, rng: random.Random, first: bool) -> di
     you.foe, them.foe = them, you
     order = [you, them] if first else [them, you]
     winner = turn = None
+    drawn = False
     for number in range(1, MAX_TURN + 1):
         for seat in order:
-            alive = seat.play_turn()
+            try:
+                alive = seat.play_turn()
+            except _LoopOver as ended:  # a loop finished them, or one neither deck can end: the game is a draw
+                if ended.args[0]["kill_turn"] is None:
+                    drawn = True
+                else:
+                    winner, turn = seat, number
+                break
             if (not alive and seat.result["kill_turn"] is not None) or (alive and seat.beaten()):
                 winner, turn = seat, number
             elif seat.foe.beaten():  # their death triggers or lifegain swings can end it on your turn
                 winner, turn = seat.foe, number
             if winner:
                 break
-        if winner:
+        if winner or drawn:
             break
     return {"winner": None if winner is None else "you" if winner is you else "them", "turn": turn, "first": first,
             "you": you.stats, "them": them.stats}
