@@ -642,6 +642,13 @@ remembered for 30 days, and five wrong tries lock that device out for a minute. 
 network, Flask's debug console is switched off. To skip the question, put `BREWLIST_PASSWORD=...` in a
 file called `brewlist.local.env` next to the launcher (it is kept out of git).
 
+At a plain `http://` address like that, the other device's browser hides its clipboard from the page and
+will not offer to install Brewlist as an app (both need `https`). Copy buttons still work: where the browser
+refuses, the deck list opens in a box with **Select all** to copy from by hand. To install it as an app
+(Chrome on Android: menu, **Install app**, or the **Install app** button in a page's top bar) the page must be
+served over `https`, for example with [Tailscale Serve](https://tailscale.com/kb/1312/serve), which gives the
+computer a real certificate on your own private network.
+
 The first time, the home page points you to **Setup**: upload your ManaBox collection export (`.csv`;
 drag it onto the drop zone or click to choose it), then go back and pick a tile.
 The collection is remembered, so you only return to Setup (the **⚙** gear, or **Settings**

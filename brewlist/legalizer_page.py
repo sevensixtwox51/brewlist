@@ -754,7 +754,7 @@ $('lg-result').addEventListener('click', (e) => {
   if (undo) { undoSwap(Number(undo.dataset.i), undo.classList.contains('lg-change')); return; }
   if (e.target.id === 'lg-reset') { work = copyOf(deck.cards); swaps = []; note = ''; opened.clear(); persist(); check(); return; }
   if (e.target.id === 'lg-copy') {
-    navigator.clipboard.writeText(listText()).then(() => { $('lg-copied').textContent = 'Copied. Paste it into Moxfield or Archidekt’s import.'; }, () => { $('lg-copied').textContent = 'Couldn’t copy; select the list yourself.'; });
+    bwCopyText(listText(), 'Deck list').then((copied) => { $('lg-copied').textContent = copied ? 'Copied. Paste it into Moxfield or Archidekt’s import.' : 'Your browser would not copy, so the list is open to copy by hand.'; });
   }
 });
 document.querySelectorAll('#lg-brackets button').forEach((b) => b.classList.toggle('on', b.dataset.b === bracket));

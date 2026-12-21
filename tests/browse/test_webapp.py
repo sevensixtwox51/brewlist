@@ -1,0 +1,60 @@
+"""Brewlist as an app on a tablet: the manifest, the service worker, the icons, a head that points at them on every page, and
+deck lists that can be copied from a page the browser gives no clipboard to."""
+import json
+import os
+
+import app as brew_app
+from brewlist import access
+from brewlist.formatjs import FORMAT_JS
+from brewlist.legalizer_page import LEGALIZER_SCRIPT
+
+fails = []
+
+
+def check(name, ok, got=""):
+    print(("ok   " if ok else "FAIL ") + name, "" if ok else got)
+    if not ok:
+        fails.append(name)
+
+
+client = brew_app.app.test_client()
+
+man = client.get("/manifest.webmanifest")
+check("the manifest is served as one", man.status_code == 200 and man.mimetype == "application/manifest+json", (man.status_code, man.mimetype))
+data = json.loads(man.data)
+check("it names the app and starts at the front page", data["name"] == "Brewlist" and data["start_url"] == "/" and data["scope"] == "/", data)
+check("it opens as an app, not a browser tab", data["display"] == "standalone", data["display"])
+sizes = {(i["sizes"], i["purpose"]) for i in data["icons"]}
+check("it has the two icon sizes Chrome asks for, and one for round masks",
+      {("192x192", "any"), ("512x512", "any"), ("512x512", "maskable")} <= sizes, sizes)
+here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+check("every icon it names is a real picture", all(client.get(i["src"]).status_code == 200 and client.get(i["src"]).mimetype == "image/png" for i in data["icons"]),
+      [(i["src"], client.get(i["src"]).status_code) for i in data["icons"]])
+
+sw = client.get("/sw.js")
+check("the service worker is served as a script", sw.status_code == 200 and "javascript" in sw.mimetype, (sw.status_code, sw.mimetype))
+check("it answers fetches, which Chrome looks for, and keeps nothing", b"addEventListener('fetch'" in sw.data and b"caches" not in sw.data)
+
+page = client.get("/").get_data(as_text=True)
+check("a page points at the manifest and has the install button's script", '<link rel="manifest" href="/manifest.webmanifest">' in page and "beforeinstallprompt" in page)
+check("only once", page.count('rel="manifest"') == 1, page.count('rel="manifest"'))
+
+# the browser asks for these before anyone has signed in
+access.password = lambda: "secret"
+check("the manifest and the worker are there without signing in", client.get("/manifest.webmanifest").status_code == 200 and client.get("/sw.js").status_code == 200)
+check("a page still needs the password", client.get("/decks", headers={"Accept": "text/html"}).status_code == 302)
+del access.password
+
+# copying on a page with no clipboard: the old command, then a box to copy from by hand
+check("a deck list is copied by one function on every page that has a copy button", "function bwCopyText(" in FORMAT_JS and "function bwShowText(" in FORMAT_JS)
+check("it only trusts the clipboard on a secure page", "window.isSecureContext && navigator.clipboard" in FORMAT_JS)
+check("it tries the older copy command next, then the box", FORMAT_JS.index("viaOldCommand() || byHand()") > FORMAT_JS.index("document.execCommand('copy')"))
+core_source = open(os.path.join(here, "brewlist", "brewlist_core.py"), encoding="utf-8").read()
+builder_source = open(os.path.join(here, "app.py"), encoding="utf-8").read()
+check("the Builder, the report and the Legalizer all copy through it",
+      "bwCopyText(text, 'Deck list')" in builder_source and "bwCopyText(text, 'Deck list')" in core_source and "bwCopyText(listText(), 'Deck list')" in LEGALIZER_SCRIPT)
+legalizer_source = open(os.path.join(here, "brewlist", "legalizer_page.py"), encoding="utf-8").read()
+check("and none of them asks for the clipboard itself any more", "navigator.clipboard" not in legalizer_source and
+      "navigator.clipboard" not in core_source and "navigator.clipboard" not in builder_source)
+
+print("FAILURES:", fails or "none")

@@ -39,6 +39,7 @@ from flask import Flask, Response, abort, jsonify, make_response, redirect, requ
 
 from brewlist.art_credit import add_art_credit
 from brewlist.theme import LIGHT_CSS, add_theme
+from brewlist.webapp import MANIFEST, PUBLIC_PATHS, SERVICE_WORKER, add_app_head
 from brewlist.brewlist_core import (
     BRACKET_RULES_VERSION,
     categorize,
@@ -5912,11 +5913,7 @@ copyDecklistBtn.addEventListener('click', () => {{
     label.style.display = 'block';
     setTimeout(() => {{ label.style.display = 'none'; }}, 6000);
   }};
-  if (navigator.clipboard && navigator.clipboard.writeText) {{
-    navigator.clipboard.writeText(text).then(finish).catch(() => showError('Could not copy to clipboard.'));
-  }} else {{
-    showError('Clipboard access is not available in this browser.');
-  }}
+  bwCopyText(text, 'Deck list').then((copied) => {{ if (copied) finish(); }});    // when the browser won't copy, the list opens in a box to copy by hand
 }});
 
 // Same "Group, Subgroup" binning as the compare report's In-Store CSV
@@ -9498,7 +9495,23 @@ def card_image(size, face, a, b, sid):
 def _add_theme_switch(resp):
     """The light/dark button, on every page (the comparison report included)."""
     if resp.mimetype == "text/html" and not resp.direct_passthrough:
-        resp.set_data(add_theme(resp.get_data(as_text=True)))
+        resp.set_data(add_app_head(add_theme(resp.get_data(as_text=True))))
+    return resp
+
+
+@app.route("/manifest.webmanifest")
+def web_manifest():
+    """What a phone or tablet reads to install Brewlist as an app (it needs the page served over https to offer to)."""
+    resp = jsonify(MANIFEST)
+    resp.mimetype = "application/manifest+json"
+    return resp
+
+
+@app.route("/sw.js")
+def service_worker():
+    resp = make_response(SERVICE_WORKER)
+    resp.mimetype = "text/javascript"
+    resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 
@@ -9692,7 +9705,7 @@ def _auth_salt() -> str:
 @app.before_request
 def _require_password():
     pw = access.password()
-    if not pw or request.path in ("/login", "/logout") or request.path.startswith("/static/"):
+    if not pw or request.path in ("/login", "/logout", *PUBLIC_PATHS) or request.path.startswith("/static/"):
         return None
     if access.cookie_ok(request.cookies.get(access.COOKIE), _auth_salt(), pw):
         return None

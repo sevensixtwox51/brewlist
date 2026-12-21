@@ -4861,17 +4861,12 @@ if (copyDecklistBtn) {{
   copyDecklistBtn.addEventListener('click', () => {{
     const text = buildFullDecklistText();
     if (!text) return;
-    if (!navigator.clipboard || !navigator.clipboard.writeText) {{
-      alert('Clipboard access is not available in this browser.');
-      return;
-    }}
     const original = copyDecklistBtn.textContent;
-    navigator.clipboard.writeText(text)
-      .then(() => {{
-        copyDecklistBtn.textContent = 'Copied!';
-        setTimeout(() => {{ copyDecklistBtn.textContent = original; }}, 1600);
-      }})
-      .catch(() => alert('Could not copy to clipboard.'));
+    bwCopyText(text, 'Deck list').then((copied) => {{
+      if (!copied) return;    // the list is open in a box to copy by hand
+      copyDecklistBtn.textContent = 'Copied!';
+      setTimeout(() => {{ copyDecklistBtn.textContent = original; }}, 1600);
+    }});
   }});
 }}
 
