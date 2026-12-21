@@ -31,7 +31,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from . import art_credit, spellbook, symbols
-from .sitenav import site_nav
+from .sitenav import DATA_CREDITS, LEGAL_WORDS, site_nav
+from .theme import LIGHT_CSS
 
 __all__ = [
     "CardEntry", "CardResult", "OwnedPrinting", "OwnedCard",
@@ -3411,41 +3412,7 @@ HTML_TEMPLATE = """<!doctype html>
   --scroll-thumb: #8a7d68;
   --scroll-track: #221d19;
 }}
-@media (prefers-color-scheme: light) {{
-  :root:not([data-theme="dark"]) {{
-    --bg: #f6f0e4;
-    --bg-elevated: #fffaf0;
-    --card-bg: #fffaf0;
-    --card-border: #e3d7bd;
-    --text: #2a2218;
-    --text-dim: #7a6c55;
-    --accent: #9a6a14;
-    --owned: #2f8a4a;
-    --missing: #c0392b;
-    --gold: #e0b04a;
-    --shadow: 0 2px 10px rgba(60,40,10,0.1);
-    --series-a: #2f7ea1;
-    --scroll-thumb: #a89677;
-    --scroll-track: #ece3cf;
-  }}
-}}
-:root[data-theme="light"] {{
-  --bg: #f6f0e4;
-  --bg-elevated: #fffaf0;
-  --card-bg: #fffaf0;
-  --card-border: #e3d7bd;
-  --text: #2a2218;
-  --text-dim: #7a6c55;
-  --accent: #9a6a14;
-  --owned: #2f8a4a;
-  --missing: #c0392b;
-  --gold: #e0b04a;
-  --shadow: 0 2px 10px rgba(60,40,10,0.1);
-  --series-a: #2f7ea1;
-  --scroll-thumb: #a89677;
-  --scroll-track: #ece3cf;
-}}
-a {{ color: var(--accent); }}
+{light_css}a {{ color: var(--accent); }}
 :root {{ scrollbar-color: var(--scroll-thumb) var(--scroll-track); }}
 ::-webkit-scrollbar {{ width: 13px; height: 13px; }}
 ::-webkit-scrollbar-track {{ background: var(--scroll-track); }}
@@ -4297,7 +4264,7 @@ details.combos-panel > summary {{ font-family: var(--serif); font-size: 1.08rem;
 {combos_html}
 {deck_analysis_html}
 {buckets_html}
-<p style="max-width:760px;margin:28px auto 0;text-align:center;font-size:0.7rem;line-height:1.5;opacity:0.65;">Brewlist is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. &copy;Wizards of the Coast LLC.<br>Data from Scryfall, MTGJSON, Commander Spellbook and EDHREC. Brewlist is not affiliated with or endorsed by any of them.</p>
+<p style="max-width:760px;margin:28px auto 0;text-align:center;font-size:0.7rem;line-height:1.5;opacity:0.65;">{legal_words}<br>{data_credits}</p>
 </main>
 <footer>Generated {generated} &middot; {deck_name}</footer>
 
@@ -4805,17 +4772,7 @@ modalClose.addEventListener('click', closeModal);
 modalOverlay.addEventListener('click', (e) => {{ if (e.target === modalOverlay) closeModal(); }});
 document.addEventListener('keydown', (e) => {{ if (e.key === 'Escape') closeModal(); }});
 
-modalCopy.addEventListener('click', () => {{
-  shoppingText.select();
-  shoppingText.setSelectionRange(0, 999999);
-  let copied = false;
-  try {{ copied = document.execCommand('copy'); }} catch (err) {{}}
-  if (navigator.clipboard && navigator.clipboard.writeText) {{
-    navigator.clipboard.writeText(shoppingText.value).catch(() => {{}});
-  }}
-  modalCopy.textContent = copied ? 'Copied!' : 'Selected — press Cmd/Ctrl+C';
-  setTimeout(() => {{ modalCopy.textContent = 'Copy to Clipboard'; }}, 1600);
-}});
+modalCopy.addEventListener('click', () => bwCopyBox(shoppingText, modalCopy));
 
 function csvEscape(value) {{
   const s = String(value ?? '');
@@ -5841,6 +5798,9 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         wotc_bracket_html=wotc_bracket_html,
         combos_html=combos_html,
         deck_analysis_html=deck_analysis_html,
+        light_css=LIGHT_CSS,
+        legal_words=LEGAL_WORDS,
+        data_credits=DATA_CREDITS,
         analysis_css=ANALYSIS_CSS + LANDSCAPE_CSS + REPORT_LIGHTBOX_CSS,
         cardbox_html=REPORT_LIGHTBOX_HTML,
         cardbox_js=REPORT_LIGHTBOX_JS,

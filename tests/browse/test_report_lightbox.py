@@ -28,6 +28,12 @@ names, buckets, totals = core.build_comparison(entries, {}, ignore_basics=True, 
 page = core.render_html("Test deck", "", "t1", names, buckets, totals, overrides_endpoint="/api/overrides/t1", is_commander_format=False)
 
 check("the report has the Browse lightbox", 'id="br-lb"' in page and 'id="br-tilt"' in page and 'id="br-lb-info"' in page)
+from brewlist.sitenav import LEGAL_WORDS
+from brewlist.theme import LIGHT_CSS
+check("the report carries the shared light palette and legal note", LIGHT_CSS in page and LEGAL_WORDS in page and "{light_css}" not in page and "{legal_words}" not in page)
+check("the shopping list copies with the shared copy function", page.count("function bwCopyBox") == 1 and page.count("execCommand") == 1 and "bwCopyBox(shoppingText, modalCopy)" in page)
+from brewlist.legalizer_page import LEGALIZER_SCRIPT
+check("the Legalizer's card list copies with it too", "bwCopyBox($('lg-copy-text')" in LEGALIZER_SCRIPT and LEGALIZER_SCRIPT.count("function bwCopyBox") == 1 and LEGALIZER_SCRIPT.count("execCommand") == 1)
 check("the old simplified lightbox is gone", "card-lightbox" not in page and 'id="lightbox-img"' not in page and "openLightbox" not in page and "bwLb" not in page)
 check("it steps with arrows and shows printings and price history", "lbStep(" in page and "br-lb-prev" in page and "lbHist(" in page and "/collection/history/card" in page)
 check("it uses the shared code, not a copy", cardbox.CARDBOX_LIGHTBOX_JS in page and cardbox.CARDBOX_CSS in page and REPORT_LIGHTBOX_HTML in page)

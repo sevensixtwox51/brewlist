@@ -669,15 +669,7 @@ const closeCopy = () => { $('lg-copy-modal').hidden = true; };
 $('lg-copy-close').addEventListener('click', closeCopy);
 $('lg-copy-modal').addEventListener('click', (e) => { if (e.target.id === 'lg-copy-modal') closeCopy(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('lg-copy-modal').hidden) closeCopy(); });
-$('lg-copy-go').addEventListener('click', () => {
-  const box = $('lg-copy-text'), btn = $('lg-copy-go');
-  box.select(); box.setSelectionRange(0, 999999);
-  let copied = false;
-  try { copied = document.execCommand('copy'); } catch (err) {}
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(box.value).catch(() => {});
-  btn.textContent = copied ? 'Copied!' : 'Selected — press Cmd/Ctrl+C';
-  setTimeout(() => { btn.textContent = 'Copy to Clipboard'; }, 1600);
-});
+$('lg-copy-go').addEventListener('click', () => bwCopyBox($('lg-copy-text'), $('lg-copy-go')));
 $('lg-list-dl').addEventListener('click', async () => {
   try {
     const d = await exportShown();

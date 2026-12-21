@@ -116,7 +116,7 @@ function tileHtml(c) {
     + '<span class="rs-badge ' + (c.owned ? 'own' : 'no') + '">' + (c.owned ? '&#10003; Owned' : 'Not owned') + '</span></div>'
     + (c.artist ? '<div class="art-by">Art by ' + esc(c.artist) + '</div>' : '') + '</div>';
 }
-const loadingHtml = (text) => '<div class="rs-loading"><img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">' + text + '</div>';
+const loadingHtml = (text) => '<div class="rs-loading">' + loaderImg(96) + text + '</div>';
 const noteHtml = (text) => '<div class="rs-loading">' + esc(text) + '</div>';
 // A search with codes (t: o: c: mv: s: a: -word, or) is matched here, with the same code as the builder's search box.
 const SHOWN = 60;

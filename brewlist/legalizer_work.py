@@ -8,36 +8,23 @@ the deck, so a deck you have since edited over there doesn't keep a swap that ha
 Pure logic over a file path; app.py supplies the path.
 """
 
-import json
-import os
 import threading
 import time
 
+from .jsonstore import load_wrapped, save_wrapped
+from .legalizer import BRACKETS
+
 LOCK = threading.Lock()
 MAX_SWAPS = 200
-BRACKETS = ("1-2", "3", "4", "5")
 
 
 def load(path: str) -> dict:
     """{deck link: entry}. {} when there is no file; raises ValueError when the file is there but not something this module wrote."""
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except FileNotFoundError:
-        return {}
-    except (OSError, json.JSONDecodeError) as e:
-        raise ValueError(f"{os.path.basename(path)} can't be read ({type(e).__name__})") from e
-    decks = data.get("decks") if isinstance(data, dict) else None
-    if not isinstance(decks, dict):
-        raise ValueError(f"{os.path.basename(path)} is not saved Legalizer work")
-    return decks
+    return load_wrapped(path, "decks", dict, "saved Legalizer work")
 
 
 def save(path: str, decks: dict) -> None:
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
-        json.dump({"decks": decks}, f, indent=1)
-    os.replace(path + ".tmp", path)
+    save_wrapped(path, "decks", decks)
 
 
 def clean_swap(swap) -> dict | None:

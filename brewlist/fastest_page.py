@@ -5,6 +5,7 @@ Pure presentation. app.py supplies the shared page shell (style, header, footer,
 """
 from .cardbox import CARDBOX_CSS, CARDBOX_HTML
 from .cardpic import CARDPIC_CSS, CARDPIC_HTML, CARDPIC_JS
+from .formatjs import loader_img
 from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
 from .thumb_lightbox import THUMB_LIGHTBOX_JS
 
@@ -103,7 +104,7 @@ FASTEST_BODY = """
       <small>Searches 1-2, 3, 4 and 5 one after another, with the choices above. About an hour and a half as it stands; with the swapping, plan on leaving it overnight. You can close this page, but leave the app running. A Mac is kept awake while it searches (leave a laptop open and plugged in).</small>
     </div>
     <div class="fk-progress" id="fk-progress" hidden>
-      <img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">
+      """ + loader_img(96) + """
       <div class="progress-track"><div class="progress-fill" id="fk-fill"></div></div>
       <p id="fk-stage"></p>
       <ul id="fk-decks"></ul>

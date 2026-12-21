@@ -12,6 +12,8 @@ def check(name, ok, got=""):
 
 WORDS = ("Brewlist is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. "
          "Portions of the materials used are property of Wizards of the Coast. &copy;Wizards of the Coast LLC.")
+from brewlist.sitenav import LEGAL_WORDS
+check("the words are Wizards' own, unchanged", LEGAL_WORDS == WORDS, LEGAL_WORDS)
 client = app.app.test_client()
 for path in ("/", "/setup", "/decks", "/builder", "/collection", "/research", "/fastest", "/legalizer"):
     page = client.get(path).get_data(as_text=True)
@@ -19,7 +21,7 @@ for path in ("/", "/setup", "/decks", "/builder", "/collection", "/research", "/
     check(f"{path} styles it small", ".legal-note {" in page)
 
 with open(app.core.__file__ if hasattr(app, "core") else "brewlist/brewlist_core.py", encoding="utf-8") as f:
-    check("the comparison report has it too", "Not approved/endorsed by Wizards." in f.read())
+    check("the comparison report has it too", "{legal_words}" in f.read())
 
 print("FAILURES:", fails or "none")
 raise SystemExit(1 if fails else 0)

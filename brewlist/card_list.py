@@ -8,12 +8,12 @@ off on their own) and one line in an export, with the quantities added up.
 Pure logic over a file path: app.py supplies the path and the card names it recognises, and the Legalizer page draws the list.
 """
 
-import json
-import os
 import re
 import threading
 import time
 import uuid
+
+from .jsonstore import load_wrapped, save_wrapped
 
 STATUSES = ("need", "obtained")
 _OLD_STATUSES = {"printed": "obtained", "bought": "obtained"}   # lists saved when the two were marked apart
@@ -28,16 +28,7 @@ def _key(name: str, deck: str) -> tuple[str, str]:
 def load(path: str) -> list[dict]:
     """The saved entries. [] when there is no file; raises ValueError when the file is there but is not a list this module wrote
     (the caller leaves it alone rather than replace someone's list with an empty one)."""
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except FileNotFoundError:
-        return []
-    except (OSError, json.JSONDecodeError) as e:
-        raise ValueError(f"{os.path.basename(path)} can't be read ({type(e).__name__})") from e
-    items = data.get("items") if isinstance(data, dict) else None
-    if not isinstance(items, list):
-        raise ValueError(f"{os.path.basename(path)} is not a card list")
+    items = load_wrapped(path, "items", list, "a card list")
     out = []
     for x in items:
         if isinstance(x, dict) and isinstance(x.get("name"), str) and x["name"] and isinstance(x.get("id"), str):
@@ -49,10 +40,7 @@ def load(path: str) -> list[dict]:
 
 
 def save(path: str, items: list[dict]) -> None:
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
-        json.dump({"items": items}, f, indent=1)
-    os.replace(path + ".tmp", path)
+    save_wrapped(path, "items", items)
 
 
 def _quantity(value) -> int:

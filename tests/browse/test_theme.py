@@ -6,6 +6,7 @@ import tempfile
 
 import app
 from brewlist import brewlist_core as core
+from brewlist import theme
 from brewlist.theme import THEME_HEAD, add_theme
 
 fails = []
@@ -24,7 +25,7 @@ for path in ("/", "/setup", "/decks", "/builder", "/collection", "/research", "/
     check(f"{path} has the switch once, in its head", page.count("brewlist-theme") == 1 and "brewlist-theme" in head)
     check(f"{path} has somewhere to put the button", 'class="header-actions"' in page)
     check(f"{path} has both ways to light", ':root:not([data-theme="dark"])' in page and ':root[data-theme="light"]' in page)
-check("the report template has both too", ':root:not([data-theme="dark"])' in core.HTML_TEMPLATE and ':root[data-theme="light"]' in core.HTML_TEMPLATE)
+check("the report template takes the same palette", "{light_css}" in core.HTML_TEMPLATE)
 
 
 def colours(text, start):
@@ -32,11 +33,10 @@ def colours(text, start):
     return re.findall(r"--[a-z-]+:\s*[^;]+", block[block.index("{") + 1:block.index("}")])
 
 
-for name, text, brace in (("the app", app.PAGE_STYLE, "{"), ("the report", core.HTML_TEMPLATE, "{{")):
-    a = colours(text, ':root:not([data-theme="dark"]) ' + brace).copy() if brace == "{" else colours(text.replace("{{", "{").replace("}}", "}"), ':root:not([data-theme="dark"]) {')
-    plain = text if brace == "{" else text.replace("{{", "{").replace("}}", "}")
-    b = colours(plain, ':root[data-theme="light"] {')
-    check(f"{name}: chosen light and system light are the same colours", a == b and len(a) >= 10, (a, b))
+check("the app's pages carry the palette", theme.LIGHT_CSS in app.PAGE_STYLE and "/*light-palette*/" not in app.PAGE_STYLE)
+a = colours(theme.LIGHT_CSS, ':root:not([data-theme="dark"]) {')
+b = colours(theme.LIGHT_CSS, ':root[data-theme="light"] {')
+check("chosen light and system light are the same colours", a == b and len(a) >= 10, (a, b))
 check("a page with no head is left alone", add_theme("<p>x</p>") == "<p>x</p>")
 with tempfile.TemporaryDirectory() as tmp:
     path = os.path.join(tmp, "t.js")

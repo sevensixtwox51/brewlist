@@ -21,10 +21,16 @@ check("it is valid SVG", bool(xml.dom.minidom.parseString(svg)))
 check("all five mana pips come up", all(f'class="pip p{i}"' in svg and f"@keyframes rise{i} " in svg for i in range(5)))
 check("with reduced motion it stands still, as the logo", "prefers-reduced-motion: reduce) { .pip, .bub { animation:none; } }" in svg)
 
+from brewlist import formatjs
+
+check("the markup is written once, in formatjs", formatjs.loader_img(96).count("/static/brew-loader.svg") == 1 and "loaderImg = " in formatjs.FORMAT_JS)
 app = open("app.py", encoding="utf-8").read()
-check("the Builder's waits use it (suggestions, combos, new cards, the collection)", app.count("/static/brew-loader.svg") >= 3 and "brew-pips" not in app)
+check("the Builder's waits use it (suggestions, combos, new cards, the collection)", app.count("loader_img(") >= 2 and "loaderImg(" in app and "brew-pips" not in app)
 for page in ("research_page", "collection_page", "fastest_page"):
-    check(page + " uses it", "/static/brew-loader.svg" in open(f"brewlist/{page}.py", encoding="utf-8").read())
+    code = open(f"brewlist/{page}.py", encoding="utf-8").read()
+    check(page + " uses it", "loaderImg(" in code or "loader_img(" in code)
+check("no page pastes the picture's address by hand any more",
+      not any("/static/brew-loader.svg" in open(f, encoding="utf-8").read() for f in ("app.py", "brewlist/research_page.py", "brewlist/collection_page.py", "brewlist/fastest_page.py")))
 
 check("in the research results grid it takes the whole row, not the first slot",
       "text-align:center; grid-column:1 / -1; }" in open("brewlist/research_page.py", encoding="utf-8").read())

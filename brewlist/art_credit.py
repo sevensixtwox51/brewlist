@@ -69,7 +69,10 @@ SCRIPT = r"""
       .catch(() => {});            // no app behind the page (a saved report): it carries its own line
   }
   function soon() { if (!due) { due = true; setTimeout(sweep, 60); } }
-  new MutationObserver(soon).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'src'] });
+  // only a change that can put new art on the page is worth a sweep (a card tilting or a tile glowing changes style all the time)
+  const artChanged = (r) => (r.type === 'childList' ? r.addedNodes.length > 0 : /art_crop/.test(r.target.getAttribute(r.attributeName) || ''));
+  new MutationObserver((records) => { if (records.some(artChanged)) soon(); })
+    .observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'src'] });
   soon();
 })();
 """

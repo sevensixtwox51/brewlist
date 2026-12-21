@@ -16,6 +16,12 @@ TABS = (
     ("legalizer", "/legalizer", "Legalizer", "Paste a deck link: what isn't legal for the bracket you pick, and what could replace it"),
 )
 
+# Wizards' Fan Content Policy asks for its first three sentences word for word (company.wizards.com/en/legal/fancontentpolicy).
+# Written once here: every page and the saved report carry it.
+LEGAL_WORDS = ("Brewlist is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. "
+               "Portions of the materials used are property of Wizards of the Coast. &copy;Wizards of the Coast LLC.")
+DATA_CREDITS = "Data from Scryfall, MTGJSON, Commander Spellbook and EDHREC. Brewlist is not affiliated with or endorsed by any of them."
+
 NAV_CSS = """
 .site-nav { display:flex; align-items:flex-end; gap:2px; margin:10px 0 14px; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:none;
   box-shadow:inset 0 -1px 0 var(--card-border); }   /* the bar's bottom line is drawn inside it: a tab overlapping a real border (margin-bottom:-1px) made the tabs

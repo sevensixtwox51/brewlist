@@ -38,7 +38,7 @@ from datetime import datetime, timezone
 from flask import Flask, Response, abort, jsonify, make_response, redirect, request, send_file
 
 from brewlist.art_credit import add_art_credit
-from brewlist.theme import add_theme
+from brewlist.theme import LIGHT_CSS, add_theme
 from brewlist.brewlist_core import (
     BRACKET_RULES_VERSION,
     categorize,
@@ -93,7 +93,8 @@ from brewlist.legalizer import check_deck, measure_bracket, replacement_options
 from brewlist.legalizer_page import render_legalizer_page
 from brewlist.hub_page import random_art as random_hub_art, render_hub_page
 from brewlist import access, card_list, legalizer_work, printings
-from brewlist.sitenav import site_nav
+from brewlist.formatjs import loader_img
+from brewlist.sitenav import DATA_CREDITS, LEGAL_WORDS, site_nav
 from brewlist import duel
 from brewlist.deck_builder import (
     deck_pitch_draft,
@@ -414,20 +415,7 @@ PAGE_STYLE = """
   --series-a: #6fa8c9;
   --scroll-thumb: #8a7d68; --scroll-track: #221d19;
 }
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    --bg: #f6f0e4; --bg-elevated: #fffaf0; --card-bg: #fffaf0; --card-border: #e3d7bd;
-    --text: #2a2218; --text-dim: #7a6c55; --accent: #9a6a14; --owned: #2f8a4a;
-    --missing: #c0392b; --gold: #e0b04a; --shadow: 0 2px 10px rgba(60,40,10,0.1); --series-a: #2f7ea1;
-    --scroll-thumb: #a89677; --scroll-track: #ece3cf; --tc-ink: 55%;
-  }
-}
-:root[data-theme="light"] {
-  --bg: #f6f0e4; --bg-elevated: #fffaf0; --card-bg: #fffaf0; --card-border: #e3d7bd;
-  --text: #2a2218; --text-dim: #7a6c55; --accent: #9a6a14; --owned: #2f8a4a;
-  --missing: #c0392b; --gold: #e0b04a; --shadow: 0 2px 10px rgba(60,40,10,0.1); --series-a: #2f7ea1;
-  --scroll-thumb: #a89677; --scroll-track: #ece3cf; --tc-ink: 55%;
-}
+/*light-palette*/
 a { color: var(--accent); }
 /* Scrollbars in the app's own colors -- the default dark one disappears into the dark theme. */
 :root { scrollbar-color: var(--scroll-thumb) var(--scroll-track); }
@@ -639,7 +627,7 @@ input[type="text"], input[type="url"], input[type="file"] {
   #collection-form .dropzone { flex: 1; justify-content: center; padding-top: 16px; padding-bottom: 16px; }
   #continue-card { display: flex; flex-direction: column; justify-content: center; }
 }
-"""
+""".replace("/*light-palette*/", LIGHT_CSS)
 
 
 _MANA_COLORS = {"W": "#e8dfb8", "U": "#4a90c8", "B": "#6b5a7a", "R": "#d1553a", "G": "#4f9a5a", "C": "#9b9689"}
@@ -677,11 +665,7 @@ def _update_banner_html() -> str:
     return ""
 
 
-# Wizards' Fan Content Policy asks for its first three sentences word for word (company.wizards.com/en/legal/fancontentpolicy).
-LEGAL_NOTE_HTML = (
-    '<p class="legal-note">Brewlist is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. '
-    'Portions of the materials used are property of Wizards of the Coast. &copy;Wizards of the Coast LLC.<br>'
-    'Data from Scryfall, MTGJSON, Commander Spellbook and EDHREC. Brewlist is not affiliated with or endorsed by any of them.</p>')
+LEGAL_NOTE_HTML = f'<p class="legal-note">{LEGAL_WORDS}<br>{DATA_CREDITS}</p>'
 
 
 def _page_chrome(subtitle: str, error: str | None, active: str | None = None) -> tuple[str, str]:
@@ -1294,7 +1278,7 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
       </details>
     </div>
     <div id="progress-wrap">
-      <img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">
+      {loader_img(96)}
       <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
       <div id="progress-label">Fetching deck from Moxfield&hellip;</div>
     </div>
@@ -2748,7 +2732,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
           <span class="hint" id="edhrec-status" style="margin:0;"></span>
         </div>
       </div>
-      <div class="collection-grid" id="collection-grid"><div class="hint" style="margin-top:50px;text-align:center;grid-column:1/-1;"><img src="/static/brew-loader.svg" alt="" width="120" height="120" style="display:block;margin:0 auto 10px">Loading your collection&hellip;</div></div>
+      <div class="collection-grid" id="collection-grid"><div class="hint" style="margin-top:50px;text-align:center;grid-column:1/-1;">{loader_img(120)}Loading your collection&hellip;</div></div>
     </div>
     <div class="card deck-panel">
       <div class="deck-stats" id="deck-stats"></div>
@@ -4320,7 +4304,7 @@ function renderStats() {{
 
 // A little mana-pip animation for the waits (Suggest, Quick suggest, combo checks) instead of plain text.
 function brewingHtml(text) {{
-  return '<div class="brewing"><img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto"><div>' + text + '</div></div>';
+  return '<div class="brewing">' + loaderImg(96, '0 auto') + '<div>' + text + '</div></div>';
 }}
 
 function parseManaPips(manaCost) {{
