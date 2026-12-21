@@ -52,16 +52,22 @@ _INTENDED_BRACKET_GC_CAP = {"1-2": WOTC_BRACKET_GAME_CHANGER_MAX[2], "3": WOTC_B
 _INTENDED_BRACKET_FAST_MANA_CAP = {"1-2": WOTC_BRACKET_FAST_MANA_MAX[2], "3": WOTC_BRACKET_FAST_MANA_MAX[3], "4": WOTC_BRACKET_FAST_MANA_MAX[4]}
 
 
+def draws_the_game(combo: dict) -> bool:
+    """A loop nothing can stop: assembling it ends the game in a draw (Ganax, Astral Hunter with Draconic Visitor, say)."""
+    return "Draw the game" in (combo.get("produces") or [])
+
+
 def _bars_pair_combo(combo: dict, intended_bracket: str | None) -> bool:
-    """Brackets 1-2 and 3 allow no two-card combo that loops, locks or wins, so finishing one (a combo with two cards, one already
-    in the deck) is not an upgrade there. Three-card combos, and combos that only make a lock, are fine."""
-    return intended_bracket in ("1-2", "3") and counts_as_two_card_combo(combo)
+    """Whether a pick must not finish this combo. In every bracket, one that draws the game. In Brackets 1-2 and 3, also a
+    two-card combo that loops, locks or wins, which those brackets don't allow. Other three-card combos, and combos that only
+    make a lock, are fine."""
+    return draws_the_game(combo) or intended_bracket in ("1-2", "3") and counts_as_two_card_combo(combo)
 
 
 def _pair_completers(wip_entries: list[CardEntry], intended_bracket: str | None) -> set[str]:
-    """Normalized names of the cards that, added to this deck, would finish a two-card combo that loops, locks or wins: the cards
-    to keep out of every Brackets 1-2 and 3 pick. Empty for other brackets, or when the combo list isn't available."""
-    if intended_bracket not in ("1-2", "3") or not wip_entries:
+    """Normalized names of the cards that, added to this deck, would finish a combo `_bars_pair_combo` bars: the cards to keep
+    out of every pick. Empty when the combo list isn't available."""
+    if not wip_entries:
         return set()
     try:
         combos = find_deck_combos(wip_entries, max_almost=1_000_000)   # every one-card-away combo, not just the 8 most popular
@@ -69,19 +75,19 @@ def _pair_completers(wip_entries: list[CardEntry], intended_bracket: str | None)
         return set()
     out: set[str] = set()
     for combo in (combos or {}).get("almost_included") or []:
-        if counts_as_two_card_combo(combo):
+        if _bars_pair_combo(combo, intended_bracket):
             out.update(normalize_name(n) for n in combo.get("missing") or [])
     return out
 
 
 class _PairGuard:
-    """Keeps one batch of picks from adding both halves of a two-card loop/lock/win combo in Brackets 1-2 and 3: `blocked(card)` says
+    """Keeps one batch of picks from adding both halves of a two-card combo `_bars_pair_combo` bars: `blocked(card)` says
     whether taking it would pair up with a card already taken this batch; `took(card)` records a pick. Cards already in the deck
     are handled by _pair_completers; this is for cards that are both new, which no deck-based lookup can see."""
 
     def __init__(self, wip_entries: list[CardEntry], intended_bracket: str | None, enabled: bool = True):
         self.entries = wip_entries
-        self.on = enabled and intended_bracket in ("1-2", "3")
+        self.on, self.bracket = enabled, intended_bracket
         self.taken: set[str] = set()
         self._partners: dict[str, set[str]] = {}
 
@@ -95,7 +101,7 @@ class _PairGuard:
         key = self._key(card["name"])
         if key not in self._partners:
             try:
-                self._partners[key] = {self._key(n) for n in pair_partners(card["name"], self.entries)}
+                self._partners[key] = {self._key(n) for n in pair_partners(card["name"], self.entries, lambda c: _bars_pair_combo(c, self.bracket))}
             except Exception:  # noqa: BLE001 -- no combo data: nothing to guard against
                 self._partners[key] = set()
         return bool(self._partners[key] & self.taken)

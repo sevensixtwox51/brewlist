@@ -17,7 +17,7 @@ fastest._combos_in = lambda entries, bracket: []
 fastest._bracket_problems = lambda commander, entries, combos, bracket: (bracket, set())
 
 
-def swapping(commander, cards, bracket, banned, combos, beat, passes):
+def swapping(commander, cards, bracket, banned, combos, beat, passes, budget=None):
     beat(1, 0, 0)         # nothing found yet, nothing tried
     beat(1, 0, 1234)      # a second later: 1,234 swaps tried
     beat(2, 3, 5678)      # a later pass, three swaps found

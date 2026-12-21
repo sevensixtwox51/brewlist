@@ -101,7 +101,7 @@ FASTEST_BODY = """
     <div class="fk-all">
       <button type="button" class="btn ghost small" id="fk-all">Run all brackets</button>
       <label><input type="checkbox" id="fk-swap" checked> Also swap cards to make all ten decks faster</label>
-      <small>Searches 1-2, 3, 4 and 5 one after another, with the choices above. About an hour and a half as it stands; with the swapping, plan on leaving it overnight. You can close this page, but leave the app running. A Mac is kept awake while it searches (leave a laptop open and plugged in).</small>
+      <small>Searches 1-2, 3, 4 and 5 one after another, with the choices above. About an hour and a half as it stands; with the swapping, one bracket took just under three hours on an 8-core Mac, so all four can take half a day. The swapping is time-limited: press “Make this one faster” on a deck to take it further. You can close this page, but leave the app running. A Mac is kept awake while it searches (leave a laptop open and plugged in).</small>
     </div>
     <div class="fk-progress" id="fk-progress" hidden>
       """ + loader_img(96) + """

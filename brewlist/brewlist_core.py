@@ -2408,9 +2408,9 @@ def _find_saved_combos(entries: list[CardEntry], max_almost: int, path: str) -> 
             "almost_total": len(almost)}
 
 
-def pair_partners(name: str, entries: list[CardEntry]) -> set[str]:
+def pair_partners(name: str, entries: list[CardEntry], counts=None) -> set[str]:
     """Normalized names of the cards that make a two-card combo (one that loops, locks or wins) with `name`, for a deck like `entries`
-    (its commander's colors, and its commanders). Empty when the saved combo list isn't there: no per-card lookup is made online."""
+    (its commander's colors, and its commanders). `counts`: which combos to count, if not the bracket rule's. Empty when the saved combo list isn't there: no per-card lookup is made online."""
     if not os.path.exists(SPELLBOOK_DB_PATH):
         return set()
     gameplay = gameplay_data_in_index()
@@ -2422,7 +2422,7 @@ def pair_partners(name: str, entries: list[CardEntry]) -> set[str]:
             commanders.add(_combo_card_key(e.name))
             commander_colors |= set(colors)
     found = spellbook.pair_partners(SPELLBOOK_DB_PATH, _combo_card_key(name), commander_colors if commanders else all_colors, commanders)
-    return {other for other, produces in (found or []) if counts_as_two_card_combo({"uses": [name, other], "produces": produces})}
+    return {other for other, produces in (found or []) if (counts or counts_as_two_card_combo)({"uses": [name, other], "produces": produces})}
 
 
 def _commander_spellbook_post(endpoint: str, payload: dict, timeout: float = 15) -> dict | None:

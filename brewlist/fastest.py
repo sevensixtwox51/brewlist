@@ -5,7 +5,11 @@ Four stages, each narrower and slower than the last:
   1. every commander you own: Suggest's own deck for it, a short goldfish
   2. the best SECOND_LOOK: rebuilt with the Commander Spellbook combos you own pieces for, a longer goldfish
   3. the best TUNE_COUNT: cards swapped for others you own while the goldfish keeps getting faster, one pass over the
-     collection each, then checked against the bracket and measured again on shuffles the swapping never saw
+     collection each, then checked against the bracket and measured again on shuffles the swapping never saw. A swap is
+     played on a short run of shuffles first and only the ones that look better go on to a long one; after a swap, only
+     the cards that led the last look at everything are looked at again, and the pass ends on a look at everything.
+     Each deck's swapping stops after a set number of shuffles (SWAP_SHUFFLES, and DEEPEN_SHUFFLES in stage 4), so it
+     can stop short of the best it would find; the "Make this one faster" button carries on from there
   4. the fastest DEEPEN_COUNT of those: pass after pass until a full one finds nothing, then the same again from there
      with the cards listed in another order. The practice shuffles follow that order, so it is a fresh set of games and
      often finds swaps the first set missed. Only the leaders get this, to keep the search to a reasonable time, so a
@@ -61,10 +65,21 @@ TUNE_COUNT = 10
 DEEPEN_COUNT = 4                  # ...of which the fastest are gone over until nothing makes them faster
 TUNE_SECONDS = 3600               # these two only stop a runaway: a pass ends when nothing makes the deck faster, so a
 TUNE_PASSES = 12                  # busy computer can't cut one deck short of another
-PASS_TYPICAL = 600                # these two pace the progress bar: one pass over one deck,
-DEEPEN_TYPICAL = 900              # and the further passes over a leader
+PASS_TYPICAL = 1800               # these two pace the progress bar: one deck's swapping,
+DEEPEN_TYPICAL = 1000             # and a leader's further passes
+SWAP_SHUFFLES = 70_000            # the games one deck's swapping may play (a shuffle is two games: with and without removal); about 40 core-minutes.
+DEEPEN_SHUFFLES = 40_000          # ...and each of a leader's two further rounds of it. On one deck the first 70,000 found about 70% of what
+                                  # swapping to the very end did (which took four times as long); "Try for more swaps" goes on from there
 FINAL_GAMES = 2000
 MIN_GAIN = 0.04     # turns: a swap must be at least this much better on both sets of training shuffles
+LOOK = 20           # shuffles every card is first tried on; the SHORTLIST best go on to SCAN_GAMES of them
+SCAN_GAMES = 80
+SHORTLIST = 150
+EARLY = 100         # shuffles a swap is played on first: one that does no better than the deck it replaces on those is dropped there
+LONG = 500
+RESCAN = 40         # cards looked at again after a swap (the rest keep the standing the last full look gave them)
+SHUFFLES = "shuffles"       # where a climb's memo keeps count of the shuffles it has played
+_STRETCHES = (0, LOOK, SCAN_GAMES, EARLY, LONG)     # games are played in these stretches, so a longer look carries on where a shorter one ended
 _TRAIN_SEEDS = (11, 23)
 _OTHER_ORDER = 2                  # shuffles the card list for a leader's second try
 SPELLBOOK_SPACING = 2.0           # seconds between questions to Commander Spellbook, across all the search's processes
@@ -262,16 +277,21 @@ def _second(job: tuple) -> dict | None:
 # Stage 3: swapping cards
 # --------------------------------------------------------------------------
 
+def _turns(deck: list[dict], commander: dict, colors: set, combos: list, seed: int, first: int, end: int) -> float:
+    """The turns saved over shuffles `first` up to `end` (each played twice: no interaction, then removal), added up. It is a
+    whole number of quarters, so the sum is the same however the games are shared out."""
+    pool = _STATE.get("games_pool")
+    if pool is None:
+        return _played((deck, commander, colors, combos, seed, first, end))
+    size = max(1, -(-(end - first) // (2 * workers())))     # two shares each: some cores are slower than others
+    return sum(pool.map(_played, [(deck, commander, colors, combos, seed, at, min(at + size, end)) for at in range(first, end, size)]))
+
+
 def _fitness(deck: list[dict], commander: dict, colors: set, combos: list, seed: int, games: int) -> float:
     """Turns saved against the horizon, averaged over fixed shuffles: mostly for the whole table, a little for the first
     opponent so that decks which rarely finish the table still have something to climb. Each shuffle is played twice,
     once with no interaction and once against removal, and the two count the same."""
-    pool = _STATE.get("games_pool")
-    if pool is None:
-        return _played((deck, commander, colors, combos, seed, 0, games)) / (2 * games)
-    size = max(1, -(-games // (2 * workers())))     # two shares each: some cores are slower than others
-    shares = [(deck, commander, colors, combos, seed, at, min(at + size, games)) for at in range(0, games, size)]
-    return sum(pool.map(_played, shares)) / (2 * games)    # whole quarters, so the sum is the same in any order
+    return _turns(deck, commander, colors, combos, seed, 0, games) / (2 * games)
 
 
 def _played(share: tuple) -> float:
@@ -281,9 +301,21 @@ def _played(share: tuple) -> float:
     total = 0.0
     for i in range(first, end):
         for scenario in (None, REMOVAL):
-            r = clock._play(deck, commander, colors, combos, random.Random(seed * 1_000_003 + i), scenario)
+            try:
+                r = clock._play(deck, commander, colors, combos, random.Random(seed * 1_000_003 + i), scenario)
+            except Exception as e:  # noqa: BLE001 -- a fault in the simulator: the game counts as one that killed nobody, so a
+                _fault(e, deck)     # card that trips it looks slow and is passed over instead of ending the deck's whole search
+                continue
             total += horizon - (r["table_turn"] or horizon) + 0.25 * (horizon - (r["kill_turn"] or horizon))
     return total
+
+
+def _fault(error: Exception, deck: list[dict]) -> None:
+    """Notes a simulator fault once for each kind in this process (the search's own log keeps it)."""
+    seen = _STATE.setdefault("faults", set())
+    if type(error).__name__ not in seen:
+        seen.add(type(error).__name__)
+        print(f"simulator fault: {type(error).__name__}: {error} (deck of {len(deck)} cards with {deck[0]['name'] if deck else '?'})", file=sys.stderr)
 
 
 def _role(name: str, type_line: str) -> str:
@@ -296,10 +328,11 @@ def _role(name: str, type_line: str) -> str:
 
 
 def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: set[str], combos_found: list[dict],
-                deadline: float, beat=lambda swaps, tried=0: None, memo: dict | None = None) -> list[dict]:
+                deadline: float, beat=lambda swaps, tried=0: None, memo: dict | None = None, budget: int | None = None) -> list[dict]:
     """Hill climb: put an owned card in the place of one of the deck's weakest, keep it when the kill comes sooner. A card only
     takes the place of one with the same role (ramp for ramp, removal for removal, and so on), so the deck keeps the shape it
-    was built with instead of turning into whatever kills fastest. `memo` holds what earlier passes over this commander played."""
+    was built with instead of turning into whatever kills fastest. `memo` holds what earlier passes over this commander played
+    (and, under "shuffles", how many it has played in all). `budget`: the most shuffles to play, the swaps found by then kept."""
     rows, gameplay, game_changers = _STATE["rows"], _STATE["gameplay"], _STATE["game_changers"]
     cap = WOTC_BRACKET_GAME_CHANGER_MAX[_LIMITED[bracket]] if bracket in _LIMITED else 999
     fast_cap = WOTC_BRACKET_FAST_MANA_MAX[_LIMITED[bracket]] if bracket in _LIMITED else 999
@@ -331,9 +364,14 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
             roles[card["name"]] = _role(card["name"], card["type_line"])
         return roles[card["name"]]
 
+    guard = builder._PairGuard(entries, bracket)   # nothing that pairs into a combo this deck may not hold
+
     def allowed(card: dict, at: int) -> bool:
         name = card["name"]
         if role_of(card) != role_of(deck[at]):
+            return False
+        guard.taken = {guard._key(c["name"]) for i, c in enumerate(deck) if i != at}
+        if guard.blocked(card):
             return False
         if name in basics:
             return deck[at]["name"] != name
@@ -357,23 +395,39 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
     memo = {} if memo is None else memo
     with_combos = json.dumps(combos_found, sort_keys=True)
 
-    def fit(trial: list[dict], seed: int, games: int) -> float:
+    def total(trial: list[dict], seed: int, first: int, games: int) -> float:
         nonlocal told
         if time.time() - told >= 1:     # every simulation passes through here, so this is the sign of life
             told = time.time()
             beat(swaps, len(memo))   # `memo` is every swap this climb has played out so far: a count that is always moving
-        key = (tuple(c["name"] for c in trial), seed, games, with_combos)
+        key = (tuple(c["name"] for c in trial), seed, first, games, with_combos)
         if key not in memo:     # the shuffles are fixed, so the same deck plays the same games again
-            memo[key] = _fitness(trial, commander, colors, combos, seed, games)
+            memo[key] = _turns(trial, commander, colors, combos, seed, first, games)
+            memo[SHUFFLES] = memo.get(SHUFFLES, 0) + games - first
         return memo[key]
 
-    current = {seed: fit(deck, seed, 500) for seed in _TRAIN_SEEDS}
+    def spent() -> bool:
+        """Time or shuffles to play have run out: what has been found so far is what is kept."""
+        return time.time() > deadline or (budget is not None and memo.get(SHUFFLES, 0) >= budget)
+
+    def fit(trial: list[dict], seed: int, games: int) -> float:
+        """The deck's turns saved a game over the first `games` shuffles (LOOK, SCAN_GAMES, EARLY or LONG), played stretch by
+        stretch: a swap dropped after a short look has cost no more than that, and a longer look never plays a game twice."""
+        return sum(total(trial, seed, a, b) for a, b in zip(_STRETCHES, _STRETCHES[1:]) if b <= games) / (2 * games)
+
+    current = {seed: fit(deck, seed, LONG) for seed in _TRAIN_SEEDS}
     shortlist = useful
+    missed: dict[int, float] = {}       # by slot: what the deck gets without that card, as last measured
+    standing: set[str] = set()          # the cards that led the last look at all of them
+    full = True                         # whether this round looks at every card again: the first, and any that decides nothing is left
     for _round in range(25):
-        if time.time() > deadline:
+        if spent():
             break
         spells = [i for i, c in enumerate(deck) if c["kind"] != "land"]
-        spells.sort(key=lambda i: -fit(with_card(i, blank), _TRAIN_SEEDS[0], 80))   # the least missed come first
+        for i in spells:
+            if full or i not in missed:     # after a swap only the new card's slot is measured again
+                missed[i] = fit(with_card(i, blank), _TRAIN_SEEDS[0], SCAN_GAMES)
+        spells.sort(key=lambda i: -missed[i])       # the least missed come first
         weak, per_role = [], Counter()
         for i in spells:    # the least missed of each role: they can only be traded for their own kind
             if per_role[role_of(deck[i])] < 4:
@@ -382,40 +436,53 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
         spare_basic = next((i for i, c in enumerate(deck) if "Basic" in c["type_line"]), None)
         if spare_basic is not None:
             weak.append(spare_basic)    # a basic can only become another basic: the mix of colors
-        scored = []
         first_of_role: dict[str, int] = {}
         for i in weak:
             first_of_role.setdefault(role_of(deck[i]), i)
-        for card in shortlist:
-            if time.time() > deadline:
+        tried = [(card, first_of_role[role_of(card)]) for card in shortlist
+                 if (full or card["name"] in standing) and role_of(card) in first_of_role and allowed(card, first_of_role[role_of(card)])]
+        if len(tried) > SHORTLIST:      # a short look at every card picks the ones worth a longer one
+            tried = [t for _, _, t in sorted(((-fit(with_card(at, card), _TRAIN_SEEDS[0], LOOK), n, (card, at)) for n, (card, at) in enumerate(tried)),
+                                             key=lambda x: x[:2])[:SHORTLIST]]
+            shortlist = [card for card, _ in tried]
+        scored = []
+        for card, at in tried:
+            if spent():
                 break
-            at = first_of_role.get(role_of(card))
-            if at is not None and allowed(card, at):
-                scored.append((fit(with_card(at, card), _TRAIN_SEEDS[0], 80), len(scored), card))
+            scored.append((fit(with_card(at, card), _TRAIN_SEEDS[0], SCAN_GAMES), len(scored), card))
         scored.sort(key=lambda x: (-x[0], x[1]))
-        if _round == 0 and len(scored) > 150:
-            shortlist = [c for _, _, c in scored[:150]]
+        standing = {c["name"] for _, _, c in scored[:RESCAN]}
+        # only a card that beat the deck on a short game is worth the long one
+        here = fit(deck, _TRAIN_SEEDS[0], SCAN_GAMES)
+        worth = [x for x in scored if x[0] > here]
         improved = 0
-        for _, _, card in scored[:24]:
-            if time.time() > deadline or not weak:
+        for _, _, card in worth[:24]:
+            if spent() or not weak:
                 break
             for at in [i for i in weak if role_of(deck[i]) == role_of(card)][:4]:
                 if not allowed(card, at):
                     continue
                 trial = with_card(at, card)
-                first = fit(trial, _TRAIN_SEEDS[0], 500)
+                if fit(trial, _TRAIN_SEEDS[0], EARLY) < fit(deck, _TRAIN_SEEDS[0], EARLY):
+                    continue    # no better on the first shuffles: not worth the rest of them
+                first = fit(trial, _TRAIN_SEEDS[0], LONG)
                 if first < current[_TRAIN_SEEDS[0]] + MIN_GAIN:
                     continue
-                second = fit(trial, _TRAIN_SEEDS[1], 500)
+                second = fit(trial, _TRAIN_SEEDS[1], LONG)
                 if second < current[_TRAIN_SEEDS[1]] + MIN_GAIN:
                     continue
                 deck, current = trial, {_TRAIN_SEEDS[0]: first, _TRAIN_SEEDS[1]: second}
                 weak.remove(at)
+                missed.pop(at, None)
                 improved += 1
                 swaps += 1
                 break
         if not improved:
-            break
+            if full:
+                break
+            full = True     # nothing came of the cards that led: look at all of them once more before calling it done
+        else:
+            full = False
 
     counts: dict[str, int] = {}
     for c in deck:
@@ -429,19 +496,21 @@ def _made_of(cards: list[dict]) -> Counter:
 
 
 def _swap_until_stuck(commander: dict, cards: list[dict], bracket: str, banned: set[str], combos: list[dict],
-                      beat=lambda number, swaps, tried=0: None, passes: int = TUNE_PASSES) -> list[dict]:
-    """Swapping, over and over until a whole pass changes nothing (or `passes` have been made). One pass narrows the collection to the cards that
-    looked good beside the deck it started with; the next ranks all of it again beside the deck as it is now, with any
-    combo the last pass completed."""
+                      beat=lambda number, swaps, tried=0: None, passes: int = TUNE_PASSES, budget: int | None = None) -> list[dict]:
+    """Swapping, over and over until a whole pass changes nothing (or `passes` have been made, or `budget` shuffles have been
+    played in all). One pass narrows the collection to the cards that looked good beside the deck it started with; the next
+    ranks all of it again beside the deck as it is now, with any combo the last pass completed."""
     changed = 0
     played: dict = {}
     for number in range(1, passes + 1):
         better = _tune_cards(commander, cards, bracket, banned, combos, time.time() + TUNE_SECONDS,
-                             lambda swaps, tried=0: beat(number, changed + swaps, tried), played)
+                             lambda swaps, tried=0: beat(number, changed + swaps, tried), played, budget=budget)
         moved = sum((_made_of(better) - _made_of(cards)).values())
         if not moved:
             break
         changed, cards = changed + moved, better
+        if budget is not None and played.get(SHUFFLES, 0) >= budget:
+            break
         found = _combos_in(_entries(commander, cards), bracket)
         combos = combos if found is None else found
     return cards
@@ -468,11 +537,13 @@ def _bracket_problems(commander: dict, entries: list[CardEntry], combos: list[di
         number = _LIMITED.get(bracket, 4)
         bad |= set(changers[WOTC_BRACKET_GAME_CHANGER_MAX[number]:])
         bad |= set(fast[WOTC_BRACKET_FAST_MANA_MAX[number]:])
+    barred = [c["uses"] for c in combos if builder.draws_the_game(c)]     # a draw is nobody's kill, in any bracket
     if not pairs_allowed(bracket):
-        cmd = normalize_name(commander["name"])
-        for uses in pairs:
-            names = [normalize_name(n) for n in uses]
-            bad.add(next((n for n in reversed(names) if n != cmd), names[0]))
+        barred += pairs
+    cmd = normalize_name(commander["name"])
+    for uses in barred:
+        names = [normalize_name(n) for n in uses]
+        bad.add(next((n for n in reversed(names) if n != cmd), names[0]))
     return found[0] if found else None, bad
 
 
@@ -483,7 +554,13 @@ def _tune(job: tuple) -> tuple[dict, dict] | None:
         found = _tune_deck(candidate, bracket, slot)
         return found
     finally:
-        _tell(slot, "Done" if found else "Left out: could not be finished inside this bracket", 1.0)
+        _tell(slot, "Done" if found else _left_out("could not be finished inside this bracket"), 1.0)
+
+
+def _left_out(default: str) -> str:
+    """What the progress line says about a deck that has no result: the error that stopped it when there was one (so a deck
+    that vanishes from the list has a reason somewhere to read), else why it could not be made."""
+    return "Left out: " + (_STATE.pop("dropped", None) or default)
 
 
 def _list_deck(job: tuple) -> dict | None:
@@ -506,9 +583,10 @@ def _list_deck(job: tuple) -> dict | None:
         return found
     except Exception as e:  # noqa: BLE001 -- one odd commander never stops the rest
         print(f"list {key}: {e!r}", file=sys.stderr)
+        _STATE["dropped"] = f"it hit an error ({type(e).__name__}: {e})"
         return None
     finally:
-        _tell(slot, "Done" if found else "Left out: could not be built inside this bracket", 1.0)
+        _tell(slot, "Done" if found else _left_out("could not be built inside this bracket"), 1.0)
 
 
 def _swapped(old: dict, new: dict) -> dict:
@@ -577,7 +655,7 @@ def _inside(key: str, commander: dict, cards: list[dict], bracket: str) -> dict 
 
 
 def _climb(start: dict, bracket: str, slot: int, doing: str, part: int, parts: int, passes: int = 1,
-           typical: float = PASS_TYPICAL) -> dict:
+           typical: float = PASS_TYPICAL, budget: int | None = None) -> dict:
     """`start` after up to `passes` of swapping, kept inside the bracket (the start itself if the swapping can't stay
     there). `part` of `parts`: which of this deck's rounds of swapping, for the progress bar, and `typical` how long one
     round takes."""
@@ -593,7 +671,7 @@ def _climb(start: dict, bracket: str, slot: int, doing: str, part: int, parts: i
             share = 1.0 if attempt else min(1.0, (time.time() - began) / typical)
             _tell(slot, label + again + found + seen, 0.05 + 0.75 * (part + share) / parts)
 
-        cards = _swap_until_stuck(commander, start["cards"], bracket, banned, start["combos"] or [], beat, passes)
+        cards = _swap_until_stuck(commander, start["cards"], bracket, banned, start["combos"] or [], beat, passes, budget)
         entries = _entries(commander, cards)
         combos = _combos_in(entries, bracket)
         estimate, bad = _bracket_problems(commander, entries, combos or [], bracket)
@@ -639,33 +717,45 @@ def _tune_deck(candidate: dict, bracket: str, slot: int) -> tuple[dict, dict] | 
         _tell(slot, "Checking the bracket", 0.02)
         start = _inside(key, candidate["commander"], candidate["cards"], bracket)
         if not start:
+            _STATE["dropped"] = "no build of it stays inside this bracket's limits"
             return None
         within = _inside(key, *candidate["within"], "3") if candidate.get("within") else None
         parts = 3 if within else 1
         # each route: (where it began, what its last round of swapping was given, where that got to)
-        routes = [(start, start, _climb(start, bracket, slot, "Swapping cards", 0, parts))]
+        budget = SWAP_SHUFFLES // (2 if within else 1)      # three rounds of swapping share a little more than one
+        routes = [(start, start, _climb(start, bracket, slot, "Swapping cards", 0, parts, budget=budget))]
         swapped = list(routes)      # the routes whose last round was under the rules of this search
         if within:
-            three = _climb(within, "3", slot, "Swapping its bracket 3 deck", 1, parts)
+            three = _climb(within, "3", slot, "Swapping its bracket 3 deck", 1, parts, budget=budget)
             routes.append((within, within, three))
-            routes.append((within, three, _climb(three, bracket, slot, "Carrying on with bracket " + ("5" if bracket == "4+" else bracket) + " cards", 2, parts)))
+            routes.append((within, three, _climb(three, bracket, slot, "Carrying on with bracket " + ("5" if bracket == "4+" else bracket) + " cards", 2, parts, budget=budget)))
             swapped.append(routes[-1])
 
         _tell(slot, "Measuring on fresh games", 0.82)
         measured: dict[tuple, dict] = {}
 
-        def measure(deck: dict) -> dict:
+        faults: list[Exception] = []
+
+        def measure(deck: dict) -> dict | None:
             made_of = (deck["commander"]["name"], tuple(sorted(_made_of(deck["cards"]).items())))
             if made_of not in measured:
-                measured[made_of] = _measure(deck)
+                try:
+                    measured[made_of] = _measure(deck)
+                except Exception as e:  # noqa: BLE001 -- a deck the simulator can't play through is no choice; the others still are
+                    faults.append(e)
+                    measured[made_of] = None
             return measured[made_of]
 
         # the fastest on fresh games, a starting deck included: swapping doesn't always survive new shuffles
         choices = [(begun, deck) for begun, _, reached in routes for deck in (reached, begun)]
+        choices = [c for c in choices if measure(c[0]) is not None and measure(c[1]) is not None]
+        if not choices:
+            raise faults[0]
         begun, best = max(choices, key=lambda c: _score(measure(c[1])))
         base, final = measure(begun), measure(best)
         # further passes carry on from the faster of the decks still moving
-        moving = [(b, reached) for b, given, reached in swapped if _made_of(reached["cards"]) != _made_of(given["cards"])]
+        moving = [(b, reached) for b, given, reached in swapped
+                  if _made_of(reached["cards"]) != _made_of(given["cards"]) and measure(reached) is not None and measure(b) is not None]
         on = None
         if moving:
             on_from, reached = max(moving, key=lambda m: _score(measure(m[1])))
@@ -676,6 +766,7 @@ def _tune_deck(candidate: dict, bracket: str, slot: int) -> tuple[dict, dict] | 
         import traceback
         traceback.print_exc()
         print(f"tune {key}: {e!r}", file=sys.stderr)
+        _STATE["dropped"] = f"it hit an error ({type(e).__name__}: {e})"
         return None
 
 
@@ -702,14 +793,14 @@ def _deepen(job: tuple) -> dict:
     try:
         parts = 2 if on else 1
         if on:
-            reached = _climb(on["reached"], bracket, slot, "Going over it again", 0, parts, TUNE_PASSES, DEEPEN_TYPICAL)
+            reached = _climb(on["reached"], bracket, slot, "Going over it again", 0, parts, TUNE_PASSES, DEEPEN_TYPICAL, DEEPEN_SHUFFLES)
             result, begun = _faster(result, begun, on["begun"], reached, slot)
         cards = sorted((dict(c) for c in result["cards"]), key=lambda c: c["name"])
         random.Random(_OTHER_ORDER).shuffle(cards)
         entries = _entries(result["commander"], cards)
         again = {"commander": result["commander"], "cards": cards, "entries": entries, "combos": _combos_in(entries, bracket),
                  "estimate": result["bracket"], "banned": set(begun["banned"])}
-        reached = _climb(again, bracket, slot, "Trying another card order", parts - 1, parts, TUNE_PASSES, DEEPEN_TYPICAL)
+        reached = _climb(again, bracket, slot, "Trying another card order", parts - 1, parts, TUNE_PASSES, DEEPEN_TYPICAL, DEEPEN_SHUFFLES)
         result, begun = _faster(result, begun, begun, reached, slot)
     except Exception as e:  # noqa: BLE001 -- the deck already found still stands
         import traceback

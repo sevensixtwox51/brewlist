@@ -28,7 +28,7 @@ def run(passes, found=None):
     memos.clear()
     given = iter(passes)
 
-    def tune(commander, cards, bracket, banned, combos, deadline, beat, memo):
+    def tune(commander, cards, bracket, banned, combos, deadline, beat, memo, budget=None):
         asked.append((cards, combos))
         memos.append(memo)
         out = next(given)

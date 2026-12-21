@@ -48,7 +48,7 @@ climbs = []     # (what it was given, bracket, what it was told to do, passes)
 answers = {}    # (cards given, in name order, bracket, what it was told) -> deck reached
 
 
-def climb(start, bracket, slot, doing, part, parts, passes=1, typical=0):
+def climb(start, bracket, slot, doing, part, parts, passes=1, typical=0, budget=None):
     climbs.append((names(start), bracket, doing, passes))
     return answers.get((tuple(sorted(names(start))), bracket, doing), start)
 
