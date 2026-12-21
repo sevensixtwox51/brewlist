@@ -9499,6 +9499,15 @@ def _add_theme_switch(resp):
     return resp
 
 
+@app.after_request
+def _keep_app_pictures(resp):
+    """The app's own pictures are asked for once a day at most. Flask marks every file in static/ "ask again each time", and a
+    device drawing a surge foil's moving bands did: the server's window filled with requests for that one picture."""
+    if request.path.startswith("/static/") and request.path.endswith((".png", ".svg", ".jpg")) and resp.status_code in (200, 304):
+        resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
+
+
 @app.route("/manifest.webmanifest")
 def web_manifest():
     """What a phone or tablet reads to install Brewlist as an app (it needs the page served over https to offer to)."""

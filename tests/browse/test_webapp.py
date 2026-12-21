@@ -40,10 +40,18 @@ check("a page points at the manifest and has the install button's script", '<lin
 check("only once", page.count('rel="manifest"') == 1, page.count('rel="manifest"'))
 
 # the browser asks for these before anyone has signed in
-access.password = lambda: "secret"
+real_password, access.password = access.password, lambda: "secret"
 check("the manifest and the worker are there without signing in", client.get("/manifest.webmanifest").status_code == 200 and client.get("/sw.js").status_code == 200)
 check("a page still needs the password", client.get("/decks", headers={"Accept": "text/html"}).status_code == 302)
-del access.password
+access.password = real_password
+
+# the app's own pictures are kept a day, so a device does not ask for them over and over
+for picture in ("/static/surge_strokes.png", "/static/brew-loader.svg", "/static/app-192.png"):
+    got = client.get(picture)
+    check(picture + " is kept for a day", got.headers.get("Cache-Control") == "public, max-age=86400", got.headers.get("Cache-Control"))
+    again = client.get(picture, headers={"If-None-Match": got.headers.get("ETag", "")})
+    check("...and still is when the device asks whether it changed", again.status_code == 304 and again.headers.get("Cache-Control") == "public, max-age=86400",
+          (again.status_code, again.headers.get("Cache-Control")))
 
 # copying on a page with no clipboard: the old command, then a box to copy from by hand
 check("a deck list is copied by one function on every page that has a copy button", "function bwCopyText(" in FORMAT_JS and "function bwShowText(" in FORMAT_JS)
