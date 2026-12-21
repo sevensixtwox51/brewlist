@@ -59,21 +59,23 @@ def _card_for(row: dict, owned_ids: dict[str, str], window: str = "2years") -> d
             "rank": _rank_of(row, window), "owned": front in owned_ids}
 
 
+def _by_popularity(rows: list[dict], window: str) -> list[dict]:
+    """Most popular AS A COMMANDER first in this time window; commanders nobody played in it come last."""
+    ranks = _ranks().get(window if window in WINDOWS else "2years", {})
+    return sorted(rows, key=lambda r: (ranks.get(_front(r["name"]), _UNRANKED), int(r.get("edhrec_rank") or _UNRANKED)))
+
+
 def painted_commanders(painted: dict[str, dict], owned_ids: dict[str, str], window: str = "2years") -> list[dict]:
     """The commanders an artist painted (see printings.commanders_by_artist), most popular first, each with that printing
     and its "artist"."""
-    by = {normalize_name(k): v for k, v in painted.items()}
-    rows = [r for r in _commander_rows() if _front(r["name"]) in by]
-    ranks = _ranks().get(window if window in WINDOWS else "2years", {})
-    rows.sort(key=lambda r: (ranks.get(_front(r["name"]), _UNRANKED), int(r.get("edhrec_rank") or _UNRANKED)))
-    return [{**_card_for(r, owned_ids, window), **by[_front(r["name"])]} for r in rows]
+    rows = _by_popularity([r for r in _commander_rows() if _front(r["name"]) in painted], window)
+    return [{**_card_for(r, owned_ids, window), **painted[_front(r["name"])]} for r in rows]
 
 
 def commander_list(owned_ids: dict[str, str], window: str = "2years") -> list[dict]:
     """Every commander, most popular first, with what the search codes (t: o: mv: c: id:) read; the page does the matching
     with the same code the builder's search box uses."""
-    ranks = _ranks().get(window if window in WINDOWS else "2years", {})
-    rows = sorted(_commander_rows(), key=lambda r: (ranks.get(_front(r["name"]), _UNRANKED), int(r.get("edhrec_rank") or _UNRANKED)))
+    rows = _by_popularity(_commander_rows(), window)
     return [{**_card_for(r, owned_ids, window), "key": _front(r["name"]), "type_line": r.get("type_line") or "", "oracle": r.get("oracle_text") or "",
              "cost": r.get("mana_cost") or "", "cmc": r.get("cmc") or 0} for r in rows]
 
@@ -88,9 +90,7 @@ def search_commanders(query: str, owned_ids: dict[str, str], limit: int = 24, wi
         starts = [r for r in rows if normalize_name(r["name"]).startswith(q)]
         has = [r for r in rows if r not in starts and all(w in normalize_name(r["name"]) for w in words)]
         rows = starts + has
-    ranks = _ranks().get(window if window in WINDOWS else "2years", {})
-    rows = sorted(rows, key=lambda r: (ranks.get(_front(r["name"]), _UNRANKED), int(r.get("edhrec_rank") or _UNRANKED)))
-    return [_card_for(r, owned_ids, window) for r in rows[:limit]]
+    return [_card_for(r, owned_ids, window) for r in _by_popularity(rows, window)[:limit]]
 
 
 def popular_in_colors(identity: str, owned_ids: dict[str, str], window: str = "2years", limit: int = 8) -> list[dict]:

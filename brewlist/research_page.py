@@ -116,7 +116,7 @@ function tileHtml(c) {
     + '<span class="rs-badge ' + (c.owned ? 'own' : 'no') + '">' + (c.owned ? '&#10003; Owned' : 'Not owned') + '</span></div>'
     + (c.artist ? '<div class="art-by">Art by ' + esc(c.artist) + '</div>' : '') + '</div>';
 }
-const WAITING = '<div class="rs-loading"><img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">Searching&hellip;</div>';
+const loadingHtml = (text) => '<div class="rs-loading"><img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">' + text + '</div>';
 const noteHtml = (text) => '<div class="rs-loading">' + esc(text) + '</div>';
 // A search with codes (t: o: c: mv: s: a: -word, or) is matched here, with the same code as the builder's search box.
 const CODED = /(^|\s)(-\S|[a-z]+(<=|>=|!=|<|>|=|:))/i;
@@ -129,6 +129,12 @@ function getOnce(url) {
     .catch((e) => { delete asked[url]; throw e; });
   return asked[url];
 }
+// The searches that ask Scryfall (artists, sets) wait until typing has paused, so each letter doesn't send its own.
+const SETTLE = 700;
+function lookup(url, mine) {
+  if (asked[url]) return asked[url];
+  return new Promise((ok, stale) => setTimeout(() => (mine === searchSeq ? ok() : stale(new Error(''))), SETTLE)).then(() => getOnce(url));
+}
 function codedSearch(text, mine) {
   const toks = bwSearch.tokens(text).filter((t) => !t.or);
   const artists = toks.filter((t) => ARTIST_KEYS.includes(t.key)).map((t) => ['artist=' + encodeURIComponent(t.val), t]);
@@ -137,7 +143,7 @@ function codedSearch(text, mine) {
   const lookups = artists.concat(words, sets);
   const all = getOnce('/research/all?window=' + windowEl.value);
   // a plain word still matches names when Scryfall can't be asked about artists; a code that needs it can't be answered
-  const found = lookups.map(([q, t]) => getOnce('/research/printed?' + q).then((d) => d.by).catch((e) => { if (t.key) throw e; return {}; }));
+  const found = lookups.map(([q, t]) => lookup('/research/printed?' + q, mine).then((d) => d.by).catch((e) => { if (t.key) throw e; return {}; }));
   return Promise.all([all, ...found]).then(([d, ...maps]) => {
     if (mine !== searchSeq) return;
     const byArtist = maps.slice(0, artists.length + words.length), bySet = maps.slice(artists.length + words.length);
@@ -165,7 +171,7 @@ function runSearch() {
   const mine = ++searchSeq;
   const text = searchEl.value.trim();
   const failed = (e) => { if (mine === searchSeq) resultsEl.innerHTML = noteHtml(e && e.message && e.name === 'Error' ? e.message : 'Could not reach the server.'); };
-  resultsEl.innerHTML = WAITING;
+  resultsEl.innerHTML = loadingHtml('Searching&hellip;');
   if (CODED.test(text)) { codedSearch(text, mine).catch(failed); return; }
   bwSearch.hint(searchEl, null);
   const url = '/research/search?q=' + encodeURIComponent(text) + '&scope=' + scopeEl.value + '&window=' + windowEl.value;
@@ -176,7 +182,7 @@ function runSearch() {
     if (named.length || !d.artist) resultsEl.innerHTML = named.length ? named.map(tileHtml).join('') : noteHtml('No commanders match.');
     if (!d.artist) return;
     // then the ones painted by an artist of that name, under the ones called it (Scryfall knows the artists, so this takes a moment)
-    return fetch(url + '&by=artist').then((r) => r.json()).then((a) => {
+    return lookup(url + '&by=artist', mine).catch((e) => ({ error: e.message })).then((a) => {
       if (mine !== searchSeq) return;
       const painted = (a.results || []).filter((x) => !named.some((n) => n.name === x.name));
       if (named.length) { if (painted.length) resultsEl.insertAdjacentHTML('beforeend', '<div class="rs-by">Painted by a matching artist</div>' + painted.map(tileHtml).join('')); return; }
@@ -195,7 +201,7 @@ changeBtn.addEventListener('click', () => { selected = null; deckSeq++; detailEl
 function chooseCommander(name, art) {
   const mine = ++deckSeq;
   pickEl.style.display = 'none'; changeBtn.style.display = ''; cpHide();
-  detailEl.innerHTML = '<div class="rs-loading"><img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">Looking up ' + esc(name) + '&hellip; (the first look at a commander that isn’t saved yet needs the internet)</div>';
+  detailEl.innerHTML = loadingHtml('Looking up ' + esc(name) + '&hellip; (the first look at a commander that isn’t saved yet needs the internet)');
   window.scrollTo({ top: 0 });
   fetch('/research/commander?name=' + encodeURIComponent(name) + '&window=' + windowEl.value).then((r) => r.json()).then((d) => {
     if (mine !== deckSeq) return;
@@ -247,7 +253,7 @@ function chooseArchetype(slug) {
   const key = selected.commander.name + '|' + slug;
   if (deckCache[key]) { renderDeck(deckCache[key]); return; }
   const mine = ++deckSeq;
-  deckEl.innerHTML = '<div class="rs-loading"><img src="/static/brew-loader.svg" alt="" width="96" height="96" style="display:block;margin:0 auto 10px">Building the typical list and checking it against your collection&hellip;</div>';
+  deckEl.innerHTML = loadingHtml('Building the typical list and checking it against your collection&hellip;');
   fetch('/research/deck?name=' + encodeURIComponent(selected.commander.name) + '&theme=' + encodeURIComponent(slug)).then((r) => r.json()).then((d) => {
     if (mine !== deckSeq || archetype !== slug) return;
     if (d.error) { deckEl.innerHTML = '<div class="rs-pick"><p>' + esc(d.error) + '</p></div>'; return; }

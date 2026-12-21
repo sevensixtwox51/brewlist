@@ -104,6 +104,54 @@ with tempfile.TemporaryDirectory() as tmp:
     got = printings.commanders_in_set("MH3", path, urlopen=answer([{"data": [card("s1", name="Teysa // Back"), card("s2", name="Gone", digital=True)], "has_more": False}]))
     check("a set's commanders, each with its printing there", got == {"teysa": {"id": "s1"}} and "s%3Amh3" in asked[0], (got, asked))
     check("only a set code is sent", printings.commanders_in_set('x" or a:', path, urlopen=answer([])) == {} and len(asked) == 1)
+    got = printings.commanders_in_set("ltr", path, urlopen=answer([{"data": [card("e1", name="Éowyn // Back")], "has_more": False}]))
+    check("front names are normalized the way the app's own are (no accents)", got == {"eowyn": {"id": "e1"}}, got)
+
+# typing while offline, one slow lookup, and the cache's two limits
+import threading
+
+del asked[:]
+with tempfile.TemporaryDirectory() as tmp:
+    path = os.path.join(tmp, "printings_cache.json")
+    for _ in range(3):
+        try:
+            printings.commanders_in_set("zzz", path, urlopen=answer([OSError("down")])); failed = ""
+        except LookupError as e:
+            failed = str(e)
+    check("a lookup that failed is not asked again straight away", failed == "Couldn't reach Scryfall." and len(asked) == 1, (failed, asked))
+    printings._failed.clear()
+    check("but is asked again later", printings.commanders_in_set("zzz", path, urlopen=answer([{"data": [], "has_more": False}])) == {} and len(asked) == 2)
+
+    release, started = threading.Event(), threading.Event()
+
+    def slow(req, timeout):
+        started.set()
+        release.wait(5)
+        return io.BytesIO(json.dumps({"data": [card("s1", name="Slow")], "has_more": False}).encode())
+
+    out = {}
+    worker = threading.Thread(target=lambda: out.setdefault("slow", printings.commanders_in_set("slo", path, urlopen=slow)))
+    worker.start()
+    started.wait(5)
+    quick = {}
+    other = threading.Thread(target=lambda: quick.setdefault("by", printings.commanders_in_set("qck", path, urlopen=answer([{"data": [card("q1", name="Quick")], "has_more": False}]))))
+    other.start(); other.join(3)
+    check("a slow lookup does not hold up a different one", not other.is_alive() and quick.get("by") == {"quick": {"id": "q1"}}, quick)
+    same = threading.Thread(target=lambda: out.setdefault("same", printings.commanders_in_set("slo", path, urlopen=answer([]))))
+    same.start()
+    release.set(); worker.join(5); same.join(5)
+    check("asking for the same thing meanwhile waits for it, not a second Scryfall call", out.get("slow") == out.get("same") == {"slow": {"id": "s1"}}, out)
+
+    printings.KEEP_LOOKUPS = 2
+    try:
+        printings.fetch("Keep Me", path, answer([{"data": [card("k")], "has_more": False}]))
+        for code in ("aa1", "aa2", "aa3"):
+            printings.commanders_in_set(code, path, urlopen=answer([{"data": [], "has_more": False}]))
+    finally:
+        printings.KEEP_LOOKUPS = 100
+    kept = json.load(open(path))
+    check("set and artist lookups are capped on their own, so typing doesn't push a card's printings out",
+          "keep me" in kept and sorted(k for k in kept if k.startswith("set:")) == ["set:aa2", "set:aa3"], sorted(kept))
 
 asked_by = []
 brew_app.printings.commanders_by_artist = lambda words, path, word_starts=False: asked_by.append((words, word_starts)) or by

@@ -10,21 +10,27 @@ import os
 import re
 import threading
 import time
-import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 
+from .brewlist_core import normalize_name
+
 SEARCH_URL = "https://api.scryfall.com/cards/search"
 HEADERS = {"User-Agent": "brewlist/1.0 (personal use)", "Accept": "application/json"}
 KEEP_SECONDS = 24 * 3600        # Scryfall's prices are updated once a day
-KEEP_CARDS = 300
+KEEP_CARDS = 300                # card printing lists kept
+KEEP_LOOKUPS = 100              # set and artist lookups kept, apart from those so typing a name doesn't push cards out
+FAIL_SECONDS = 30               # a failed lookup is not asked again for this long (typing while offline)
 PAGES = 2                       # 175 a page; only basic lands have more than this
 LOOKUP_PAGES = 8                # for a set's or an artist's commanders (a set as big as Secret Lair has a lot)
 GAP = 0.5                       # seconds between searches, as Scryfall asks
 FINISHES = {"nonfoil": ("0", "usd"), "foil": ("1", "usd_foil"), "etched": ("2", "usd_etched")}
-_lock = threading.Lock()
+_lock = threading.Lock()        # the cache file and the two notes below; never held while waiting on Scryfall
+_gap = threading.Lock()         # one search at a time starts its wait, so two threads can't both go at once
 _last = [0.0]
+_flying: dict = {}              # (file, key) -> set when the thread asking Scryfall for it is done
+_failed: dict = {}              # (file, key) -> (when, message)
 
 
 def _price(value) -> float | None:
@@ -50,9 +56,11 @@ def trim(card: dict) -> dict | None:
 
 
 def _ask(url: str, urlopen) -> dict:
-    wait = _last[0] + GAP - time.monotonic()
-    if wait > 0:
-        time.sleep(wait)
+    with _gap:
+        wait = _last[0] + GAP - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _last[0] = time.monotonic()
     try:
         with urlopen(urllib.request.Request(url, headers=HEADERS), timeout=12) as response:
             return json.load(response)
@@ -62,34 +70,73 @@ def _ask(url: str, urlopen) -> dict:
         raise LookupError(f"Scryfall answered {e.code}. Try again in a moment.") from e
     except (OSError, ValueError) as e:
         raise LookupError("Couldn't reach Scryfall.") from e
-    finally:
-        _last[0] = time.monotonic()
+
+
+def _read(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            kept = json.load(f)
+    except (OSError, ValueError):
+        return {}               # only a cache: asked again
+    return kept if isinstance(kept, dict) else {}
+
+
+def _fresh(kept: dict, key: str):
+    found = kept.get(key)
+    if isinstance(found, dict) and time.time() - found.get("at", 0) < KEEP_SECONDS:
+        return {k: v for k, v in found.items() if k != "at"}
+    return None
+
+
+def _keep(path: str, key: str, result: dict) -> None:
+    kept = _read(path)
+    kept[key] = {"at": time.time(), **result}
+    for lookups, limit in ((False, KEEP_CARDS), (True, KEEP_LOOKUPS)):
+        same = [k for k in kept if k.startswith(("set:", "artist:")) == lookups]
+        for old in sorted(same, key=lambda k: kept[k].get("at", 0))[:-limit]:
+            del kept[old]
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(kept, f)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
 
 
 def _kept(key: str, path: str, work):
-    """work()'s answer, remembered under `key` for a day in the small cache file at `path`."""
-    with _lock:
-        try:
-            with open(path, encoding="utf-8") as f:
-                kept = json.load(f)
-        except (OSError, ValueError):
-            kept = {}           # only a cache: asked again
-        kept = kept if isinstance(kept, dict) else {}
-        found = kept.get(key)
-        if isinstance(found, dict) and time.time() - found.get("at", 0) < KEEP_SECONDS:
-            return {k: v for k, v in found.items() if k != "at"}
+    """work()'s answer, remembered under `key` for a day in the small cache file at `path`. Only the thread that finds nothing
+    kept goes to Scryfall; others asking for the same thing wait for it, and others asking for something else carry on."""
+    mark = (path, key)
+    while True:
+        with _lock:
+            found = _fresh(_read(path), key)
+            if found is not None:
+                return found
+            failed = _failed.get(mark)
+            if failed and time.time() - failed[0] < FAIL_SECONDS:
+                raise LookupError(failed[1])
+            waiting = _flying.get(mark)
+            if waiting is None:
+                _flying[mark] = threading.Event()
+                break
+        waiting.wait()          # someone else is asking: look again when they are done
+    try:
         result = work()
-        kept[key] = {"at": time.time(), **result}
-        for old in sorted(kept, key=lambda k: kept[k].get("at", 0))[:-KEEP_CARDS]:
-            del kept[old]
-        try:
-            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-            with open(path + ".tmp", "w", encoding="utf-8") as f:
-                json.dump(kept, f)
-            os.replace(path + ".tmp", path)
-        except OSError:
-            pass
+        with _lock:
+            _failed.pop(mark, None)
+            _keep(path, key, result)
         return result
+    except LookupError as e:
+        with _lock:
+            now = time.time()
+            for old in [m for m, (at, _) in _failed.items() if now - at >= FAIL_SECONDS]:
+                del _failed[old]
+            _failed[mark] = (now, str(e))
+        raise
+    finally:
+        with _lock:
+            _flying.pop(mark).set()
 
 
 def _search(query: str, urlopen, pages: int = PAGES) -> tuple[list[dict], int]:
@@ -118,7 +165,7 @@ COMMANDERS = "is:commander legal:commander game:paper "
 
 
 def _front_name(card: dict) -> str:
-    return str(card.get("name") or "").split(" // ")[0].lower()
+    return normalize_name(str(card.get("name") or "").split(" // ")[0])
 
 
 def commanders_in_set(code: str, path: str, urlopen=urllib.request.urlopen) -> dict[str, dict]:
@@ -137,18 +184,13 @@ def commanders_in_set(code: str, path: str, urlopen=urllib.request.urlopen) -> d
     return _kept("set:" + code, path, work)["by"]
 
 
-def _plain(text: str) -> str:
-    """Lower case without accents, so "rebecca" finds Rébecca."""
-    return "".join(c for c in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(c))
-
-
 def commanders_by_artist(words: list[str], path: str, word_starts: bool = False, urlopen=urllib.request.urlopen) -> dict[str, dict]:
     """{front-face name, lower case: {"id": the newest printing they painted, "artist"}} for the commanders painted by an artist
     whose name has all these words (`word_starts`: each must begin a word of it, for words that were not marked as an artist)."""
     words = [w for w in (re.sub(r"[^\w.'-]", "", w) for w in words) if w][:6]
     if not words or sum(map(len, words)) < 2:
         return {}
-    wanted = [re.compile((r"\b" if word_starts else "") + re.escape(_plain(w))) for w in words]
+    wanted = [re.compile((r"\b" if word_starts else "") + re.escape(normalize_name(w))) for w in words]
 
     def work():
         cards, _ = _search(COMMANDERS + " ".join('a:"%s"' % w for w in words), urlopen, LOOKUP_PAGES)
@@ -158,7 +200,7 @@ def commanders_by_artist(words: list[str], path: str, word_starts: bool = False,
                 continue
             faces = card.get("card_faces") or []
             for artist in [card.get("artist")] + [f.get("artist") for f in faces]:
-                if artist and all(w.search(_plain(artist)) for w in wanted):
+                if artist and all(w.search(normalize_name(artist)) for w in wanted):
                     found.setdefault(_front_name(card), {"id": card["id"], "artist": artist})
                     break
         return {"by": found}
