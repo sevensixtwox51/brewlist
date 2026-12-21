@@ -21,7 +21,7 @@ from brewlist import fastest as f
 f._STATE.update(game_changers=set())
 f.estimate_deck_bracket = lambda entries: {"cards": {}}
 pair = [{"uses": ["Vito", "Exquisite Blood"], "produces": ["Infinite lifegain", "Each opponent loses the game"]}]
-small_pair = [{"uses": ["Vito", "Exquisite Blood"], "produces": ["Draw the game"]}]
+small_pair = [{"uses": ["Vito", "Exquisite Blood"], "produces": ["Create a Treasure"]}]
 cmd_card = {"name": "Vito"}
 check('bracket 3 leaves out a piece of a two-card combo that loops, locks or wins, whatever the switch says',
       all(f._bracket_problems(cmd_card, [], pair, '3')[1] == {'exquisite blood'} for f.PAIRS in (True, False)),

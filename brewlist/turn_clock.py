@@ -5619,6 +5619,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         return sources
 
     no_block = [0, 0]        # [turn, how many of their creatures can't block]
+    attacked_turn = [0]      # the last turn you attacked
     meek: list = []          # auras on their creatures that leave one weak: (power or None, toughness or None, power lost)
     meek_once = [0, None]    # [turn, the same] for a spell that lasts the turn
     held_later: dict = {}    # turn -> holds that carry over to it (stun counters, a Saga's later chapters)
@@ -8560,13 +8561,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return
         if how in ("damage", "shrink") and amount < _blockers_at(turn)[2]:
             return
+        gone = 0
         if how in ("bounce", "tap"):  # they cast or untap it again
             clear_the_way(turn, n)
         else:
             gone = thin(turn, n)
             if how in ("destroy", "damage", "shrink", "sacrifice"):
                 they_died(gone)
-        if phantom_death:
+        if phantom_death and not (how in ("destroy", "damage", "shrink", "sacrifice") and gone):
             they_lost(one_of_theirs(turn))
 
     def clear_the_way(turn: int, n: int) -> None:
@@ -9416,8 +9418,6 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         """What one watcher does as an enchantment arrives."""
         body = perm["creature"] or perm.get("arriving")
         apply_effects(t, turn, body)
-        if isinstance(t["pump"], int) and t["pump"] and body is not None:
-            body["temp"] = body.get("temp", 0) + t["pump"]
         if not t["special"]:
             return
         name, said = t["special"]
@@ -10013,8 +10013,6 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if (t["min_power"] is None or size >= t["min_power"]) and (t.get("max_power") is None or size <= t["max_power"]):
                     for _ in range(1 + extra_triggers("etb", kinds)):
                         apply_effects(t, turn_now, body)
-                        if isinstance(t["pump"], int) and t["pump"] and body is not None:  # "~ gets +2/+0 until end of turn"
-                            body["temp"] = body.get("temp", 0) + t["pump"]
                         if t.get("copy_power") and body is not None:  # Arni: +X/+0, X the newcomer's power
                             body["temp"] = body.get("temp", 0) + size
         for perm in list(permanents):  # Cathars' Crusade
@@ -10156,8 +10154,6 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     continue
                 used_this_turn.add(key) if t["once"] else None
                 apply_effects(t, turn_now, perm["creature"])
-                if isinstance(t["pump"], int) and t["pump"] and perm["creature"] is not None:
-                    perm["creature"]["temp"] = perm["creature"].get("temp", 0) + t["pump"]
 
     table.scry = scry_and_watch
     table.legend_colors = lambda: {col for perm in permanents if perm["card"].get("type_line") and "Legendary" in perm["card"]["type_line"]
@@ -13535,8 +13531,6 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         best["temp"] = best.get("temp", 0) + t["team_one"]
                 if not (again and perm.get("emblem")):
                     apply_effects(t, turn, perm["creature"])
-                    if isinstance(t["pump"], int) and t["pump"] and perm["creature"] is not None:  # "gets +2/+2 until end of turn"
-                        perm["creature"]["temp"] = perm["creature"].get("temp", 0) + t["pump"]
 
     def return_lands(turn: int) -> None:
         lands_from_yard([c for c in yard if c.get("kind") == "land"], turn, True)
@@ -13962,8 +13956,6 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if t.get("color_pump"):
                     for c in creatures:
                         c["temp"] = c.get("temp", 0) + len(colors)
-                if isinstance(base["pump"], int) and base["pump"] and source["creature"] is not None:  # "~ gets +1/+1 until end of turn"
-                    source["creature"]["temp"] = source["creature"].get("temp", 0) + base["pump"]
                 scaled = t.get("mv_scaled")  # "X is that spell's mana value": counters, a Shark, an Army, a pump, a card at four
                 if scaled:
                     if scaled["counters"]:
@@ -14308,9 +14300,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if kind == "always":
             return True
         if kind == "self_tapped":
-            return bool(perm and perm["creature"] is not None and perm["creature"].get("tapped") == turn)
+            return bool(perm and perm["creature"] is not None and turn in (perm["creature"].get("tapped"), perm["creature"].get("swung")))
         if kind == "attacked":
-            return any(c.get("tapped") == turn for c in creatures)
+            return attacked_turn[0] == turn
         if kind == "big":
             return any(power_of(c) >= need for c in creatures)
         if kind == "total":
@@ -14326,7 +14318,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if kind == "lost":
             return damage - damage_turn_start >= need
         if kind == "tapped":
-            return sum(1 for c in creatures if c.get("tapped") == turn) >= need
+            return sum(1 for c in creatures if turn in (c.get("tapped"), c.get("swung"))) >= need
         if kind == "lands":
             return sum(1 for p in table.battlefield if p["land"]) >= need
         if kind == "died":
@@ -14599,6 +14591,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             make_tokens([(len(standing()), size, frozenset(), False, size, frozenset())], turn)
         if a.get("blight_price") and not blight(a["blight_price"], source):
             return
+        if (own := a.get("pump")) and source is not None:  # "~ gets +2/+0 until end of turn", whatever set it off
+            source["temp"] = source.get("temp", 0) + (artifact_count() if own == "artifacts" else own)
         if a.get("spew_price"):  # you may pay {2}; if you don't, blight 2
             if spew_paid[0]:
                 spew_paid[0] = False
@@ -16727,6 +16721,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def they_died(count: int) -> None:
         """Your removal or blocks killed `count` of their creatures."""
+        for _ in range(count):  # "whenever a creature (an opponent controls) dies"
+            they_lost(one_of_theirs(turn_now))
         for perm, watch in watching("their_death") if count > 0 else []:
             if watch["do"] == "damage":
                 deal_one(watch["n"] * count)
@@ -20945,6 +20941,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             land_arrived(land, turn)
             land_entered(turn)
         each_turn_drain = sum(hit(*d) for d in each_turn_drains)
+        if attackers:  # what raid, survival and "two or more tapped creatures" look for (the attackers stay free to use abilities, as before)
+            attacked_turn[0] = turn
+            for c in attackers:
+                if "vigilance" not in keywords_of(c):
+                    c["swung"] = turn
         damage += attack_damage + each_turn_drain
         table_damage += attack_damage + each_turn_drain * opponents  # attackers hit one opponent at a time
         combat_life += attack_damage

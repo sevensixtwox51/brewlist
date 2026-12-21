@@ -116,7 +116,7 @@ got = total_hits('            castable.extend(h for h in table.hand if h.get("un
 check('Glimpse the Impossible: the exiled cards are cast that turn', sum(got) > 0, sum(got))
 check('Teach by Example: a spell is copied', runs('            teach_turn[0] = None', [*ur, ('Teach by Example', 15), ("Night's Whisper", 20), ('Shock', 10), ('Swamp', 12)], 'Kenrith, the Returned King') > 0, '')
 t.BLOCKS = True
-spy_b = instrumented(swap=('            they_lost(one_of_theirs(turn))\n', '            PEEK["hit"] = PEEK.get("hit", 0) + 1\n            they_lost(one_of_theirs(turn))\n'))
+spy_b = instrumented(swap=('        creature_died(dead, turn_now, death_watchers(), theirs=True)\n', '        PEEK["hit"] = PEEK.get("hit", 0) + 1\n        creature_died(dead, turn_now, death_watchers(), theirs=True)\n'))
 spy_b['BLOCKS'] = True
 check('Patron of the Vein: a creature of theirs dies as it enters', sum(peek([('Swamp', 30), ('Island', 10), ('Patron of the Vein', 20)], 'Kenrith, the Returned King', 12, seed, None, spy_b).get('hit', 0) for seed in range(120)) > 0, '')
 t.BLOCKS = False
