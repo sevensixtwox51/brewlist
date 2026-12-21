@@ -151,6 +151,8 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Tokens made when cast or when it enters | `tokens` | Raise the Alarm | counters, sacrifice_outlets |
 | A 0/0 token that gets its +1/+1 counters at once ("create a 0/0 Fractal token. Put three +1/+1 counters on it"): a creature of that size | `tokens` | Additive Evolution | counters |
 | Tokens every turn | `each_turn_tokens` | Skrelv's Hive | none yet |
+| A card every upkeep (reveal the top card and put it in your hand; the life it costs does not matter to the clock) | `confidant` | Dark Confidant | every_turn_payoffs |
+| Mana added at the beginning of your first main phase | `main_mana` | Hulking Raptor | every_turn_payoffs |
 | A 0/0 Construct each end step that gets +1/+1 for each artifact you control (the token carries a `cda:artifacts` marker the game turns into a size) | `each_turn_tokens` | Urza, Chief Artificer | construct_tokens |
 | A boost for all your creatures | `anthem`, `anthem_other` | Glorious Anthem; It That Heralds the End | card_readings |
 | A boost for a named color, type or kind | `type_anthem` | Tempered Steel; Goblin Chieftain | card_readings |
@@ -348,6 +350,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | 2 damage to each opponent and each non-Villain creature (Avengers: Under Siege II) | `siege` | Avengers: Under Siege | cheap_batch |
 | A Treasure for each Villain (Avengers: Under Siege III) | `villain_loot` | Avengers: Under Siege | cheap_batch |
 | A chapter that adds {R} | `add_red` | Burn, Burn, Tree and Fern | cheap_batch |
+| One mana of any color (a landfall trigger) | `add_any` | Lotus Cobra | every_turn_payoffs |
 | Each opponent loses life for the creature cards in your graveyard | `drain_yard` | Grist, the Hunger Tide | cheap_batch |
 | A token that repeats when the card milled is an Insect | `swarm` | Grist, the Hunger Tide | cheap_batch |
 | Artifact creatures gain deathtouch for the turn, and a counter each (Age of Ultron III) | `art_deathtouch` | Age of Ultron | cheap_batch |

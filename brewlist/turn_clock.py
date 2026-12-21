@@ -944,7 +944,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     out = {"tokens": [], "each": 0, "one": 0, "draw": 0, "draw_per": None, "pump": 0, "emblem": _emblem_of(*given) if given else None, "each_damage": False, "one_damage": False,
            "mill": 0, "polymorph": None, "assimilate": 0, "group_draw": None, "counters": _counters_in(effect),
            "heartwood": 1 if "create a heartwood token" in effect else 0,
-           "treasure": 0, "junk": 0, "blood_made": 0, "art_deathtouch": 0, "hand_pump": False, "no_block": 0, "fire": False, "art_discount": False, "siege": False, "villain_loot": False, "add_red": 0, "drain_yard": False, "swarm": False, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
+           "treasure": 0, "junk": 0, "blood_made": 0, "art_deathtouch": 0, "hand_pump": False, "no_block": 0, "fire": False, "art_discount": False, "siege": False, "villain_loot": False, "add_red": 0, "add_any": 0, "drain_yard": False, "swarm": False, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
            "monarch": False, "extra_turn": False, "poison": 0, "hit_poison": 0, "investigate": 0, "connive": 0, "connive_type": None, "explore": 0, "scry": 0, "surveil": 0,
            "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "yard_top": 0, "blink": 0, "dig": None, "sac_draw": 0, "mirror": 0, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
@@ -1019,6 +1019,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         out["siege"] = "deals 2 damage to each non-villain creature and each opponent" in effect
         out["villain_loot"] = "create a treasure token for each villain you control" in effect
         out["add_red"] = 1 if re.match(r"^add \{r\}\.?$", effect.strip()) else 0
+        out["add_any"] = 1 if re.match(r"^add one mana of any (?:one )?color\.?$", effect.strip()) else 0  # Lotus Cobra, Nissa
         out["drain_yard"] = "each opponent loses life equal to the number of creature cards in your graveyard" in effect
         out["swarm"] = False  # set with the loyalty ability it belongs to (Grist)
         if out["villain_loot"]:
@@ -1222,7 +1223,7 @@ def _board_reading(effects: dict, line: str) -> None:
 def _has_effect(e: dict) -> bool:
     return bool(e.get("art_counter") or e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all") or e.get("prepare_one") or e.get("empower_jace")
-                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("hand_pump") or e.get("no_block") or e.get("fire") or e.get("art_discount") or e.get("siege") or e.get("villain_loot") or e.get("add_red") or e.get("drain_yard") or e.get("swarm") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("dig") or e.get("sac_draw") or e.get("mirror") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
+                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("hand_pump") or e.get("no_block") or e.get("fire") or e.get("art_discount") or e.get("siege") or e.get("villain_loot") or e.get("add_red") or e.get("add_any") or e.get("drain_yard") or e.get("swarm") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("dig") or e.get("sac_draw") or e.get("mirror") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"] or e.get("draw_per") or e.get("put_land")
                 or e.get("foe_sweep") or e.get("trade") or e.get("gain_per") or e.get("equipped_hit") or e.get("empower_jace") or e.get("plan"))
@@ -1449,6 +1450,8 @@ def _turn_cond(text: str) -> tuple | None:
         return "instant", 1
     if m := re.fullmatch(r"you control (\w+) or more (creatures|artifacts)", text):
         return m.group(2), n(m.group(1))
+    if text in ("you control an artifact", "you control an artifact or enchantment"):
+        return "art_ench" if "enchantment" in text else "artifacts", 1
     if m := re.fullmatch(r"you control another ((?!creature)[a-z]+(?: or [a-z]+)?)", text):
         return "tribe_other", frozenset(w.capitalize() for w in m.group(1).split(" or "))
     if m := re.fullmatch(r"creatures you control have total power (\w+) or greater", text):
@@ -2982,7 +2985,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     red = "R" in (entry.mana_cost or info.get("mana_cost") or "")
     profile: dict = {"on_cast": [], "landfall": [], "burn": 0, "floor": False, "red": red,
                      "drain_red": False, "each_turn_red": False, "etb_red": False, "ping_red": False, "burn_red": False, "scaling_red": False,
-                     "creature": is_creature, "tokens": [], "etb_gate": None, "drain": 0, "each_turn_tokens": [], "each_turn_drain": 0,
+                     "creature": is_creature, "tokens": [], "etb_gate": None, "drain": 0, "each_turn_tokens": [], "each_turn_drain": 0, "main_mana": [], "confidant": 0,
                      "anthem": 0, "type_anthem_more": [], "chosen_anthem": 0, "is_chosen_type": False, "tribe_anthem": None, "pump": 0, "pump_one": 0, "evolve": False, "global_haste": False, "all_haste": False, "haste": False, "enters_tapped": False, "stun": 0, "clamp": None, "untap_by": None, "attack_lands": 0, "attack_counter": 0, "double_strike": False,
                      "on_attack": [], "cheat": None, "type_anthem": None, "mill": 0, "etb_special": [], "mass_polymorph": False,
                      "death": [], "sacrifice": None, "recast": False, "yard_lands": False, "transform": None, "back": None,
@@ -3310,6 +3313,11 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             if team_hits.group(5).startswith("deal") and effect == "draw that many cards":  # Starwinder: a card for each point of combat damage
                 profile["team_hits"].append({"types": _types_in(team_hits.group(3)), "kw": team_hits.group(4), "nontoken": bool(team_hits.group(2)), "per_creature": team_hits.group(1) is not None,
                                              "when": "hit", "draw_damage": True, **_boosted(_effects_in(""), red)})
+                continue
+            payoff = {"create that many treasure tokens": "treasure_damage", "put a +1/+1 counter on that creature": "counter_self"}.get(effect)  # Old Gnawbone, Sphere Grid
+            if payoff and team_hits.group(5).startswith("deal"):
+                profile["team_hits"].append({"types": _types_in(team_hits.group(3)), "kw": team_hits.group(4), "nontoken": bool(team_hits.group(2)), "per_creature": True,
+                                             "when": "hit", payoff: 1, **_boosted(_effects_in(""), red)})
                 continue
             if _has_effect(effects) and not effect.startswith(("if ", "you may pay", "each player", "that player exiles")):
                 profile["team_hits"].append({"types": _types_in(team_hits.group(3)), "kw": team_hits.group(4), "nontoken": bool(team_hits.group(2)), "per_creature": team_hits.group(1) is not None,
@@ -4475,6 +4483,13 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if _BURDEN_LOSE_RE.match(ln):
             profile["burden_lose"] = True
             continue
+        if re.match(r"^at the beginning of your upkeep, reveal the top card of your library and put that card into your hand\. you lose life equal to its mana value\.?$", ln):
+            profile["confidant"] += 1  # Dark Confidant: a card each turn (the life it costs does not matter to the clock)
+            continue
+        main_mana = re.match(r"^at the beginning of your (?:first|precombat) main phase, add ((?:\{[wubrgc]\})+)\.?$", ln)
+        if main_mana:
+            profile["main_mana"] += [{m.upper()} for m in re.findall(r"\{([wubrgc])\}", main_mana.group(1))]  # Hulking Raptor
+            continue
         if _EACH_TURN_RE.match(ln):
             sacrifice = _SACRIFICE_RE.search(ln)
             if sacrifice:
@@ -4506,6 +4521,11 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             if counters and not re.match(r"at [^,]*, if ", ln):
                 when = "end" if "end step" in ln else "combat" if "of combat" in ln else "start"
                 profile["each_turn_counters"].append({"when": when, **counters})
+            bare = re.sub(r"\.? (?:it|they) (?:has|have) \".*$", "", _TOKEN_QUOTE_RE.sub("", ln))  # a token's own ability is its own
+            if not (tok or drain or counters or sacrifice) and not _SAFE_BREAK_RE.search(bare) and (always := _ALWAYS_RE.match(bare)):
+                said = _effects_in(always.group(2).split(". ")[0].rstrip("."))  # Awakening Zone's Spawn, Chimil's discover: a payoff every turn
+                if any(said[k] for k in ("spawn", "discover", "land_fetch", "regrow")):
+                    profile["end_if"].append({"cond": ("always", 0), "when": {"upkeep": "upkeep", "combat": "combat"}.get(always.group(1), "end"), "boost": 0, **_boosted(said, red)})
             continue
         if triggered and not re.match(r"when(?:ever)? ~ enters", ln):  # not "whenever a creature enters", which happens many times
             continue
@@ -4516,7 +4536,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["mill"] += here["mill"]
         profile["gain"] += here["gain"]
         profile["lose"] += here["lose"]
-        extras = {k: here[k] for k in ("heartwood", "treasure", "junk", "blood_made", "art_deathtouch", "hand_pump", "no_block", "fire", "art_discount", "siege", "villain_loot", "add_red", "drain_yard", "swarm", "land_fetch", "tutor_hand", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
+        extras = {k: here[k] for k in ("heartwood", "treasure", "junk", "blood_made", "art_deathtouch", "hand_pump", "no_block", "fire", "art_discount", "siege", "villain_loot", "add_red", "add_any", "drain_yard", "swarm", "land_fetch", "tutor_hand", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
                                        "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "blink", "dig", "sac_draw", "mirror", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n", "token_scale", "dig", "sac_draw")}
         if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(v for k, v in extras.items() if k != "target_pump_n")) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"], "assimilate_own": here.get("assimilate_own"),
@@ -4968,7 +4988,7 @@ def _creature_types() -> frozenset:
 def _useful(profile: dict) -> bool:
     """Whether a profile holds anything the game acts on."""
     keys = ("on_cast", "landfall", "burn", "floor", "loyalty", "activated", "scaling", "extra_combat", "ping", "etb_ping", "art_ping", "art_grow", "harness", "color_anthem", "sac_grow", "braids", "yard_haste", "skip_draw", "top_play", "token_drain", "story", "no_lands", "teamwork_tap", "evade_historic", "gain_plus", "gain_twice", "life_anthem", "lands_untapped", "double_draws", "charge_count", "charge_mana", "ozolith", "ozolith_move", "sac_ten", "sac_ten_cost", "exile_discards", "life_draw", "loyalty_tokens", "artifact_dragons", "artifact_trio", "token_arrivals", "gain_draw", "equipment",
-            "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
+            "aura", "tokens", "drain", "each_turn_tokens", "each_turn_drain", "main_mana", "confidant", "each_turn_lose", "pump_one", "evolve", "anthem", "chosen_anthem", "is_chosen_type", "tribe_anthem", "pump", "cheat", "on_attack",
             "type_anthem", "mill", "etb_special", "mass_polymorph", "death", "sacrifice", "recast", "yard_lands", "transform",
             "each_turn_scaling", "each_turn_mill", "self_scaling", "cast_milled", "return_lands", "doubles", "chosen_doubles", "stifle", "outlet", "draw_punish",
             "extra_draws", "extra_drops", "hand_size", "land_tax", "behind_fetch", "discounts", "enters_counters", "enters_scaled", "increment", "each_turn_counters", "counter_boost", "token_boost", "on_counters", "creature_enters",
@@ -16075,6 +16095,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             discounted[0] = turn
         if a.get("add_red"):
             fresh_red[0] += a["add_red"]
+        if a.get("add_any"):
+            fresh_any[0] += a["add_any"]
         if a.get("villain_loot"):
             treasures(turn, sum(1 for c in creatures if "Villain" in c["subtypes"]))
         if a.get("siege"):
@@ -18757,6 +18779,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     red_pool = [0]        # unspent red mana kept (Leyline Tyrant)
     fresh_red = [0]       # red mana an ability has just added, not yet among the sources
+    fresh_any = [0]       # mana of any color an ability has just added (Lotus Cobra)
     nontoken_dead = [0]
     borrowed: list = []   # a commander Hellkite Courser put out until the end step
     storm_back: dict = {}  # how often a ramp enchantment has come back to hand
@@ -19588,9 +19611,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for saga in [p for p in permanents if p.get("lore") is not None]:
             if saga in permanents:
                 deal_each(next_chapter(saga, turn))
-        sources, fresh_red[0] = sources + [{"R"}] * fresh_red[0], 0
+        sources, fresh_red[0], fresh_any[0] = sources + [{"R"}] * fresh_red[0] + [set("WUBRG")] * fresh_any[0], 0, 0
         discard(sum(p["profile"]["each_turn_discard"] for p in permanents))
         make_tokens(each_turn_tokens, turn)
+        table.draw(sum(p["profile"]["confidant"] for p in permanents))
+        sources = sources + [m for p in permanents for m in p["profile"]["main_mana"]]
         for perm in list(permanents):  # "at the beginning of your upkeep, if you control six or more lands, create a 5/5 Dragon"
             for t in perm["profile"]["end_if"]:
                 if t["when"] == "upkeep" and turn_cond_holds(t["cond"], turn, perm):
@@ -20095,7 +20120,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     make_tokens([watcher["profile"]["loyalty_tokens"]], turn)
                 if pw_loyalty[id(perm)] <= 0 and perm in permanents:
                     kill_permanent(perm, turn)
-        sources, fresh_red[0] = sources + [{"R"}] * fresh_red[0], 0
+        sources, fresh_red[0], fresh_any[0] = sources + [{"R"}] * fresh_red[0] + [set("WUBRG")] * fresh_any[0], 0, 0
         for entry in [e for e in table.battlefield if e.get("saga") and e["land"] and e["saga"]["construct"] and turn - e["came"] == 1 and not e.get("built")]:
             paid = _pay(sources, {}, 3)  # chapter II: {2}, {T}: a Construct that is as big as the artifacts you control (it counts itself)
             if paid is not None:
@@ -20931,6 +20956,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                             for c in matching:
                                 add_counters(c, rule["counter_self"])
                             continue
+                        if rule.get("treasure_damage"):  # Old Gnawbone: a Treasure for each point of damage
+                            treasures(turn, min(12, sum(swing(c) for c in matching)))
+                            continue
                         for _ in range(len(matching) if rule["per_creature"] else min(1, len(matching))):
                             apply_effects(rule, turn, perm["creature"])
 
@@ -21097,7 +21125,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         sources = pay_owed(turn, sources)
         sources = use_outlets(turn, sources)
         red_pool[0] = min(sum(1 for x in sources if "R" in x), 20) if hive("red_bank") else 0
-        fresh_red[0] = 0  # mana added during combat or later empties with the turn
+        fresh_red[0] = fresh_any[0] = 0  # mana added during combat or later empties with the turn
         if any(p["profile"]["draw_on_loss"] for p in permanents):
             table.draw(min(table_damage - theirs_at_start, 20))
         if gained >= 2:
