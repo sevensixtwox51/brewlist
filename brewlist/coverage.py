@@ -564,11 +564,15 @@ _HIDDEN_FIELDS = {"targets_creature", "targets_own_creature", "modal_spell"}
 
 
 # profile keys added later: left out of a reading while empty, so a card that doesn't use one keeps the digest it was checked under
-_NEW_WHEN_EMPTY = {"enchant_arrivals", "on_scry", "art_arrivals"}
+_NEW_WHEN_EMPTY = {"enchant_arrivals", "on_scry", "art_arrivals", "token_arrivals"}
+# profile keys since removed: counted at their old default, so a card they never applied to keeps its digest too
+_GONE_AT_DEFAULT = {"token_draw": 0}
 
 
 def _strip_for_digest(x):
     if isinstance(x, dict):
+        if "token_drain" in x:  # a card profile
+            x = {**_GONE_AT_DEFAULT, **x}
         return {k: _strip_for_digest(v) for k, v in x.items() if k not in _HIDDEN_FIELDS and not (k in _NEW_WHEN_EMPTY and not v)}
     if isinstance(x, (list, tuple)):
         return [_strip_for_digest(v) for v in x]

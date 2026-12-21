@@ -2,7 +2,7 @@ import os, sys
 exec(open(os.path.dirname(os.path.abspath(sys.argv[0])) + '/harness.py').read())
 cards_, *_ = prep([('Mister Fantastic, Reed Richards', 1), ('Island', 3)], 'Tyrox, Saurid Tyrant')
 mister = next(x for x in cards_ if x['name'].startswith('Mister Fantastic'))
-check('Mister Fantastic reads the card for tokens', mister['profile']['token_draw'] == 1, mister['profile']['token_draw'])
+check('Mister Fantastic reads the card for tokens', [(a['draw'], a['batch']) for a in mister['profile']['token_arrivals']] == [(1, True)], mister['profile']['token_arrivals'])
 from brewlist import mana_sim as ms
 drawn = [0]
 real_draw = ms.Table.draw

@@ -882,7 +882,7 @@ for _nm, _key in (('Captain America, Super-Soldier', 'shield_counter'), ('Captai
                   ('Case of the Gateway Express', 'gateway'), ('Case of the Gateway Express', 'gateway_solved'), ('Cecil, Dark Knight // Cecil, Redeemed Paladin', 'cecil'), ("Chief Warg's Company", 'warg_pack'),
                   ('Choco, Seeker of Paradise', 'choco'), ('Cloud, Midgar Mercenary', 'cloud_double'), ('Colossus of the Blood Age', 'colossus'), ("Conciliator's Duelist", 'banish_repartee'),
                   ('Connecting the Dots', 'dots'), ('Connecting the Dots', 'dots_cash'), ('Corsairs of Umbar', 'corsairs'), ('Crossbones, Malicious Mercenary', 'crossbones'),
-                  ('Crowd of True Believers', 'believers'), ('Cryptid Inspector', 'inspector'), ('Crystal Skull, Isu Spyglass', 'skull_top'), ('Cult Healer', 'eerie_link'), ('Curiosity', 'curiosity'),
+                  ('Crowd of True Believers', 'believers'), ('Cryptid Inspector', 'inspector'), ('Crystal Skull, Isu Spyglass', 'skull_top'), ('Curiosity', 'curiosity'),
                   ('Cynical Loner', 'entomb_second'), ('Daredevil, Man Without Fear', 'daredevil'), ('Dark Matter Manipulator', 'yard_sevens'), ('Darklight Phoenix', 'phoenix_back'),
                   ('Desert Were-Worm', 'wereworm'), ('Desperate Futurescribe', 'futurescribe'), ('Diamond Mare', 'mare'), ("Dion, Bahamut's Dominant // Bahamut, Warden of Light", 'dion'),
                   ('Disciple of the Vault', 'vault_disciple'), ('Dance of the Dead', 'dance_wake'), ('Captain James T. Kirk', 'kirk'), ('Demonic Pact', 'demonic')):
