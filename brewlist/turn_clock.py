@@ -368,6 +368,7 @@ _SWARM_BOOST_RE = re.compile(r"^whenever you attack with (\w+) or more creatures
 def _attack_boosts(lines: list[str]) -> list[dict]:
     rules = []
     for line in lines:
+        line = re.sub(r"^10,000 needles \u2014 ", "", line)  # Jumbo Cactuar's ability name; other ability words are read by their own readers
         swarm = _SWARM_BOOST_RE.match(line)
         if swarm and swarm.group(1) in _NUMBER_WORD_N:
             rules.append({"a": int(swarm.group(2)), "b": int(swarm.group(3)), "cond": {"kind": "swarm", "n": _NUMBER_WORD_N[swarm.group(1)]}, "attack": True})
@@ -1695,6 +1696,7 @@ _HIVE_FLAGS = (  # lines that only switch something on: (pattern, key in profile
     (r"^at the beginning of each combat, double the power and toughness of each creature you control until end of turn\.?$", "k_unnatural", True),  # Unnatural Growth
     (r"^whenever a creature you control attacks, it gets \+2/\+2 until end of turn\.?$", "k_charge", True),  # Fervent Charge
     (r"^whenever (?:~|this creature) attacks, other creatures you control gain double strike until end of turn\.?$", "k_ceratops", True),  # Goring Ceratops
+    (r"^whenever (?:~|this creature) attacks, attacking creatures with flying get \+2/\+0 until end of turn\.?(?: whenever .*)?$", "k_kangee", True),  # Kangee, Sky Warden
     (r"^whenever (?:~|this creature) attacks, you may tap x untapped myr you control\. if you do, (?:~|this creature) gets \+x/\+0 until end of turn and deals x damage to the player or planeswalker it's attacking\.?$", "k_sphere", True),  # Myr Battlesphere
     (r"^at the beginning of combat on your turn, put x \+1/\+1 counters on each creature you control, where x is (?:this creature's|~'s) power\.?$", "k_ouroboroid", True),  # Ouroboroid
     (r"^whenever one or more creatures attack, you may have target attacking creature gain double strike until end of turn\.?$", "k_heritage", True),  # Duelist's Heritage
@@ -3847,6 +3849,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if is_permanent and re.match(r"^whenever you attack with one or more non-gnome creatures, put a \+1/\+1 counter on ~, then create x 1/1 colorless gnome artifact creature tokens that are tapped and attacking, where x is the number of \+1/\+1 counters on ~\.?$", ln):  # Anim Pakal
             profile["you_attack"].append({"team": 0, "one": 0, "one_x": False, "anim": True, "effects": _boosted(_effects_in(""), red)})
             continue
+        drain_attack = re.match(r"^whenever you attack, each opponent loses (?:life equal to the number of creatures attacking them|x life and you gain x life, where x is the number of attacking creatures)\.?(?: if .*)?$", ln) if is_permanent else None
+        if drain_attack:  # Within Range, Mishra, Claimed by Gix
+            profile["you_attack"].append({"team": 0, "one": 0, "one_x": False, "drain_attackers": "and you gain x life" in ln, "effects": _boosted(_effects_in(""), red)})
+            continue
         many_attack = _ATTACK_MANY_RE.match(ln)
         if many_attack and is_permanent:
             said = many_attack.group(2).split(". ")[0].rstrip(".").replace("each of your opponents", "each opponent")
@@ -3943,6 +3949,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if is_permanent and re.match(r"^whenever one or more creatures you control with mana value 3 or less enter, draw a card\. this ability triggers only once each turn\.?$", ln):  # Tocasia's Welcome
             profile["creature_arrivals"].append({**base, "other": False, "max_mv": 3, "once": True, **_boosted({**_effects_in(""), "draw": 1}, red)})
+            continue
+        if is_permanent and re.match(r"^whenever another creature you control enters, put x \+1/\+1 counters on it, where x is its power\.?$", ln):  # Railway Brawler
+            profile["creature_arrivals"].append({**base, "new_counters": "power", **_boosted(_effects_in(""), red)})
+            continue
+        if is_permanent and re.match(r"^whenever another creature you control enters, it gets \+2/\+0 and gains haste until end of turn\.?$", ln):  # Enduring Courage
+            profile["creature_arrivals"].append({**base, "new_haste": True, "new_pump": 2, **_boosted(_effects_in(""), red)})
             continue
         if is_permanent and re.match(r"^whenever a creature you control enters, target opponent loses life equal to the difference between that creature's power and its toughness\.?$", ln):  # Jaws of Defeat
             profile["creature_arrivals"].append({**base, "other": False, "drain_diff": True, **_boosted(_effects_in(""), red)})
@@ -10209,8 +10221,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if (t["min_power"] is None or size >= t["min_power"]) and (t.get("max_power") is None or size <= t["max_power"]):
                     for _ in range(1 + extra_triggers("etb", kinds)):
                         apply_effects(t, turn_now, body)
-                        if t.get("new_counters"):  # Tribute to the World Tree: the small ones grow
-                            add_counters(c, t["new_counters"])
+                        if t.get("new_counters"):  # Tribute to the World Tree: the small ones grow; Railway Brawler: as many as its power
+                            add_counters(c, size if t["new_counters"] == "power" else t["new_counters"])
+                        if t.get("new_pump"):  # Enduring Courage: +2/+0 for the turn it arrives
+                            c["temp"] = c.get("temp", 0) + t["new_pump"]
                         if t.get("drain_diff"):  # Jaws of Defeat: the gap between power and toughness
                             deal_one(abs(size - toughness_of(c)))
                         if t.get("new_haste"):  # Surrak and Goreclaw: it swings today
@@ -20840,6 +20854,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 for c in attackers:
                     if "Sliver" in c["subtypes"] and not c["ds"]:
                         c["ds"] = c["lent_ds"] = True
+            for perm in hive("k_kangee"):  # every flying attacker, Kangee too, hits two harder
+                if swinging(perm["creature"]):
+                    for c in attackers:
+                        if "flying" in keywords_of(c):
+                            pumped[id(c)] = pumped.get(id(c), 0) + 2 * (2 if c["ds"] else 1)
             for perm in hive("k_ceratops"):  # every other attacker hits twice
                 if swinging(perm["creature"]):
                     for c in attackers:
@@ -20986,6 +21005,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 for trigger in perm["profile"]["you_attack"] * (1 + extra_triggers("attack")):
                     if len(attackers) < trigger.get("min_attackers", 0):  # "with three or more creatures"
                         continue
+                    if trigger.get("drain_attackers") is not None:  # Within Range / Mishra: a life for each attacker (and Mishra gains them)
+                        deal_each(len(attackers))
+                        if trigger["drain_attackers"]:
+                            gain_life(len(attackers))
                     if trigger.get("anim"):  # Anim Pakal: a counter, then as many Gnomes, attacking, as it has counters
                         body = perm["creature"]
                         if body is not None and any("Gnome" not in c["subtypes"] for c in attackers):
