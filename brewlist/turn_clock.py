@@ -717,6 +717,8 @@ def _x_use_of(low: str, mana_cost: str) -> dict | None:
         use["tokens"], use["times"] = (int(twice.group(1)), int(twice.group(2)), frozenset(w.capitalize() for w in re.findall(r"[a-z]+", twice.group(3)) if w not in _NOT_TOKEN_TYPES)), 2
     if re.search(r"enters with x (?:additional )?\+1/\+1 counters", text):
         use["counters"] = True
+    if re.search(r"(?m)^ravenous\b", low):
+        use["counters"], use["draw_at"] = True, 5
     grown = re.search(r"create a 0/0 ([^.\n]*?)creature token\.? (?:and )?put x \+1/\+1 counters on it", text)  # Wild Hypothesis: one Fractal as big as X
     if grown:
         use["grown_token"] = frozenset(w.capitalize() for w in re.findall(r"[a-z]+", grown.group(1)) if w not in _NOT_TOKEN_TYPES)
@@ -749,6 +751,8 @@ def _with_x(profile: dict, x: int) -> dict:
         out["etb_special"] = [*out["etb_special"], {**_boosted(_effects_in(""), profile["red"]), "x_lands": x}]
     if use.get("counters"):
         out["enters_counters"] = x
+    if use.get("draw_at") and x >= use["draw_at"]:
+        out["etb_special"] = [*out["etb_special"], {**_boosted(_effects_in(""), profile["red"]), "draw": 1}]
     if use.get("basics") and x > 0:
         out["etb_special"] = [*out["etb_special"], {**_boosted(_effects_in(""), profile["red"]), "x_basics": x}]
     if use.get("charges"):
@@ -1318,6 +1322,7 @@ def _attack_gate(text: str) -> tuple | None:
         (rf"there are {num} or more (permanent|creature) cards in your graveyard$", lambda m: ("yard_kind", n(m[1]), m[2].capitalize())),
         (rf"you control {num} or more artifacts$", lambda m: ("artifacts", n(m[1]))),
         (r"you control an artifact or enchantment$", lambda m: ("art_ench", 1)),
+        (r"you control another artifact creature$", lambda m: ("art_body", 1)),  # Iron Man, Modern Marvel
         (rf"you control {num} or more tokens$", lambda m: ("tokens", n(m[1]))),
         (rf"you control {num} or more creatures with different powers$", lambda m: ("diff_powers", n(m[1]))),
         (r"(?:your team controls|you control) another (?:nontoken )?([a-z]+)$", lambda m: ("tribe", m[1].capitalize())),
@@ -1682,6 +1687,8 @@ _ARTIFACT_LINES = (  # abilities that make something an artifact (or an artifact
 
 _IT = r"(?:~|this (?:artifact|creature|enchantment|spacecraft|land|saga))"
 _HIVE_FLAGS = (  # lines that only switch something on: (pattern, key in profile["hive"], value)
+    (r"^at the beginning of your first main phase, look at the top card of your library\. you may reveal that card if it has three or more colored mana symbols in its mana cost\. .*put it into your hand\.?$", "k_omnath", True),  # Omnath, Locus of All
+    (r"^at the beginning of each upkeep, if you had another creature enter the battlefield under your control last turn, draw a card\.?$", "k_ephara", True),  # Ephara, God of the Polis
     (r"^whenever (?:~|this creature) attacks, other attacking creatures you control with flying get \+2/\+2 until end of turn\.?$", "k_marshal", True),  # Steel-Plume Marshal
     (r"^whenever (?:~|this creature) attacks, it gets \+x/\+x until end of turn, where x is the greatest power among other dragons you control and dragon cards in your graveyard\.?$", "k_skanos", True),  # Skanos Dragonheart
     (r"^whenever (?:~|this creature) deals combat damage to a player, if it has fewer than four \+1/\+1 counters on it, put a \+1/\+1 counter on it\. then if it has exactly four \+1/\+1 counters on it, search your library for a card, put it into your hand, then shuffle\.?$", "k_oathsworn", True),  # Ayara's Oathsworn
@@ -2992,6 +2999,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     lines = [re.sub(r"^slivers you control have ", "sliver creatures you control have ", ln) for ln in lines]  # Thrumming Hivepool
     lines = [re.sub(r"\btarget player creates (an? [^.]*? creature token)", r"create \1", ln) for ln in lines]  # Atlantis Attacks: the goldfish takes it
     lines = [re.sub(r"\beach opponent discards two cards and loses\b", "each opponent loses", ln) for ln in lines]  # Junji: they hold no cards to us
+    lines = [part for ln in lines for part in (["when ~ enters, draw a card.", "when ~ is put into a graveyard from the battlefield, draw a card."] if re.match(r"^when (?:~|this artifact) enters or is put into a graveyard from the battlefield, you draw a card and you lose 1 life\.?$", ln) else [ln])]  # Mephitic Draught
     lines = [re.sub(r"^at the beginning of your upkeep, (?:~|this creature) deals 1 damage to each player\. then if you have 10 or less life, put a \+1/\+1 counter on (?:~|this creature)\.?$", "at the beginning of your upkeep, each opponent loses 1 life.", ln) for ln in lines]  # Spawn of Mayhem: your own life is not tracked here
     lines = [re.sub(r"\bcreate a number of (2/2 white knight creature tokens with vigilance) equal to the number of opponents you have", lambda m: f"create {next(w for w, n in _NUMBER_WORDS.items() if n == OPPONENTS and w not in ('a', 'an'))} {m.group(1)}", ln) for ln in lines]  # Silverwing Squadron: the table's opponents
     lines = [ln if not ln.startswith("when you unlock this door, ") or any(rx.match(ln) for rx, _ in _HIVE_ENTERS)  # a door unlocking is that half arriving
@@ -3989,6 +3997,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if is_permanent and re.match(r"^whenever a creature you control with power 5 or greater enters, you may have (?:this enchantment|~) deal 5 damage to any target\.?$", ln):  # Where Ancients Tread
             profile["creature_arrivals"].append({**base, "other": False, "min_power": 5, **_boosted(_effects_in("deals 5 damage to any target"), red)})
             continue
+        if is_permanent and re.match(r"^whenever another creature you control enters, you may pay life equal to its power\. if you do, put that many \+1/\+1 counters on it\.?$", ln):  # Madame Null
+            profile["creature_arrivals"].append({**base, "life_counters": True, **_boosted(_effects_in(""), red)})
+            continue
         if is_permanent and re.match(r"^whenever a legendary creature you control enters, any number of target players each mill a card and lose 1 life\.?$", ln):  # Tinybones Joins Up
             profile["creature_arrivals"].append({**base, "other": False, "legend": True, **_boosted(_effects_in("each opponent loses 1 life"), red)})
             continue
@@ -4288,6 +4299,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         by_color = re.match(r"^whenever you cast a noncreature spell with one or more (white|blue|black|red|green) mana symbols in its mana cost, create that many 1/1 [a-z ]*?([a-z]+) creature tokens\.?$", ln) if is_permanent else None
         if by_color:  # Namor
             profile["on_cast"].append({"spell": "a noncreature spell", **_boosted(_effects_in(""), red), "pip_tokens": (_COLOR_WORDS[by_color.group(1)], by_color.group(2).capitalize())})
+            continue
+        if is_permanent and re.match(r"^whenever you cast a noncreature spell, you may copy it\. you may choose new targets for the copy\. do this only once each turn\.?", ln):  # Cosmic Crucible
+            profile["on_cast"].append({"spell": "a noncreature spell", "once": True, **_boosted(_effects_in(""), red), "copy_spell": True})
             continue
         if is_creature and re.match(r"^whenever you cast a spell that's white, blue, black, or red, put a \+1/\+1 counter on ~\.?$", ln):  # Questing Druid
             profile["on_cast"].append({"spell": "a white, blue, black, or red spell", **_boosted(_effects_in("put a +1/+1 counter on ~"), red)})
@@ -4665,6 +4679,21 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if re.match(r"^at the beginning of your upkeep, reveal the top card of your library and put that card into your hand\. you lose life equal to its mana value\.?$", ln):
             profile["confidant"] += 1  # Dark Confidant: a card each turn (the life it costs does not matter to the clock)
+            continue
+        if is_permanent and re.match(r"^at the beginning of your first main phase, add four mana in any combination of colors\.?$", ln):  # Cosmic Crucible
+            profile["main_mana"] += [set("WUBRG") for _ in range(4)]
+            continue
+        if is_permanent and re.match(r"^whenever you cast your first spell each turn, reveal the top card of your library\. you may cast it without paying its mana cost if it's a spell with lesser mana value\. if you don't cast it, put it into your hand\.?$", ln):  # Rashmi
+            profile["on_cast"].append({"spell": "your first spell each turn", **_boosted(_effects_in(""), red), "rashmi": True})
+            continue
+        if is_creature and re.match(r"^whenever you draw a card, you may pay \{1\}\. if you do, put a \+1/\+1 counter on ~ and create a 1/1 blue tentacle creature token\.?$", ln):  # Nadir Kraken
+            profile["draw_trigger"].append({"when": "each", **_boosted({**_effects_in("put a +1/+1 counter on ~."), "tokens": _effects_in("create a 1/1 blue tentacle creature token")["tokens"]}, red), "price": 1})
+            continue
+        if is_permanent and re.match(r"^at the beginning of your end step, if a creature died this turn, you may pay \{1\}\{b\}\. if you do, create a 2/2 black zombie creature token\.?$", ln):  # Liliana's Devotee
+            profile["end_if"].append({"cond": ("died", 1), "when": "end", "boost": 0, **_boosted(_effects_in("create a 2/2 black zombie creature token"), red), "price": 2, "pips": {"B": 1}})
+            continue
+        if is_permanent and re.match(r"^at the beginning of each opponent's upkeep, (?:~|this enchantment) deals damage to that player equal to the number of cards in that player's hand\.?$", ln):  # Price of Knowledge
+            profile["each_turn_drain"] += RITUAL_OPPONENT_HAND
             continue
         main_mana = re.match(r"^at the beginning of your (?:first|precombat) main phase, add ((?:\{[wubrgc]\})+)\.?$", ln)
         if main_mana:
@@ -6766,6 +6795,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 make_tokens([((len(standing()) or 3) + 1, 1, frozenset({"Food", "Golem", "Artifact"}), False, 1, frozenset({"haste"}))], turn)
         for _ in hive("gloin"):
             fresh_red[0] += 2
+        for _ in hive("k_omnath"):  # the top card to hand every turn; three colored pips on it are three mana too
+            if table.library:
+                top = table.library.pop(0)
+                table.hand.append(top)
+                if sum((top.get("pips") or {}).values()) >= 3:
+                    fresh_any[0] += 3
         for _ in hive("gutsplitter"):
             nonlocal_lost(3)
         for perm in hive("riddles"):  # one spell from each opponent a turn cycle, half of them the chosen quality
@@ -10285,6 +10320,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         apply_effects(t, turn_now, body)
                         if t.get("new_counters"):  # Tribute to the World Tree: the small ones grow; Railway Brawler: as many as its power
                             add_counters(c, size if t["new_counters"] == "power" else t["new_counters"])
+                        if t.get("life_counters") and perm.get("life_given", 0) + size <= LIFE_PIPS_BUDGET:  # Madame Null
+                            perm["life_given"] = perm.get("life_given", 0) + size
+                            nonlocal_lost(size)
+                            add_counters(c, size)
                         if t.get("team_pump"):  # Goldnight Commander: everything you control, +1/+1 for the turn
                             for x in creatures:
                                 x["temp"] = x.get("temp", 0) + t["team_pump"]
@@ -10480,7 +10519,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
     def pay_owed(turn: int, sources: list) -> list:
         for price, effect, source in owed:
-            paid = _pay(sources, {"U": 1} if effect.get("replicate") else {"B": 1} if effect.get("gentleman") else effect.get("pips", {"G": 2}) if effect.get("vine") else {}, price)
+            paid = _pay(sources, {"U": 1} if effect.get("replicate") else {"B": 1} if effect.get("gentleman") else effect.get("pips", {"G": 2}) if effect.get("vine") else effect.get("pips", {}), price)
             if paid is None:
                 continue
             sources = paid
@@ -12977,6 +13016,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return sum(1 for c in yard if (c.get("creature") if needs[2] == "Creature" else c.get("permanent"))) >= needs[1]
         if kind == "artifacts":
             return sum(1 for p in permanents if "Artifact" in (p["card"].get("type_line") or "")) + junk_artifacts >= needs[1]
+        if kind == "art_body":
+            return any("Artifact" in c["subtypes"] for c in creatures if c is not body)
         if kind == "art_ench":
             return junk_artifacts > 0 or any(w in (p["card"].get("type_line") or "") for p in permanents for w in ("Artifact", "Enchantment"))
         if kind == "tokens":
@@ -14234,6 +14275,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     continue
                 apply_effects(t, turn, source["creature"])
                 continue
+            if t["spell"] == "your first spell each turn" and spells_this_turn != 1:
+                continue
+            if t.get("copy_spell") and not (card.get("profile") or card.get("draw")):
+                continue  # nothing a copy would do: keep the once-a-turn for a spell that does something
             if t["spell"] == "a white, blue, black, or red spell" and not any((card.get("devo") or {}).get(c) for c in "WUBR"):
                 continue
             color = _COLOR_WORDS.get(t["spell"].split()[1])
@@ -14278,6 +14323,19 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if t.get("pip_tokens") and (card.get("devo") or {}).get(t["pip_tokens"][0]):  # Namor: a Merfolk for each blue symbol
                     many = max(1, int(card["devo"][t["pip_tokens"][0]]))
                     make_tokens([(many, 1, frozenset({t["pip_tokens"][1]}), False, 1, frozenset())], turn)
+                if t.get("copy_spell") and not card.get("is_copy"):  # Cosmic Crucible
+                    copy = {**card, "is_token": True, "is_copy": True}
+                    if card.get("profile"):
+                        deal_each(resolve(copy, turn))
+                    else:
+                        table.start(card["draw"])
+                        riders(copy, turn)
+                if t.get("rashmi") and table.library:  # a cheaper spell off the top is free; anything else goes to hand
+                    top = table.library.pop(0)
+                    if top.get("kind") != "land" and top.get("mv", 0) < card.get("mv", 0) and (top.get("profile") or top.get("draw") or top.get("kind") in ("rock", "dork", "landramp")):
+                        free_cast(top, turn)
+                    else:
+                        table.hand.append(top)
                 if t.get("color_counters"):
                     add_counters(source["creature"], len(colors))
                 if t.get("if_bigger") and source["creature"] is not None and spent > power_of(source["creature"]):
@@ -21598,6 +21656,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for t in perm["profile"]["end_if"]:
                 if t["when"] == "end" and turn_cond_holds(t["cond"], turn, perm):
                     apply_effects(t, turn, perm["creature"])
+        for perm in hive("k_ephara"):  # a creature came in this turn: the card at the next upkeep
+            if any(c.get("born") == turn and c is not perm["creature"] for c in creatures):
+                table.draw(1)
+        sources = pay_owed(turn, sources)
         for loan in [x for x in loans if turn >= x[1]]:  # borrowed creatures go back
             loans.remove(loan)
             creatures[:] = [c for c in creatures if c is not loan[0]]
