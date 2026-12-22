@@ -7103,9 +7103,32 @@ def legalizer_load():
         return jsonify(error="That deck isn't a Commander deck. The Legalizer checks Commander decks."), 400
     entries = extract_entries(source, deck, False, False)
     url = f"https://archidekt.com/decks/{deck_id}" if source == "archidekt" else deck.get("publicUrl", f"https://moxfield.com/decks/{deck_id}")
-    cards = [{"name": e.name, "quantity": e.quantity, "section": "commander" if e.section == "commander" else "mainboard"}
-             for e in entries if e.section in ("commander", "mainboard")]
+    entries = [e for e in entries if e.section in ("commander", "mainboard")]
+    printed = _printed_names(entries)
+    cards = [{"name": e.name, "quantity": e.quantity, "section": "commander" if e.section == "commander" else "mainboard",
+              "scryfall_id": e.scryfall_id, "printed": printed.get(e.name, "")} for e in entries]
+    _name_listed_cards(url, printed)
     return jsonify(name=deck.get("name", deck_id), url=url, cards=cards, measured=measure_bracket(cards))
+
+
+def _printed_names(entries) -> dict[str, str]:
+    """{card name: the name on this deck's copy} for copies printed under another name (crossover and Secret Lair printings):
+    the deck site lists them by that name, so it is the one the owner can find."""
+    ensure_printing_info([e.scryfall_id for e in entries if e.scryfall_id], progress=False, timeout=10)
+    flavor = flavor_names_in_cache()
+    return {e.name: flavor[e.scryfall_id] for e in entries if flavor.get(e.scryfall_id)}
+
+
+def _name_listed_cards(url: str, printed: dict[str, str]) -> None:
+    """Card list entries saved for this deck learn (or forget) the printed name of the card they replace."""
+    with card_list.LOCK:
+        try:
+            items = card_list.load(_card_list_path())
+            named = card_list.name_replaced(items, url, printed)
+            if named != items:
+                card_list.save(_card_list_path(), named)
+        except (ValueError, OSError):
+            pass   # a list that can't be read or written is left alone; the deck still loads
 
 
 def _legalizer_deck(body: dict) -> tuple[list[dict], str]:
@@ -7260,7 +7283,8 @@ def card_list_change():
                 info = names.get(normalize_name(str(c.get("name") or "")))
                 if info:
                     out_info = names.get(normalize_name(str(c.get("replaces") or "")))
-                    cards.append({"name": info["name"], "quantity": c.get("quantity"), "replaces": out_info["name"] if out_info else ""})
+                    cards.append({"name": info["name"], "quantity": c.get("quantity"), "replaces": out_info["name"] if out_info else "",
+                                  "replaces_as": str(c.get("replaces_as") or "")})
                 else:
                     unknown.append(str(c.get("name") or "")[:80])
             if not cards:

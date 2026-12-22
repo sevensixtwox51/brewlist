@@ -296,6 +296,11 @@ const opened = new Set();              // cards whose replacements are showing
 let busy = false;
 let note = '';                         // what undoing a swap also undid
 
+let mine = {};                         // { card name: { printed, id } }, the loaded deck's own copies
+// A card as its owner can find it: a copy printed under another name ("Kratos' Rage" is Pyrohemia) is called by that name first.
+const called = (name) => (mine[name] && mine[name].printed ? mine[name].printed + ' (' + name + ')' : name);
+const inWords = (text) => Object.keys(mine).filter((n) => mine[n].printed).reduce((t, n) => t.split(n).join(called(n)), text);
+const myPrint = (name, fallback) => (mine[name] && mine[name].id) || fallback;     // the picture of the printing in the deck
 function say(message) { const box = document.getElementById('error-box'); if (box) { box.textContent = message || ''; box.style.display = message ? 'block' : 'none'; } }
 async function post(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -307,7 +312,7 @@ const copyOf = (cards) => cards.map((c) => ({ name: c.name, quantity: c.quantity
 
 function renderDeckLine() {
   const n = work.reduce((t, c) => t + c.quantity, 0);
-  const cmd = work.filter((c) => c.section === 'commander').map((c) => c.name).join(' / ');
+  const cmd = work.filter((c) => c.section === 'commander').map((c) => called(c.name)).join(' / ');
   $('lg-deck').hidden = false;
   $('lg-deck').innerHTML = '<b>' + (deck.url ? '<a href="' + esc(deck.url) + '" target="_blank" rel="noopener noreferrer">' + esc(deck.name) + '</a>' : esc(deck.name)) + '</b> <small>' + n + ' cards' + (cmd ? ', commander ' + esc(cmd) : ', no commander found') + '</small>';
   $('lg-bracket-box').hidden = false;
@@ -317,19 +322,19 @@ function renderDeckLine() {
   $('lg-now-back').hidden = !rows.length;
   const m = $('lg-measured');
   m.hidden = !deck.measured;
-  if (deck.measured) m.textContent = 'Measured: this deck fits ' + deck.measured.name + ', the lowest bracket whose limits it stays inside' + (deck.measured.key === '1-2' ? ' (Brackets 1 and 2 can\u2019t be told apart from a list)' : '') + (deck.measured.key === '1-2' ? '.' : (deck.measured.why && deck.measured.why.length ? '. ' + deck.measured.lower + ' doesn\u2019t fit: ' + deck.measured.why.join('; ') + '. Pick it to see what it would take.' : '. Pick a lower one to see what it would take to get there.'));
+  if (deck.measured) m.textContent = 'Measured: this deck fits ' + deck.measured.name + ', the lowest bracket whose limits it stays inside' + (deck.measured.key === '1-2' ? ' (Brackets 1 and 2 can\u2019t be told apart from a list)' : '') + (deck.measured.key === '1-2' ? '.' : (deck.measured.why && deck.measured.why.length ? '. ' + deck.measured.lower + ' doesn\u2019t fit: ' + inWords(deck.measured.why.join('; ')) + '. Pick it to see what it would take.' : '. Pick a lower one to see what it would take to get there.'));
   document.querySelectorAll('#lg-brackets button').forEach((b) => { b.classList.toggle('on', b.dataset.b === bracket); b.disabled = busy; });
 }
 
 function reasonHtml(p) {
-  return '<ul class="lg-reasons">' + p.reasons.map((r) => '<li>' + esc(r.text) + '</li>').join('') + '</ul>';
+  return '<ul class="lg-reasons">' + p.reasons.map((r) => '<li>' + esc(inWords(r.text)) + '</li>').join('') + '</ul>';
 }
 
 function cardHtml(p) {
   const tag = p.must ? '<span class="lg-tag must">has to go</span>' : (p.suggested_cut ? '<span class="lg-tag cut">suggested cut</span>' : '<span class="lg-tag">over a limit</span>');
   const open = opened.has(p.name);
-  return '<div class="lg-card" data-name="' + esc(p.name) + '">' + thumb(p.scryfall_id, p.layout, p.name, { type_line: p.type_line, reasons: p.reasons.map((r) => r.text) })
-    + '<div><h3>' + esc(p.name) + cpStar(p.scryfall_id) + (p.quantity > 1 ? ' <small>x' + p.quantity + '</small>' : '') + tag + '</h3>' + reasonHtml(p) + '</div>'
+  return '<div class="lg-card" data-name="' + esc(p.name) + '">' + thumb(myPrint(p.name, p.scryfall_id), p.layout, p.name, { type_line: p.type_line, reasons: p.reasons.map((r) => inWords(r.text)) })
+    + '<div><h3>' + esc(called(p.name)) + cpStar(myPrint(p.name, p.scryfall_id)) + (p.quantity > 1 ? ' <small>x' + p.quantity + '</small>' : '') + tag + '</h3>' + reasonHtml(p) + '</div>'
     + '<div class="lg-go"><button type="button" class="btn small ghost lg-find">' + (open ? 'Hide replacements' : 'Find replacements') + '</button></div>'
     + (open ? '<div class="lg-options" data-for="' + esc(p.name) + '"><p class="lg-empty">Looking…</p></div>' : '') + '</div>';
 }
@@ -344,12 +349,12 @@ function render() {
             : '<p class="lg-verdict ok">&#10003; Nothing in this deck breaks the rules for ' + esc(c.bracket_name) + '.</p>';
   html += '<div class="lg-actions"><button type="button" class="btn small" id="lg-pdf" title="Opens your browser\u2019s print window: choose Save as PDF">Save as PDF</button><span class="lg-empty">A one-page plan of the deck, the bracket and your swaps.</span></div>';
   if (c.notes.length) html += '<p class="lg-notes">' + c.notes.map(esc).join(' ') + '</p>';
-  if ((c.warnings || []).length) html += '<div class="lg-soft"><h3>Worth a look</h3><p class="lg-empty" style="margin:2px 0 8px;">Not counted as illegal, and nothing here has to be cut.</p>' + c.warnings.map((w) => '<div class="lg-soft-item" data-lbgroup="1"><span class="lg-soft-pics">' + w.cards.map((x) => thumb(x.scryfall_id, x.layout, x.name, { type_line: x.type_line })).join('') + '</span><p>' + esc(w.text) + '</p></div>').join('') + '</div>';
-  if (c.groups.length) html += '<ul class="lg-limits">' + c.groups.map((g) => '<li class="' + (g.covered ? 'covered' : '') + '"><b>' + esc(g.title) + '.</b> ' + esc(g.text) + '</li>').join('') + '</ul>';
+  if ((c.warnings || []).length) html += '<div class="lg-soft"><h3>Worth a look</h3><p class="lg-empty" style="margin:2px 0 8px;">Not counted as illegal, and nothing here has to be cut.</p>' + c.warnings.map((w) => '<div class="lg-soft-item" data-lbgroup="1"><span class="lg-soft-pics">' + w.cards.map((x) => thumb(myPrint(x.name, x.scryfall_id), x.layout, x.name, { type_line: x.type_line })).join('') + '</span><p>' + esc(inWords(w.text)) + '</p></div>').join('') + '</div>';
+  if (c.groups.length) html += '<ul class="lg-limits">' + c.groups.map((g) => '<li class="' + (g.covered ? 'covered' : '') + '"><b>' + esc(inWords(g.title)) + '.</b> ' + esc(inWords(g.text)) + '</li>').join('') + '</ul>';
   if (must.length) html += '<h3 style="margin:16px 0 0;font-size:1rem;">Has to go</h3><p class="lg-sub" style="margin:2px 0 0;">Not allowed at all, or not allowed in this bracket (a limit of none), so there is nothing to choose.</p><div class="lg-cards" data-lbgroup="1">' + must.map(cardHtml).join('') + '</div>';
   if (rest.length) html += '<h3 style="margin:16px 0 0;font-size:1rem;">Over ' + esc(c.bracket_name.split(' (')[0]) + '&rsquo;s limits</h3><p class="lg-sub" style="margin:2px 0 0;">Pick which cards go. The ones marked are the suggestion: the cards that turn up least in decks of this commander.</p><div class="lg-cards" data-lbgroup="1">' + rest.map(cardHtml).join('') + '</div>';
   if (swaps.length) {
-    html += '<div class="lg-swaps"><b>Swaps so far</b><ul>' + swaps.map((s, i) => '<li>' + esc(s.out) + ' &rarr; ' + esc(s.inn) + ' <span class="lg-empty">(' + (s.src === 'buy' ? 'to buy' + (s.price != null ? ', ' + money(s.price) : '') : 'you own it') + ')</span> <button type="button" class="lg-link lg-change" data-i="' + i + '" title="Take this swap back and pick another card for ' + esc(s.out) + '">Change</button><button type="button" class="lg-link lg-undo" data-i="' + i + '" title="Take this swap back: ' + esc(s.out) + ' stays in the deck">Undo</button></li>').join('') + '</ul>' + (note ? '<p class="lg-notes">' + esc(note) + '</p>' : '')
+    html += '<div class="lg-swaps"><b>Swaps so far</b><ul>' + swaps.map((s, i) => '<li>' + esc(called(s.out)) + ' &rarr; ' + esc(called(s.inn)) + ' <span class="lg-empty">(' + (s.src === 'buy' ? 'to buy' + (s.price != null ? ', ' + money(s.price) : '') : 'you own it') + ')</span> <button type="button" class="lg-link lg-change" data-i="' + i + '" title="Take this swap back and pick another card for ' + esc(called(s.out)) + '">Change</button><button type="button" class="lg-link lg-undo" data-i="' + i + '" title="Take this swap back: ' + esc(called(s.out)) + ' stays in the deck">Undo</button></li>').join('') + '</ul>' + (note ? '<p class="lg-notes">' + esc(note) + '</p>' : '')
       + '<div class="lg-actions"><button type="button" class="btn small" id="lg-copy">Copy updated decklist</button><button type="button" class="btn small ghost" id="lg-reset">Undo all swaps</button><button type="button" class="btn small ghost" id="lg-list-swaps" title="Put every card swapped in on the card list, to proxy or buy">Add swapped-in cards to the card list</button><span class="lg-empty" id="lg-copied"></span></div></div>';
   }
   if (!swaps.length && note) html += '<div class="lg-swaps"><p class="lg-notes">' + esc(note) + '</p></div>';
@@ -372,7 +377,7 @@ async function loadOptions(p) {
     const o = await post('/legalizer/options', { cards: work, bracket, name: p.name });
     const row = (c, buy) => '<div class="lg-opt">' + thumb(c.scryfall_id, c.layout, c.name, { type_line: c.type_line, offer: buy && c.price != null ? { price: c.price, store: c.store_name || c.store, url: c.url } : null }) + '<div><b>' + esc(c.name) + '</b>' + cpStar(c.scryfall_id) + ' <span class="why">' + esc(c.mana_cost || '') + '</span><div class="why">' + esc(c.reason || '') + '</div></div>'
       + '<div style="display:flex; align-items:center; justify-content:flex-end; gap:8px;">' + (buy ? '<div class="price">' + (c.price != null ? money(c.price) : 'no price') + (c.url && c.url.startsWith('https://') ? ' &middot; <a href="' + esc(c.url) + '" target="_blank" rel="noopener noreferrer">' + esc(c.store_name || c.store || 'buy') + '</a>' : '') + '</div>' : '')
-      + '<button type="button" class="btn ghost lg-icon-btn lg-swap" title="Swap this in for ' + esc(p.name) + '" aria-label="Swap ' + esc(c.name) + ' in" data-out="' + esc(p.name) + '" data-in="' + esc(c.name) + '" data-src="' + (buy ? 'buy' : 'owned') + '" data-price="' + (c.price != null ? c.price : '') + '" data-store="' + esc(c.store_name || c.store || '') + '" data-url="' + esc(c.url && c.url.startsWith('https://') ? c.url : '') + '">&#8644;</button>' + listBtn(c.name, p.name) + '</div></div>';
+      + '<button type="button" class="btn ghost lg-icon-btn lg-swap" title="Swap this in for ' + esc(called(p.name)) + '" aria-label="Swap ' + esc(c.name) + ' in" data-out="' + esc(p.name) + '" data-in="' + esc(c.name) + '" data-src="' + (buy ? 'buy' : 'owned') + '" data-price="' + (c.price != null ? c.price : '') + '" data-store="' + esc(c.store_name || c.store || '') + '" data-url="' + esc(c.url && c.url.startsWith('https://') ? c.url : '') + '">&#8644;</button>' + listBtn(c.name, p.name) + '</div></div>';
     box.innerHTML = '<div data-lbgroup="1"><h4>From your collection</h4>' + (o.owned.length ? o.owned.map((c) => row(c, false)).join('') : '<p class="lg-empty">' + (o.have_collection ? 'Nothing you own fits here.' : 'No collection loaded yet: upload one on the gear page.') + '</p>') + '</div>'
       + '<div data-lbgroup="1"><h4>Popular, to buy</h4>' + (o.buy.length ? o.buy.map((c) => row(c, true)).join('') : '<p class="lg-empty">No suggestions found.</p>') + '</div>';
   } catch (e) { box.innerHTML = '<p class="lg-empty">' + esc(e.message) + '</p>'; }
@@ -430,7 +435,7 @@ function undoSwap(i, change) {
   const gone = swaps.splice(i, 1)[0];
   if (!gone) return;
   const dropped = rebuild();
-  note = dropped.length ? 'Also undone, because it started from ' + gone.inn + ': ' + dropped.map((x) => x.out + ' \u2192 ' + x.inn).join(', ') + '.' : '';
+  note = dropped.length ? 'Also undone, because it started from ' + gone.inn + ': ' + dropped.map((x) => called(x.out) + ' \u2192 ' + called(x.inn)).join(', ') + '.' : '';
   opened.clear();
   if (change) opened.add(gone.out);     // the card is back in the list: its replacements open so another can be picked
   persist();
@@ -447,23 +452,23 @@ function planHtml() {
   let h = '<h1>Legalizer plan</h1><p class="pr-sub">' + esc(deck.name) + ' &middot; ' + esc(c.bracket_name) + ' &middot; ' + esc(today) + '</p>';
   h += '<table class="meta">'
     + '<tr><td>Deck</td><td>' + esc(deck.name) + (deck.url ? '<br><span class="small">' + esc(deck.url) + '</span>' : '') + '</td></tr>'
-    + '<tr><td>Commander</td><td>' + (c.deck.commanders.length ? esc(c.deck.commanders.join(' / ')) : 'none found') + (c.deck.colors ? ' <span class="small">(' + esc(c.deck.colors.join('') || 'colorless') + ')</span>' : '') + '</td></tr>'
+    + '<tr><td>Commander</td><td>' + (c.deck.commanders.length ? esc(c.deck.commanders.map(called).join(' / ')) : 'none found') + (c.deck.colors ? ' <span class="small">(' + esc(c.deck.colors.join('') || 'colorless') + ')</span>' : '') + '</td></tr>'
     + '<tr><td>Target bracket</td><td>' + esc(c.bracket_name) + '</td></tr>'
     + '<tr><td>Cards</td><td>' + c.deck.cards + '</td></tr>'
     + '<tr><td>Game Changers</td><td>' + c.deck.game_changers + '</td></tr>'
     + '<tr><td>Status</td><td>' + (n ? '<span class="bad">' + n + ' card' + (n === 1 ? '' : 's') + ' still not legal</span>' : '<span class="ok">Legal for this bracket</span>') + '</td></tr></table>';
   h += '<h2>Swaps (' + swaps.length + ')</h2>';
   if (swaps.length) {
-    h += '<table><tr><th>Take out</th><th>Why</th><th>Put in</th><th>Where from</th></tr>' + swaps.map((s) => '<tr><td><b>' + esc(s.out) + '</b></td><td>' + (s.why.length ? '<ul>' + s.why.map((w) => '<li>' + esc(w) + '</li>').join('') + '</ul>' : '') + '</td><td><b>' + esc(s.inn) + '</b></td><td>'
+    h += '<table><tr><th>Take out</th><th>Why</th><th>Put in</th><th>Where from</th></tr>' + swaps.map((s) => '<tr><td><b>' + esc(called(s.out)) + '</b></td><td>' + (s.why.length ? '<ul>' + s.why.map((w) => '<li>' + esc(inWords(w)) + '</li>').join('') + '</ul>' : '') + '</td><td><b>' + esc(s.inn) + '</b></td><td>'
       + (s.src === 'buy' ? '<span class="buy">Buy</span>' + (s.price != null ? ' ' + money(s.price) : '') + (s.store ? '<br>' + link(s.url, s.store) : '') : '<span class="own">Own it</span><br><span class="small">from your collection</span>') + '</td></tr>').join('') + '</table>';
   } else { h += '<p class="small">No swaps made yet.</p>'; }
   if (buys.length) {
     h += '<h2>Shopping list</h2><table><tr><th>Card</th><th>Store</th><th>Price</th></tr>' + buys.map((s) => '<tr><td>' + esc(s.inn) + '</td><td>' + (s.store ? link(s.url, s.store) : '') + '</td><td>' + (s.price != null ? money(s.price) : 'no price') + '</td></tr>').join('') + '</table>'
       + '<p class="total">About $' + total.toFixed(2) + (unpriced ? ' (+ ' + unpriced + ' without a price)' : '') + '</p><p class="small">Prices come from the card database on this computer and move; check the store before you buy.</p>';
   }
-  if ((c.warnings || []).length) h += '<h2>Worth a look (not counted as illegal)</h2><ul>' + c.warnings.map((w) => '<li>' + esc(w.text) + '</li>').join('') + '</ul>';
+  if ((c.warnings || []).length) h += '<h2>Worth a look (not counted as illegal)</h2><ul>' + c.warnings.map((w) => '<li>' + esc(inWords(w.text)) + '</li>').join('') + '</ul>';
   if (n) {
-    h += '<h2>Still not legal</h2>' + (c.groups.length ? '<ul>' + c.groups.map((g) => '<li><b>' + esc(g.title) + '.</b> ' + esc(g.text) + '</li>').join('') + '</ul><p class="small">The cards involved:</p>' : '') + '<ul>' + c.problems.map((p) => '<li><b>' + esc(p.name) + '</b>: ' + p.reasons.map((r) => esc(r.text)).join(' ') + '</li>').join('') + '</ul>';
+    h += '<h2>Still not legal</h2>' + (c.groups.length ? '<ul>' + c.groups.map((g) => '<li><b>' + esc(inWords(g.title)) + '.</b> ' + esc(inWords(g.text)) + '</li>').join('') + '</ul><p class="small">The cards involved:</p>' : '') + '<ul>' + c.problems.map((p) => '<li><b>' + esc(called(p.name)) + '</b>: ' + p.reasons.map((r) => esc(inWords(r.text))).join(' ') + '</li>').join('') + '</ul>';
   }
   const line = (x) => '<div>' + x.quantity + ' ' + esc(x.name) + '</div>';
   h += '<h2>Updated decklist</h2><div class="deck">' + work.filter((x) => x.section === 'commander').map(line).join('') + work.filter((x) => x.section !== 'commander').slice().sort((a, b) => a.name.localeCompare(b.name)).map(line).join('') + '</div>';
@@ -490,6 +495,9 @@ stickTop(); window.addEventListener('resize', stickTop); window.addEventListener
 // Makes a loaded deck the one the page works on.
 async function openDeck(data, useBracket) {
   deck = data; last = null; note = ''; opened.clear();
+  mine = Object.fromEntries(deck.cards.map((c) => [c.name, { printed: c.printed || '', id: c.scryfall_id || '' }]));
+  // loading a deck can name cards already on the card list, so the list is read again
+  fetch('/legalizer/list').then((r) => r.json()).then((d) => { if (d.items) { list = d; renderList(); markListButtons(); } }).catch(() => {});
   await workReady;
   const before = saved[deck.url];
   if (useBracket) bracket = useBracket;
@@ -607,7 +615,7 @@ async function sendList(body, okText) {
 const addToList = (cards, text) => sendList({ action: 'add', cards, deck: deckName(), deck_url: deck ? deck.url : '' }, text);
 function toggleOnList(name, out) {
   const at = onList(name);
-  if (at) sendList({ action: 'remove', ids: [at.id] }, 'Taken off the card list.'); else addToList([{ name, quantity: 1, replaces: out || '' }], 'Added to the card list.');
+  if (at) sendList({ action: 'remove', ids: [at.id] }, 'Taken off the card list.'); else addToList([{ name, quantity: 1, replaces: out || '', replaces_as: (mine[out] && mine[out].printed) || '' }], 'Added to the card list.');
 }
 const statusFilter = () => $('lg-list-status').value, deckFilter = () => $('lg-list-deck').value;
 const shownItems = () => list.items.filter((x) => (statusFilter() === 'all' || x.status === statusFilter()) && (deckFilter() === '*' || x.deck === deckFilter()));
@@ -623,7 +631,7 @@ function renderList() {
   const seg = (x) => '<span class="lg-seg" data-id="' + esc(x.id) + '">' + [['need', 'To get'], ['obtained', 'Obtained']].map(([k, t]) => '<button type="button" data-st="' + k + '" class="' + (x.status === k ? 'on' : '') + '">' + t + '</button>').join('') + '</span>';
   $('lg-list-rows').innerHTML = shown.length ? [...by.entries()].map(([d, xs]) => '<div class="lg-list-deck">' + (d ? (xs[0].deck_url ? '<a href="' + esc(xs[0].deck_url) + '" target="_blank" rel="noopener noreferrer">' + esc(d) + '</a>' : esc(d)) : 'No deck') + ' <small class="lg-empty">' + xs.reduce((t, x) => t + x.quantity, 0) + ' cards</small></div>'
     + xs.slice().sort((a, b) => a.name.localeCompare(b.name)).map((x) => '<div class="lg-li' + (x.status !== 'need' ? ' done' : '') + '" data-id="' + esc(x.id) + '">' + thumb(x.scryfall_id, x.layout, x.name, { type_line: x.type_line })
-      + '<div class="nm"><b>' + esc(x.name) + '</b><small>x <input type="number" class="lg-qty" min="1" max="99" value="' + x.quantity + '" aria-label="Copies of ' + esc(x.name) + '"></small>' + (x.replaces ? '<div class="rp">replaces <b>' + esc(x.replaces) + '</b></div>' : '') + '</div>' + seg(x)
+      + '<div class="nm"><b>' + esc(x.name) + '</b><small>x <input type="number" class="lg-qty" min="1" max="99" value="' + x.quantity + '" aria-label="Copies of ' + esc(x.name) + '"></small>' + (x.replaces ? '<div class="rp">replaces <b>' + esc(x.replaces_as ? x.replaces_as + ' (' + x.replaces + ')' : x.replaces) + '</b></div>' : '') + '</div>' + seg(x)
       + '<button type="button" class="btn ghost lg-icon-btn rm" title="Take it off the list" aria-label="Take ' + esc(x.name) + ' off the list">&times;</button></div>').join('')).join('')
     : '<p class="lg-empty" style="margin:10px 0;">' + (n ? 'Nothing here with these filters.' : 'Nothing on the list yet.') + '</p>';
   ['lg-list-copy', 'lg-list-dl', 'lg-list-allgot', 'lg-list-allneed', 'lg-list-remove'].forEach((id) => { $(id).disabled = !shown.length; });
@@ -749,7 +757,7 @@ $('lg-result').addEventListener('click', (e) => {
   if (sw) { swap(sw.dataset); return; }
   if (e.target.id === 'lg-pdf') { printPlan(); return; }
   const la = e.target.closest('.lg-listadd'); if (la) { toggleOnList(la.dataset.name, la.dataset.out); return; }
-  if (e.target.id === 'lg-list-swaps') { addToList(swaps.map((s) => ({ name: s.inn, quantity: 1, replaces: s.out })), 'Added to the card list.'); return; }
+  if (e.target.id === 'lg-list-swaps') { addToList(swaps.map((s) => ({ name: s.inn, quantity: 1, replaces: s.out, replaces_as: (mine[s.out] && mine[s.out].printed) || '' })), 'Added to the card list.'); return; }
   const undo = e.target.closest('.lg-undo, .lg-change');
   if (undo) { undoSwap(Number(undo.dataset.i), undo.classList.contains('lg-change')); return; }
   if (e.target.id === 'lg-reset') { work = copyOf(deck.cards); swaps = []; note = ''; opened.clear(); persist(); check(); return; }

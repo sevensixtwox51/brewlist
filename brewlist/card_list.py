@@ -1,7 +1,7 @@
 """The Legalizer's card list: cards picked to get hold of, kept on disk so you can come back and mark them off.
 
-One list for every deck. An entry is a card for a deck: {id, name, quantity, deck, deck_url, replaces, status, added}, replaces being the card it takes the place of in that deck ("" when
-it isn't a swap), and status is
+One list for every deck. An entry is a card for a deck: {id, name, quantity, deck, deck_url, replaces, replaces_as, status, added}, replaces being the card it takes the place of in that deck ("" when
+it isn't a swap), replaces_as the other name that deck's copy of it is printed with ("" when it has its own), and status is
 "need" (still to get) or "obtained". The same card wanted by two decks is two entries (so each deck's cards can be marked
 off on their own) and one line in an export, with the quantities added up.
 
@@ -34,7 +34,7 @@ def load(path: str) -> list[dict]:
         if isinstance(x, dict) and isinstance(x.get("name"), str) and x["name"] and isinstance(x.get("id"), str):
             status = _OLD_STATUSES.get(str(x.get("status")), x.get("status"))
             out.append({"id": x["id"], "name": x["name"], "quantity": _quantity(x.get("quantity")), "deck": str(x.get("deck") or ""),
-                        "deck_url": str(x.get("deck_url") or ""), "replaces": str(x.get("replaces") or ""), "status": status if status in STATUSES else "need",
+                        "deck_url": str(x.get("deck_url") or ""), "replaces": str(x.get("replaces") or ""), "replaces_as": str(x.get("replaces_as") or ""), "status": status if status in STATUSES else "need",
                         "added": str(x.get("added") or "")})
     return out
 
@@ -62,17 +62,23 @@ def add(items: list[dict], cards: list[dict], deck: str = "", deck_url: str = ""
             continue
         found = have.get(_key(name, deck))
         replaces = str(c.get("replaces") or "").strip()
+        replaces_as = str(c.get("replaces_as") or "").strip()[:100] if replaces else ""
         if found:
             found["quantity"] = max(found["quantity"], qty)
             if replaces and not found.get("replaces"):
-                found["replaces"] = replaces
+                found["replaces"], found["replaces_as"] = replaces, replaces_as
             continue
-        entry = {"id": uuid.uuid4().hex[:12], "name": name, "quantity": qty, "deck": deck, "deck_url": deck_url, "replaces": replaces, "status": "need",
+        entry = {"id": uuid.uuid4().hex[:12], "name": name, "quantity": qty, "deck": deck, "deck_url": deck_url, "replaces": replaces, "replaces_as": replaces_as, "status": "need",
                  "added": time.strftime("%Y-%m-%d")}
         items.append(entry)
         have[_key(name, deck)] = entry
         new += 1
     return items, new
+
+
+def name_replaced(items: list[dict], deck_url: str, printed: dict[str, str]) -> list[dict]:
+    """The entries for one deck, told what its copies of the replaced cards are printed as ({card name: printed name})."""
+    return [{**x, "replaces_as": printed.get(x["replaces"], "")} if x["deck_url"] == deck_url and x["replaces"] else dict(x) for x in items]
 
 
 def set_status(items: list[dict], ids: list[str], status: str) -> list[dict]:
