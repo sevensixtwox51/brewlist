@@ -440,7 +440,9 @@ _COMBAT_PUMP_RE = re.compile(r"^at the beginning of combat on your turn, (?:you 
                              r"\+(\d+|x)/\+(\d+|x)(?: and gains? [a-z0-9, ]+?)? until end of turn(?:, where x is ~'s power)?\.?$")
 # Kamahl, Heart of Krosa: every creature you control
 _COMBAT_TEAM_RE = re.compile(r"^at the beginning of combat on your turn, creatures you control get \+(\d+)/\+(\d+)(?: and gain [a-z, ]+?)? until end of turn\.?$")
-_COMBAT_COUNTERS_RE = re.compile(r"^at the beginning of combat on your turn, put x \+1/\+1 counters on another target creature you control, where x is ~'s power\.(?P<haste> that creature gains haste until end of turn\.)?$")
+_COMBAT_COUNTERS_RE = re.compile(r"^at the beginning of combat on your turn, put (?:x|a number of) \+1/\+1 counters (?:equal to ~'s power )?on another target creature you control(?:, where x is ~'s power)?\.(?P<haste> that creature gains haste until end of turn\.)?$")
+# Xenagos, God of Revels: the creature it picks swings at once, with its own power added
+_COMBAT_HASTE_PUMP_RE = re.compile(r"^at the beginning of combat on your turn, another target creature you control gains haste and gets \+x/\+x until end of turn, where x is that creature's power\.?$")
 _GRAVE_COUNT_RE = re.compile(r"~ gets \+1/\+[01] for each creature card in (?:all graveyards|your graveyard)")
 _CAST_MILLED_RE = re.compile(r"play a land and cast a spell from among cards in graveyards that were put there from libraries this turn")
 # Panharmonicon, Yarok, Isshin, Teysa Karlov: "If a ... causes a triggered ability ... to trigger, ... an additional time"
@@ -495,7 +497,8 @@ CITADEL_LIFE = 20  # life Bolas's Citadel is paid over a game for the cards it p
 NECRO_LIFE = 30  # life Necropotence is paid over a game before it settles for a card a turn
 LIFE_PIPS_BUDGET = 20  # life you are assumed willing to pay for mana over a game, besides casting K'rrik
 # a commander's own rules, each a single known wording
-_MV_TOKENS_RE = re.compile(r"^create x (\d+)/(\d+) ([^.]*?)creature tokens, where x is the mana value of that spell(?P<haste>\. they gain haste)?")
+_MV_TOKENS_RE = re.compile(r"^create x (\d+)/(\d+) ([^.]*?)creature tokens, where x is (?:the mana value of that spell|that spell's mana value)(?P<haste>\. they gain haste)?")
+_SAC_AT_RE = re.compile(r"when you control (\w+) or more [a-z]+s?, sacrifice ~")  # Endrek Sahr: seven Thrulls and it goes
 # cards that go straight back: "draw a card, then discard a card", "discard a card. If you do, draw a card"
 _LOOT_AWAY_RE = re.compile(r"draws? (?:a|one|two|three|four) cards?(?:, then|\.\s*then|\.\s*if you do,) discards? (?P<a>a|one|two|three) cards?"
                            r"|discards? (?P<b>a|one|two) cards?(?:\. then|, then|\. if you do,) (?:you )?draws? ")
@@ -598,7 +601,7 @@ _SELF_HIT_RE = re.compile(r"^whenever ~ deals combat damage to (?:a player|an op
 # "Whenever a creature you control [with a counter on it] deals combat damage to a player, you may draw a card" (Bident of Thassa, Phlox): a card for each one that connects;
 # "whenever one or more creatures you control with +1/+1 counters on them deal combat damage to a player, draw a card" (Haliya): one card
 _TEAM_HIT_DRAW_RE = re.compile(r"^whenever (?:(a) creature|one or more creatures) you control(?: (with a counter on it|with \+1/\+1 counters on them))? deals? combat damage to a player, (?:you may )?draw a card\.?$")
-_TEAM_HITS_RE = re.compile(r"^whenever (?:(a|another) |one or more )(nontoken )?([a-z]+(?: or [a-z]+)*)(?: creatures?)? you control(?: with (deathtouch|flying|trample|menace|haste|lifelink|first strike))? "
+_TEAM_HITS_RE = re.compile(r"^whenever (?:(a|another) |one or more )(nontoken )?([a-z]+(?: or [a-z]+)*)(?: creatures?)? you control(?: with (deathtouch|flying|trample|menace|haste|lifelink|first strike|a \+1/\+1 counter on it))? "
                            r"(attacks?|deals? (?:combat )?damage to (?:a player|an opponent|that player))(?: a player| an opponent)?, (?:you may )?(.*)")
 
 
@@ -1484,6 +1487,7 @@ def _turn_cond(text: str) -> tuple | None:
         return "none_of", m.group(1).capitalize()  # Ophiomancer: no Snakes, Thopter Assembly: no other Thopters
     return None
 _YOU_ATTACK_RE = re.compile(r"^whenever you attack, (.*)")
+_ATTACK_MANY_RE = re.compile(r"^whenever (?:you|a player) attacks? with (two|three|four|five|six|seven|eight|\d+) or more creatures, (.*)")  # Twenty-Toed Toad, Aurelia
 _ONE_PUMP_RE = re.compile(r"^target (?:attacking )?creature gets \+(\d+|x)/\+(?:\d+|x)(?: and gains [a-z, ]+?)? until end of turn(?:, where x is the number of attacking creatures)?\.?$")
 _WALL_ENTERS_RE = re.compile(r"^whenever (another|a) creature you control with defender enters(?: the battlefield)?, (.*)")
 # conditions the game can check on a creature that lets only itself attack; any other condition: it stays home
@@ -3240,6 +3244,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             x_power = "x" in pumped_at.group(3)
             profile["combat_pump"].append({"other": bool(pumped_at.group(1)), "targets": 2 if pumped_at.group(2) == "two" else 1,
                                            "power": None if x_power else int(pumped_at.group(3)), "x_power": x_power})
+        if _COMBAT_HASTE_PUMP_RE.match(ln):
+            profile["combat_pump"].append({"other": True, "targets": 1, "power": None, "x_power": True, "chosen_power": True, "haste": True})
         teamed_at = _COMBAT_TEAM_RE.match(ln)
         if teamed_at:
             profile["combat_pump"].append({"other": False, "targets": 99, "power": int(teamed_at.group(1)), "x_power": False})
@@ -3325,20 +3331,21 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             profile["team_hit_draw"] = {"each": bool(team_hit.group(1)), "counters": bool(team_hit.group(2))}
             continue
         team_hits = _TEAM_HITS_RE.match(ln) if is_permanent and not _CONNECT_TREASURE_RE.match(ln) else None
+        team_kw = ("counter" if team_hits.group(4) == "a +1/+1 counter on it" else team_hits.group(4)) if team_hits else None  # Bred for the Hunt
         if team_hits:  # "whenever one or more Ninja or Rogue creatures you control deal combat damage to a player, create a Treasure token"
             effect = team_hits.group(6).split(". ")[0].rstrip(".").replace(" on ~", " on ~")
             effects = _effects_in(effect)
             if team_hits.group(5).startswith("deal") and effect == "draw that many cards":  # Starwinder: a card for each point of combat damage
-                profile["team_hits"].append({"types": _types_in(team_hits.group(3)), "kw": team_hits.group(4), "nontoken": bool(team_hits.group(2)), "per_creature": team_hits.group(1) is not None,
+                profile["team_hits"].append({"types": _types_in(team_hits.group(3)), "kw": team_kw, "nontoken": bool(team_hits.group(2)), "per_creature": team_hits.group(1) is not None,
                                              "when": "hit", "draw_damage": True, **_boosted(_effects_in(""), red)})
                 continue
             payoff = {"create that many treasure tokens": "treasure_damage", "put a +1/+1 counter on that creature": "counter_self"}.get(effect)  # Old Gnawbone, Sphere Grid
             if payoff and team_hits.group(5).startswith("deal"):
-                profile["team_hits"].append({"types": _types_in(team_hits.group(3)), "kw": team_hits.group(4), "nontoken": bool(team_hits.group(2)), "per_creature": True,
+                profile["team_hits"].append({"types": _types_in(team_hits.group(3)), "kw": team_kw, "nontoken": bool(team_hits.group(2)), "per_creature": True,
                                              "when": "hit", payoff: 1, **_boosted(_effects_in(""), red)})
                 continue
             if _has_effect(effects) and not effect.startswith(("if ", "you may pay", "each player", "that player exiles")):
-                profile["team_hits"].append({"types": _types_in(team_hits.group(3)), "kw": team_hits.group(4), "nontoken": bool(team_hits.group(2)), "per_creature": team_hits.group(1) is not None,
+                profile["team_hits"].append({"types": _types_in(team_hits.group(3)), "kw": team_kw, "nontoken": bool(team_hits.group(2)), "per_creature": team_hits.group(1) is not None,
                                              "when": "attack" if team_hits.group(5).startswith("attack") else "hit", **_boosted(effects, red)})
                 continue
         hit_draw = _CONNECT_DRAW_RE.match(ln)
@@ -3800,6 +3807,13 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["you_attack"].append({"team": 0, "one": 0, "one_x": False, "alone": True, "alone_pump": int(small.group(1)) if small else 0,
                                               "double": bool(twice), "effects": _boosted(_effects_in(""), red)})
                 continue
+        many_attack = _ATTACK_MANY_RE.match(ln)
+        if many_attack and is_permanent:
+            said = many_attack.group(2).split(". ")[0].rstrip(".").replace("each of your opponents", "each opponent")
+            effects = _effects_in(said)
+            if _has_effect(effects) or effects.get("gain"):
+                profile["you_attack"].append({"team": 0, "one": 0, "one_x": False, "min_attackers": _NUMBER_WORDS.get(many_attack.group(1)) or int(many_attack.group(1)), "effects": _boosted(effects, red)})
+                continue
         attacking = _YOU_ATTACK_RE.match(ln)
         if attacking and is_permanent:  # Lionheart Glimmer, Araña, Misty Mountains Raider, Marshal of the Lost
             said = attacking.group(1).split(". ")[0].rstrip(".")
@@ -3875,6 +3889,11 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                                                      "legend": bool(arrived.group(3)), "who": ("color", _COLOR_NAMES[tint.group(1).capitalize()]) if tint else None,
                                                      "new_name": bool(singular), **_boosted(effects, red)})
                 continue
+        if is_permanent and re.match(r"^whenever a creature you control enters, draw a card if its power is 3 or greater\. otherwise, put two \+1/\+1 counters on it\.?$", ln):  # Tribute to the World Tree
+            base = {"copy_power": False, "other": False, "kind": None, "nontoken": False, "legend": False, "who": None, "new_name": False}
+            profile["creature_arrivals"] += [{**base, "min_power": 3, "max_power": None, **_boosted({**_effects_in(""), "draw": 1}, red)},
+                                             {**base, "min_power": None, "max_power": 2, "new_counters": 2, **_boosted(_effects_in(""), red)}]
+            continue
         cascade = _CASCADE_RE.match(ln)
         if cascade and is_permanent:
             profile["cascade"] = int(cascade.group(1))
@@ -4213,7 +4232,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if sized and is_permanent:
             types = tuple(w.capitalize() for w in sized.group(3).split() if w not in _NOT_TOKEN_TYPES)
             profile["on_cast"].append({"spell": cast.group(1), **_boosted(_effects_in(""), red),
-                                       "mv_tokens": {"power": int(sized.group(1)), "types": types, "haste": bool(sized.group("haste"))}})
+                                       "mv_tokens": {"power": int(sized.group(1)), "types": types, "haste": bool(sized.group("haste")),
+                                                     "sac_at": _NUMBER_WORDS.get(sac_at.group(1)) if (sac_at := _SAC_AT_RE.search(whole)) else None}})
             continue
         if (cast or land) and is_permanent:
             said = (cast.group(2) if cast else land.group(1)).split(". ")
@@ -10122,6 +10142,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if (t["min_power"] is None or size >= t["min_power"]) and (t.get("max_power") is None or size <= t["max_power"]):
                     for _ in range(1 + extra_triggers("etb", kinds)):
                         apply_effects(t, turn_now, body)
+                        if t.get("new_counters"):  # Tribute to the World Tree: the small ones grow
+                            add_counters(c, t["new_counters"])
                         if t.get("copy_power") and body is not None:  # Arni: +X/+0, X the newcomer's power
                             body["temp"] = body.get("temp", 0) + size
         for perm in list(permanents):  # Cathars' Crusade
@@ -14127,6 +14149,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 if sized:
                     for _ in range(min(card.get("mv", 0), 12) * 2 ** sum(1 for p in permanents if p["profile"]["token_boost"])):
                         new_creature(sized["power"], set(sized["types"]), False, turn if sized["haste"] else token_ready(turn))
+                    if sized.get("sac_at") and sum(1 for c in creatures if set(sized["types"]) & c["subtypes"]) >= sized["sac_at"] and any(source is q for q in permanents):
+                        give_up_permanent(source, turn)  # Endrek Sahr: seven Thrulls and it is sacrificed
         for perm in list(permanents):  # counters from big noncreature spells, turning the card over at the threshold
             flip = perm["profile"]["transform"]
             if flip and "spell_mv" in flip and not card.get("creature") and card.get("mv", 0) >= flip["spell_mv"] and perm["creature"] is not None:
@@ -20538,10 +20562,19 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if perm["creature"] is None and not perm["profile"]["combat_pump"] and not perm["profile"]["combat_counters"]:
                 continue
             for rule in perm["profile"]["combat_pump"]:
-                chosen = sorted((c for c in attackers if any(c is x for x in creatures) and not (rule["other"] and c is perm["creature"])),
+                pool = [c for c in attackers if any(c is x for x in creatures)]
+                if rule.get("haste"):  # a creature that just arrived gets to swing too
+                    pool += [c for c in creatures if c["ready"] > turn and not any(c is a for a in attackers)]
+                chosen = sorted((c for c in pool if not (rule["other"] and c is perm["creature"])),
                                 key=lambda c: power_of(c) + pumped.get(id(c), 0), reverse=True)[:rule["targets"]]
                 for c in chosen:
-                    gain = rule["power"] if rule["power"] is not None else (power_of(perm["creature"]) if perm["creature"] else 0)
+                    if rule.get("chosen_power"):
+                        gain = power_of(c)  # Xenagos: X is the chosen creature's own power
+                    else:
+                        gain = rule["power"] if rule["power"] is not None else (power_of(perm["creature"]) if perm["creature"] else 0)
+                    if c["ready"] > turn:  # "gains haste": it swings today
+                        c["ready"] = c["swung"] = turn
+                        attackers.append(c)
                     pumped[id(c)] = pumped.get(id(c), 0) + gain * (2 if c["ds"] else 1)
             if perm["profile"]["combat_counters"] and perm["creature"] is not None:
                 swift = perm["profile"]["combat_counters"] == "haste"
@@ -20825,6 +20858,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         apply_effects(trigger, turn, item["on"])
             for perm in list(permanents):  # "Whenever you attack, ...": once for the attack, whichever creature goes
                 for trigger in perm["profile"]["you_attack"] * (1 + extra_triggers("attack")):
+                    if len(attackers) < trigger.get("min_attackers", 0):  # "with three or more creatures"
+                        continue
                     if trigger.get("alone"):
                         lone = [c for c in attackers if any(c is x for x in creatures)]
                         if len(attackers) == 1 and lone:
@@ -21000,7 +21035,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
 
         def team_matches(rule: dict, c: dict) -> bool:
             return (any(c is x for x in creatures) and (not rule["types"] or any(is_word(c, w) for w in rule["types"])) and (not rule["nontoken"] or not c.get("token"))
-                    and (not rule["kw"] or rule["kw"] in keywords_of(c)))
+                    and (not rule["kw"] or (c["counters"] > 0 if rule["kw"] == "counter" else rule["kw"] in keywords_of(c))))
 
         def team_fire(when: str, who: list) -> None:
             for perm in [p for p in permanents if p["profile"]["team_hits"]]:
