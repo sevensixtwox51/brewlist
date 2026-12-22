@@ -9401,7 +9401,7 @@ def _compress(resp):
     return resp
 
 
-applog.init(app, DATA_DIR)   # data/app.log: errors, slow requests, what the browser saw (see applog.py)
+LOG = applog.init(app, DATA_DIR)   # data/app.log: errors, slow requests, what the browser saw (see applog.py)
 IMAGE_CACHE_DIR = os.path.join(DATA_DIR, "image_cache")
 _IMG_SIZES = {"small", "normal", "large", "art_crop", "border_crop", "png"}
 _IMG_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -9506,6 +9506,38 @@ def _turned_upright_svg(jpeg_path: str, size: str) -> bytes:
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {h} {w}" width="{h}" height="{w}">'
             f'<image href="data:image/jpeg;base64,{data}" width="{w}" height="{h}" transform="translate({h} 0) rotate(90)"/></svg>').encode("utf-8")
 
+def _fetch_card_image(url: str) -> tuple[bytes, str, int | None]:
+    """(picture, content type, None) from Scryfall's image host, or (b"", "", the status to answer with).
+
+    A request that drops is made once more: a single hiccup left a launch tile without its art. Not after a 404 (there is no
+    such picture), and not after a slow failure (offline and hanging: a second wait would only double it). The reason goes to
+    the log, which otherwise shows a bare 502."""
+    for attempt in (1, 2):
+        started = time.monotonic()
+        try:
+            with _IMG_UPSTREAM:
+                req = urllib.request.Request(url, headers={"User-Agent": "brewlist/1.0 (personal use)"})
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    ctype = resp.headers.get("Content-Type", "")
+                    data = resp.read(8_000_001)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return b"", "", 404
+            reason = f"HTTP {e.code}"
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            reason = str(getattr(e, "reason", e))
+        else:
+            if ctype.startswith("image/") and data and len(data) <= 8_000_000:
+                return data, ctype, None
+            reason = f"not a picture ({ctype or 'no type'}, {len(data)} bytes)"
+        again = attempt == 1 and time.monotonic() - started < 5
+        LOG.warning("image %s: %s%s", url, reason, " -- asking again" if again else " -- giving up")
+        if not again:
+            break
+        time.sleep(0.5)
+    return b"", "", 502
+
+
 @app.route("/img/<size>/<face>/<a>/<b>/<sid>.jpg", methods=["GET"])
 def card_image(size, face, a, b, sid):
     # The version Scryfall reports for a recently changed picture arrives as "?1796805556" (the pages append it to the
@@ -9526,20 +9558,7 @@ def card_image(size, face, a, b, sid):
     path = f"{base}_{version}.jpg" if version else f"{base}.jpg"
     if not os.path.isfile(path):
         url = f"{SCRYFALL_IMG_HOST}{size}/{face}/{a}/{b}/{sid}.jpg" + (f"?{version}" if version else "")
-        failure = None
-        try:
-            with _IMG_UPSTREAM:
-                req = urllib.request.Request(url, headers={"User-Agent": "brewlist/1.0 (personal use)"})
-                with urllib.request.urlopen(req, timeout=15) as resp:
-                    ctype = resp.headers.get("Content-Type", "")
-                    data = resp.read(8_000_001)
-        except urllib.error.HTTPError as e:
-            failure = 404 if e.code == 404 else 502
-        except (urllib.error.URLError, TimeoutError, OSError):
-            failure = 502  # offline and not cached yet
-        else:
-            if not ctype.startswith("image/") or not data or len(data) > 8_000_000:
-                failure = 502
+        data, ctype, failure = _fetch_card_image(url)
         if failure:
             if implicit and os.path.isfile(f"{base}.jpg"):
                 path = f"{base}.jpg"  # the picture before the version was known beats no picture
