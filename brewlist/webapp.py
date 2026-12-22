@@ -22,6 +22,14 @@ MANIFEST = {
         {"src": "/static/app-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
         {"src": "/static/app-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
     ],
+    # Chrome's richer install dialog (the app's name and description with pictures) needs at least one screenshot of each shape.
+    # These are the README's pictures of made-up sample data, shrunk, never anything from a real collection.
+    "screenshots": [
+        {"src": "/static/app-shots/wide-builder.png", "sizes": "1280x800", "type": "image/png", "form_factor": "wide", "label": "Build a deck from the cards you own"},
+        {"src": "/static/app-shots/wide-suggest.png", "sizes": "1280x800", "type": "image/png", "form_factor": "wide", "label": "Review suggestions one deck role at a time"},
+        {"src": "/static/app-shots/wide-analyze.png", "sizes": "1280x800", "type": "image/png", "form_factor": "wide", "label": "Analyze a deck's curve, colors and weak spots"},
+        {"src": "/static/app-shots/narrow-matchups.png", "sizes": "733x1000", "type": "image/png", "form_factor": "narrow", "label": "See what a build is weak and strong against"},
+    ],
 }
 
 # Nothing is kept for later: the app is always the live one. Chrome only treats a site as installable when it has a service worker

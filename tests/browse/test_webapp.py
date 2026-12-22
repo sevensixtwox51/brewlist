@@ -69,4 +69,18 @@ from brewlist.webapp import APP_HEAD
 check("the Install button is only offered on a touch screen (a phone or tablet); on a computer Chrome's own install icon is left alone",
       "if (!matchMedia('(pointer: coarse)').matches) return;" in APP_HEAD and APP_HEAD.index("(pointer: coarse)") < APP_HEAD.index("event.preventDefault()"))
 
+import os, struct
+from brewlist.webapp import MANIFEST
+shots = MANIFEST["screenshots"]
+def png_size(path):
+    with open(path, "rb") as f:
+        return struct.unpack(">II", f.read(24)[16:24])
+check("the manifest has a wide and a narrow screenshot, so Chrome shows its fuller install dialog",
+      {s["form_factor"] for s in shots} == {"wide", "narrow"})
+check("each screenshot is a real file of the size the manifest says",
+      all(os.path.isfile(os.path.join(brew_app.app.root_path, s["src"].lstrip("/"))) and "x".join(map(str, png_size(os.path.join(brew_app.app.root_path, s["src"].lstrip("/"))))) == s["sizes"] for s in shots))
+real_password, access.password = access.password, lambda: "secret"
+check("and is served before anyone has signed in", all(client.get(s["src"]).status_code == 200 for s in shots))
+access.password = real_password
+
 print("FAILURES:", fails or "none")
