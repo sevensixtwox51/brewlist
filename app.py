@@ -473,9 +473,13 @@ input[type="text"], input[type="url"], input[type="file"] {
 .btn.ghost:hover { color: var(--accent); border-color: var(--accent); filter: none; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px 16px; flex-wrap: wrap; }
 .sticky-top {
-  position: sticky; top: 0; z-index: 50; background: color-mix(in srgb, var(--bg) 96%, transparent);
+  position: sticky; top: 0; z-index: 50;
   margin: 0 -24px; padding: 40px 24px 4px;
 }
+/* Nothing is painted behind the title until the page has scrolled under it: a box there showed as a dark rectangle over the
+   page's glow, only as wide as that page's column. Once it is pinned over content, the paint runs the width of the window
+   (a box-shadow, so it adds no sideways scrolling). */
+.sticky-top.stuck { background: var(--bg); box-shadow: 0 0 0 100vmax var(--bg); clip-path: inset(0 -100vmax); }
 .header-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 /* On a phone the title, buttons and tabs are a third of the screen: they scroll away with the page instead of staying pinned over it. */
 @media (max-width: 700px) { .sticky-top { position: static; backdrop-filter: none; } .header-actions { flex-shrink: 1; flex-wrap: wrap; } }
@@ -669,6 +673,19 @@ def _update_banner_html() -> str:
 LEGAL_NOTE_HTML = f'<p class="legal-note">{LEGAL_WORDS}<br>{DATA_CREDITS}</p>'
 
 
+# Marks the header once it is pinned over scrolled content (never where it scrolls away with the page: a phone, the hub).
+HEADER_BAR_SCRIPT = """<script>
+(() => {
+  const bar = document.currentScript.previousElementSibling;
+  const mark = () => bar.classList.toggle('stuck', scrollY > 0 && getComputedStyle(bar).position === 'sticky');
+  addEventListener('scroll', mark, { passive: true });
+  addEventListener('resize', mark);
+  addEventListener('pageshow', mark);
+  mark();
+})();
+</script>"""
+
+
 def _page_chrome(subtitle: str, error: str | None, active: str | None = None) -> tuple[str, str]:
     """(header_html, footer_html) shared by the pages. `active` lights that tab in the row under the title (the launch screen
     passes none and has no row)."""
@@ -689,7 +706,8 @@ def _page_chrome(subtitle: str, error: str | None, active: str | None = None) ->
     {site_nav(active) if active else ""}
     {_update_banner_html()}
     <div id="error-box" class="error" style="display:{"block" if error else "none"};">{_esc(error) if error else ""}</div>
-  </div>"""
+  </div>
+  {HEADER_BAR_SCRIPT}"""
     footer = """
   <div class="ai-disclosure">
     <a href="https://github.com/sevensixtwox51/brewlist/blob/main/AI-DECLARATION.md" target="_blank" rel="noopener noreferrer" title="Brewlist is built almost entirely by AI (Claude Code) -- see AI-DECLARATION.md">
