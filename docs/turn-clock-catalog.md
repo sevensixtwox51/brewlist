@@ -353,6 +353,10 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | One mana of any color (a landfall trigger) | `add_any` | Lotus Cobra | every_turn_payoffs |
 | "Put a +1/+1 counter on it, then create a number of 1/1 Goblin tokens equal to its power": the counter first, then as many tokens as the new power | `token_power` | Krenko, Tin Street Kingpin | attack_triggers |
 | "Each creature you control with power 4 or greater gets +1/+1 until end of turn": the big creatures, counted when the trigger goes off | `big_pump` | Goreclaw, Terror of Qal Sisma | attack_triggers |
+| "Whenever ~ deals combat damage to a player, create a token that's a copy of ~": a token copy of the creature that hit, which does it again next turn | `hit_copy` | Giant Adephage; Mist-Syndicate Naga | more_payoffs2 |
+| "Double ~'s power until end of turn" (landfall) and "double the power of target creature you control": the creature itself, or the one that hits hardest | `double_power` | Tifa Lockhart; Mightform Harmonizer | more_payoffs2 |
+| "Deals 2 damage to any target. If you're the monarch, it deals 7 damage instead" (upkeep): seven with the crown, two without | `monarch_burn` | Court of Ire | more_payoffs2 |
+| "Whenever ~ attacks, each opponent loses X life, where X is the number of other attacking creatures" | `loss_other_attackers` | Commissar Severina Raine | more_payoffs2 |
 | Each opponent loses life for the creature cards in your graveyard | `drain_yard` | Grist, the Hunger Tide | cheap_batch |
 | A token that repeats when the card milled is an Insect | `swarm` | Grist, the Hunger Tide | cheap_batch |
 | Artifact creatures gain deathtouch for the turn, and a counter each (Age of Ultron III) | `art_deathtouch` | Age of Ultron | cheap_batch |
