@@ -1396,6 +1396,8 @@ def _enchant_arrival(found: re.Match, ln: str, red: bool) -> dict | None:
             "other": found.group("which") == "another" and not found.group("self"),
             "nontoken": bool(found.group("nontoken")), "room": bool(found.group("room")), "once": "only once each turn" in ln}
 _ARRIVAL_RE = re.compile(r"^whenever (?:~ or )?(another|a) (nontoken )?(legendary )?(?:(creature)(?: you control)?|(?!artifact|enchantment|land|permanent|nonland|colorless|plains|island|swamp|mountain|forest|gate|town|desert|cave|treasure|food|clue|blood)([a-z]+) you control)(?: with power (\d+) or (greater|less))? enters(?: the battlefield)?(?: under your control)?, (?:you may )?(.*)")
+_ARRIVAL_COLOR_RE = re.compile(r"^whenever (?:~ or )?(?:another|a) (?:nontoken )?(?:legendary )?(white|blue|black|red|green) creature (?:you control )?enters")
+_ARRIVAL_UNIQUE_RE = re.compile(r"^(.*? enters(?: the battlefield)?(?: under your control)?, )if it doesn't have the same name as another creature you control or a creature card in your graveyard, (.*)$")
 _ALWAYS_RE = re.compile(r"^at the beginning of (?:your |each )?(end step|upkeep|second main phase|combat)(?: on your turn)?, (?!if )(?:you may )?(.*)")
 _SAFE_BREAK_RE = re.compile(r"\bthen\b|\bif\b|\bsacrifice\b|\bpay\b")
 _POST_COND_RE = re.compile(r"^(at the beginning of [^,]+), (.+?) if ((?:you've|you) (?:gained|drawn|cast)[^,.]*this turn)\.?$")
@@ -1474,6 +1476,10 @@ def _turn_cond(text: str) -> tuple | None:
         return "self_tapped", 0  # Survival
     if text == "you attacked this turn":
         return "attacked", 1  # Raid
+    if text == "you control your commander":
+        return "commander", 1  # Lieutenant
+    if text == "you control no creatures with decayed":
+        return "no_decayed", 1  # Jadar
     if m := re.fullmatch(r"you control no (\w+?)s?(?: other than ~)?", text):
         return "none_of", m.group(1).capitalize()  # Ophiomancer: no Snakes, Thopter Assembly: no other Thopters
     return None
@@ -3779,6 +3785,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             said = end_if.group(3).split(". ")[0].rstrip(".")
             effects = _effects_in(said)
             boost = re.match(r"(?:another )?(?:up to one )?target creature you control gets \+(\d+)/\+\d+(?: and gains? [a-z, ]+?)? until end of turn$", said)
+            if effects["tokens"] and re.search(r"\. (?:that|the|each) tokens? gains? haste until end of turn", end_if.group(3)):  # Loyal Apprentice: the Thopter swings at once
+                effects["tokens"] = [(*t[:5], tuple(t[5]) + ("haste",)) for t in effects["tokens"]]
             if _has_effect(effects) or boost:
                 profile["end_if"].append({"cond": cond, "when": {"upkeep": "upkeep", "combat": "combat"}.get(end_if.group(1), "end"),
                                           "boost": int(boost.group(1)) if boost else 0, **_boosted(effects, red)})
@@ -3848,7 +3856,12 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if enchant_arrived and is_permanent and (watch := _enchant_arrival(enchant_arrived, ln, red)):
             profile["enchant_arrivals"].append(watch)
             continue
-        arrived = _ARRIVAL_RE.match(ln)
+        tint = _ARRIVAL_COLOR_RE.match(ln)  # "another black creature you control enters": the color is a condition on the newcomer
+        arrival_ln = ln.replace(f" {tint.group(1)} creature", " creature", 1) if tint else ln
+        singular = _ARRIVAL_UNIQUE_RE.match(arrival_ln)  # Guardian Project: only a creature whose name is new to the table
+        if singular:
+            arrival_ln = singular.group(1) + singular.group(2)
+        arrived = _ARRIVAL_RE.match(arrival_ln)
         if arrived and is_permanent and not _ETB_PING_RE.match(ln):  # Garruk, Temur Ascendancy: a big creature of yours comes in
             said = arrived.group(8).split(". ")[0]
             effects = _effects_in(said)
@@ -3859,7 +3872,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["creature_arrivals"].append({"copy_power": copy_power, "other": arrived.group(1) == "another" and not ln.startswith("whenever ~ or another"), "min_power": int(arrived.group(6)) if arrived.group(6) and arrived.group(7) == "greater" else None,
                                                      "max_power": int(arrived.group(6)) if arrived.group(6) and arrived.group(7) == "less" else None,
                                                      "kind": (arrived.group(5) or "").capitalize() or None, "nontoken": bool(arrived.group(2)),
-                                                     "legend": bool(arrived.group(3)), **_boosted(effects, red)})
+                                                     "legend": bool(arrived.group(3)), "who": ("color", _COLOR_NAMES[tint.group(1).capitalize()]) if tint else None,
+                                                     "new_name": bool(singular), **_boosted(effects, red)})
                 continue
         cascade = _CASCADE_RE.match(ln)
         if cascade and is_permanent:
@@ -3938,7 +3952,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         shrinks = _SHRINKS_RE.search(ln) if is_equipment else None
         if shrinks:
             clamp_shrinks = int(shrinks.group(1))
-        death = _DEATH_RE.match(ln)
+        death = _DEATH_RE.match(ln.replace(" is put into a graveyard from the battlefield,", " dies,"))  # Marionette Apprentice
         if death and is_permanent:
             kinds = [k for k in re.findall(r"[a-z]+", death.group(3)) if k != "or"]
             effect = death.group(8)
@@ -10015,6 +10029,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if _OUTLAWS & set(subtypes):
             c["subtypes"] = set(subtypes) | {"Outlaw"}
         creatures.append(c)
+        if not token and entering_card[0] is not None:  # a card's own body: its arrival triggers can read the card (color, name)
+            c["card"] = entering_card[0]
         mine, unbodied[0] = unbodied[0], None  # this creature is that card's; anything its arrival makes is not
         if mine is not None:  # on the battlefield already, so it sees what its own arrival brings in after it
             mine["arriving"] = c
@@ -10087,6 +10103,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     continue
                 if t.get("not_type") and t["not_type"] in subtypes:
                     continue
+                if t.get("who") and not is_one_of(c, t["who"]):
+                    continue
+                if t.get("new_name"):
+                    name = (c.get("card") or {}).get("name")
+                    if not name or any((x.get("card") or {}).get("name") == name for x in creatures if x is not c) or any(y.get("creature") and y.get("name") == name for y in yard):
+                        continue
                 if t.get("colorless") and not (subtypes & {"Eldrazi", "Construct", "Thopter", "Servo", "Golem", "Artifact"} if token
                                                else entering_card[0] is not None and not any(entering_card[0].get("devo", {}).values())):
                     continue
@@ -14460,6 +14482,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return sum(1 for p in table.battlefield if p["land"]) >= need
         if kind == "died":
             return deaths_turn >= need
+        if kind == "commander":
+            return any(p["commander"] for p in permanents)
+        if kind == "no_decayed":
+            return not any(c["decayed"] for c in creatures)
         if kind == "none_of":
             return not any(need in c["subtypes"] for c in creatures if not (perm and c is perm["creature"]))
         return spells_this_turn == 0
