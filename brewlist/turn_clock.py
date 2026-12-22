@@ -3369,7 +3369,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if is_permanent and re.match(r"^whenever a creature you control deals combat damage to a player, put a \+1/\+1 counter on it\.?$", ln):  # Shaman of the Great Hunt
             profile["team_hit_draw"] = {"each": True, "counters": False, "tokens": False, "grow_all": 1}
             continue
-        if is_permanent and re.match(r"^whenever a creature you control deals combat damage during your turn, put that many \+1/\+1 counters on it\.?$", ln):  # Quilled Greatwurm
+        if is_permanent and re.match(r"^whenever a creature you control deals combat damage (?:during your turn|to a player), put that many \+1/\+1 counters on it\.?$", ln):  # Quilled Greatwurm, Necropolis Regent
             profile["team_hit_draw"] = {"each": True, "counters": False, "tokens": False, "grow_all": "power"}
             continue
         if is_permanent and re.match(r"^whenever a creature with flying attacks, you may draw a card\.?$", ln):  # Windreader Sphinx
@@ -3978,6 +3978,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if is_permanent and re.match(r"^whenever another creature you control enters, creatures you control get \+1/\+1 until end of turn\.?$", ln):  # Goldnight Commander
             profile["creature_arrivals"].append({**base, "team_pump": 1, **_boosted(_effects_in(""), red)})
+            continue
+        if is_permanent and re.match(r"^whenever a creature you control with power 5 or greater enters, you may have (?:this enchantment|~) deal 5 damage to any target\.?$", ln):  # Where Ancients Tread
+            profile["creature_arrivals"].append({**base, "other": False, "min_power": 5, **_boosted(_effects_in("deals 5 damage to any target"), red)})
             continue
         if is_permanent and re.match(r"^whenever another creature you control enters, put a \+1/\+1 counter on that creature\.?$", ln):  # Good-Fortune Unicorn
             profile["creature_arrivals"].append({**base, "new_counters": 1, **_boosted(_effects_in(""), red)})
