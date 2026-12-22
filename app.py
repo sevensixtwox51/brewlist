@@ -7108,7 +7108,27 @@ def legalizer_load():
     cards = [{"name": e.name, "quantity": e.quantity, "section": "commander" if e.section == "commander" else "mainboard",
               "scryfall_id": e.scryfall_id, "printed": printed.get(e.name, "")} for e in entries]
     _name_listed_cards(url, printed)
-    return jsonify(name=deck.get("name", deck_id), url=url, cards=cards, measured=measure_bracket(cards))
+    return jsonify(name=deck.get("name", deck_id), url=url, cards=cards, measured=measure_bracket(cards), yours=_owned_printed_names())
+
+
+_OWNED_PRINTED: dict = {"key": None, "names": {}}
+
+
+def _owned_printed_names() -> dict[str, dict]:
+    """{card name: {"printed", "id"}} for cards in your collection whose copy (the printing the page shows) carries another name,
+    so a replacement can be found in your binder. Kept until the collection or the looked-up names change."""
+    flavor = flavor_names_in_cache()
+    if not flavor or not os.path.isfile(COLLECTION_PATH):
+        return {}
+    key = (COLLECTION_PATH, os.path.getmtime(COLLECTION_PATH), len(flavor))
+    if _OWNED_PRINTED["key"] != key:
+        try:
+            view = owned_collection_gameplay_view(load_collection(COLLECTION_PATH), gameplay_data_in_index())
+        except ValueError:
+            return {}
+        _OWNED_PRINTED.update(key=key, names={c["name"]: {"printed": flavor[c["scryfall_id"]], "id": c["scryfall_id"]}
+                                              for c in view if flavor.get(c["scryfall_id"])})
+    return _OWNED_PRINTED["names"]
 
 
 def _printed_names(entries) -> dict[str, str]:
@@ -7164,6 +7184,10 @@ def legalizer_options():
         found = replacement_options(cards, bracket, str(body.get("name") or ""), owned_view)
     except ValueError as e:
         return jsonify(error=str(e)), 400
+    ensure_printing_info([c.get("scryfall_id") for c in found["owned"] if c.get("scryfall_id")], progress=False, timeout=10)
+    flavor = flavor_names_in_cache()
+    for c in found["owned"]:
+        c["printed"] = flavor.get(c.get("scryfall_id")) or ""     # what your copy is called, to find it by
     for c in found["buy"]:
         if c.get("price") is not None:
             c["price"] = round(float(c["price"]), 2)
@@ -7178,10 +7202,13 @@ def _card_list_path() -> str:
 def _card_list_view(items: list[dict]) -> dict:
     """The saved list with what the page needs to draw each card (picture id, layout), and the totals."""
     gameplay = gameplay_data_in_index()
+    yours = _owned_printed_names()
     out = []
     for x in items:
         info = gameplay.get(normalize_name(x["name"])) or {}
-        out.append({**x, "scryfall_id": info.get("scryfall_id"), "layout": info.get("layout", ""), "type_line": info.get("type_line", "")})
+        own = yours.get(x["name"]) or {}
+        out.append({**x, "scryfall_id": own.get("id") or info.get("scryfall_id"), "layout": info.get("layout", ""), "type_line": info.get("type_line", ""),
+                    "name_as": own.get("printed", "")})
     return {"items": out, "counts": card_list.counts(items)}
 
 
