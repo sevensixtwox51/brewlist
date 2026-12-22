@@ -112,6 +112,7 @@ from .brewlist_core import budget_alt_data_in_index
 from . import emblems
 from . import fight as rivals
 from . import quell
+from . import sim_pool
 from .mana_sim import (_FETCH_LINE_RE, LIFE_PIPS_PER_SPELL, SEED, PainMana, RestrictedMana, UpgradedMana, Table, _classify, source_of, _opening_hand, castable_cost, is_artifact_card, land_side_of,  # noqa: F401 -- _opening_hand re-exported for tests
                        own_mana, _draw_info)
 
@@ -22974,7 +22975,8 @@ def _prepare(entries: list[CardEntry], combos_included: list[dict] | None, overr
     return deck, commander, deck_colors, _combos_for(combos_included), estimated
 
 
-def simulate_resilience(entries: list[CardEntry], games: int = 1200, combos_included: list[dict] | None = None) -> dict | None:
+def simulate_resilience(entries: list[CardEntry], games: int = 1200, combos_included: list[dict] | None = None,
+                        spread: bool = False) -> dict | None:
     """How the Turn Clock changes when the opponents interact: a board wipe on turn WIPE_TURN (survived if a
     protection spell is in hand; creatures come back if a reanimation spell is), and the commander removed each
     time it is cast (twice). Reports each scenario's median kill turn and kill rate by turn 12 next to the baseline,
@@ -22983,9 +22985,11 @@ def simulate_resilience(entries: list[CardEntry], games: int = 1200, combos_incl
     if len(deck) < 40:
         return None
 
-    def run(scenario):
-        rng = random.Random(SEED)
-        runs = [_play(deck, commander, deck_colors, combos, rng, scenario) for _ in range(games)]
+    scenarios = {"baseline": None, "spot": {"spot": SPOT_CHANCE}, "wipe": {"wipe": WIPE_TURN},
+                 "both": {"wipe": WIPE_TURN, "spot": SPOT_CHANCE}, "commander": {"cmd": 2}}
+    played = _scenario_runs((deck, commander, deck_colors, combos), list(scenarios.values()), games, spread)
+
+    def summary(runs):
         kills = sorted(r["kill_turn"] for r in runs if r["kill_turn"] is not None)
         index = games // 2
         return {"median_turn": kills[index] if index < len(kills) else None, "kill_rate": round(100.0 * len(kills) / games, 1),
@@ -22996,8 +23000,8 @@ def simulate_resilience(entries: list[CardEntry], games: int = 1200, combos_incl
     threats = [c for c in unique if c.get("profile") and ((c["profile"]["creature"] and c["profile"]["power"] >= 3) or c["profile"]["tokens"] or c["profile"]["drain"] or c["profile"]["scaling"] or c["profile"]["on_cast"] or c["profile"]["landfall"] or c["profile"]["on_attack"] or c["profile"]["death"])]
     return {
         "games": games, "wipe_turn": WIPE_TURN,
-        "baseline": run(None), "spot": run({"spot": SPOT_CHANCE}), "wipe": run({"wipe": WIPE_TURN}),
-        "both": run({"wipe": WIPE_TURN, "spot": SPOT_CHANCE}), "commander": run({"cmd": 2}), "spot_chance": SPOT_CHANCE,
+        **{name: summary(runs) for name, runs in zip(scenarios, played)},
+        "spot_chance": SPOT_CHANCE,
         "protection": sum(1 for c in deck if c.get("protect")),
         "recursion": sum(1 for c in deck if c.get("reanimate")),
         "draw": sum(1 for c in deck if c.get("draw")),
@@ -23051,13 +23055,27 @@ def simulate_turn_clock(entries: list[CardEntry], games: int = GAMES_DEFAULT, co
     }
 
 
-def simulate_fight_clock(entries: list[CardEntry], games: int = 1000, combos_included: list[dict] | None = None) -> dict | None:
+def _scenario_runs(prep: tuple, scenarios: list, games: int, spread: bool) -> list[list[dict]]:
+    """`games` games of each scenario. With `spread` they are played side by side in separate processes (sim_pool), which
+    gives the same games; the Analyze routes ask for that, the Fastest search (already in its own workers) doesn't."""
+    if spread:
+        played = sim_pool.play(prep, scenarios, games, SEED)
+        if played is not None:
+            return played
+    out = []
+    for scenario in scenarios:
+        rng = random.Random(SEED)
+        out.append([_play(*prep, rng, scenario) for _ in range(games)])
+    return out
+
+
+def simulate_fight_clock(entries: list[CardEntry], games: int = 1000, combos_included: list[dict] | None = None,
+                         spread: bool = False) -> dict | None:
     """The Turn Clock against opponents who fight back (fight.py); None when there's no library to shuffle."""
     deck, commander, deck_colors, combos, _ = _prepare(entries, combos_included)
     if len(deck) < 40:
         return None
-    rng = random.Random(SEED)
-    runs = [_play(deck, commander, deck_colors, combos, rng, "fight") for _ in range(games)]
+    runs = _scenario_runs((deck, commander, deck_colors, combos), ["fight"], games, spread)[0]
     kills = sorted(r["kill_turn"] for r in runs if r["kill_turn"] is not None)
     table_kills = sorted(r["table_turn"] for r in runs if r["table_turn"] is not None)
     index = games // 2

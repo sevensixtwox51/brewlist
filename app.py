@@ -9035,7 +9035,7 @@ def builder_resilience():
     body = request.get_json(silent=True) or {}
     entries = brew_to_card_entries({"commander": body.get("commander"), "cards": body.get("cards") or []})
     try:
-        result = simulate_resilience(entries, combos_included=body.get("combos") or []) if entries else None
+        result = simulate_resilience(entries, combos_included=body.get("combos") or [], spread=True) if entries else None
     except Exception:  # noqa: BLE001 -- a nicety panel; never break Analyze over it
         result = None
     return jsonify(result or {"error": "Not enough cards to simulate yet."})
@@ -9220,7 +9220,7 @@ def builder_fight_clock():
     body = request.get_json(silent=True) or {}
     entries = brew_to_card_entries({"commander": body.get("commander"), "cards": body.get("cards") or []})
     try:
-        result = simulate_fight_clock(entries, combos_included=body.get("combos") or []) if entries else None
+        result = simulate_fight_clock(entries, combos_included=body.get("combos") or [], spread=True) if entries else None
     except Exception:  # noqa: BLE001 -- a nicety panel; never break Analyze over it
         app.logger.exception("fight clock failed")
         result = None
