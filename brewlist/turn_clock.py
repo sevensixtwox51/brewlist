@@ -227,7 +227,7 @@ _LOYALTY_GAIN_RE = re.compile(r"^whenever (you gain life|an artifact you control
 _PUMP_ONE_RE = re.compile(r"^(?:untap target creature\. it|target creature(?: you control)?|up to one target creature(?: you control)?) gets? \+(\d+)/[+-]\d+(?: and gains? [a-z, ]+?)? until end of turn(?: and gains? [a-z, ]+)?(?:\.? if .*)?\.?$")
 _PUMP_SELF_RE = re.compile(r"~ gets? \+(\d+)/[+-]\d+(?: and (?:gains?|has) [a-z, ]+?)? until end of turn")
 _WIN_FEATURES = ("win the game", "loses the game", "infinite damage", "infinite lifeloss", "infinite combat")
-_CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell|a (?:white|blue|black|red|green) spell|your second spell each turn|your first noncreature spell each turn"
+_CAST_TRIGGER_RE = re.compile(r"^whenever you cast (?:or copy )?(a noncreature spell|an instant or sorcery spell|a spell|a (?:white|blue|black|red|green) spell|a (?:white|blue|black|red|green) permanent spell|your second spell each turn|your first noncreature spell each turn"
                               r"|a spell that targets a creature you control|an equipment spell or a spell that targets a creature you control|a spell with mana value \d+ or greater|a creature spell(?=, [^.]*where x is (?:that spell's mana value|the amount of mana spent))), (.*)")
 _NONCREATURE_MV_RE = re.compile(r"^whenever you cast a noncreature spell with mana value (\d+) or greater, ")  # Y'shtola
 _MV_X_RE = re.compile(r"where x is (?:that spell's mana value|the amount of mana spent to cast that spell)")
@@ -523,7 +523,7 @@ _ON_GAIN_RE = re.compile(r"^whenever you gain life(?: for the first time (?:each
 _LOTUS_RE = re.compile(r"create a [^.]*token named lotus")
 _END_STEP_LIFE_RE = re.compile(r"^at the beginning of your end step, put a number of \+1/\+1 counters on up to one other target creature you control "
                                r"equal to the amount of life you gained this turn\. return up to one target creature card with mana value less than or equal to the amount of life you lost this turn from your graveyard to the battlefield\.?$")
-_OPP_UPKEEP_RE = re.compile(r"^at the beginning of each (?:opponent's|player's|other player's) upkeep, (?:~ deals (\d+) damage to that player|that player loses (\d+) life)\.")
+_OPP_UPKEEP_RE = re.compile(r"^at the beginning of each (?:opponent's|player's|other player's) upkeep, (?:~ deals (\d+) damage to that player|that player loses (\d+) life)(?: and draws two cards)?\.")
 _OPP_LOST_RE = re.compile(r"^whenever an opponent loses life for the first time during each of their turns, (.*)")
 LOTUS_MANA = 3
 _ENTER_OR_ATTACK_SAC_RE = re.compile(r"^whenever ~ enters or attacks, you may sacrifice another creature\. if you do, draw a card")
@@ -600,7 +600,7 @@ _REGROW_HIT_RE = re.compile(r"\breturn (?:up to one )?(?:another )?(?:target |an
 _SELF_HIT_RE = re.compile(r"^whenever ~ deals combat damage to (?:a player|an opponent), (.*)")
 # "Whenever a creature you control [with a counter on it] deals combat damage to a player, you may draw a card" (Bident of Thassa, Phlox): a card for each one that connects;
 # "whenever one or more creatures you control with +1/+1 counters on them deal combat damage to a player, draw a card" (Haliya): one card
-_TEAM_HIT_DRAW_RE = re.compile(r"^whenever (?:(a) creature|one or more creatures) you control(?: (with a counter on it|with \+1/\+1 counters on them))? deals? combat damage to a player, (?:you may )?draw a card\.?$")
+_TEAM_HIT_DRAW_RE = re.compile(r"^whenever (?:(a) creature(?= token you control)?( token)?|one or more creatures) you control(?: (with a (?:\+1/\+1 )?counter on it|with \+1/\+1 counters on them))? deals? combat damage to a player, (?:you may )?draw a card\.?$")
 _TEAM_HITS_RE = re.compile(r"^whenever (?:(a|another) |one or more )(nontoken )?([a-z]+(?: or [a-z]+)*)(?: creatures?)? you control(?: with (deathtouch|flying|trample|menace|haste|lifelink|first strike|a \+1/\+1 counter on it))? "
                            r"(attacks?|deals? (?:combat )?damage to (?:a player|an opponent|that player))(?: a player| an opponent)?, (?:you may )?(.*)")
 
@@ -618,7 +618,7 @@ def _types_in(words: str) -> frozenset | None:
     return frozenset(out) or None
 # "Whenever one or more [creature] cards leave your graveyard [during your turn], ..." (Attuned Hunter, Spirit Mascot, Owlin Historian, Fang, Teval, Soul Enervation)
 _YARD_LEAVE_RE = re.compile(r"^whenever (?:one or more (creature )?cards leave|a card leaves) your graveyard( during your turn)?, (.*?)( this ability triggers only once each turn\.?)?$")
-_HIT_DRAW_RE = re.compile(r"^whenever ~ deals combat damage to (?:a player|an opponent), (?:you may )?draw (a|two|three) cards?(, then discard (a|two) cards?)?\.?$")
+_HIT_DRAW_RE = re.compile(r"^whenever ~ deals combat damage to (?:a player(?: or planeswalker)?|an opponent), (?:you may )?draw (a|two|three) cards?(, then discard (a|two) cards?)?\.?$")
 # Fblthp: the first combat damage to an opponent draws, and the card goes back into the library
 _CONNECT_DRAW_RE = re.compile(r"^when one or more of your opponents are dealt combat damage during your turn, draw (a|two|three) cards?")
 _EXTRA_TURN_RE = re.compile(r"(?:^|\. |you )take an extra turn after this one|^target player takes an extra turn after this one")
@@ -1681,6 +1681,9 @@ _HIVE_FLAGS = (  # lines that only switch something on: (pattern, key in profile
     (r"^if a source you control would deal damage to an opponent or a permanent an opponent controls, it deals double that damage instead\.?$", "k_twin", True),  # Twinflame Tyrant
     (r"^whenever (?:~|thrakkus) attacks, double the power of each dragon you control until end of turn\.?$", "k_thrakkus", True),  # Thrakkus the Butcher
     (r"^at the beginning of each combat, double the power and toughness of each creature you control until end of turn\.?$", "k_unnatural", True),  # Unnatural Growth
+    (r"^at the beginning of combat on your turn, put x \+1/\+1 counters on each creature you control, where x is (?:this creature's|~'s) power\.?$", "k_ouroboroid", True),  # Ouroboroid
+    (r"^whenever one or more creatures attack, you may have target attacking creature gain double strike until end of turn\.?$", "k_heritage", True),  # Duelist's Heritage
+    (r"^whenever you attack, creatures you control with counters on them gain double strike until end of turn\.?$", "k_chocobo", True),  # Chocobo Knights
     (r"^whenever a creature you control attacks, it gets \+1/\+0 until end of turn for each other attacking creature that shares a creature type with it\.?$", "k_animosity", True),  # Shared Animosity
     (r"^whenever one or more dragons you control attack, draw that many cards, then you may put a permanent card from your hand onto the battlefield\.?$", "k_urdragon", True),  # The Ur-Dragon
     (r"^whenever you attack, create a 1/1 red warrior creature token that's tapped and attacking\. sacrifice it at the beginning of the next end step\.?$", "k_wareffort", True),  # War Effort
@@ -3328,7 +3331,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 continue
         team_hit = _TEAM_HIT_DRAW_RE.match(ln)
         if team_hit and is_permanent:
-            profile["team_hit_draw"] = {"each": bool(team_hit.group(1)), "counters": bool(team_hit.group(2))}
+            profile["team_hit_draw"] = {"each": bool(team_hit.group(1)), "counters": bool(team_hit.group(3)), "tokens": bool(team_hit.group(2))}  # Curiosity Crafter: only tokens
             continue
         team_hits = _TEAM_HITS_RE.match(ln) if is_permanent and not _CONNECT_TREASURE_RE.match(ln) else None
         team_kw = ("counter" if team_hits.group(4) == "a +1/+1 counter on it" else team_hits.group(4)) if team_hits else None  # Bred for the Hunt
@@ -3712,6 +3715,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         upkeep = _OPP_UPKEEP_RE.match(ln)
         if upkeep and is_permanent:
             profile["opp_upkeep"] += int(upkeep.group(1) or upkeep.group(2))
+            if "draws two cards" in ln:  # Seizan: every player, you too
+                profile["confidant"] += 2
             profile["opp_upkeep_red"] = red and bool(upkeep.group(1))
             continue
         opp_lost = _OPP_LOST_RE.match(ln)
@@ -3807,6 +3812,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["you_attack"].append({"team": 0, "one": 0, "one_x": False, "alone": True, "alone_pump": int(small.group(1)) if small else 0,
                                               "double": bool(twice), "effects": _boosted(_effects_in(""), red)})
                 continue
+        if is_permanent and re.match(r"^whenever you attack with one or more non-gnome creatures, put a \+1/\+1 counter on ~, then create x 1/1 colorless gnome artifact creature tokens that are tapped and attacking, where x is the number of \+1/\+1 counters on ~\.?$", ln):  # Anim Pakal
+            profile["you_attack"].append({"team": 0, "one": 0, "one_x": False, "anim": True, "effects": _boosted(_effects_in(""), red)})
+            continue
         many_attack = _ATTACK_MANY_RE.match(ln)
         if many_attack and is_permanent:
             said = many_attack.group(2).split(". ")[0].rstrip(".").replace("each of your opponents", "each opponent")
@@ -3894,6 +3902,16 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             profile["creature_arrivals"] += [{**base, "min_power": 3, "max_power": None, **_boosted({**_effects_in(""), "draw": 1}, red)},
                                              {**base, "min_power": None, "max_power": 2, "new_counters": 2, **_boosted(_effects_in(""), red)}]
             continue
+        base = {"copy_power": False, "other": True, "kind": None, "nontoken": False, "legend": False, "who": None, "new_name": False, "min_power": None, "max_power": None}
+        if is_permanent and re.match(r"^whenever another nontoken creature you control enters, put a \+1/\+1 counter on it\. it gains haste until end of turn\.?$", ln):  # Surrak and Goreclaw
+            profile["creature_arrivals"].append({**base, "nontoken": True, "new_counters": 1, "new_haste": True, **_boosted(_effects_in(""), red)})
+            continue
+        if is_permanent and re.match(r"^whenever another creature you control enters, put a \+1/\+1 counter on that creature if its power is less than ~'s power\. otherwise, put a \+1/\+1 counter on ~\.?$", ln):  # Shelinda
+            profile["creature_arrivals"].append({**base, "smaller_counter": True, **_boosted(_effects_in(""), red)})
+            continue
+        if is_permanent and re.match(r"^whenever one or more creatures you control with mana value 3 or less enter, draw a card\. this ability triggers only once each turn\.?$", ln):  # Tocasia's Welcome
+            profile["creature_arrivals"].append({**base, "other": False, "max_mv": 3, "once": True, **_boosted({**_effects_in(""), "draw": 1}, red)})
+            continue
         cascade = _CASCADE_RE.match(ln)
         if cascade and is_permanent:
             profile["cascade"] = int(cascade.group(1))
@@ -3939,6 +3957,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                                          **_boosted(_effects_in(""), red),
                                          "dead_tokens": {"count": kind, "one_big": one_big, "power": None if one_big else int(size[0]), "tough": None if one_big else int(size[1]),
                                                          "types": types, "kw": frozenset(k for k in _COMBAT_KEYWORDS if scaled_death.group("kw") and k in scaled_death.group("kw"))}})
+                continue
+            if re.match(r"^create a number of tapped treasure tokens equal to its power\.?$", said):  # Goldvein Hydra
+                profile["death"].append({"only": True, "self": True, "nontoken": False, "type": "creature", "nondecayed": False, "min_power": 0, "hit_power": False,
+                                         **_boosted(_effects_in(""), red), "dead_treasures": True})
                 continue
             if re.match(r"^put its counters on (?:up to one )?target creature you control", said):  # Dockworker Drone, Graft Surgeon
                 profile["death"].append({"only": True, "self": True, "nontoken": False, "type": "creature", "nondecayed": False, "min_power": 0, "hit_power": False,
@@ -10125,6 +10147,12 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     continue
                 if t.get("who") and not is_one_of(c, t["who"]):
                     continue
+                if t.get("max_mv") is not None and (0 if c["token"] else (entering_card[0] or {}).get("mv", 0)) > t["max_mv"]:
+                    continue
+                if t.get("once"):  # "triggers only once each turn"
+                    if ("once", id(t)) in used_this_turn:
+                        continue
+                    used_this_turn.add(("once", id(t)))
                 if t.get("new_name"):
                     name = (c.get("card") or {}).get("name")
                     if not name or any((x.get("card") or {}).get("name") == name for x in creatures if x is not c) or any(y.get("creature") and y.get("name") == name for y in yard):
@@ -10144,6 +10172,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         apply_effects(t, turn_now, body)
                         if t.get("new_counters"):  # Tribute to the World Tree: the small ones grow
                             add_counters(c, t["new_counters"])
+                        if t.get("new_haste"):  # Surrak and Goreclaw: it swings today
+                            c["ready"] = min(c["ready"], turn_now)
+                        if t.get("smaller_counter") and body is not None:  # Shelinda: the smaller of the two grows
+                            add_counters(c if power_of(c) < power_of(body) else body, 1)
                         if t.get("copy_power") and body is not None:  # Arni: +X/+0, X the newcomer's power
                             body["temp"] = body.get("temp", 0) + size
         for perm in list(permanents):  # Cathars' Crusade
@@ -11895,6 +11927,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     make_tokens([(1, amount, rule["types"], False, amount, rule["kw"])] if amount > 0 else [], turn)
                 else:
                     make_tokens([(amount, rule["power"], rule["types"], False, rule["tough"], rule["kw"])] if amount > 0 else [], turn)
+            if d.get("dead_treasures") and not theirs:  # Goldvein Hydra: a Treasure for each point of power
+                treasures(turn, min(12, max(0, power_of(dead) // (2 if dead["ds"] else 1))))
             if d.get("raise_by_power") and not theirs:  # Fiendish Panda
                 able = [c for c in yard if c.get("creature") and c.get("mv", 0) <= power_of(dead) and d["raise_by_power"] not in (c.get("type_line") or "")]
                 if able:
@@ -14074,6 +14108,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             color = _COLOR_WORDS.get(t["spell"].split()[1])
             if color and not card.get("devo", {}).get(color):
+                continue
+            if t["spell"].endswith("permanent spell") and not card.get("permanent"):  # Defiler of Vigor
                 continue
             if t["spell"] == "a noncreature spell" and card.get("creature"):
                 continue
@@ -20586,6 +20622,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         chosen["ready"] = turn
                         chosen["swung"] = turn
                         attackers.append(chosen)
+        for perm in hive("k_ouroboroid"):  # X counters on every creature, X its power when the trigger goes off
+            if perm["creature"] is not None:
+                size = power_of(perm["creature"])
+                for c in list(creatures):
+                    add_counters(c, size)
         for _ in hive("k_unnatural"):  # the beginning of combat, after the other pumps: every attacker's power twice over
             for c in attackers:
                 if any(c is x for x in creatures):
@@ -20741,6 +20782,14 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 for c in attackers:
                     if "Sliver" in c["subtypes"] and not c["ds"]:
                         c["ds"] = c["lent_ds"] = True
+            for _ in hive("k_heritage"):  # one attacker gains double strike: the one that hits hardest
+                twin = max((c for c in attackers if not c["ds"] and any(c is x for x in creatures)), key=lambda c: power_of(c) + pumped.get(id(c), 0), default=None)
+                if twin is not None:
+                    pumped[id(twin)] = pumped.get(id(twin), 0) + power_of(twin) + pumped.get(id(twin), 0)
+            for _ in hive("k_chocobo"):  # every attacker with a counter on it
+                for c in attackers:
+                    if c["counters"] > 0 and not c["ds"] and any(c is x for x in creatures):
+                        pumped[id(c)] = pumped.get(id(c), 0) + power_of(c) + pumped.get(id(c), 0)
             for _ in hive("k_animosity"):  # +1/+0 for each other attacker that shares a creature type with it
                 kinds = {id(c): {w for w in c["subtypes"] if w not in _NOT_CREATURE_TYPES} for c in attackers}
                 for c in attackers:
@@ -20859,6 +20908,16 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for perm in list(permanents):  # "Whenever you attack, ...": once for the attack, whichever creature goes
                 for trigger in perm["profile"]["you_attack"] * (1 + extra_triggers("attack")):
                     if len(attackers) < trigger.get("min_attackers", 0):  # "with three or more creatures"
+                        continue
+                    if trigger.get("anim"):  # Anim Pakal: a counter, then as many Gnomes, attacking, as it has counters
+                        body = perm["creature"]
+                        if body is not None and any("Gnome" not in c["subtypes"] for c in attackers):
+                            add_counters(body, 1)
+                            before = {id(c) for c in creatures}
+                            make_tokens([(body["counters"], 1, frozenset({"Gnome", "Artifact"}), False, 1, frozenset())], turn)
+                            for c in [c for c in creatures if id(c) not in before]:
+                                c["tapped"] = turn
+                                attackers = attackers + [c]
                         continue
                     if trigger.get("alone"):
                         lone = [c for c in attackers if any(c is x for x in creatures)]
@@ -21082,7 +21141,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         apply_effects(trigger, turn, bearer)
             for perm in [p for p in permanents if p["profile"]["team_hit_draw"]]:
                 rule = perm["profile"]["team_hit_draw"]
-                hitters = [c for c in attackers if any(c is x for x in creatures) and (link or swing(c) > 0) and (not rule["counters"] or c["counters"] > 0)]
+                hitters = [c for c in attackers if any(c is x for x in creatures) and (link or swing(c) > 0) and (not rule["counters"] or c["counters"] > 0) and (not rule.get("tokens") or c.get("token"))]
                 table.draw(len(hitters) if rule["each"] else min(1, len(hitters)))
             for perm in [p for p in permanents if p["profile"]["hit_effects"] and p["creature"] is not None
                          and any(p["creature"] is c for c in attackers) and (link or swing(p["creature"]) > 0)]:
