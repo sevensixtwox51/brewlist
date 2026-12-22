@@ -3196,6 +3196,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     elif bulleted("choose one or more", "remove a lore counter from target saga", "put a lore counter on target saga"):  # Clash of the Eikons
         profile["etb_special"].append({**_boosted(_effects_in(""), red), "lore_again": True})
         lines = drop_modes("choose one or more")
+    if re.search(r"when ~ enters, creatures you control gain trample and get \+x/\+x until end of turn, where x is the number of creatures you control\.?$", low, re.M):  # Craterhoof Behemoth
+        profile["etb_special"].append({**_boosted(_effects_in(""), red), "hoof": True})
     if "sacrifice an artifact. if you do, put two +1/+1 counters on ~" in low and "destroy up to one target artifact" in low:  # Gearbane Orangutan
         profile["etb_special"].append({**_boosted(_effects_in(""), red), "orangutan": True})
         lines = [x for x in lines if not x.startswith("\u2022") and "choose one" not in x]
@@ -4663,6 +4665,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                                                     "group_draw": here["group_draw"], "counters": here["counters"], **extras}, red))
         tok = _tokens_in(" ".join(x for x in re.split(r"(?<=\.) |, then (?=artifact creatures you control gain)", ln) if "until end of turn" not in x))  # Heroic Reinforcements: the pump is another sentence
         if tok:
+            if re.search(r"\b(?:" + "|".join(sorted(t.lower() for t in tok[2])) + r")s? you control gain [a-z, ]*\bhaste\b", ln) and "haste" not in tok[5]:
+                tok = (*tok[:5], frozenset(tok[5]) | {"haste"})  # Midnight Mayhem: "Gremlins you control gain menace, lifelink, and haste": the tokens attack today
             profile["tokens"].append(tok)
             gated = re.match(r"when ~ enters, if you control another ([a-z]+), ", ln)
             if gated and is_creature:
@@ -16017,6 +16021,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 table.library.insert(0, keep)
         if a.get("stun_each") and their_creatures(turn):
             clear_the_way(turn, len(standing()) or 3)
+        if a.get("hoof"):  # Craterhoof Behemoth: every creature you control, trample and +X/+X for the turn, X their number
+            for c in creatures:
+                c["temp"] = c.get("temp", 0) + len(creatures)
+                c["kw"] = frozenset(c["kw"]) | {"trample"}
         if a.get("tap_blocker") and their_creatures(turn):
             clear_the_way(turn, 1)
         if a.get("orangutan"):
