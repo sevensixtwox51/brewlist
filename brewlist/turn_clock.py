@@ -1700,6 +1700,10 @@ _HIVE_FLAGS = (  # lines that only switch something on: (pattern, key in profile
     (r"^whenever (?:~|this creature) attacks, you may tap x untapped myr you control\. if you do, (?:~|this creature) gets \+x/\+0 until end of turn and deals x damage to the player or planeswalker it's attacking\.?$", "k_sphere", True),  # Myr Battlesphere
     (r"^at the beginning of combat on your turn, put x \+1/\+1 counters on each creature you control, where x is (?:this creature's|~'s) power\.?$", "k_ouroboroid", True),  # Ouroboroid
     (r"^whenever one or more creatures attack, you may have target attacking creature gain double strike until end of turn\.?$", "k_heritage", True),  # Duelist's Heritage
+    (r"^whenever you attack, target attacking creature gains double strike until end of turn\.?$", "k_booth", True),  # Ticket Booth // Tunnel of Hate
+    (r"^whenever a dragon you control attacks, creatures you control get \+1/\+0 until end of turn\.?$", "k_kolaghan", True),  # Kolaghan, the Storm's Fury
+    (r"^whenever a dragon you control attacks, bolster 2\.?$", "k_dromoka", True),  # Dromoka, the Eternal
+    (r"^whenever a warrior attacks, you may have its controller create a 1/1 white warrior creature token that's tapped and attacking\.?$", "k_najeela", True),  # Najeela, the Blade-Blossom
     (r"^whenever you attack, creatures you control with counters on them gain double strike until end of turn\.?$", "k_chocobo", True),  # Chocobo Knights
     (r"^whenever a creature you control attacks, it gets \+1/\+0 until end of turn for each other attacking creature that shares a creature type with it\.?$", "k_animosity", True),  # Shared Animosity
     (r"^whenever one or more dragons you control attack, draw that many cards, then you may put a permanent card from your hand onto the battlefield\.?$", "k_urdragon", True),  # The Ur-Dragon
@@ -3348,7 +3352,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                 profile["yard_leave"].append({"creatures": bool(left.group(1)), "mine": bool(left.group(2)), "once": bool(left.group(4)) or "triggers only once" in ln,
                                               **_boosted(said, red)})
                 continue
-        if is_permanent and re.match(r"^whenever a creature deals combat damage to one of your opponents, its controller may draw a card\.?$", ln):  # Edric
+        if is_permanent and re.match(r"^whenever a creature deals combat damage to one of your opponents, its controller may (?:pay 1 life\. if they do, they )?draw a card\.?$", ln):  # Edric
             profile["team_hit_draw"] = {"each": True, "counters": False, "tokens": False}
             continue
         if is_permanent and re.match(r"^whenever a creature you control deals combat damage to a player, draw a card if that creature has a \+1/\+1 counter on it\. if it doesn't, put a \+1/\+1 counter on it\.?$", ln):  # Marcus, Mutant Mayor
@@ -3851,6 +3855,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if is_permanent and re.match(r"^whenever you attack with one or more non-gnome creatures, put a \+1/\+1 counter on ~, then create x 1/1 colorless gnome artifact creature tokens that are tapped and attacking, where x is the number of \+1/\+1 counters on ~\.?$", ln):  # Anim Pakal
             profile["you_attack"].append({"team": 0, "one": 0, "one_x": False, "anim": True, "effects": _boosted(_effects_in(""), red)})
             continue
+        if is_permanent and re.match(r"^whenever you attack a player with one or more creatures with power 4 or greater, draw a card\.?$", ln):  # Bitter Work
+            profile["you_attack"].append({"team": 0, "one": 0, "one_x": False, "big_attack": 4, "effects": _boosted({**_effects_in(""), "draw": 1}, red)})
+            continue
         drain_attack = re.match(r"^whenever you attack, each opponent loses (?:life equal to the number of creatures attacking them|x life and you gain x life, where x is the number of attacking creatures)\.?(?: if .*)?$", ln) if is_permanent else None
         if drain_attack:  # Within Range, Mishra, Claimed by Gix
             profile["you_attack"].append({"team": 0, "one": 0, "one_x": False, "drain_attackers": "and you gain x life" in ln, "effects": _boosted(_effects_in(""), red)})
@@ -3951,6 +3958,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if is_permanent and re.match(r"^whenever one or more creatures you control with mana value 3 or less enter, draw a card\. this ability triggers only once each turn\.?$", ln):  # Tocasia's Welcome
             profile["creature_arrivals"].append({**base, "other": False, "max_mv": 3, "once": True, **_boosted({**_effects_in(""), "draw": 1}, red)})
+            continue
+        if is_permanent and re.match(r"^whenever another creature you control enters, creatures you control get \+1/\+1 until end of turn\.?$", ln):  # Goldnight Commander
+            profile["creature_arrivals"].append({**base, "team_pump": 1, **_boosted(_effects_in(""), red)})
             continue
         if is_permanent and re.match(r"^whenever another creature you control enters, put x \+1/\+1 counters on it, where x is its power\.?$", ln):  # Railway Brawler
             profile["creature_arrivals"].append({**base, "new_counters": "power", **_boosted(_effects_in(""), red)})
@@ -10227,6 +10237,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         apply_effects(t, turn_now, body)
                         if t.get("new_counters"):  # Tribute to the World Tree: the small ones grow; Railway Brawler: as many as its power
                             add_counters(c, size if t["new_counters"] == "power" else t["new_counters"])
+                        if t.get("team_pump"):  # Goldnight Commander: everything you control, +1/+1 for the turn
+                            for x in creatures:
+                                x["temp"] = x.get("temp", 0) + t["team_pump"]
                         if t.get("new_pump"):  # Enduring Courage: +2/+0 for the turn it arrives
                             c["temp"] = c.get("temp", 0) + t["new_pump"]
                         if t.get("drain_diff"):  # Jaws of Defeat: the gap between power and toughness
@@ -20884,10 +20897,24 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     if idle:
                         pumped[id(body)] = pumped.get(id(body), 0) + len(idle) * (2 if body["ds"] else 1)
                         deal_one(len(idle))
-            for _ in hive("k_heritage"):  # one attacker gains double strike: the one that hits hardest
+            for _ in [*hive("k_heritage"), *hive("k_booth")]:  # one attacker gains double strike: the one that hits hardest
                 twin = max((c for c in attackers if not c["ds"] and any(c is x for x in creatures)), key=lambda c: power_of(c) + pumped.get(id(c), 0), default=None)
                 if twin is not None:
                     pumped[id(twin)] = pumped.get(id(twin), 0) + power_of(twin) + pumped.get(id(twin), 0)
+            for _ in hive("k_kolaghan"):  # each Dragon that attacks gives every attacker +1/+0
+                dragons = sum(1 for c in attackers if "Dragon" in c["subtypes"])
+                for c in attackers:
+                    pumped[id(c)] = pumped.get(id(c), 0) + dragons * (2 if c["ds"] else 1)
+            for _ in hive("k_dromoka"):  # each Dragon that attacks: bolster 2 (the weakest creature gets two counters)
+                for _ in range(sum(1 for c in attackers if "Dragon" in c["subtypes"])):
+                    add_counters(min(creatures, key=power_of), 2)
+            for _ in hive("k_najeela"):  # each Warrior that attacks brings a 1/1 Warrior, tapped and attacking
+                warriors = sum(1 for c in attackers if "Warrior" in c["subtypes"])
+                before = {id(c) for c in creatures}
+                make_tokens([(warriors, 1, frozenset({"Warrior"}), False, 1, frozenset())], turn)
+                for c in [c for c in creatures if id(c) not in before]:
+                    c["tapped"] = turn
+                    attackers = attackers + [c]
             for _ in hive("k_chocobo"):  # every attacker with a counter on it
                 for c in attackers:
                     if c["counters"] > 0 and not c["ds"] and any(c is x for x in creatures):
@@ -21012,6 +21039,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for perm in list(permanents):  # "Whenever you attack, ...": once for the attack, whichever creature goes
                 for trigger in perm["profile"]["you_attack"] * (1 + extra_triggers("attack")):
                     if len(attackers) < trigger.get("min_attackers", 0):  # "with three or more creatures"
+                        continue
+                    if trigger.get("big_attack"):  # Bitter Work: a card when something with power 4 or more swings
+                        if any(power_of(c) >= trigger["big_attack"] for c in attackers):
+                            apply_effects(trigger["effects"], turn, perm["creature"])
                         continue
                     if trigger.get("drain_attackers") is not None:  # Within Range / Mishra: a life for each attacker (and Mishra gains them)
                         deal_each(len(attackers))
