@@ -54,6 +54,8 @@ check("card art is put behind the first tiles", body(art).count('class="hub-bg"'
 css = hub_page.HUB_STYLE
 check("the art is only dimmed: no colour laid over it and no filter on it (Scryfall's rules for card pictures)",
       "hub-tint" not in art and "mix-blend-mode" not in css and "saturate(" not in css and ".hub-bg img.in { opacity:.5; }" in css)
+check("the art is framed on the face like the banners (bwFocal on each tile's picture)", "window.bwFocal" in art and "bwFocal.apply(img, m[1])" in art and ".hub-bg img" in art)
+check("bwFocal can frame an <img> (object-position) as well as a background", "objectPosition" in __import__("brewlist.focal", fromlist=["x"]).FOCAL_JS)
 check("no art means no art layer", 'class="hub-bg"' not in body(ready))
 check("an id that isn't a picture id is ignored", 'class="hub-bg"' not in body(hub_page.render_hub_page("", "", "", "", {**base, "art": ["../../x"]})))
 with tempfile.TemporaryDirectory() as tmp:

@@ -17,6 +17,8 @@ import os
 import random
 import re
 
+from .focal import FOCAL_JS
+
 # One colour per tile (a hue, mixed into the theme in CSS so it reads on the dark and the light theme alike).
 ICONS = {
     "decks": '<rect x="4" y="5" width="11" height="15" rx="2"/><path d="M8 3h9a2 2 0 0 1 2 2v12"/><path d="M7.5 10h4M7.5 13.5h4"/>',
@@ -125,6 +127,14 @@ main.hub-main > .sticky-top { z-index:50; }
   .hub-tile .go, .hub-ico, .hub-bg img { transition:none; }
   .hub-tile:hover .hub-bg img.in { transform:none; }
 }
+"""
+
+HUB_FRAMING = r"""
+// each tile's card art is centered on where the face usually is (or the point set with Adjust art), like the banners
+document.querySelectorAll('.hub-bg img').forEach((img) => {
+  const m = /\/([0-9a-f-]{36})\.jpg/.exec(img.getAttribute('src') || '');
+  if (m) bwFocal.apply(img, m[1]);
+});
 """
 
 HUB_SCRIPT = r"""
@@ -244,6 +254,8 @@ def render_hub_page(page_style: str, header_html: str, footer_html: str, shared_
   {footer_html}
 </main>
 <script>{HUB_SCRIPT}
+{FOCAL_JS}
+{HUB_FRAMING}
 {shared_scripts}</script>
 </body>
 </html>"""

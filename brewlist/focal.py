@@ -13,7 +13,7 @@ Sideways (only matters for boxes narrower than the art): worked out from the pic
 part is scored by how much stands out there, and the column profile is saved in localStorage so every box agrees.
 
     bwFocal.adjust(scryfallId, name)     // the click-the-face dialog
-    bwFocal.apply(element, scryfallId)   // sets background-position on the element; the element's CSS keeps its own default
+    bwFocal.apply(element, scryfallId)   // sets background-position (object-position for an <img>) on the element; the element's CSS keeps its own default
                                          // until the art has been looked at, and when the picture cannot be read (a report saved
                                          // as a file has no same-origin image) it just keeps the default
 
@@ -122,7 +122,9 @@ window.bwFocal = (function () {
     const set = marks[id], point = Array.isArray(set) ? set : [null, set];
     const y = pick(point[1] != null ? point[1] : FACE_HEIGHT, shownH);
     const x = pick(point[0] != null ? point[0] : bestStart(pr.c, across) + across / 2, shownW);
-    el.style.backgroundPosition = (Math.min(1, Math.max(0, x)) * 100).toFixed(1) + '% ' + (Math.min(1, Math.max(0, y)) * 100).toFixed(1) + '%';
+    // a box drawn with a background gets backgroundPosition; an <img> with object-fit: cover (the launch tiles) gets objectPosition
+    const at = (Math.min(1, Math.max(0, x)) * 100).toFixed(1) + '% ' + (Math.min(1, Math.max(0, y)) * 100).toFixed(1) + '%';
+    if (el.tagName === 'IMG') el.style.objectPosition = at; else el.style.backgroundPosition = at;
   }
 
   function apply(el, id) {
