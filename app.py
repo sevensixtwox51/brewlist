@@ -3640,6 +3640,7 @@ document.getElementById('clear-cards-btn').addEventListener('click', () => {{
   if (!brew.cards.length) return;
   if (!confirm(`Remove all ${{brew.cards.length}} card(s) from this deck? Your commander is kept -- use its own Clear button to remove that separately.`)) return;
   brew.cards = [];
+  document.getElementById('suggestions-panel').innerHTML = '';   // Optimize / New cards results were about the deck that is now gone
   renderAll();
   loadThemeOptions();
 }});
@@ -4184,6 +4185,7 @@ function renderDeckList() {{
   const list = document.getElementById('deck-list');
   list.innerHTML = '';
   document.getElementById('clear-cards-btn').style.display = brew.cards.length ? '' : 'none';
+  document.getElementById('optimize-btn').style.display = brew.cards.length ? '' : 'none';   // nothing to optimize or compare new cards against in an empty deck
   const groups = {{}};
   brew.cards.forEach(c => {{
     const g = c.category || 'Other';
@@ -5453,6 +5455,7 @@ function checkNewCards(since, box) {{
   const go = Object.assign(document.createElement('button'), {{ className: 'btn ghost small', textContent: 'Check', onclick: () => checkNewCards(dateIn.value, box) }});
   head.append('Cards added to your collection since', dateIn, go);
   box.appendChild(head);
+  if (!brew.cards.length) {{ head.append(' -- the deck has no cards to compare them with.'); return Promise.resolve(); }}
   if (!since) {{ head.append(' -- pick a date.'); return Promise.resolve(); }}
   const status = document.createElement('div');
   status.innerHTML = brewingHtml('Comparing new cards with the deck&hellip;');
