@@ -337,7 +337,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | "Roll a d20. You create a number of Treasure tokens equal to the result" counts as ten Treasures (the average is 10.5) | `treasure` | Ancient Copper Dragon | triggers |
 | "They lose half their life, rounded up" on a combat hit: the life left on the table is halved (rounded up) | `halve` | Unstoppable Slasher | triggers |
 | "If you have fewer than seven cards in hand, draw cards equal to the difference": the hand is filled up to that number | `fill_hand` | Kozilek, the Great Distortion | triggers |
-| "Another target creature you control gets +2/+2 until end of turn" (landfall, a cast, entering, attacking; "up to two target creatures each get..."): the creatures that will hit hardest; "double the number of +1/+1 counters on ~" | `target_pump`, `target_pump_n`, `double_counters` | Gladiolus Amicitia; Mossborn Hydra; Rampart Hunter; Karfell Kennel-Master | triggers |
+| "Another target creature you control gets +2/+2 until end of turn" (landfall, a cast, entering, attacking; "up to two target creatures each get..."): the creatures that will hit hardest; "double the number of +1/+1 counters on ~" or "on each creature you control" (every creature doubles) | `target_pump`, `target_pump_n`, `double_counters` | Gladiolus Amicitia; Mossborn Hydra; Kalonian Hydra; Rampart Hunter; Karfell Kennel-Master | triggers |
 | A land or card back from your graveyard into your hand when the ability goes off ("return target land card from your graveyard to your hand"; "permanent card with mana value 3 or less" keeps the cap): the dearest fitting card | `regrow` | Carnivorous Cultivator // Enroot | triggers |
 | Food, Blood, Lander, Shard tokens: nothing to cash in, but they are artifacts | `junk` | Bill the Pony; Cat Collector | treasure_ring_cascade |
 | How many of those were Blood (Glass-Cast Heart asks for thirteen) | `blood_made` | Voldaren Epicure; Glass-Cast Heart | cheap_batch |
@@ -351,6 +351,8 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | A Treasure for each Villain (Avengers: Under Siege III) | `villain_loot` | Avengers: Under Siege | cheap_batch |
 | A chapter that adds {R} | `add_red` | Burn, Burn, Tree and Fern | cheap_batch |
 | One mana of any color (a landfall trigger) | `add_any` | Lotus Cobra | every_turn_payoffs |
+| "Put a +1/+1 counter on it, then create a number of 1/1 Goblin tokens equal to its power": the counter first, then as many tokens as the new power | `token_power` | Krenko, Tin Street Kingpin | attack_triggers |
+| "Each creature you control with power 4 or greater gets +1/+1 until end of turn": the big creatures, counted when the trigger goes off | `big_pump` | Goreclaw, Terror of Qal Sisma | attack_triggers |
 | Each opponent loses life for the creature cards in your graveyard | `drain_yard` | Grist, the Hunger Tide | cheap_batch |
 | A token that repeats when the card milled is an Insect | `swarm` | Grist, the Hunger Tide | cheap_batch |
 | Artifact creatures gain deathtouch for the turn, and a counter each (Age of Ultron III) | `art_deathtouch` | Age of Ultron | cheap_batch |

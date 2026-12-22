@@ -143,6 +143,9 @@ SPOT_CHANCE = 0.4
 _UNTAP_SAC_RE = re.compile(r"^sacrifice (?:another|a) creature: untap ~(?: and put (?:a|one|\d+) \+1/\+1 counters? on it)?\.?$")
 _UNTAP_LANDS_RE = re.compile(r"^at the beginning of your upkeep, you may sacrifice (\w+) (\w+?)s?\. if you do, untap ~\.?$")
 _ATTACK_LANDS_RE = re.compile(r"^~ can't attack unless you sacrifice (\w+) (\w+?)s?\.?$")
+_NOT_CREATURE_TYPES = frozenset({"Artifact", "Enchantment", "Land", "Creature", "Legendary", "Token"})
+_POWER_TOKENS_RE = re.compile(r"create a number of (\d+)/(\d+) ([a-z ]+?) creature tokens? equal to (?:~|its|his|her|their)(?:'s)? power")
+_BIG_PUMP_RE = re.compile(r"^each creature you control with power (\d+) or greater gets \+(\d+)/\+\d+")
 _ATTACK_COUNTER_RE = re.compile(r"^whenever ~ attacks, (?!if )[^.]*?(?:then )?put (?:a|one) \+1/\+1 counter on (?:~|it)\.?$")
 _STAYS_TAPPED_RE = re.compile(r"^(?:this creature|~) doesn't untap during your untap step(?: if you control a reflection)?\.?(?: \(|$)")
 _NUMBER_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
@@ -946,7 +949,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "junk": 0, "blood_made": 0, "art_deathtouch": 0, "hand_pump": False, "no_block": 0, "fire": False, "art_discount": False, "siege": False, "villain_loot": False, "add_red": 0, "add_any": 0, "drain_yard": False, "swarm": False, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
            "monarch": False, "extra_turn": False, "poison": 0, "hit_poison": 0, "investigate": 0, "connive": 0, "connive_type": None, "explore": 0, "scry": 0, "surveil": 0,
-           "discard": 0, "until": None, "token_scale": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "yard_top": 0, "blink": 0, "dig": None, "sac_draw": 0, "mirror": 0, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
+           "discard": 0, "until": None, "token_scale": None, "token_power": None, "big_pump": None, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "yard_top": 0, "blink": 0, "dig": None, "sac_draw": 0, "mirror": 0, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
     if re.search(r"(?:put|and) a plan counter on ~", plain):
         out["plan"] = 1
@@ -991,7 +994,14 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
         out["entomb_one"] = 1
     out["reveal_top"] = bool(_REVEAL_TOP_RE.search(effect))
     out["discard_random"] = 1 if "then discard a card at random" in effect else 0
-    out["double_counters"] = bool(re.search(r"^double the number of \+1/\+1 counters on ~", effect))
+    out["double_counters"] = "all" if re.search(r"^double the number of \+1/\+1 counters on each creature you control", effect) else bool(re.search(r"^double the number of \+1/\+1 counters on ~", effect))  # Kalonian Hydra: the whole team
+    power_tokens = _POWER_TOKENS_RE.search(effect)
+    if power_tokens:  # Krenko, Tin Street Kingpin: as many Goblins as its power, counted after the counter
+        out["token_power"] = {"power": int(power_tokens.group(1)), "tough": int(power_tokens.group(2)),
+                              "types": frozenset(w.capitalize() for w in re.findall(r"[a-z]+", power_tokens.group(3).lower()) if w not in _NOT_TOKEN_TYPES)}
+    big = _BIG_PUMP_RE.search(effect)
+    if big:  # Goreclaw: the creatures with power 4 or greater
+        out["big_pump"] = (int(big.group(1)), int(big.group(2)))
     filled = _FILL_HAND_RE.search(effect)  # its own condition: the hand is short
     out["fill_hand"] = _NUMBER_WORDS.get(filled.group(1), 0) if filled else 0
     out["foe_hit"] = _foe_hits(effect)  # what it does to the other side's creatures (only a duel plays it)
@@ -1223,7 +1233,7 @@ def _board_reading(effects: dict, line: str) -> None:
 def _has_effect(e: dict) -> bool:
     return bool(e.get("art_counter") or e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all") or e.get("prepare_one") or e.get("empower_jace")
-                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("hand_pump") or e.get("no_block") or e.get("fire") or e.get("art_discount") or e.get("siege") or e.get("villain_loot") or e.get("add_red") or e.get("add_any") or e.get("drain_yard") or e.get("swarm") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("dig") or e.get("sac_draw") or e.get("mirror") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
+                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("hand_pump") or e.get("no_block") or e.get("fire") or e.get("art_discount") or e.get("siege") or e.get("villain_loot") or e.get("add_red") or e.get("add_any") or e.get("drain_yard") or e.get("swarm") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("dig") or e.get("sac_draw") or e.get("mirror") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e.get("token_power") or e.get("big_pump") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"] or e.get("draw_per") or e.get("put_land")
                 or e.get("foe_sweep") or e.get("trade") or e.get("gain_per") or e.get("equipped_hit") or e.get("empower_jace") or e.get("plan"))
@@ -1660,6 +1670,8 @@ _HIVE_FLAGS = (  # lines that only switch something on: (pattern, key in profile
     (r"^if a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, it deals that much damage plus 1 instead\.?$", "k_tomik", True),  # Tomik, Izzet Sparkmage
     (r"^if a source you control would deal damage to an opponent or a permanent an opponent controls, it deals double that damage instead\.?$", "k_twin", True),  # Twinflame Tyrant
     (r"^whenever (?:~|thrakkus) attacks, double the power of each dragon you control until end of turn\.?$", "k_thrakkus", True),  # Thrakkus the Butcher
+    (r"^at the beginning of each combat, double the power and toughness of each creature you control until end of turn\.?$", "k_unnatural", True),  # Unnatural Growth
+    (r"^whenever a creature you control attacks, it gets \+1/\+0 until end of turn for each other attacking creature that shares a creature type with it\.?$", "k_animosity", True),  # Shared Animosity
     (r"^whenever one or more dragons you control attack, draw that many cards, then you may put a permanent card from your hand onto the battlefield\.?$", "k_urdragon", True),  # The Ur-Dragon
     (r"^whenever you attack, create a 1/1 red warrior creature token that's tapped and attacking\. sacrifice it at the beginning of the next end step\.?$", "k_wareffort", True),  # War Effort
     (r"^whenever a player discards one or more cards, ~ deals 1 damage to each opponent\.?$", "k_tinybones", True),  # Tinybones, Pocket Nuisance
@@ -4450,6 +4462,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             body = ln.split(", ", 1)[1] if ln.startswith(("whenever ~ enters or attacks, ", "whenever ~ becomes tapped, ", "whenever ~ attacks, ")) else ln  # its own "whenever" is no condition
             if _attack_needs(ln) is not None and body.startswith("if ") and ", " in body:
                 body = body.split(", ", 1)[1]  # the gate is `needs`: what is left is the effect
+            body = re.sub(r"(\+1/\+1 counter) on it\b", r"\1 on ~", body)  # Krenko, Tin Street Kingpin: "put a counter on it, then ..."
             effects = _effects_in(body, condition_checked=_attack_needs(ln) is not None)
             team = _TEAM_TEMP_RE.search(ln)
             if team:
@@ -4537,7 +4550,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["gain"] += here["gain"]
         profile["lose"] += here["lose"]
         extras = {k: here[k] for k in ("heartwood", "treasure", "junk", "blood_made", "art_deathtouch", "hand_pump", "no_block", "fire", "art_discount", "siege", "villain_loot", "add_red", "add_any", "drain_yard", "swarm", "land_fetch", "tutor_hand", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
-                                       "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "blink", "dig", "sac_draw", "mirror", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n", "token_scale", "dig", "sac_draw")}
+                                       "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "blink", "dig", "sac_draw", "mirror", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n", "token_scale", "token_power", "big_pump", "dig", "sac_draw")}
         if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(v for k, v in extras.items() if k != "target_pump_n")) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"], "assimilate_own": here.get("assimilate_own"),
                                                     "group_draw": here["group_draw"], "counters": here["counters"], **extras}, red))
@@ -15413,8 +15426,15 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             able = [c for c in creatures if c["ready"] <= turn] or creatures
             for carrier in sorted((c for c in able if c is not source), key=lambda c: (may_attack(c), strike_of(c)), reverse=True)[:a.get("target_pump_n", 1)]:
                 carrier["temp"] = carrier.get("temp", 0) + a["target_pump"]
-        if a.get("double_counters") and source is not None:  # Mossborn Hydra
+        if a.get("double_counters") == "all":  # Kalonian Hydra: every creature you control doubles its counters
+            for c in list(creatures):
+                add_counters(c, c["counters"])
+        elif a.get("double_counters") and source is not None:  # Mossborn Hydra
             add_counters(source, source["counters"])
+        if a.get("big_pump"):  # Goreclaw: the creatures with power 4 or greater are the ones that get bigger
+            floor_power, boost = a["big_pump"]
+            for c in [c for c in creatures if power_of(c) >= floor_power]:
+                c["temp"] = c.get("temp", 0) + boost
         if a.get("fill_hand"):  # Kozilek: a card for each one the hand is short of
             table.draw(max(0, a["fill_hand"] - len(table.hand)))
         if a.get("halve"):  # "they lose half their life, rounded up"
@@ -16179,6 +16199,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             group_draw(a["group_draw"])
         if a["counters"]:
             apply_counters(a["counters"], turn, source)
+        if a.get("token_power") and source is not None:  # Krenko, Tin Street Kingpin: after the counter, as many as it is strong
+            rule = a["token_power"]
+            make_tokens([(max(0, power_of(source)), rule["power"], rule["types"], False, rule["tough"], frozenset())], turn)
         if a.get("equipped_draw"):
             carrying = [item["on"] for item in equipment if item["on"] is not None and item["on"]["ready"] <= turn]
             table.draw(len({id(c) for c in carrying}))
@@ -20504,6 +20527,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         chosen["ready"] = turn
                         chosen["swung"] = turn
                         attackers.append(chosen)
+        for _ in hive("k_unnatural"):  # the beginning of combat, after the other pumps: every attacker's power twice over
+            for c in attackers:
+                if any(c is x for x in creatures):
+                    pumped[id(c)] = pumped.get(id(c), 0) + power_of(c) + pumped.get(id(c), 0)
         blocked: dict = {}   # id(attacker) -> (damage the blockers soak up, whether the attacker dies); filled once the attack is settled
 
         def dealt(c: dict) -> int:
@@ -20655,6 +20682,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 for c in attackers:
                     if "Sliver" in c["subtypes"] and not c["ds"]:
                         c["ds"] = c["lent_ds"] = True
+            for _ in hive("k_animosity"):  # +1/+0 for each other attacker that shares a creature type with it
+                kinds = {id(c): {w for w in c["subtypes"] if w not in _NOT_CREATURE_TYPES} for c in attackers}
+                for c in attackers:
+                    same = sum(1 for o in attackers if o is not c and ("Changeling" in c["subtypes"] or "Changeling" in o["subtypes"] or kinds[id(c)] & kinds[id(o)]))
+                    pumped[id(c)] = pumped.get(id(c), 0) + same * (2 if c["ds"] else 1)
             for perm in hive("k_thrakkus"):
                 if swinging(perm["creature"]):
                     for c in attackers:
