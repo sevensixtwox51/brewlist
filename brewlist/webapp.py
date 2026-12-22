@@ -47,6 +47,9 @@ APP_HEAD = r"""<link rel="manifest" href="/manifest.webmanifest">
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});   // only there on a secure page
   let offered = null;
   window.addEventListener('beforeinstallprompt', (event) => {
+    // The button is for phones and tablets. On a computer the app would only be a window onto this same address, and Chrome
+    // already has its own install icon in the address bar, so leave the event alone there.
+    if (!matchMedia('(pointer: coarse)').matches) return;
     event.preventDefault();
     offered = event;
     document.querySelectorAll('.install-btn').forEach((b) => { b.hidden = false; });

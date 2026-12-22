@@ -65,4 +65,8 @@ legalizer_source = open(os.path.join(here, "brewlist", "legalizer_page.py"), enc
 check("and none of them asks for the clipboard itself any more", "navigator.clipboard" not in legalizer_source and
       "navigator.clipboard" not in core_source and "navigator.clipboard" not in builder_source)
 
+from brewlist.webapp import APP_HEAD
+check("the Install button is only offered on a touch screen (a phone or tablet); on a computer Chrome's own install icon is left alone",
+      "if (!matchMedia('(pointer: coarse)').matches) return;" in APP_HEAD and APP_HEAD.index("(pointer: coarse)") < APP_HEAD.index("event.preventDefault()"))
+
 print("FAILURES:", fails or "none")
