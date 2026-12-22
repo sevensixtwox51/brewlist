@@ -2985,6 +2985,8 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
     lines = [re.sub(r"^slivers you control have ", "sliver creatures you control have ", ln) for ln in lines]  # Thrumming Hivepool
     lines = [re.sub(r"\btarget player creates (an? [^.]*? creature token)", r"create \1", ln) for ln in lines]  # Atlantis Attacks: the goldfish takes it
     lines = [re.sub(r"\beach opponent discards two cards and loses\b", "each opponent loses", ln) for ln in lines]  # Junji: they hold no cards to us
+    lines = [re.sub(r"^at the beginning of your upkeep, (?:~|this creature) deals 1 damage to each player\. then if you have 10 or less life, put a \+1/\+1 counter on (?:~|this creature)\.?$", "at the beginning of your upkeep, each opponent loses 1 life.", ln) for ln in lines]  # Spawn of Mayhem: your own life is not tracked here
+    lines = [re.sub(r"\bcreate a number of (2/2 white knight creature tokens with vigilance) equal to the number of opponents you have", lambda m: f"create {next(w for w, n in _NUMBER_WORDS.items() if n == OPPONENTS and w not in ('a', 'an'))} {m.group(1)}", ln) for ln in lines]  # Silverwing Squadron: the table's opponents
     lines = [ln if not ln.startswith("when you unlock this door, ") or any(rx.match(ln) for rx, _ in _HIVE_ENTERS)  # a door unlocking is that half arriving
              else "when ~ enters, " + ln[len("when you unlock this door, "):].replace("this room", "~") for ln in lines]
     lines = [re.sub(r"\btarget player draws (\w+ cards?)( and loses (\d+) life)?", lambda m: f"draw {m.group(1)}" + (f" and you lose {m.group(3)} life" if m.group(2) else ""), ln) for ln in lines]
@@ -3360,6 +3362,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if is_permanent and re.match(r"^whenever a nontoken creature you control deals combat damage to a player, create a token that's a copy of it, except it isn't legendary\.?$", ln):  # Impostor Syndrome
             profile["team_hits"].append({"types": frozenset(), "kw": None, "nontoken": True, "per_creature": True, "when": "hit", "copy_hit": True, **_boosted(_effects_in(""), red)})
+            continue
+        if is_permanent and re.match(r"^whenever a sliver deals combat damage to a player, its controller may draw a card\.?$", ln):  # Synapse Sliver (it gives every Sliver this)
+            profile["team_hit_draw"] = {"each": True, "counters": False, "tokens": False, "type": "Sliver"}
             continue
         team_hit = _TEAM_HIT_DRAW_RE.match(ln)
         if team_hit and is_permanent:
@@ -4056,6 +4061,14 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         shrinks = _SHRINKS_RE.search(ln) if is_equipment else None
         if shrinks:
             clamp_shrinks = int(shrinks.group(1))
+        if is_permanent and re.match(r"^whenever another non-spirit creature you control dies, create a 1/1 white spirit creature token with flying\.?$", ln):  # Requiem Angel
+            profile["death"].append({"whose": "own", "self": False, "nontoken": False, "type": "creature", "nondecayed": False, "cond": None, "nonspirit": True,
+                                     **_boosted(_effects_in("create a 1/1 white spirit creature token with flying"), red)})
+            continue
+        if is_permanent and re.match(r"^whenever a creature you control dies, put x \+1/\+1 counters on target creature you control, where x is the power of the creature that died\.?$", ln):  # Death's Presence
+            profile["death"].append({"whose": "own", "self": True, "nontoken": False, "type": "creature", "nondecayed": False, "cond": None, "power_counters": True,
+                                     **_boosted(_effects_in(""), red)})
+            continue
         death = _DEATH_RE.match(ln.replace(" is put into a graveyard from the battlefield,", " dies,"))  # Marionette Apprentice
         if death and is_permanent:
             kinds = [k for k in re.findall(r"[a-z]+", death.group(3)) if k != "or"]
@@ -11978,6 +11991,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 continue
             if d.get("cond") == "counter" and not dead["counters"]:
                 continue
+            if d.get("nonspirit") and "Spirit" in dead.get("subtypes", ()):
+                continue
             if d.get("cond") == "flash_or_haste" and not (dead.get("flash") or dead.get("haste")):
                 continue
             if d.get("min_power") and power_of(dead) < d["min_power"]:
@@ -12011,6 +12026,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     deal_each(resolve(back_up, turn))
             if d.get("copy_back") and not theirs and perm.get("card"):  # Sphinx of False Conclusions
                 deal_each(resolve({**perm["card"], "is_token": True}, turn))
+            if d.get("power_counters") and not theirs:  # Death's Presence: its power, as counters, on the best creature left
+                heirs = [c for c in creatures if c is not dead]
+                if heirs:
+                    add_counters(max(heirs, key=lambda c: (may_attack(c), strike_of(c))), max(0, power_of(dead) // (2 if dead["ds"] else 1)))
             if d.get("move_counters") and not theirs and dead["counters"] > 0:
                 heirs = [c for c in creatures if c is not dead]
                 if heirs:
@@ -21284,7 +21303,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         apply_effects(trigger, turn, bearer)
             for perm in [p for p in permanents if p["profile"]["team_hit_draw"]]:
                 rule = perm["profile"]["team_hit_draw"]
-                hitters = [c for c in attackers if any(c is x for x in creatures) and (link or swing(c) > 0) and (not rule["counters"] or c["counters"] > 0) and (not rule.get("tokens") or c.get("token"))]
+                hitters = [c for c in attackers if any(c is x for x in creatures) and (link or swing(c) > 0) and (not rule["counters"] or c["counters"] > 0) and (not rule.get("tokens") or c.get("token")) and (not rule.get("type") or rule["type"] in c["subtypes"])]
                 if rule.get("grow"):  # Marcus: a card for one that has a counter, a counter for one that has none
                     for c in hitters:
                         if c["counters"] > 0:
