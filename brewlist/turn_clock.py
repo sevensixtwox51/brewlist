@@ -3366,6 +3366,18 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if is_permanent and re.match(r"^whenever a sliver deals combat damage to a player, its controller may draw a card\.?$", ln):  # Synapse Sliver (it gives every Sliver this)
             profile["team_hit_draw"] = {"each": True, "counters": False, "tokens": False, "type": "Sliver"}
             continue
+        if is_permanent and re.match(r"^whenever a creature you control deals combat damage to a player, put a \+1/\+1 counter on it\.?$", ln):  # Shaman of the Great Hunt
+            profile["team_hit_draw"] = {"each": True, "counters": False, "tokens": False, "grow_all": 1}
+            continue
+        if is_permanent and re.match(r"^whenever a creature you control deals combat damage during your turn, put that many \+1/\+1 counters on it\.?$", ln):  # Quilled Greatwurm
+            profile["team_hit_draw"] = {"each": True, "counters": False, "tokens": False, "grow_all": "power"}
+            continue
+        if is_permanent and re.match(r"^whenever a creature with flying attacks, you may draw a card\.?$", ln):  # Windreader Sphinx
+            profile["you_attack"].append({"team": 0, "one": 0, "one_x": False, "fliers_draw": True, "effects": _boosted(_effects_in(""), red)})
+            continue
+        if is_permanent and re.match(r"^whenever you attack a player or planeswalker with one or more creatures with power 1 or less, draw a card\.?$", ln):  # Rigo, Streetwise Mentor
+            profile["you_attack"].append({"team": 0, "one": 0, "one_x": False, "small_attack": 1, "effects": _boosted({**_effects_in(""), "draw": 1}, red)})
+            continue
         team_hit = _TEAM_HIT_DRAW_RE.match(ln)
         if team_hit and is_permanent:
             profile["team_hit_draw"] = {"each": bool(team_hit.group(1)), "counters": bool(team_hit.group(3)), "tokens": bool(team_hit.group(2))}  # Curiosity Crafter: only tokens
@@ -3966,6 +3978,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
             continue
         if is_permanent and re.match(r"^whenever another creature you control enters, creatures you control get \+1/\+1 until end of turn\.?$", ln):  # Goldnight Commander
             profile["creature_arrivals"].append({**base, "team_pump": 1, **_boosted(_effects_in(""), red)})
+            continue
+        if is_permanent and re.match(r"^whenever another creature you control enters, put a \+1/\+1 counter on that creature\.?$", ln):  # Good-Fortune Unicorn
+            profile["creature_arrivals"].append({**base, "new_counters": 1, **_boosted(_effects_in(""), red)})
             continue
         if is_permanent and re.match(r"^whenever another creature you control enters, put x \+1/\+1 counters on it, where x is its power\.?$", ln):  # Railway Brawler
             profile["creature_arrivals"].append({**base, "new_counters": "power", **_boosted(_effects_in(""), red)})
@@ -21059,6 +21074,13 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 for trigger in perm["profile"]["you_attack"] * (1 + extra_triggers("attack")):
                     if len(attackers) < trigger.get("min_attackers", 0):  # "with three or more creatures"
                         continue
+                    if trigger.get("fliers_draw"):  # Windreader Sphinx: a card for each attacker with flying
+                        table.draw(sum(1 for c in attackers if "flying" in keywords_of(c)))
+                        continue
+                    if trigger.get("small_attack"):  # Rigo: one card when something with power 1 or less swings
+                        if any(power_of(c) <= trigger["small_attack"] for c in attackers):
+                            apply_effects(trigger["effects"], turn, perm["creature"])
+                        continue
                     if trigger.get("big_attack"):  # Bitter Work: a card when something with power 4 or more swings
                         if any(power_of(c) >= trigger["big_attack"] for c in attackers):
                             apply_effects(trigger["effects"], turn, perm["creature"])
@@ -21304,6 +21326,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             for perm in [p for p in permanents if p["profile"]["team_hit_draw"]]:
                 rule = perm["profile"]["team_hit_draw"]
                 hitters = [c for c in attackers if any(c is x for x in creatures) and (link or swing(c) > 0) and (not rule["counters"] or c["counters"] > 0) and (not rule.get("tokens") or c.get("token")) and (not rule.get("type") or rule["type"] in c["subtypes"])]
+                if rule.get("grow_all"):  # Shaman of the Great Hunt, Quilled Greatwurm: each that connects grows
+                    for c in hitters:
+                        add_counters(c, max(1, power_of(c)) if rule["grow_all"] == "power" else rule["grow_all"])
+                    continue
                 if rule.get("grow"):  # Marcus: a card for one that has a counter, a counter for one that has none
                     for c in hitters:
                         if c["counters"] > 0:
