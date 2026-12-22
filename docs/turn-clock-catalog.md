@@ -357,6 +357,7 @@ What `_effects_in` can find in the text of one ability. Several are skipped when
 | "Double ~'s power until end of turn" (landfall) and "double the power of target creature you control": the creature itself, or the one that hits hardest | `double_power` | Tifa Lockhart; Mightform Harmonizer | more_payoffs2 |
 | "Deals 2 damage to any target. If you're the monarch, it deals 7 damage instead" (upkeep): seven with the crown, two without | `monarch_burn` | Court of Ire | more_payoffs2 |
 | "Whenever ~ attacks, each opponent loses X life, where X is the number of other attacking creatures" | `loss_other_attackers` | Commissar Severina Raine | more_payoffs2 |
+| "Each opponent loses life equal to the number of tapped creatures you control" at the end step: the creatures that attacked this turn | `loss_tapped` | Throne of the God-Pharaoh | more_payoffs3 |
 | Each opponent loses life for the creature cards in your graveyard | `drain_yard` | Grist, the Hunger Tide | cheap_batch |
 | A token that repeats when the card milled is an Insect | `swarm` | Grist, the Hunger Tide | cheap_batch |
 | Artifact creatures gain deathtouch for the turn, and a counter each (Age of Ultron III) | `art_deathtouch` | Age of Ultron | cheap_batch |

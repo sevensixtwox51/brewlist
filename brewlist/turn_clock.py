@@ -952,7 +952,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
            "heartwood": 1 if "create a heartwood token" in effect else 0,
            "treasure": 0, "junk": 0, "blood_made": 0, "art_deathtouch": 0, "hand_pump": False, "no_block": 0, "fire": False, "art_discount": False, "siege": False, "villain_loot": False, "add_red": 0, "add_any": 0, "drain_yard": False, "swarm": False, "land_fetch": 0, "tutor_hand": None, "spawn": 0, "tempt": 0, "discover": 0, "gain": 0, "lose": 0,
            "monarch": False, "extra_turn": False, "poison": 0, "hit_poison": 0, "investigate": 0, "connive": 0, "connive_type": None, "explore": 0, "scry": 0, "surveil": 0,
-           "discard": 0, "until": None, "token_scale": None, "token_power": None, "big_pump": None, "hit_copy": False, "double_power": None, "monarch_burn": None, "loss_other_attackers": False, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "yard_top": 0, "blink": 0, "dig": None, "sac_draw": 0, "mirror": 0, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
+           "discard": 0, "until": None, "token_scale": None, "token_power": None, "big_pump": None, "hit_copy": False, "loss_tapped": False, "double_power": None, "monarch_burn": None, "loss_other_attackers": False, "recruit": 0, "halve": False, "regrow": None, "fill_hand": 0, "land_hand": 0, "land_top": 0, "yard_top": 0, "blink": 0, "dig": None, "sac_draw": 0, "mirror": 0, "entomb_one": 0, "team_temp": 0, "reveal_top": False, "discard_random": 0, "target_pump": 0, "target_pump_n": 1, "double_counters": False}
     plain = re.sub(r"\([^)]*\)", "", effect)  # reminder text ("if you discarded...") is not a condition
     if re.search(r"(?:put|and) a plan counter on ~", plain):
         out["plan"] = 1
@@ -1010,6 +1010,7 @@ def _effects_in(effect: str, condition_checked: bool = False) -> dict:
     burn = re.match(r"^~ deals (\d+) damage to any target\. if you're the monarch, it deals (\d+) damage instead\.?$", effect.strip())
     if burn:  # Court of Ire
         out["monarch_burn"] = (int(burn.group(1)), int(burn.group(2)))
+    out["loss_tapped"] = bool(re.match(r"^each opponent loses life equal to the number of tapped creatures you control\.?$", effect.strip()))  # Throne of the God-Pharaoh
     out["loss_other_attackers"] = bool(re.match(r"^each opponent loses x life, where x is the number of other attacking creatures\.?$", effect.strip()))  # Commissar Severina Raine
     big = _BIG_PUMP_RE.search(effect)
     if big:  # Goreclaw: the creatures with power 4 or greater
@@ -1245,7 +1246,7 @@ def _board_reading(effects: dict, line: str) -> None:
 def _has_effect(e: dict) -> bool:
     return bool(e.get("art_counter") or e["tokens"] or e["each"] or e["one"] or e["draw"] or e["pump"] or e["emblem"] or e["mill"] or e["polymorph"] or e["assimilate"]
                 or e["group_draw"] or e["counters"] or e["heartwood"] or e.get("raise") or e.get("prepare_all") or e.get("prepare_one") or e.get("empower_jace")
-                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("hand_pump") or e.get("no_block") or e.get("fire") or e.get("art_discount") or e.get("siege") or e.get("villain_loot") or e.get("add_red") or e.get("add_any") or e.get("drain_yard") or e.get("swarm") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("dig") or e.get("sac_draw") or e.get("mirror") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e.get("token_power") or e.get("big_pump") or e.get("hit_copy") or e.get("double_power") or e.get("monarch_burn") or e.get("loss_other_attackers") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
+                or e["treasure"] or e.get("junk") or e.get("land_fetch") or e.get("tutor_hand") or e.get("hand_pump") or e.get("no_block") or e.get("fire") or e.get("art_discount") or e.get("siege") or e.get("villain_loot") or e.get("add_red") or e.get("add_any") or e.get("drain_yard") or e.get("swarm") or e.get("halve") or e.get("regrow") or e.get("fill_hand") or e.get("land_hand") or e.get("team_temp") or e.get("land_top") or e.get("yard_top") or e.get("blink") or e.get("dig") or e.get("sac_draw") or e.get("mirror") or e.get("entomb_one") or e.get("reveal_top") or e.get("target_pump") or e.get("double_counters") or e.get("token_power") or e.get("big_pump") or e.get("hit_copy") or e.get("loss_tapped") or e.get("double_power") or e.get("monarch_burn") or e.get("loss_other_attackers") or e["spawn"] or e["tempt"] or e["discover"] or e["monarch"] or e["extra_turn"] or e["poison"] or e.get("hit_poison") or e.get("token_scale") or e.get("burden") or e.get("evade")
                 or e["investigate"] or e["connive"] or e["explore"] or e["recruit"]
                 or e["scry"] or e["surveil"] or e["gain"] or e.get("draw_per") or e.get("put_land")
                 or e.get("foe_sweep") or e.get("trade") or e.get("gain_per") or e.get("equipped_hit") or e.get("empower_jace") or e.get("plan"))
@@ -1488,6 +1489,8 @@ def _turn_cond(text: str) -> tuple | None:
         return "self_tapped", 0  # Survival
     if text == "you attacked this turn":
         return "attacked", 1  # Raid
+    if text == "you're the monarch":
+        return "monarch", 1  # Skyline Despot
     if text == "you control your commander":
         return "commander", 1  # Lieutenant
     if text == "you control no creatures with decayed":
@@ -1691,6 +1694,7 @@ _HIVE_FLAGS = (  # lines that only switch something on: (pattern, key in profile
     (r"^whenever (?:~|thrakkus) attacks, double the power of each dragon you control until end of turn\.?$", "k_thrakkus", True),  # Thrakkus the Butcher
     (r"^at the beginning of each combat, double the power and toughness of each creature you control until end of turn\.?$", "k_unnatural", True),  # Unnatural Growth
     (r"^whenever a creature you control attacks, it gets \+2/\+2 until end of turn\.?$", "k_charge", True),  # Fervent Charge
+    (r"^whenever (?:~|this creature) attacks, other creatures you control gain double strike until end of turn\.?$", "k_ceratops", True),  # Goring Ceratops
     (r"^whenever (?:~|this creature) attacks, you may tap x untapped myr you control\. if you do, (?:~|this creature) gets \+x/\+0 until end of turn and deals x damage to the player or planeswalker it's attacking\.?$", "k_sphere", True),  # Myr Battlesphere
     (r"^at the beginning of combat on your turn, put x \+1/\+1 counters on each creature you control, where x is (?:this creature's|~'s) power\.?$", "k_ouroboroid", True),  # Ouroboroid
     (r"^whenever one or more creatures attack, you may have target attacking creature gain double strike until end of turn\.?$", "k_heritage", True),  # Duelist's Heritage
@@ -3346,6 +3350,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if is_permanent and re.match(r"^whenever a creature you control deals combat damage to a player, draw a card if that creature has a \+1/\+1 counter on it\. if it doesn't, put a \+1/\+1 counter on it\.?$", ln):  # Marcus, Mutant Mayor
             profile["team_hit_draw"] = {"each": True, "counters": False, "tokens": False, "grow": True}
             continue
+        if is_permanent and re.match(r"^whenever a nontoken creature you control deals combat damage to a player, create a token that's a copy of it, except it isn't legendary\.?$", ln):  # Impostor Syndrome
+            profile["team_hits"].append({"types": frozenset(), "kw": None, "nontoken": True, "per_creature": True, "when": "hit", "copy_hit": True, **_boosted(_effects_in(""), red)})
+            continue
         team_hit = _TEAM_HIT_DRAW_RE.match(ln)
         if team_hit and is_permanent:
             profile["team_hit_draw"] = {"each": bool(team_hit.group(1)), "counters": bool(team_hit.group(3)), "tokens": bool(team_hit.group(2))}  # Curiosity Crafter: only tokens
@@ -3415,6 +3422,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         own_hit = _HIT_DRAW_RE.match(ln)
         if own_hit and is_creature:
             profile["hit_draw"] = (_num(own_hit.group(1)), _num(own_hit.group(3)) if own_hit.group(2) else 0)
+            continue
+        tokens_hit = re.match(r"^(?:[a-z' ]+ \u2014 )?whenever ~ deals combat damage to a player, create that many 1/1 ([a-z ]+?) creature tokens\.?$", ln) if is_creature else None
+        if tokens_hit:  # Tervigon
+            profile["hit_effects"].append({**_boosted(_effects_in(""), red), "hit_tokens": {"power": 1, "tough": 1, "types": frozenset(w.capitalize() for w in tokens_hit.group(1).split() if w not in _NOT_TOKEN_TYPES)}})
             continue
         own_connect = _SELF_HIT_RE.match(ln)
         if own_connect and is_creature:  # "whenever ~ deals combat damage to a player, create a Treasure / investigate / put a counter on it"
@@ -3811,7 +3822,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         cond = _turn_cond(end_if.group(2)) if end_if else None
         if not end_if and is_permanent and (always := _ALWAYS_RE.match(ln)):  # "at the beginning of your upkeep, surveil 1": every turn, no condition
             effects = _effects_in(always.group(2).split(". ")[0].rstrip("."))
-            if any(effects[k] for k in ("scry", "surveil", "explore", "investigate", "connive")) and not _SAFE_BREAK_RE.search(ln) or effects["blink"]:
+            if any(effects[k] for k in ("scry", "surveil", "explore", "investigate", "connive", "double_counters", "loss_tapped")) and not _SAFE_BREAK_RE.search(ln) or effects["blink"]:
                 profile["end_if"].append({"cond": ("always", 0), "when": {"upkeep": "upkeep", "combat": "combat"}.get(always.group(1), "end"), "boost": 0, **_boosted(effects, red)})
                 continue
         if cond:  # Lyra, Dragonmaster Outcast, Edgar: a payoff at the end step or upkeep when the turn went a certain way
@@ -3933,6 +3944,9 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         if is_permanent and re.match(r"^whenever one or more creatures you control with mana value 3 or less enter, draw a card\. this ability triggers only once each turn\.?$", ln):  # Tocasia's Welcome
             profile["creature_arrivals"].append({**base, "other": False, "max_mv": 3, "once": True, **_boosted({**_effects_in(""), "draw": 1}, red)})
             continue
+        if is_permanent and re.match(r"^whenever a creature you control enters, target opponent loses life equal to the difference between that creature's power and its toughness\.?$", ln):  # Jaws of Defeat
+            profile["creature_arrivals"].append({**base, "other": False, "drain_diff": True, **_boosted(_effects_in(""), red)})
+            continue
         cascade = _CASCADE_RE.match(ln)
         if cascade and is_permanent:
             profile["cascade"] = int(cascade.group(1))
@@ -3978,6 +3992,10 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
                                          **_boosted(_effects_in(""), red),
                                          "dead_tokens": {"count": kind, "one_big": one_big, "power": None if one_big else int(size[0]), "tough": None if one_big else int(size[1]),
                                                          "types": types, "kw": frozenset(k for k in _COMBAT_KEYWORDS if scaled_death.group("kw") and k in scaled_death.group("kw"))}})
+                continue
+            if re.match(r"^you gain life and draw cards equal to its power\.?$", said):  # Lifeblood Hydra
+                profile["death"].append({"only": True, "self": True, "nontoken": False, "type": "creature", "nondecayed": False, "min_power": 0, "hit_power": False,
+                                         **_boosted(_effects_in(""), red), "dead_draw_power": True})
                 continue
             if re.match(r"^create a number of tapped treasure tokens equal to its power\.?$", said):  # Goldvein Hydra
                 profile["death"].append({"only": True, "self": True, "nontoken": False, "type": "creature", "nondecayed": False, "min_power": 0, "hit_power": False,
@@ -4627,7 +4645,7 @@ def _profile(entry: CardEntry, info: dict, stats: dict, keep: bool = False) -> d
         profile["gain"] += here["gain"]
         profile["lose"] += here["lose"]
         extras = {k: here[k] for k in ("heartwood", "treasure", "junk", "blood_made", "art_deathtouch", "hand_pump", "no_block", "fire", "art_discount", "siege", "villain_loot", "add_red", "add_any", "drain_yard", "swarm", "land_fetch", "tutor_hand", "spawn", "tempt", "discover", "monarch", "extra_turn", "poison", "investigate",
-                                       "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "blink", "dig", "sac_draw", "mirror", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n", "token_scale", "token_power", "big_pump", "hit_copy", "double_power", "monarch_burn", "loss_other_attackers", "dig", "sac_draw")}
+                                       "connive", "explore", "scry", "surveil", "land_hand", "land_top", "yard_top", "blink", "dig", "sac_draw", "mirror", "entomb_one", "team_temp", "reveal_top", "discard_random", "target_pump", "target_pump_n", "token_scale", "token_power", "big_pump", "hit_copy", "loss_tapped", "double_power", "monarch_burn", "loss_other_attackers", "dig", "sac_draw")}
         if (here["polymorph"] or here["assimilate"] or here["group_draw"] or here["counters"] or any(v for k, v in extras.items() if k != "target_pump_n")) and not profile["mass_polymorph"]:
             profile["etb_special"].append(_boosted({**_effects_in(""), "polymorph": here["polymorph"], "assimilate": here["assimilate"], "assimilate_own": here.get("assimilate_own"),
                                                     "group_draw": here["group_draw"], "counters": here["counters"], **extras}, red))
@@ -10193,6 +10211,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         apply_effects(t, turn_now, body)
                         if t.get("new_counters"):  # Tribute to the World Tree: the small ones grow
                             add_counters(c, t["new_counters"])
+                        if t.get("drain_diff"):  # Jaws of Defeat: the gap between power and toughness
+                            deal_one(abs(size - toughness_of(c)))
                         if t.get("new_haste"):  # Surrak and Goreclaw: it swings today
                             c["ready"] = min(c["ready"], turn_now)
                         if t.get("smaller_counter") and body is not None:  # Shelinda: the smaller of the two grows
@@ -11948,6 +11968,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     make_tokens([(1, amount, rule["types"], False, amount, rule["kw"])] if amount > 0 else [], turn)
                 else:
                     make_tokens([(amount, rule["power"], rule["types"], False, rule["tough"], rule["kw"])] if amount > 0 else [], turn)
+            if d.get("dead_draw_power") and not theirs:  # Lifeblood Hydra: a card for each point of power
+                table.draw(min(10, max(0, power_of(dead) // (2 if dead["ds"] else 1))))
             if d.get("dead_treasures") and not theirs:  # Goldvein Hydra: a Treasure for each point of power
                 treasures(turn, min(12, max(0, power_of(dead) // (2 if dead["ds"] else 1))))
             if d.get("raise_by_power") and not theirs:  # Fiendish Panda
@@ -14563,6 +14585,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             return sum(1 for p in table.battlefield if p["land"]) >= need
         if kind == "died":
             return deaths_turn >= need
+        if kind == "monarch":
+            return bool(monarch)
         if kind == "commander":
             return any(p["commander"] for p in permanents)
         if kind == "no_decayed":
@@ -15538,6 +15562,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 add_counters(c, c["counters"])
         elif a.get("double_counters") and source is not None:  # Mossborn Hydra
             add_counters(source, source["counters"])
+        if a.get("loss_tapped"):  # Throne of the God-Pharaoh: the creatures that swung and stay tapped
+            deal_each(sum(1 for c in creatures if turn in (c.get("tapped"), c.get("attacked"))))
+        if a.get("hit_tokens") and source is not None:  # Tervigon: as many tokens as the damage dealt
+            rule = a["hit_tokens"]
+            make_tokens([(max(0, min(12, power_of(source))), rule["power"], rule["types"], False, rule["tough"], frozenset())], turn)
         if a.get("hit_copy") and source is not None:  # Giant Adephage: a token copy of the creature that just hit
             make_tokens([(1, source["power"], frozenset(source["subtypes"]), source["ds"], source["tough"], frozenset(source["kw"]))], turn)
         if a.get("double_power"):  # Tifa Lockhart doubles itself, Mightform Harmonizer the creature that hits hardest
@@ -20811,6 +20840,11 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 for c in attackers:
                     if "Sliver" in c["subtypes"] and not c["ds"]:
                         c["ds"] = c["lent_ds"] = True
+            for perm in hive("k_ceratops"):  # every other attacker hits twice
+                if swinging(perm["creature"]):
+                    for c in attackers:
+                        if c is not perm["creature"] and not c["ds"] and any(c is x for x in creatures):
+                            pumped[id(c)] = pumped.get(id(c), 0) + power_of(c) + pumped.get(id(c), 0)
             for _ in hive("k_charge"):  # +2/+2 for every attacker
                 for c in attackers:
                     pumped[id(c)] = pumped.get(id(c), 0) + 2 * (2 if c["ds"] else 1)
@@ -21147,6 +21181,10 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                         if rule.get("draw_damage"):
                             table.draw(min(10, sum(swing(c) for c in matching)))
                             continue
+                        if rule.get("copy_hit"):  # Impostor Syndrome: a token copy of each nontoken creature that connected
+                            for c in matching:
+                                make_tokens([(1, c["power"], frozenset(c["subtypes"]), c["ds"], c["tough"], frozenset(c["kw"]))], turn)
+                            continue
                         if rule.get("counter_self"):
                             for c in matching:
                                 add_counters(c, rule["counter_self"])
@@ -21295,7 +21333,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             attacked_turn[0] = turn
             for c in attackers:
                 if "vigilance" not in keywords_of(c):
-                    c["swung"] = turn
+                    c["swung"] = c["attacked"] = turn
         damage += attack_damage + each_turn_drain
         table_damage += attack_damage + each_turn_drain * opponents  # attackers hit one opponent at a time
         combat_life += attack_damage
