@@ -20,7 +20,7 @@ for path, kind in (("/", "a page"), ("/decks", "a bigger page"), ("/legalizer", 
     packed = c.get(path, headers={"Accept-Encoding": "gzip, deflate, br"})
     check(f"{kind} ({path}) is gzipped for a browser that accepts it", packed.headers.get("Content-Encoding") == "gzip" and len(packed.data) < len(plain.data) // 2,
           (packed.headers.get("Content-Encoding"), len(packed.data), len(plain.data)))
-    same = lambda b: re.sub(rb"/img/art_crop/front/\w/\w/[0-9a-f-]{36}", b"ART", b)      # the home page draws different art each time
+    same = lambda b: re.sub(rb' data-card="[^"]*"', b"", re.sub(rb"/img/art_crop/front/\w/\w/[0-9a-f-]{36}", b"ART", b))   # the home page draws different art (and names it) each time
     check(f"{path} is the same page once unpacked, with the log script the app adds", same(gzip.decompress(packed.data)) == same(plain.data) and b"/log/client" in gzip.decompress(packed.data))
     check(f"{path} says the answer depends on Accept-Encoding", "Accept-Encoding" in packed.headers.get("Vary", ""))
     check(f"{path} is not gzipped for a client that does not ask", "Content-Encoding" not in plain.headers)

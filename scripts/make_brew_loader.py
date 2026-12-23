@@ -1,5 +1,6 @@
 """Writes static/brew-loader.svg: the logo, animated. The five mana pips bubble up out of the pot, one after another, to
-their places in the logo and pop. Built from static/logo.svg, so run this again if the logo changes:
+their places in the logo and pop. Also writes static/logo-brew.svg, the same on the logo's dark tile, which the title's
+logo shows while it is hovered. Built from static/logo.svg, so run this again if the logo changes:
     python3 scripts/make_brew_loader.py
 """
 import os
@@ -12,7 +13,8 @@ SECONDS = 2.5                      # one pip's trip; the five are spread evenly 
 ORDER = ["W", "U", "B", "R", "G"]   # the order they come up
 
 
-def build(logo: str) -> str:
+def build(logo: str, tile: bool = False) -> str:
+    """The animated logo; with `tile`, on the logo's own dark square and framed as the logo is."""
     pips = re.findall(r'<circle cx="(\d+)" cy="(\d+)" r="(\d+)" fill="#14110f"/>\s*(<svg [^>]*?x=.*?</svg>)', logo, re.S)
     assert len(pips) == 5, "expected the logo's five pips"
     pips.sort(key=lambda p: next(i for i, letter in enumerate(ORDER) if f'data-mana="{letter}"' in p[3]))
@@ -30,6 +32,7 @@ def build(logo: str) -> str:
                    f"{-(SECONDS - i * SECONDS / 5):g}s infinite; }}")
         art.append(f'<g class="pip p{i}"><circle cx="{cx}" cy="{cy}" r="{r}" fill="#14110f"/>\n{mark}</g>')
 
+    backdrop = re.findall(r"^<rect [^\n]*/>$", logo[:logo.index("<circle")], re.M)   # the tile and its edge
     bubbles = []
     for i, (x, y, r) in enumerate([(98, 152, 6), (150, 150, 7), (172, 153, 4), (121, 155, 5), (84, 154, 3)]):
         bubbles.append(f'<circle class="bub" cx="{x}" cy="{y}" r="{r}" style="transform-origin:{x}px {y}px;'
@@ -43,9 +46,10 @@ def build(logo: str) -> str:
         "@media (prefers-reduced-motion: reduce) { .pip, .bub { animation:none; } }",    # still: simply the logo
     ])
     return "\n".join([
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -12 256 256" width="256" height="256">',
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 {0 if tile else -12} 256 256" width="256" height="256">',
         "<title>Brewing</title>",
         f"<style>\n{style}\n</style>",
+        *(backdrop if tile else []),
         # a pip is only seen above the surface or inside the brew, so it comes up out of the liquid, not through the pot
         f'<clipPath id="above"><rect x="-20" y="-40" width="296" height="{SURFACE + 40}"/>'
         f'<ellipse cx="128" cy="{SURFACE}" rx="63" ry="10"/></clipPath>',
@@ -61,7 +65,9 @@ def build(logo: str) -> str:
 
 if __name__ == "__main__":
     with open(os.path.join(ROOT, "static", "logo.svg"), encoding="utf-8") as f:
-        out = build(f.read())
-    with open(os.path.join(ROOT, "static", "brew-loader.svg"), "w", encoding="utf-8") as f:
-        f.write(out)
-    print(f"static/brew-loader.svg: {len(out)} bytes")
+        source = f.read()
+    for name, tile in (("brew-loader.svg", False), ("logo-brew.svg", True)):
+        out = build(source, tile)
+        with open(os.path.join(ROOT, "static", name), "w", encoding="utf-8") as f:
+            f.write(out)
+        print(f"static/{name}: {len(out)} bytes")

@@ -436,6 +436,10 @@ main.wide { max-width: 1560px; }   /* every tab shares this, so the header and t
 h1 { font-family: var(--serif); font-weight: 600; font-size: 2rem; letter-spacing: 0.02em; color: var(--accent); margin: 0 0 4px; line-height: 1.1; }
 .wordmark { display: flex; align-items: center; gap: 12px; }
 .wordmark .logo { width: 46px; height: 46px; display: block; flex: none; }
+/* hovered, the logo brews: its own picture is moved out of the way and the animated one shows in its place */
+@media (hover: hover) {
+  .wordmark:hover .logo { object-position: -999px 0; background: url("/static/logo-brew.svg") center / contain no-repeat; }
+}
 .wordmark h1 { margin: 0; }
 p.subtitle { color: var(--text-dim); margin-top: 0; }
 .card {
