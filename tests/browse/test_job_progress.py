@@ -44,6 +44,26 @@ def audit_checks(coverage):
         coverage.owned_cards, coverage.clock.ensure_card_stats = real
 
 
+def current_checks(coverage):
+    """Straight after an audit nothing is out of date, cards with rules on the back included."""
+    name = "Front Card // Back Card"
+    cards = {name: {"oracle_text": "Draw a card.", "type_line": "Sorcery // Sorcery", "mana_cost": "{2}{U}", "color_identity": ["U"], "cmc": 3}}
+    stats = {coverage.core.normalize_name(name): {"p": None, "t": None, "b": {"n": "Back Card", "tl": "Sorcery", "x": "Draw two cards.", "m": "{4}{U}"}}}
+    real = coverage.owned_cards, coverage.clock.ensure_card_stats, coverage.clock._read_stats
+    coverage.owned_cards = lambda data_dir: dict(cards)
+    coverage.clock.ensure_card_stats = lambda *a, **k: stats
+    coverage.clock._read_stats = lambda: stats
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            coverage.run(tmp)
+            state = coverage.status(tmp)
+            check("a two-faced card just read is not called new or changed", state["pending"] == 0, state["pending_names"])
+            cards[name] = dict(cards[name], oracle_text="Draw three cards.")
+            check("one whose text changed is", coverage.status(tmp)["pending"] == 1)
+    finally:
+        coverage.owned_cards, coverage.clock.ensure_card_stats, coverage.clock._read_stats = real
+
+
 def server_checks(A, coverage):
     """The server passes on the audit's progress while it runs."""
     real = A._cov_command, coverage.status, A.COLLECTION_PATH, A._COV_STALL_SECONDS
@@ -144,6 +164,7 @@ if __name__ == "__main__":   # the audit's own processes import this file again
     import app as A
     from brewlist import coverage
     audit_checks(coverage)
+    current_checks(coverage)
     server_checks(A, coverage)
     page_checks()
     key_checks()

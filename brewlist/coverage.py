@@ -592,6 +592,11 @@ def _back_face(stats: dict, name: str) -> dict | None:
     return back if back and back.get("x") else None
 
 
+def _digest(stats: dict, name: str, info: dict) -> str:
+    """A fingerprint of the text a card was read from, both faces of a two-part one."""
+    return hashlib.sha1(((info.get("oracle_text") or "") + ((_back_face(stats, name) or {}).get("x") or "")).encode()).hexdigest()[:10]
+
+
 def _back_lines(reader: Reader, entry, info: dict, text: str, name: str, whole) -> list[dict]:
     """The back face's lines, judged like the front's: each is taken out of that face's text to see if the card changes."""
     back = _back_face(reader.stats, name)
@@ -903,8 +908,7 @@ def run(data_dir: str, rebuild: bool = False, only: list[str] | None = None, pro
     tested = _tested_names()
     reviewed = load_reviewed(data_dir)
     flagged = load_flagged(data_dir)
-    digests = {name: hashlib.sha1(((info.get("oracle_text") or "") + ((_back_face(stats, name) or {}).get("x") or "")).encode()).hexdigest()[:10]
-               for name, info in cards.items()}
+    digests = {name: _digest(stats, name, info) for name, info in cards.items()}
     fresh = [name for name in sorted(cards) if not (old.get(name) and old[name].get("hash") == digests[name])]
     results = {name: old[name] for name in cards if name not in set(fresh)}
     if progress:
@@ -1079,8 +1083,8 @@ def status(data_dir: str, wordings: int = 60, sample: int = 12) -> dict:
         return {"audited": False}
     cards = owned_cards(data_dir)
     audited = report["cards"]
-    pending = [n for n, info in cards.items()
-               if n not in audited or audited[n].get("hash") != hashlib.sha1((info.get("oracle_text") or "").encode()).hexdigest()[:10]]
+    stats = clock._read_stats()   # the back faces the audit fetched; a page view downloads nothing
+    pending = [n for n, info in cards.items() if n not in audited or audited[n].get("hash") != _digest(stats, n, info)]
     fams = families(report)
     skips = skipped(report)
     return {"audited": True, "skipped": [{"reason": g["reason"], "lines": g["lines"], "count": len(g["cards"]), "cards": g["cards"][:sample]} for g in skips],
