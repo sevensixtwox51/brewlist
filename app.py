@@ -7870,7 +7870,8 @@ def collection_history_total():
     pictures = {c["name"]: c.get("id") for c in (browse_cards() or {}).get("cards", [])}   # the one Browse shows, for the hover
     for m in risers + fallers:
         m["id"] = pictures.get(m["name"])
-    return jsonify(has_history=True, dates=dates, values=values, changes=changes, covered=ser["covered"], total_copies=ser["total_copies"], risers=risers, fallers=fallers)
+    return jsonify(has_history=True, dates=dates, values=values, changes=changes, covered=ser["covered"], total_copies=ser["total_copies"], risers=risers, fallers=fallers,
+                   **price_history.added_counts(prints, dates))
 
 
 @app.route("/collection/history/card", methods=["GET"])

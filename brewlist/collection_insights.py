@@ -612,5 +612,24 @@ def missing_for(key: str) -> list[dict] | None:
 
 def cards_for(key: str) -> list[dict] | None:
     """The cards behind a number on the page ("role:Tutors:R", "theme:Tokens", "color:B", "type:Creatures", "cmc:3",
-    "tribe:Elf"), or None for an unknown key. Only valid after get_insights has run."""
+    "tribe:Elf", "added:2026-12-09..2026-12-11"), or None for an unknown key. Only valid after get_insights has run."""
+    span = re.fullmatch(r"added:(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})", key or "")
+    if span:
+        return added_cards((_cache.get("browse") or {}).get("cards") or [], *span.groups())
     return (_cache.get("lists") or {}).get(key)
+
+
+def added_cards(cards: list[dict], first: str, last: str) -> list[dict]:
+    """The cards you added a copy of from `first` to `last`, one tile each: how many copies, shown as the printing added."""
+    out = []
+    for c in cards:
+        copies, shown = 0, None
+        for p in c.get("pr") or []:
+            n = sum(lot[0] for lot in p.get("l") or [] if lot[2] and first <= lot[2] <= last)
+            if n:
+                copies += n
+                shown = shown or p
+        if shown:
+            out.append({"name": c["name"], "scryfall_id": shown.get("id"), "type_line": c.get("type_line"), "layout": c.get("layout"),
+                        "quantity": copies, "foil": 1 if shown.get("f") else 0, "rank": c.get("rank")})
+    return sorted(out, key=lambda c: (c["rank"] or 10**9, c["name"]))

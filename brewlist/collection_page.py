@@ -105,6 +105,15 @@ table.ins-grid { border-collapse: separate; border-spacing: 4px; width: 100%; mi
 .ins-modal-head input { width: 190px; margin: 0; padding: 6px 10px; }
 .ins-modal-close { background: none; border: none; color: var(--text-dim); font-size: 1.6rem; line-height: 1; cursor: pointer; }
 .ins-modal-close:hover { color: var(--accent); }
+/* on a phone: the title and the close button on one line, the count and the filter under them */
+@media (max-width: 560px) {
+  .ins-modal-head { flex-wrap: wrap; row-gap: 6px; }
+  .ins-modal-head h3 { flex: 1 1 0; min-width: 0; }
+  .ins-modal-head .ins-modal-close { order: 1; }
+  .ins-modal-head .ins-tabs, .ins-modal-head .count { order: 2; flex-basis: 100%; }
+  .ins-modal-head > input, .ins-modal-head > :has(input) { order: 3; flex-basis: 100%; }
+  .ins-modal-head input { width: 100%; }
+}
 .ins-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; padding: 16px 18px 20px; }
 .ins-card { position: relative; min-width: 0; }
 .ins-card img { width: 100%; aspect-ratio: 5 / 7; border-radius: 6.5%; background: var(--bg); display: block; box-shadow: 0 2px 10px rgba(0,0,0,0.5); }
@@ -341,7 +350,8 @@ const PRICE_SRC = tipAttr(tipHtml('Where these prices come from', [
 const HIST_INFO = '<span class="ph-info"' + tipAttr(tipHtml('About this chart', [
   'What the cards you own <b>today</b> were worth on each past day.',
   'Prices from before a set\u2019s release date are left out (they are preorder prices), so a card counts from the day its set came out.',
-  'It does not know when you got each card, so it is a price history, not a record of past collections.',
+  'So the value line is not a record of past collections: a card you added last week is in it on every day.',
+  'The <b>cards</b> line counts today\u2019s cards by the date each was added in your ManaBox export (cards you have since removed are not in it). Click a day that brought cards to see them.',
   'Prices are TCGplayer Market Price: worked out from recent sales on TCGplayer.com, for each card and finish. It is not specific to a condition: most singles sell as Near Mint, so it usually tracks Near Mint closely, but it can sit a little lower for older cards that also sell lightly played.'
 ], null, 'Data from MTGJSON, refreshed with the card database.')) + ' aria-label="About this chart">\u24d8</span>';
 const PRICE_INFO = '<span class="ph-info"' + PRICE_SRC + ' aria-label="Where these prices come from">\u24d8</span>';
@@ -503,13 +513,14 @@ function loadModalMode() {
     if (d.error) { modalBody.innerHTML = '<div class="ins-empty">' + esc(d.error) + '</div>'; return; }
     modalCache[modalMode] = d.cards;
     modalCards = d.cards;
-    if (modalMode === 'owned' && !d.cards.length) { modalMode = 'missing'; loadModalMode(); return; }  // nothing owned: show what to add
+    if (modalMode === 'owned' && !d.cards.length && !modalKey.startsWith('added:')) { modalMode = 'missing'; loadModalMode(); return; }  // nothing owned: show what to add
     renderModalCards();
   }).catch(() => { if (mine === modalSeq) modalBody.innerHTML = '<div class="ins-empty">Could not reach the server.</div>'; });
 }
 function openList(key, title) {
   modalKey = key; modalMode = 'owned'; modalCache = {};
   document.getElementById('ins-modal-title').textContent = title;
+  document.querySelector('.ins-modal-head .ins-tabs').style.display = key.startsWith('added:') ? 'none' : '';
   modal.classList.add('show');
   document.body.style.overflow = 'hidden';
   loadModalMode();
@@ -898,10 +909,19 @@ function loadHistPanel() {
       const list = (arr, dir) => arr.length ? arr.map((m) => '<a data-dir="' + dir + '" data-name="' + esc(m.name) + '" data-id="' + esc(m.id || '') + '"><span>' + esc(m.name) + '</span>' + chgHtml(m.chg30) + '</a>').join('') : '<div class="ins-empty" style="padding:6px 0;">None</div>';
       const cover = h.covered < h.total_copies ? ' ' + fmt(h.total_copies - h.covered) + ' of your ' + fmt(h.total_copies) + ' copies are left out because they have no history yet (they join after the next database refresh).' : '';
       el.innerHTML = '<div class="card ins-section"><h2>Value over time ' + HIST_INFO + '</h2>'
-        + '<div class="ph-chips">' + chips + '</div><div id="ph-total"></div>'
+        + '<div class="ph-chips">' + chips + '</div><div class="ph-key"><span><i></i>Value (left)</span><span><i class="n"></i>Cards you had added (right)</span></div><div id="ph-total"></div>'
         + '<div class="ph-movers"><div><h3>Biggest risers, 30 days</h3>' + list(h.risers, 'rise') + '</div><div><h3>Biggest fallers, 30 days</h3>' + list(h.fallers, 'fall') + '</div></div>'
         + '<p class="ph-note">Updated ' + esc(st.updated || '') + ' \u00b7 refreshing the card database also extends the history.' + cover + ' <a href="#" id="ph-update">Update now</a></p></div>';
-      const tot = document.getElementById('ph-total'); tot.innerHTML = phChart(h.dates, h.values); phWire(tot, h.dates, h.values);
+      // a day stands for everything since the priced day before it; the last one for everything since
+      const after = (d) => new Date(Date.parse(d + 'T12:00:00Z') + 86400000).toISOString().slice(0, 10);
+      const said = (d) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      const marks = { counts: h.counts, added: h.added, onPick: (i) => {
+        const from = i ? after(h.dates[i - 1]) : h.dates[0], end = i === h.dates.length - 1;
+        openList('added:' + from + '..' + (end ? '9999-12-31' : h.dates[i]), 'Added ' + (end ? 'since ' + said(from) : (from === h.dates[i] ? said(from) : said(from) + ' to ' + said(h.dates[i]))) );
+      } };
+      // drawn narrower and taller on a phone, where the wide shape shrinks its two axes to nothing
+      const tot = document.getElementById('ph-total'), narrow = tot.clientWidth < 500, W = narrow ? 400 : 640, H = narrow ? 240 : 180;
+      tot.innerHTML = phChart(h.dates, h.values, W, H, marks); phWire(tot, h.dates, h.values, W, H, marks);
       document.getElementById('ph-update').addEventListener('click', (e) => { e.preventDefault(); histStart(); });
       attachZoom(el.querySelector('.ph-movers'));
       el.querySelectorAll('.ph-movers a').forEach((a) => a.addEventListener('click', () => { hideZoom(); brShowCard(a.dataset.name, [...a.parentElement.querySelectorAll('a')].map((x) => x.dataset.name)); }));

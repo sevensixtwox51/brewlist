@@ -10,6 +10,7 @@ It is the same TCGplayer price the app already values your cards at (see brewlis
 Nothing here imports brewlist_core at the top: brewlist_core's index rebuild imports this module to capture history while it
 is already reading the price file.
 """
+import bisect
 import datetime
 import gzip
 import json
@@ -197,6 +198,29 @@ def collection_series(printings: list[dict], hist: dict) -> dict:
             if cur is not None:
                 values[i] += q * cur
     return {"dates": dates, "values": [round(v, 2) for v in values], "covered": covered, "total_copies": copies}
+
+
+def added_counts(printings: list[dict], dates: list[str]) -> dict:
+    """How many of the copies you own today you had added by each of `dates` ({"counts"}), and how many each day brought
+    ({"added"}). A day stands for everything since the one before it, so nothing falls between two priced days; the last
+    one takes everything added since. A copy with no date on file counts from the start and belongs to no day."""
+    if not dates:
+        return {"counts": [], "added": []}
+    added = [0] * len(dates)
+    before = 0
+    for x in printings:
+        lots = x.get("l") or [(x.get("q") or 1, None, None)]
+        for lot in lots:
+            qty, day = lot[0], lot[2]
+            if not day or day < dates[0]:
+                before += qty
+            else:
+                added[min(bisect.bisect_left(dates, day), len(dates) - 1)] += qty
+    counts, running = [], before
+    for n in added:
+        running += n
+        counts.append(running)
+    return {"counts": counts, "added": added}
 
 
 def build_history_only(data_dir: str, on_progress=None) -> int:

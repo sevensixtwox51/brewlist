@@ -103,6 +103,13 @@ CARDBOX_CSS = """.br-lb { display: none; position: fixed; inset: 0; z-index: 350
 .ph .ph-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .ph .ph-area { fill: var(--accent); opacity: 0.1; }
 .ph .ph-grid { stroke: var(--card-border); stroke-width: 1; }
+.ph .ph-count { fill: none; stroke: var(--owned); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ph .ph-countpt { fill: var(--owned); stroke: var(--bg-elevated); stroke-width: 1.5; }
+.ph .ph-axr { fill: var(--owned); }
+.ph-tip b.ph-countb { color: var(--owned); }
+.ph-key { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.75rem; color: var(--text-dim); margin: 0 0 4px; }
+.ph-key i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; background: var(--accent); }
+.ph-key i.n { background: var(--owned); }
 .ph .ph-ax { fill: var(--text-dim); font-size: 11px; }
 .ph .ph-cur { stroke: var(--text-dim); stroke-width: 1; stroke-dasharray: 3 3; }
 .ph .ph-dot { fill: var(--accent); stroke: var(--bg-elevated); stroke-width: 2; }
@@ -151,16 +158,32 @@ const chgCls = (v) => v > 0.004 ? 'up' : (v < -0.004 ? 'dn' : 'flat');
 const chgHtml = (v) => v == null ? '<span class="chg flat">\u2014</span>' : '<span class="chg ' + chgCls(v) + '">' + chgTxt(v) + '</span>';
 // A line chart of dated values with a hover readout. phChart returns the markup; phWire(el, dates, vals, W, H, marks) makes it respond to the pointer.
 // marks (optional): { paid: [prices you paid], added: [dates you added copies] } -- a dashed line per price paid, a flag where a copy was added.
+// The collection's chart passes { counts: [cards by each day], added: [cards each day brought], onPick(i) } instead: a second line with
+// its own axis on the right, a dot on each day that brought cards, and a click on such a day calls onPick.
 function phGeom(dates, vals, W, H, marks) {
   W = W || 640; H = H || 180;
-  const n = vals.length, L = W < 400 ? 40 : 52, R = 10, T = 14, B = 22;
+  const counts = (marks && marks.counts && marks.counts.length === vals.length) ? marks.counts : null;
+  const n = vals.length, L = W < 400 ? 40 : 52, R = counts ? 46 : 10, T = 14, B = 22;
   const lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
   // every price you paid gets its line, even one far from the price range or from before the chart starts (the chart widens to hold it)
   const paid = (marks && marks.paid) || [];
   const all = vals.concat(paid), lo2 = Math.min.apply(null, all), hi2 = Math.max.apply(null, all);
   const span = (hi2 - lo2) || Math.max(hi2 * 0.1, 0.01), y0 = Math.max(0, lo2 - span * 0.1), y1 = hi2 + span * 0.1;
-  return { W, H, n, L, R, T, B, y0, y1, paid,
+  const g = { W, H, n, L, R, T, B, y0, y1, paid, counts,
     X: (i) => L + (W - L - R) * i / (n - 1), Y: (v) => T + (H - T - B) * (1 - (v - y0) / (y1 - y0)) };
+  if (counts) {
+    const clo = Math.min.apply(null, counts), chi = Math.max.apply(null, counts), cs = (chi - clo) || Math.max(chi * 0.1, 1);
+    g.c0 = Math.max(0, clo - cs * 0.1); g.c1 = chi + cs * 0.1;
+    g.C = (v) => T + (H - T - B) * (1 - (v - g.c0) / (g.c1 - g.c0));
+    // the day a pointer at x means: a day that brought cards if one is close by (a day is only a few pixels wide), else the nearest
+    g.pick = (fx) => {
+      const at = Math.max(0, Math.min(n - 1, Math.round((fx - L) / (W - L - R) * (n - 1))));
+      let best = at, gap = 7;
+      (marks.added || []).forEach((k, i) => { if (k > 0 && Math.abs(g.X(i) - fx) < gap) { best = i; gap = Math.abs(g.X(i) - fx); } });
+      return best;
+    };
+  }
+  return g;
 }
 function phChart(dates, vals, W, H, marks) {
   if (vals.length < 2) return '<div class="ins-empty" style="padding:14px;">Not enough days of history yet.</div>';
@@ -178,9 +201,15 @@ function phChart(dates, vals, W, H, marks) {
     const x = g.X(i).toFixed(1), y = (a.paid != null && g.paid.indexOf(a.paid) >= 0 ? g.Y(a.paid) : g.Y(vals[i])).toFixed(1);
     extra += '<line class="ph-addln" x1="' + x + '" x2="' + x + '" y1="' + y + '" y2="' + (g.H - g.B) + '"/><circle class="ph-addpt" cx="' + x + '" cy="' + y + '" r="4.5"/>';
   });
+  let second = '';
+  if (g.counts) {
+    for (let k = 0; k < 3; k++) { const v = g.c0 + (g.c1 - g.c0) * k / 2; second += '<text class="ph-ax ph-axr" x="' + (g.W - g.R + 6) + '" y="' + (Number(g.C(v).toFixed(1)) + 4) + '">' + Math.round(v).toLocaleString() + '</text>'; }
+    second += '<polyline class="ph-count" points="' + g.counts.map((v, i) => g.X(i).toFixed(1) + ',' + g.C(v).toFixed(1)).join(' ') + '"/>';
+    (marks.added || []).forEach((k, i) => { if (k > 0) second += '<circle class="ph-countpt" cx="' + g.X(i).toFixed(1) + '" cy="' + g.C(g.counts[i]).toFixed(1) + '" r="2.5"/>'; });
+  }
   return '<div class="ph"><svg viewBox="0 0 ' + g.W + ' ' + g.H + '" role="img" aria-label="Price history">' + grid
     + '<path class="ph-area" d="M' + pts[0] + ' L' + pts.join(' L') + ' L' + g.X(n - 1).toFixed(1) + ',' + (g.H - g.B) + ' L' + g.L + ',' + (g.H - g.B) + ' Z"/>'
-    + extra + '<polyline class="ph-line" points="' + pts.join(' ') + '"/>'
+    + extra + second + '<polyline class="ph-line" points="' + pts.join(' ') + '"/>'
     + '<text class="ph-ax" x="' + g.L + '" y="' + (g.H - 4) + '">' + dl(dates[0]) + '</text><text class="ph-ax" x="' + (g.W - g.R) + '" y="' + (g.H - 4) + '" text-anchor="end">' + dl(dates[n - 1]) + '</text>'
     + '<line class="ph-cur" y1="' + g.T + '" y2="' + (g.H - g.B) + '" style="display:none"/><circle class="ph-dot" r="4" style="display:none"/></svg><div class="ph-tip"></div></div>';
 }
@@ -191,15 +220,22 @@ function phWire(el, dates, vals, W, H, marks) {
   const added = {}; ((marks && marks.addedInfo) || []).forEach((a) => { (added[a.date] = added[a.date] || []).push(a); });
   const off = () => { cur.style.display = dot.style.display = tip.style.display = 'none'; };
   box.addEventListener('pointerleave', off);
-  box.addEventListener('pointermove', (e) => {
+  const dayAt = (e) => {
     const r = svg.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width * g.W;
-    const i = Math.max(0, Math.min(g.n - 1, Math.round((fx - g.L) / (g.W - g.L - g.R) * (g.n - 1))));
+    return g.pick ? g.pick(fx) : Math.max(0, Math.min(g.n - 1, Math.round((fx - g.L) / (g.W - g.L - g.R) * (g.n - 1))));
+  };
+  const brought = (marks && marks.counts && marks.added) || [];
+  if (marks && marks.onPick) svg.addEventListener('click', (e) => { const i = dayAt(e); if (brought[i] > 0) { off(); marks.onPick(i); } });
+  box.addEventListener('pointermove', (e) => {
+    const r = svg.getBoundingClientRect(), i = dayAt(e);
+    if (marks && marks.onPick) svg.style.cursor = brought[i] > 0 ? 'pointer' : '';
     const x = g.X(i), y = g.Y(vals[i]);
     cur.setAttribute('x1', x); cur.setAttribute('x2', x); dot.setAttribute('cx', x); dot.setAttribute('cy', y);
     cur.style.display = dot.style.display = ''; tip.style.display = 'block';  // the tip is display:none in the stylesheet, so '' would leave it hidden
     const when = added[dates[i]];
     tip.innerHTML = new Date(dates[i] + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) + ' · <b>' + money(vals[i]) + '</b>'
-      + (when ? '<br>You added ' + when.map((a) => '×' + a.q + (a.paid != null ? ' (paid ' + money(a.paid) + ' each)' : '')).join(', ') : '');
+      + (when ? '<br>You added ' + when.map((a) => '×' + a.q + (a.paid != null ? ' (paid ' + money(a.paid) + ' each)' : '')).join(', ') : '')
+      + (g.counts ? '<br><b class="ph-countb">' + g.counts[i].toLocaleString() + '</b> cards' + (brought[i] > 0 ? ' · ' + brought[i].toLocaleString() + ' added, click to see them' : '') : '');
     const px = x / g.W * r.width, tw = tip.offsetWidth;
     tip.style.left = Math.max(0, Math.min(r.width - tw, px - tw / 2)) + 'px';
   });
