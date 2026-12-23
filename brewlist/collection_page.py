@@ -10,6 +10,27 @@ from .clearable import CLEARABLE_CSS, CLEARABLE_JS
 from .formatjs import FORMAT_JS, loader_img
 from .searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
 
+# A long job's count, bar and time left, used by every job on this page (its own string so a test can run it).
+JOB_PROGRESS_JS = r"""const jobSeen = {};
+// How long is left, from how fast the job has gone since this page first saw it
+function jobLeft(key, done, total, now) {
+  let s = jobSeen[key];
+  if (!s || done < s.last || total !== s.total) s = jobSeen[key] = { at: now, from: done, total: total };
+  s.last = done;
+  const gained = done - s.from, secs = (now - s.at) / 1000;
+  if (gained <= 0 || secs < 4) return 'working out how long is left';
+  const left = (total - done) * secs / gained;
+  if (left < 60) return 'less than a minute left';
+  if (left < 3600) return 'about ' + Math.round(left / 60) + ' min left';
+  return 'about ' + Math.round(left / 360) / 10 + ' h left';
+}
+function jobBar(key, label, done, total, unit) {
+  const known = total > 0, pct = known ? Math.min(100, Math.round(100 * done / total)) : 0;
+  const said = known ? label + ': ' + fmt(done) + ' of ' + fmt(total) + ' ' + unit + ' · ' + jobLeft(key, done, total, Date.now()) : label + '\u2026';
+  return '<div class="ph-note">' + said + '</div><div class="ph-progress"><i style="width:' + Math.max(2, pct) + '%"></i></div>';
+}
+"""
+
 COLLECTION_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + """
 .stat-tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin:0 0 18px; }
 .stat-tile { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:10px; padding:12px 14px 13px; min-width:0; container-type:inline-size; }
@@ -32,6 +53,8 @@ COLLECTION_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + """
 .ins-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .ins-legend img { width: 18px; height: 18px; }
 .ins-legend b { color: var(--text); font-variant-numeric: tabular-nums; }
+.cov-key { margin-bottom: 14px; }
+.cov-key i { width: 12px; height: 12px; border-radius: 3px; flex: none; }
 .ins-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; align-items: center; }
 .ins-chips .lbl { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-dim); margin-right: 4px; }
 .ins-chip { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--card-border); font-size: 0.82rem; background: var(--bg); }
@@ -327,7 +350,7 @@ COLLECTION_BODY = """
   </div>
 """
 
-COLLECTION_SCRIPT = LANDSCAPE_JS + CLEARABLE_JS + SEARCH_SYNTAX_JS + FORMAT_JS + r"""
+COLLECTION_SCRIPT = LANDSCAPE_JS + CLEARABLE_JS + SEARCH_SYNTAX_JS + FORMAT_JS + JOB_PROGRESS_JS + r"""
 ['br-q', 'ins-modal-filter'].forEach(id => bwClearable(document.getElementById(id)));
 bwSearch.help(document.getElementById('br-q'));
 
@@ -884,8 +907,10 @@ function histWatch() {
     const el = histPanelEl(); if (!el) return;
     if (st.job.running) {
       const j = st.job, pct = j.total ? Math.min(100, Math.round(100 * j.done / j.total)) : 0;
-      const txt = j.stage === 'processing' ? 'Reading the data for your cards\u2026 this takes about a minute.' : 'Downloading price data\u2026 ' + (j.total ? Math.round(j.done / 1048576) + ' of ' + Math.round(j.total / 1048576) + ' MB' : '');
-      el.innerHTML = '<div class="card ins-section"><h2>Value over time</h2><p class="ins-sub">' + txt + '</p><div class="ph-progress"><i style="width:' + pct + '%"></i></div></div>';
+      const body = j.stage === 'processing'
+        ? '<div class="ph-note">Reading the data for your cards\u2026 this takes about a minute.</div><div class="ph-progress"><i style="width:' + pct + '%"></i></div>'
+        : jobBar('history', 'Downloading price data', Math.round(j.done / 1048576), Math.round(j.total / 1048576), 'MB');
+      el.innerHTML = '<div class="card ins-section"><h2>Value over time</h2>' + body + '</div>';
     } else {
       clearInterval(histPoll); histPoll = null;
       if (st.job.error) el.innerHTML = '<div class="card ins-section"><h2>Value over time</h2><p class="ins-sub">Could not fetch the price history: ' + esc(st.job.error) + '</p><button type="button" class="btn small" id="ph-get">Try again</button></div>', document.getElementById('ph-get').addEventListener('click', histStart);
@@ -941,8 +966,7 @@ const HEALTH_INFO = '<span class="ph-info"' + tipAttr(tipHtml('About the health 
 
 function healthJob(r, none) {
   if (r.running) {
-    const pct = r.total ? Math.max(4, Math.round(100 * r.done / r.total)) : 4;
-    return '<div class="hl-job"><div class="ph-note">Rating your commanders (' + fmt(r.done) + ' of ' + fmt(r.total) + ')' + (r.current ? ': ' + esc(r.current) : '') + '</div><div class="ph-progress"><i style="width:' + pct + '%"></i></div></div>';
+    return '<div class="hl-job">' + jobBar('ratings', 'Rating your commanders', r.done, r.total, 'done') + (r.current ? '<div class="ph-note">' + esc(r.current) + '</div>' : '') + '</div>';
   }
   if (!r.pending) return '';
   const what = none ? 'Rate ' + fmt(r.pending) + ' commanders' : 'Update ' + fmt(r.pending) + ' ratings';
@@ -955,8 +979,8 @@ function packingHtml(pk, thr) {
   const head = '<div class="hl-h3">Decks you could build at the same time</div>';
   const btn = (label) => '<button type="button" class="btn small" id="hl-pack-go" style="margin-top:8px;">' + label + '</button>';
   if (pk.running) {
-    const pct = pk.total ? Math.max(4, Math.round(100 * pk.done / pk.total)) : 4;
-    return head + '<div class="hl-pack"><div class="ph-note" style="margin:0;">Building decks from what is left (' + fmt(pk.done) + ' of ' + fmt(pk.total) + ' commanders tried, ' + fmt(pk.found) + ' fit so far)' + (pk.current ? ': ' + esc(pk.current) : '') + '</div><div class="ph-progress"><i style="width:' + pct + '%"></i></div></div>';
+    return head + '<div class="hl-pack">' + jobBar('packing', 'Building decks from what is left', pk.done, pk.total, 'commanders tried')
+      + '<div class="ph-note">' + fmt(pk.found) + ' fit so far' + (pk.current ? ' · ' + esc(pk.current) : '') + '</div></div>';
   }
   const r = pk.result;
   const err = pk.error ? '<div class="ph-note" style="color:var(--missing);">Could not finish: ' + esc(pk.error) + '</div>' : '';
@@ -1102,13 +1126,26 @@ function loadHealth() {
 
 // ---- Simulation coverage: how much of the collection the goldfish simulations read (brewlist/coverage.py) ----
 let covTimer = null;
+function covJobHtml(job) {
+  return jobBar('audit', job.total ? 'Auditing' : 'Getting your cards ready', job.done, job.total, 'cards');
+}
+// while an audit runs only its progress line is redrawn, so anything opened on the card stays open
+function watchCoverage() {
+  clearTimeout(covTimer);
+  covTimer = setTimeout(() => fetch('/collection/coverage?job=1').then((r) => r.json()).then((r) => {
+    const at = document.getElementById('cov-job');
+    if (!r.job || !r.job.running) return loadCoverage();
+    if (at) at.innerHTML = covJobHtml(r.job);
+    watchCoverage();
+  }).catch(watchCoverage), 1500);
+}
 function covHtml(r) {
   const head = '<h2>Simulation coverage</h2>';
   const sub = '<p class="ins-sub">The simulations play cards by reading their rules text line by line. This audit reads every card you own the same way and says which lines change how a card plays, so you can see what the simulations still ignore.</p>';
   const job = r.job || {};
   if (!r.audited) {
     return '<div class="card ins-section" id="cov-card">' + head + sub
-      + '<p class="ins-sub">' + (job.running ? 'Reading your collection now. This takes a few minutes.' : 'Not run yet.') + '</p>'
+      + (job.running ? '<div class="hl-job" id="cov-job">' + covJobHtml(job) + '</div>' : '<p class="ins-sub">Not run yet.</p>')
       + (job.running ? '' : '<button type="button" class="btn small" id="cov-run">Audit my collection</button>') + (job.error ? '<p class="ins-note">The audit failed: ' + esc(job.error) + '</p>' : '') + '</div>';
   }
   const s = r.summary, total = s.cards || 1;
@@ -1119,9 +1156,12 @@ function covHtml(r) {
     + tile(fmt(s.na || 0), "Nothing to play", pct(s.na || 0), ' title="The card has no rules text, or only headings and deck-building rules. The lines listed below say why."')
     + tile(fmt(s.todo || 0), 'Still to do', pct(s.todo || 0), ' title="' + fmt(s.read) + ' read but not yet checked against the card, ' + fmt(s.changed || 0) + ' checked but read differently since, ' + fmt(s.unseen || 0) + ' with a line no probe game uses, ' + fmt(s.gaps) + ' with a line the simulation does not read or reads only in part."')
     + tile(fmt(s.gaps), 'Of those, a line not read', pct(s.gaps), ' title="At least one line of rules text is not read, or is read without its condition, count or limit. These need modelling."') + '</div>';
-  const bar = '<div class="ins-colorbar" style="margin-bottom:14px;"><div style="width:' + pct(s.verified) + ';background:#4f9d69;"></div><div style="width:' + pct(s.na || 0) + ';background:#6fa8c9;"></div><div style="width:' + pct((s.todo || 0) - s.gaps) + ';background:#c9a227;"></div><div style="width:' + pct(s.gaps) + ';background:#b5533c;"></div></div>';
+  // the bar and, under it, what each of its colors is
+  const parts = [[s.verified, '#4f9d69', 'Fully read and checked'], [s.na || 0, '#6fa8c9', 'Nothing to play'], [(s.todo || 0) - s.gaps, '#c9a227', 'Read, not yet checked'], [s.gaps, '#b5533c', 'A line not read']];
+  const bar = '<div class="ins-colorbar">' + parts.map((p) => '<div style="width:' + pct(p[0]) + ';background:' + p[1] + ';"></div>').join('') + '</div>'
+    + '<div class="ins-legend cov-key">' + parts.map((p) => '<span><i style="background:' + p[1] + ';"></i>' + p[2] + ' <b>' + fmt(p[0]) + '</b></span>').join('') + '</div>';
   let stale = '';
-  if (job.running) stale = '<div class="hl-job"><div class="ph-note">Auditing now. This takes a few minutes.</div></div>';
+  if (job.running) stale = '<div class="hl-job" id="cov-job">' + covJobHtml(job) + '</div>';
   else if (r.pending || r.code_changed) {
     const why = [];
     if (r.pending) why.push(fmt(r.pending) + ' card' + (r.pending === 1 ? ' is' : 's are') + ' new or changed since the last audit' + (r.pending_names.length ? ' (' + r.pending_names.slice(0, 4).map(esc).join(', ') + (r.pending > 4 ? ', ...' : '') + ')' : ''));
@@ -1148,7 +1188,7 @@ function loadCoverage() {
     el.innerHTML = covHtml(r);
     const b = document.getElementById('cov-run');
     if (b) b.addEventListener('click', () => { b.disabled = true; fetch('/collection/coverage/run', { method: 'POST' }).then(() => setTimeout(loadCoverage, 600)); });
-    if (r.job && r.job.running) covTimer = setTimeout(loadCoverage, 3000);
+    if (r.job && r.job.running) watchCoverage();
   }).catch(() => {});
 }
 

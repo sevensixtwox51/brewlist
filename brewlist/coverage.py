@@ -43,10 +43,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import multiprocessing
 import os
 import random
 import re
 import sys
+import threading
+import time
 from collections import Counter, defaultdict
 from contextlib import contextmanager
 
@@ -841,8 +844,50 @@ def final_status(name: str, result: dict, tested: bool, reviewed: dict, flagged:
     return "changed" if kept else base
 
 
-def run(data_dir: str, rebuild: bool = False, only: list[str] | None = None, progress=None) -> dict:
-    """Audits the collection (or `only` these names), reusing earlier results for cards whose text hasn't changed."""
+_READER: Reader | None = None   # each auditing process has one
+
+
+def _start_reader(stats: dict) -> None:
+    global _READER
+    _READER = Reader(stats)
+
+
+def _start_worker(stats: dict) -> None:
+    """A process of the audit's pool. It ends itself if the audit that started it is gone, so none is left running."""
+    parent = os.getppid()
+
+    def watch():
+        while os.getppid() == parent:
+            time.sleep(2)
+        os._exit(1)
+
+    threading.Thread(target=watch, daemon=True).start()
+    _start_reader(stats)
+
+
+def _audit_one(job: tuple[str, dict]) -> tuple[str, dict]:
+    name, info = job
+    return name, audit_card(_READER, name, info) or {"base": "nothing", "lines": []}
+
+
+def _audit_all(todo: list[tuple[str, dict]], stats: dict, workers: int):
+    """(name, result) for each card to read, in whatever order they finish, on `workers` processes."""
+    if workers > 1 and len(todo) > 1:
+        with multiprocessing.get_context("spawn").Pool(min(workers, len(todo)), _start_worker, (stats,)) as pool:
+            yield from pool.imap_unordered(_audit_one, todo, chunksize=4 if len(todo) > 100 else 1)
+    else:
+        _start_reader(stats)
+        yield from map(_audit_one, todo)
+
+
+def default_workers() -> int:
+    """Processes for a full audit: all the cores but one, up to seven."""
+    return max(1, min(7, (os.cpu_count() or 2) - 1))
+
+
+def run(data_dir: str, rebuild: bool = False, only: list[str] | None = None, progress=None, workers: int = 1) -> dict:
+    """Audits the collection (or `only` these names), reusing earlier results for cards whose text hasn't changed.
+    progress(done, total) counts the cards that need reading: once before the first and after each one."""
     path = os.path.join(data_dir, DATA_FILE)
     before = _load(path)
     version = code_version()
@@ -855,27 +900,27 @@ def run(data_dir: str, rebuild: bool = False, only: list[str] | None = None, pro
     creatures = [n for n, i in cards.items() if any(t in (i.get("type_line") or "") for t in ("Creature", "Planeswalker", "Vehicle", "Spacecraft"))]
     two_part = {n for n in cards if " // " in n}
     stats = clock.ensure_card_stats(creatures + sorted(two_part - set(creatures)), need_back=two_part)
-    reader = Reader(stats)
     tested = _tested_names()
     reviewed = load_reviewed(data_dir)
     flagged = load_flagged(data_dir)
-    audited, fresh = {}, []
-    for done, (name, info) in enumerate(sorted(cards.items()), 1):
-        digest = hashlib.sha1(((info.get("oracle_text") or "") + ((_back_face(stats, name) or {}).get("x") or "")).encode()).hexdigest()[:10]
-        kept = old.get(name)
-        if kept and kept.get("hash") == digest:
-            result = kept
-        else:
-            result = audit_card(reader, name, info) or {"base": "nothing", "lines": []}
-            result["hash"] = digest
-            fresh.append(name)
+    digests = {name: hashlib.sha1(((info.get("oracle_text") or "") + ((_back_face(stats, name) or {}).get("x") or "")).encode()).hexdigest()[:10]
+               for name, info in cards.items()}
+    fresh = [name for name in sorted(cards) if not (old.get(name) and old[name].get("hash") == digests[name])]
+    results = {name: old[name] for name in cards if name not in set(fresh)}
+    if progress:
+        progress(0, len(fresh))
+    for done, (name, result) in enumerate(_audit_all([(n, cards[n]) for n in fresh], stats, workers), 1):
+        results[name] = dict(result, hash=digests[name])
+        if progress:
+            progress(done, len(fresh))
+    audited = {}
+    for name in sorted(cards):
+        result = results[name]
         short = name.split(" // ")[0].lower()
         result["tested"] = short in tested
         lift_skipped(result)
         result["status"] = final_status(name, result, result["tested"], reviewed, flagged)
         audited[name] = result
-        if progress and done % 200 == 0:
-            progress(done, len(cards))
     report = {"code": version, "cards": {**({} if only is None else before.get("cards", {})), **audited}, "new": fresh,
               "first_run": not before}
     if only is None:
@@ -1113,8 +1158,11 @@ def main(argv: list[str] | None = None) -> int:
         i = args.index("--card")
         names = [a for a in args[i + 1:] if not a.startswith("--")]
         args = args[:i] + [a for a in args[i + 1:] if a.startswith("--")]
-    report = run(data_dir, rebuild="--all" in args, only=names or None,
-                 progress=lambda done, total: print(f"  {done}/{total}", flush=True))
+    def say(done, total):   # the server reads these lines; in a terminal one in two hundred is plenty
+        if not sys.stdout.isatty() or done % 200 == 0 or done == total:
+            print(f"  {done}/{total}", flush=True)
+
+    report = run(data_dir, rebuild="--all" in args, only=names or None, workers=1 if names else default_workers(), progress=say)
     if names:
         for name in names:
             show_card(report, name)

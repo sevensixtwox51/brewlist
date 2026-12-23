@@ -7800,7 +7800,12 @@ def collection_history_build():
 
 
 _COV_LOCK = threading.Lock()
-_COV_JOB = {"running": False, "error": None}
+_COV_JOB = {"running": False, "error": None, "done": 0, "total": 0}
+_COV_STALL_SECONDS = 600   # an audit that says nothing for this long is stuck; one that is still counting is left to finish
+
+
+def _cov_command() -> list[str]:
+    return [sys.executable, "-m", "brewlist.coverage", "--data", DATA_DIR]
 
 
 @app.route("/collection/coverage", methods=["GET"])
@@ -7811,6 +7816,8 @@ def collection_coverage():
     from brewlist import coverage as _coverage
     with _COV_LOCK:
         job = dict(_COV_JOB)
+    if request.args.get("job"):   # the page asking how far a running audit is, without working out the whole report
+        return jsonify(job=job)
     return jsonify(**_coverage.status(DATA_DIR), job=job)
 
 
@@ -7822,17 +7829,38 @@ def collection_coverage_run():
     with _COV_LOCK:
         if _COV_JOB["running"]:
             return jsonify(running=True, started=False)
-        _COV_JOB.update(running=True, error=None)
+        _COV_JOB.update(running=True, error=None, done=0, total=0)
 
     def _run():
-        err = None
+        err, last, heard, stalled = None, "", [time.monotonic()], []
         try:
-            done = subprocess.run([sys.executable, "-m", "brewlist.coverage", "--data", DATA_DIR], cwd=APP_DIR,
-                                  capture_output=True, text=True, timeout=1800)
-            if done.returncode:
-                err = (done.stderr or done.stdout).strip().split("\n")[-1][:300] or "the audit failed"
+            proc = subprocess.Popen(_cov_command(), cwd=APP_DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+
+            def watch():
+                while proc.poll() is None:
+                    if time.monotonic() - heard[0] > _COV_STALL_SECONDS:
+                        stalled.append(True)
+                        proc.kill()
+                    time.sleep(0.25)
+
+            threading.Thread(target=watch, daemon=True).start()
+            for line in proc.stdout:
+                heard[0] = time.monotonic()
+                count = re.fullmatch(r"\s*(\d+)/(\d+)\s*", line)
+                if count:
+                    with _COV_LOCK:
+                        _COV_JOB.update(done=int(count[1]), total=int(count[2]))
+                else:
+                    last = line.strip() or last
+            proc.wait()
+            if stalled:
+                err = "the audit stopped responding, so it was ended"
+            elif proc.returncode:
+                err = last[:300] or "the audit failed"
         except Exception as e:  # noqa: BLE001 -- shown on the page
             err = str(e) or e.__class__.__name__
+        if err:
+            LOG.error("Simulation audit failed: %s", err)
         with _COV_LOCK:
             _COV_JOB.update(running=False, error=err)
 
@@ -9915,6 +9943,9 @@ def _running_work() -> list[str]:
             work.append("Price history download: you will have to run it again.")
     with _JOBS_LOCK:
         kinds = {j.get("kind") for j in JOBS.values() if j.get("status") == "running"}
+    with _COV_LOCK:
+        if _COV_JOB["running"]:
+            work.append("Simulation audit: you will have to run it again.")
     if "database" in kinds:
         work.append("Card database refresh: you will have to run it again.")
     if "combos" in kinds:
