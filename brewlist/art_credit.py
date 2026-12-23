@@ -50,6 +50,8 @@ SCRIPT = r"""
     line.className = 'art-credit';
     line.dataset.art = id;
     line.title = 'Art by ' + names[id] + '. \u2122 & \u00a9 Wizards of the Coast';
+    const card = box.getAttribute('data-card');     // a picture that doesn't say which card it is (a launch tile): named on hover
+    if (card) line.appendChild(Object.assign(document.createElement('span'), { className: 'ac-more', textContent: card + ' \u00b7 ' }));
     line.append(names[id] + '\u2002');
     for (const [kind, words] of [['ac-less', '\u00a9 WotC'], ['ac-more', '\u2122 & \u00a9 Wizards of the Coast']]) {
       line.appendChild(Object.assign(document.createElement('span'), { className: kind, textContent: words }));

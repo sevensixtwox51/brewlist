@@ -5,7 +5,7 @@ edge lights up as the cursor comes near, before it touches), and a lean toward t
 A touch screen gets none of the pointer effects, and "reduce motion" keeps the glow but drops the lean and the entrance.
 
 Behind each tile's words is the art of a card picked at random from the collection (a different one on every visit), faded to the right and
-washed with the tile's colour. Basic lands are left out of the draw; with no collection there is no art.
+washed with the tile's colour. Basic lands are left out of the draw; with no collection there is no art. Hovering a tile names that card, in the artist line.
 
 Everything here is markup and style: the numbers come in as `facts` from app.py.
 """
@@ -32,7 +32,7 @@ ICONS = {
 _BASICS = {"plains", "island", "swamp", "mountain", "forest", "wastes", "snow-covered plains", "snow-covered island", "snow-covered swamp",
            "snow-covered mountain", "snow-covered forest"}
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-_ART_CACHE: dict = {"key": None, "ids": []}
+_ART_CACHE: dict = {"key": None, "ids": [], "names": {}}
 
 
 def art_ids(path: str) -> list[str]:
@@ -45,17 +45,25 @@ def art_ids(path: str) -> list[str]:
     if _ART_CACHE["key"] == key:
         return _ART_CACHE["ids"]
     seen: dict[str, str] = {}
+    names: dict[str, str] = {}
     try:
         with open(path, newline="", encoding="utf-8-sig") as f:
             for row in csv.DictReader(f):
-                name = (row.get("Name") or "").strip().lower()
+                printed = (row.get("Name") or "").strip()
+                name = printed.lower()
                 sid = (row.get("Scryfall ID") or "").strip().lower()
                 if name and name not in _BASICS and _UUID.fullmatch(sid) and name not in seen:
                     seen[name] = sid
+                    names.setdefault(sid, printed)
     except (OSError, csv.Error, UnicodeDecodeError):
         return []
-    _ART_CACHE["key"], _ART_CACHE["ids"] = key, list(seen.values())
+    _ART_CACHE["key"], _ART_CACHE["ids"], _ART_CACHE["names"] = key, list(seen.values()), names
     return _ART_CACHE["ids"]
+
+
+def art_names(path: str) -> dict[str, str]:
+    """Picture id -> card name, for the pictures `art_ids` can draw."""
+    return _ART_CACHE["names"] if art_ids(path) else {}
 
 
 def random_art(path: str, n: int) -> list[str]:
@@ -85,6 +93,7 @@ main.hub-main > .sticky-top { z-index:50; }
   transform:perspective(900px) rotateX(var(--rx)) rotateY(var(--ry)); transition:transform .16s ease-out, box-shadow .3s, border-color .3s;
   animation:hub-rise .6s cubic-bezier(.2,.8,.25,1) both; animation-delay:calc(var(--i, 0) * 70ms); }
 .hub-tile.wide { grid-column:span 2; }
+.hub-tile[data-card] { padding-bottom:32px; }   /* a long card name takes the artist line to two lines; it must not cover the text above */
 .hub-tile::before { content:""; position:absolute; inset:0; z-index:-3; opacity:0; transition:opacity .3s;
   background:radial-gradient(380px circle at var(--mx) var(--my), color-mix(in srgb, var(--tc) 30%, transparent), transparent 65%); }
 .hub-tile::after { content:""; position:absolute; inset:0; border-radius:inherit; padding:2px; pointer-events:none;
@@ -207,9 +216,9 @@ def _art_html(sid: str | None) -> str:
             f'onload="this.classList.add(\'in\')" onerror="this.remove()"></div>')
 
 
-def _tile_html(t: dict, i: int, sid: str | None = None) -> str:
+def _tile_html(t: dict, i: int, sid: str | None = None, name: str = "") -> str:
     cls = "hub-tile" + (" wide" if t.get("wide") else "") + (" dim" if t.get("dim") else "")
-    return (f'<a class="{cls}" href="{_esc(t["href"])}" style="--tc:{_esc(t["color"])};--i:{i}" data-tile="{_esc(t["key"])}">'
+    return (f'<a class="{cls}" href="{_esc(t["href"])}" style="--tc:{_esc(t["color"])};--i:{i}" data-tile="{_esc(t["key"])}"' + (f' data-card="{_esc(name)}"' if name and sid else "") + '>'
             f'{_art_html(sid)}<div class="hub-ico"><svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[t["key"]]}</svg></div>'
             f'<div class="hub-title">{_esc(t["title"])}</div><div class="hub-blurb">{_esc(t["blurb"])}</div>'
             f'<div class="hub-foot"><span>{_esc(t["stat"])}</span><span class="go" aria-hidden="true">&rarr;</span></div></a>')
@@ -234,7 +243,9 @@ def render_hub_page(page_style: str, header_html: str, footer_html: str, shared_
             '<div class="hub-foot"><span>Start here</span><span class="go" aria-hidden="true">&rarr;</span></div></a>'
         )
     art = list(facts.get("art") or [])
-    tiles = "".join(_tile_html(t, i + 1, art[i] if i < len(art) else None) for i, t in enumerate(tiles_for(facts)))
+    names = facts.get("art_names") or {}
+    tiles = "".join(_tile_html(t, i + 1, art[i] if i < len(art) else None, names.get(art[i], "") if i < len(art) else "")
+                    for i, t in enumerate(tiles_for(facts)))
     return f"""<!doctype html>
 <html lang="en">
 <head>

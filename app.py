@@ -92,7 +92,7 @@ from brewlist import fastest
 from brewlist.fastest_page import render_fastest_page
 from brewlist.legalizer import check_deck, measure_bracket, replacement_options
 from brewlist.legalizer_page import render_legalizer_page
-from brewlist.hub_page import random_art as random_hub_art, render_hub_page
+from brewlist.hub_page import art_names as hub_art_names, random_art as random_hub_art, render_hub_page
 from brewlist import access, card_list, legalizer_work, printings
 from brewlist.formatjs import loader_img
 from brewlist.sitenav import DATA_CREDITS, LEGAL_WORDS, site_nav
@@ -6952,9 +6952,14 @@ def _hub_facts() -> dict:
         list_need = card_list.counts(card_list.load(os.path.join(DATA_DIR, "card_list.json")))["need"]
     except (OSError, ValueError, KeyError):
         list_need = 0
+    art = random_hub_art(COLLECTION_PATH, 5)
+    names = hub_art_names(COLLECTION_PATH)
+    ensure_printing_info_async(art)        # in the background: the page never waits for Scryfall
+    flavor = flavor_names_in_cache()       # a printing with another name on it is called both, as in the Legalizer
+    art_names = {sid: f"{flavor[sid]} ({names[sid]})" if flavor.get(sid) else names[sid] for sid in art if sid in names}
     return {"has_collection": bool(meta), "collection_line": collection_line, "prices_line": prices_line, "decks": len(projects),
             "brews": sum(1 for p in projects if p.get("type") == "brew"), "list_need": list_need,
-            "art": random_hub_art(COLLECTION_PATH, 5), "password": bool(access.password())}
+            "art": art, "art_names": art_names, "password": bool(access.password())}
 
 
 @app.route("/", methods=["GET"])

@@ -66,4 +66,27 @@ with tempfile.TemporaryDirectory() as tmp:
     check("art is drawn from non-basic cards with real ids, one per card", sorted(got) == sorted([ids[0], ids[1]]), got)
     check("a draw never repeats and never asks for more than there is", sorted(hub_page.random_art(csv_path, 5)) == sorted(got))
     check("a missing file draws nothing", hub_page.random_art(os.path.join(tmp, "none.csv"), 5) == [])
+    check("each picture's card name is known, spelled as the export has it", hub_page.art_names(csv_path) == {ids[0]: "Sol Ring", ids[1]: "Arcane Signet"}, hub_page.art_names(csv_path))
+
+# hovering a tile names the card in its art, in the artist line
+from brewlist import art_credit
+named = hub_page.render_hub_page("", "", "", "", {**base, "art": ids, "art_names": {ids[0]: "Kozilek's <Return>"}})
+check("a tile carries its card's name", 'data-card="Kozilek&#x27;s &lt;Return&gt;"' in named)
+check("a picture with no known name carries none", body(named).count("data-card=") == 1)
+check("the artist line starts with it, shown when the line opens on hover",
+      "box.getAttribute('data-card')" in art_credit.SCRIPT and "className: 'ac-more', textContent: card" in art_credit.SCRIPT)
+check("and there is no second label elsewhere on the tile", "hub-card" not in named)
+check("a named tile keeps room under its text for a credit that runs to two lines", ".hub-tile[data-card] { padding-bottom:32px; }" in css)
+
+real = A.random_hub_art, A.hub_art_names, A.flavor_names_in_cache, A.ensure_printing_info_async
+A.random_hub_art = lambda path, n: ids
+A.hub_art_names = lambda path: {ids[0]: "Pyrohemia", ids[1]: "Sol Ring"}
+A.flavor_names_in_cache = lambda: {ids[0]: "Kratos' Rage"}
+A.ensure_printing_info_async = lambda wanted, **kw: None
+try:
+    got_names = A._hub_facts()["art_names"]
+finally:
+    A.random_hub_art, A.hub_art_names, A.flavor_names_in_cache, A.ensure_printing_info_async = real
+check("a printing with another name says both, as the Legalizer does",
+      got_names == {ids[0]: "Kratos' Rage (Pyrohemia)", ids[1]: "Sol Ring"}, got_names)
 print("FAILURES:", fails if fails else "none")
