@@ -166,8 +166,8 @@ table.ins-grid { border-collapse: separate; border-spacing: 4px; width: 100%; mi
 .ins-tabs button.on { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg)); }
 .ins-modal-hint { padding: 12px 18px 0; color: var(--text-dim); font-size: 0.8rem; }
 .ins-card a.img { display: block; }
-.ins-card .flip { position: absolute; top: 6px; right: 6px; z-index: 2; width: 26px; height: 26px; border-radius: 999px; border: 1px solid var(--card-border); background: rgba(0,0,0,0.78); color: var(--text); font-size: 0.95rem; line-height: 1; cursor: pointer; padding: 0; }
-.ins-card .flip:hover { color: var(--accent); border-color: var(--accent); }
+.ins-card .flip, .hl-fc .flip { position: absolute; top: 6px; right: 6px; z-index: 2; width: 26px; height: 26px; border-radius: 999px; border: 1px solid var(--card-border); background: rgba(0,0,0,0.78); color: var(--text); font-size: 0.95rem; line-height: 1; cursor: pointer; padding: 0; }
+.ins-card .flip:hover, .hl-fc .flip:hover { color: var(--accent); border-color: var(--accent); }
 .ins-card .rank { position: absolute; bottom: 6px; left: 6px; background: rgba(0,0,0,0.78); color: var(--text); font-weight: 600; font-size: 0.7rem; padding: 1px 7px; border-radius: 999px; }
 .ins-card .price { display: inline-block; white-space: nowrap; margin-top: 4px; font-size: 0.74rem; font-weight: 600; color: var(--owned); text-decoration: none; border: 1px solid color-mix(in srgb, var(--owned) 50%, var(--card-border)); border-radius: 999px; padding: 1px 8px; }
 .ins-card .price:hover { background: color-mix(in srgb, var(--owned) 16%, transparent); }
@@ -271,6 +271,7 @@ table.br-list { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
 .hl-fix .hd span { color: var(--text-dim); font-size: 0.82rem; margin-left: 6px; }
 .hl-fixcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
 .hl-fc { display: block; min-width: 0; color: var(--text); text-decoration: none; }
+.hl-fc .pic { position: relative; }
 .hl-fc img { width: 100%; aspect-ratio: 5 / 7; border-radius: 6.5%; background: var(--bg); display: block; box-shadow: 0 2px 8px rgba(0,0,0,0.5); }
 .hl-fc:hover .nm { color: var(--accent); }
 .hl-fc .nm { font-size: 0.78rem; font-weight: 600; margin-top: 5px; line-height: 1.2; }
@@ -587,7 +588,7 @@ const hideZoom = () => { zoomId = null; zoomEl.classList.remove('show'); };
 // fallers lists get the hover too
 function attachZoom(box) {
   box.addEventListener('mousemove', (e) => {
-    const card = e.target.closest ? e.target.closest('.ins-card[data-id], .ph-movers a[data-id]') : null;
+    const card = e.target.closest ? e.target.closest('.ins-card[data-id], .hl-fc[data-id], .ph-movers a[data-id]') : null;
     const id = card && card.dataset.id;
     if (!id) { if (zoomId) hideZoom(); return; }
     const key = id + faceOf(card);
@@ -607,7 +608,7 @@ function attachZoom(box) {
     const btn = e.target.closest ? e.target.closest('.flip') : null;
     if (!btn) return;
     e.preventDefault(); e.stopPropagation();
-    const card = btn.closest('.ins-card');
+    const card = btn.closest('.ins-card, .hl-fc');
     const face = faceOf(card) === 'back' ? 'front' : 'back';
     card.dataset.face = face;
     card.querySelector('img').src = cardImg(card.dataset.id, face);
@@ -1001,8 +1002,8 @@ function fixesHtml(fixes, fp) {
   const colName = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
   const roleName = { 'Ramp': 'ramp', 'Card draw': 'card draw', 'Interaction': 'interaction' };
   const blocks = fixes.map((f) => {
-    const tiles = f.cards.map((c) => '<a class="hl-fc" target="_blank" rel="noopener noreferrer" href="' + esc(c.url || scryUrl(c.name)) + '" title="Open the cheapest listing">'
-      + (c.scryfall_id ? '<img loading="lazy" alt="' + esc(c.name) + '" src="' + smallImg(c.scryfall_id) + '">' : '')
+    const tiles = f.cards.map((c) => '<a class="hl-fc" target="_blank" rel="noopener noreferrer" href="' + esc(c.url || scryUrl(c.name)) + '"' + (c.scryfall_id ? ' data-id="' + esc(c.scryfall_id) + '"' : '') + '>'
+      + (c.scryfall_id ? '<div class="pic"><img loading="lazy" alt="' + esc(c.name) + '" src="' + smallImg(c.scryfall_id) + '">' + flipBtn(c) + '</div>' : '')
       + '<div class="nm">' + esc(c.name.split(' // ')[0]) + '</div><div class="pr" title="Cheapest nonfoil listing on ' + esc(STORES[c.store] || c.store || 'your stores') + (c.set ? ' (' + esc(c.set) + ' printing)' : '') + '">$' + Number(c.price).toFixed(2) + ' · ' + esc(c.store || '') + (c.set ? ' · ' + esc(c.set) : '') + '</div>' + (c.any ? '<div class="any">fits any deck</div>' : '') + '</a>').join('');
     return '<div class="hl-fix"><div class="hd"><b>' + colName[f.color] + ' ' + roleName[f.role] + '</b><span>you have ' + f.have + ', a deck wants about ' + f.target + '</span></div>'
       + (tiles ? '<div class="hl-fixcards">' + tiles + '</div>' : '<div class="ph-note">No popular card under $' + fp.max + ' that fills this and you do not own.</div>') + '</div>';
@@ -1018,14 +1019,17 @@ let hlIdeasSeq = 0;
 function hlReadyHtml(sc) {
   if (!sc) return ['Checking your collection…', ''];
   if (sc.pct === undefined) return ['No EDHREC deck data to compare with', ''];
-  const share = sc.core_total ? Math.round(100 * sc.core_owned / sc.core_total) : 100;
-  const viable = sc.pct >= hlThr.pct && share >= hlThr.core;
-  return ['You could fill ' + sc.pct + '% of its deck' + (sc.core_total ? ' · ' + sc.core_owned + ' of ' + sc.core_total + ' signature cards' : '') + (viable ? ' — viable' : ''), viable ? 'good' : (sc.pct >= 60 ? 'near' : '')];
+  const need = Math.ceil((sc.core_total || 0) * hlThr.core / 100), short = [];
+  if (sc.pct < hlThr.pct) short.push(hlThr.pct + '% filled');
+  if (sc.core_total && sc.core_owned < need) short.push(need + ' signature cards');
+  return ['You could fill ' + sc.pct + '% of its deck' + (sc.core_total ? ' · ' + sc.core_owned + ' of ' + sc.core_total + ' signature cards' : '') + (short.length ? ' — not viable: needs ' + short.join(' and ') : ' — viable'),
+    !short.length ? 'good' : (sc.pct >= 60 ? 'near' : '')];
 }
 const hlModal = document.getElementById('hl-modal');
-function hlCloseIdeas() { hlIdeasSeq++; hlModal.classList.remove('show'); document.body.style.overflow = ''; }
+function hlCloseIdeas() { hlIdeasSeq++; hideZoom(); hlModal.classList.remove('show'); document.body.style.overflow = ''; }
 document.getElementById('hl-modal-close').addEventListener('click', hlCloseIdeas);
 hlModal.addEventListener('click', (e) => { if (e.target === hlModal) hlCloseIdeas(); });
+attachZoom(hlModal);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && hlModal.classList.contains('show')) hlCloseIdeas(); });
 function hlOpenIdeas(ci) {
   const mine = ++hlIdeasSeq, body = document.getElementById('hl-modal-body');
@@ -1038,8 +1042,8 @@ function hlOpenIdeas(ci) {
     if (mine !== hlIdeasSeq) return;
     if (!d.commanders.length) { body.innerHTML = '<div class="ins-empty">No commanders with EDHREC play data in these colors.</div>'; return; }
     d.commanders.forEach((c) => { if (c.score && !hlReady[c.name]) hlReady[c.name] = c.score; });
-    const tile = (c) => '<a class="hl-fc" target="_blank" rel="noopener noreferrer" href="/research?commander=' + encodeURIComponent(c.name) + '" title="Open this commander in Commander research">'
-      + (c.id ? '<img loading="lazy" alt="' + esc(c.name) + '" src="' + smallImg(c.id) + '">' : '')
+    const tile = (c) => '<a class="hl-fc" target="_blank" rel="noopener noreferrer" href="/research?commander=' + encodeURIComponent(c.name) + '"' + (c.id ? ' data-id="' + esc(c.id) + '"' : '') + '>'
+      + (c.id ? '<div class="pic"><img loading="lazy" alt="' + esc(c.name) + '" src="' + smallImg(c.id) + '">' + flipBtn({ scryfall_id: c.id, layout: c.layout }) + '</div>' : '')
       + '<div class="nm">' + esc(c.name.split(' // ')[0]) + '</div><div class="rk">#' + fmt(c.rank) + ' as a commander</div>'
       + (c.owned ? '<span class="own">you own it</span>' : '') + '<div class="rd" data-name="' + esc(c.name) + '"></div></a>';
     body.innerHTML = '<div class="hl-ideas"><div class="hl-fixcards">' + d.commanders.map(tile).join('') + '</div></div>';
@@ -1238,6 +1242,7 @@ fetch('/collection/data').then((r) => r.json()).then((d) => {
   if (d.price_stores && d.price_stores.length) priceStores = d.price_stores.join(', ');
   el.innerHTML = snapshotHtml(d.snapshot) + '<div id="ins-hist"></div><div id="ins-health"></div><div id="ins-coverage"></div>' + staplesHtml(d.staples) + colorsHtml(d.colors) + rolesHtml(d.roles) + themesHtml(d.themes) + typesHtml(d.types)
     + '<p class="ins-note">All of this is worked out on your computer from your collection and the local card database (' + fmt(d.pool_size) + ' Commander-legal nonland cards; you own ' + d.baseline_pct + '% of them). Nothing is sent anywhere.</p>';
+  attachZoom(document.getElementById('ins-health'));
   paintHeat(); loadHistPanel(); loadHealth(); loadCoverage();
 }).catch(() => { insPolling = false; showError('Could not reach the server.'); document.getElementById('insights').innerHTML = ''; });
 """

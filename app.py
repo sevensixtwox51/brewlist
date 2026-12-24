@@ -142,7 +142,7 @@ import logging
 from brewlist import tokens as deck_token_data
 from brewlist.research import archetypes as research_archetypes, commander_list, commander_summary, painted_commanders, popular_in_colors, search_commanders, typical_deck
 from brewlist.research_page import render_research_page
-from brewlist.collection_page import render_collection_page
+from brewlist.collection_page import JOB_PROGRESS_JS, render_collection_page
 from brewlist.edhrec_data import top_list_status as edhrec_top_list_status
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -2757,6 +2757,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
           <span class="hint" id="rate-status" style="margin:0;"></span>
           <button type="button" class="btn ghost small" id="edhrec-refresh-btn" title="EDHREC data only updates when you click this -- it never refetches on its own">&#8635; Refresh rankings</button>
           <span class="hint" id="edhrec-status" style="margin:0;"></span>
+          <div id="rate-progress" style="flex-basis:100%;"></div>
         </div>
       </div>
       <div class="collection-grid" id="collection-grid"><div class="hint" style="margin-top:50px;text-align:center;grid-column:1/-1;">{loader_img(120)}Loading your collection&hellip;</div></div>
@@ -4497,6 +4498,7 @@ document.getElementById('edhrec-window').addEventListener('change', renderGrid);
 // it's done (or after a generous safety cap, in case something wedges).
 // ---- Commander completeness (see _score_commander in app.py): how much of a commander's deck your collection can fill
 // with cards real decks play, instead of slot filler. Rated in the background; scores are kept until the collection changes.
+{JOB_PROGRESS_JS}
 let commanderScores = {{}};
 let scoresPolling = false;
 let sortDescending = false;
@@ -4538,14 +4540,19 @@ function thumbColHtml(card, category) {{
 }}
 function loadCommanderScores() {{
   fetch('/builder/commander-scores').then(r => r.json()).then(data => {{
-    commanderScores = data.scores || {{}};
+    const had = Object.keys(commanderScores).length;
+    commanderScores = data.scores || {{}};   // empty while a run is going: scores show once, when it is done
+    const bar = document.getElementById('rate-progress');
     const status = document.getElementById('rate-status'), btn = document.getElementById('rate-commanders-btn');
     const rated = Object.values(commanderScores).filter(s => s.pct !== undefined).length;
     if (data.running) {{
-      status.textContent = 'Scoring ' + data.done + ' / ' + data.total + (data.current ? ' (' + data.current.split(',')[0] + ')' : '') + '\u2026';
+      status.textContent = '';
+      bar.innerHTML = jobBar('ratings', 'Scoring your commanders', data.done, data.total, 'done') + (data.current ? '<div class="ph-note">' + escapeHtml(data.current) + '</div>' : '');
       btn.disabled = true;
+      btn.textContent = '\u2696 Scoring\u2026';
       if (!scoresPolling) {{ scoresPolling = true; setTimeout(() => {{ scoresPolling = false; loadCommanderScores(); }}, 4000); }}
     }} else {{
+      bar.innerHTML = '';
       // Nothing is rated on its own: the button is the only way to start it, and it only re-rates what a collection change could touch.
       btn.disabled = !!rated && !data.pending;
       btn.textContent = !rated ? '\u2696 Score completeness' : (data.pending ? '\u2696 Re-score ' + data.pending + ' commander' + (data.pending === 1 ? '' : 's') : '\u2713 Scores up to date');
@@ -4553,7 +4560,7 @@ function loadCommanderScores() {{
         : (data.pending ? 'Your collection changed since these were scored. This re-scores only the ' + data.pending + ' commanders whose colors the change touches, plus any new ones.' : 'Nothing has changed since these were rated.');
       status.textContent = rated ? rated + ' scored' : '';
     }}
-    renderGrid();
+    if (!data.running || had) renderGrid();   // while a run is going the grid only needs redrawing once, to drop old scores
   }}).catch(() => {{}});
 }}
 document.getElementById('rate-commanders-btn').addEventListener('click', () => {{
@@ -8189,19 +8196,13 @@ def _save_cache(scores: dict, names: set) -> None:
     os.replace(tmp, COMMANDER_SCORES_PATH)
 
 
-# While a rating run is going, the pages keep showing the ratings as they were when it started and swap to the new set only when the
-# whole run is done. The job saves its progress every few commanders (so an interrupted run can resume), and showing those saves
-# live made scores change under your eyes and mixed old and new values.
-_SCORES_SNAPSHOT: dict | None = None
-
-
 def _display_scores() -> tuple[dict, set | None]:
-    """(scores, owned names) for the pages: the saved ratings, or while a job runs the ones from before it started with
-    each new rating laid over them as it is saved (so a first run shows its scores as they arrive, not all at the end)."""
-    scores, names = _load_cache()
+    """(scores, owned names) for the pages. While a run is going there are none: it saves its progress every few commanders
+    (so an interrupted run can resume), and a part-finished set shown live shifts under your eyes."""
     with _SCORES_LOCK:
-        snap = _SCORES_SNAPSHOT if _SCORES_JOB["running"] else None
-    return ({**snap, **scores}, names) if snap is not None else (scores, names)
+        running = _SCORES_JOB["running"]
+    scores, names = _load_cache()
+    return ({} if running else scores), names
 
 
 def _eligible_commander_rows(owned_view: list[dict]) -> list[dict]:
@@ -8282,15 +8283,12 @@ def A_edhrec_synergy(commander_name: str) -> dict:
 
 
 def _commander_scores_worker() -> None:
-    global _SCORES_SNAPSHOT
     try:
         owned = load_collection(COLLECTION_PATH)
         gameplay = gameplay_data_in_index()
         owned_view = owned_collection_gameplay_view(owned, gameplay)
         rows = _eligible_commander_rows(owned_view)
         scores, old_names = _load_cache()
-        with _SCORES_LOCK:
-            _SCORES_SNAPSHOT = dict(scores)  # what the pages keep showing until this run is finished
         todo, names = _pending_commanders(rows, owned_view, gameplay, scores, old_names)
         try:  # most-played commanders first, so the useful scores arrive early
             pop = bulk_commander_popularity([r["name"] for r in todo])
@@ -8325,7 +8323,6 @@ def _commander_scores_worker() -> None:
     finally:
         with _SCORES_LOCK:
             _SCORES_JOB.update(running=False, current=None)
-            _SCORES_SNAPSHOT = None
 
 
 # --------------------------------------------------------------------------

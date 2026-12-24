@@ -41,18 +41,12 @@ with tempfile.TemporaryDirectory() as folder:
     check("and the older one it was written beside", "2years" in saved["top"])
 
 import app
-snapshot_before = app._SCORES_SNAPSHOT
 saved_now = {"alpha": {"pct": 80}}
 app._load_cache = lambda: (saved_now, {"alpha"})
 app._SCORES_JOB.update(running=True)
-app._SCORES_SNAPSHOT = {}
 shown, _ = app._display_scores()
-check("a first run shows the scores saved so far", shown == {"alpha": {"pct": 80}}, shown)
-app._SCORES_SNAPSHOT = {"alpha": {"pct": 10}, "beta": {"pct": 50}}
-shown, _ = app._display_scores()
-check("a re-run keeps the old ratings and shows the new ones over them", shown == {"alpha": {"pct": 80}, "beta": {"pct": 50}}, shown)
+check("no ratings are shown while a run is going", shown == {}, shown)
 app._SCORES_JOB.update(running=False)
 shown, _ = app._display_scores()
-check("with no job running it is just what is saved", shown == {"alpha": {"pct": 80}}, shown)
-app._SCORES_SNAPSHOT = snapshot_before
+check("once it is over they all are", shown == {"alpha": {"pct": 80}}, shown)
 print("FAILURES:", fails or "none")

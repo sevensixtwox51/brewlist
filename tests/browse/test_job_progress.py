@@ -197,6 +197,27 @@ console.log(JSON.stringify([healthHtml({ health, running: true, done: 40, total:
     check("and no running result", "fit so far" not in done.stdout, done.stdout)
 
 
+def ready_checks():
+    """A popular commander's line says what it is short of, so a higher percentage in yellow is not a puzzle."""
+    from brewlist.collection_page import COLLECTION_SCRIPT
+    start = COLLECTION_SCRIPT.index("function hlReadyHtml(sc) {")
+    body = COLLECTION_SCRIPT[start:COLLECTION_SCRIPT.index("const hlModal", start)]
+    script = ("const hlThr = { pct: 75, core: 25 };\n" + body + """
+console.log(JSON.stringify([[85, 8, 40], [79, 18, 40], [60, 20, 40], [50, 3, 40], [80, 9, 37]].map(([pct, core_owned, core_total]) => hlReadyHtml({ pct, core_owned, core_total }))));
+""")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "ready.js")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(script)
+        done = subprocess.run(["node", path], capture_output=True, text=True)
+    out = json.loads(done.stdout) if done.returncode == 0 else [["", ""]] * 5
+    check("a high percentage short of signature cards says so", "needs 10 signature cards" in out[0][0] and out[0][1] == "near", out[0])
+    check("a viable one is green and says viable", out[1][0].endswith("viable") and "needs" not in out[1][0] and out[1][1] == "good", out[1])
+    check("short of the percentage says so", "needs 75% filled" in out[2][0] and "signature cards" not in out[2][0].split("needs")[1], out[2])
+    check("short of both names both", "needs 75% filled and 10 signature cards" in out[3][0], out[3])
+    check("a quarter is counted as the score counts it", "needs 10 signature cards" in out[4][0] and out[4][1] == "near", out[4])
+
+
 if __name__ == "__main__":   # the audit's own processes import this file again
     import app as A
     from brewlist import coverage
@@ -206,4 +227,5 @@ if __name__ == "__main__":   # the audit's own processes import this file again
     page_checks()
     key_checks()
     health_run_checks()
+    ready_checks()
     print("FAILURES:", failures or "none")
