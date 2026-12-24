@@ -7542,6 +7542,7 @@ def commander_research_search():
     window = request.args.get("window", "2years")
     query = request.args.get("q", "")[:200]
     by_artist = request.args.get("by") == "artist"
+    offset = max(0, request.args.get("offset", 0, type=int))
     if by_artist:
         try:
             painted = printings.commanders_by_artist(query.split(), _printings_path(), word_starts=True)
@@ -7549,12 +7550,13 @@ def commander_research_search():
             return jsonify(error=str(e)), 502
         results = painted_commanders(painted, owned_ids, window)
     else:
-        results = search_commanders(query, owned_ids, limit=4000 if scope != "all" else 24, window=window)
+        results = search_commanders(query, owned_ids, limit=None, window=window)
     if scope == "owned":
         results = [r for r in results if r["owned"]]
     elif scope == "unowned":
         results = [r for r in results if not r["owned"]]
-    return jsonify(results=results[:60 if by_artist else 24], has_collection=bool(owned_ids), artist=len(query.strip()) >= 3)
+    page = 60 if by_artist else 24
+    return jsonify(results=results[offset:offset + page], total=len(results), has_collection=bool(owned_ids), artist=len(query.strip()) >= 3)
 
 
 @app.route("/research/all", methods=["GET"])

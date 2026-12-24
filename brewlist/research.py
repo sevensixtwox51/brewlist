@@ -80,7 +80,7 @@ def commander_list(owned_ids: dict[str, str], window: str = "2years") -> list[di
              "cost": r.get("mana_cost") or "", "cmc": r.get("cmc") or 0} for r in rows]
 
 
-def search_commanders(query: str, owned_ids: dict[str, str], limit: int = 24, window: str = "2years") -> list[dict]:
+def search_commanders(query: str, owned_ids: dict[str, str], limit: int | None = 24, window: str = "2years") -> list[dict]:
     """Commanders whose name contains the query, most popular AS A COMMANDER first (in the chosen time window);
     commanders nobody has played in that window come last. With no query: the most popular overall."""
     q = normalize_name(query or "")

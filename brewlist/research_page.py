@@ -63,6 +63,7 @@ RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + CARDBOX_CSS
 .rs-card .pill { position:absolute; left:6px; bottom:6px; background:rgba(0,0,0,0.78); color:var(--text); font-weight:600; font-size:0.68rem; padding:1px 7px; border-radius:999px; }
 .rs-card .price { display:inline-block; margin-top:2px; font-size:0.72rem; font-weight:600; color:var(--gold); }
 .rs-by { grid-column:1 / -1; font-size:0.85rem; color:var(--text-dim); margin:6px 0 -4px; }
+.rs-more { grid-column:1 / -1; text-align:center; padding:6px 0; font-size:0.85rem; color:var(--text-dim); }
 .rs-tile .art-by { font-size:0.72rem; color:var(--text-dim); margin-top:2px; }
 .rs-loading { color:var(--text-dim); padding:26px 0; text-align:center; grid-column:1 / -1; }   /* the search results are a grid: take the whole row */
 """
@@ -118,6 +119,26 @@ function tileHtml(c) {
 }
 const loadingHtml = (text) => '<div class="rs-loading">' + loaderImg(96) + text + '</div>';
 const noteHtml = (text) => '<div class="rs-loading">' + esc(text) + '</div>';
+// The rest of a long list, a page at a time. The button sits right after the tiles it continues; more(from) answers with the next ones.
+function addMore(shown, total, step, more) {
+  if (!(shown < total)) return;
+  const mine = searchSeq, row = document.createElement('div');
+  const label = () => 'Show ' + Math.min(step, total - shown) + ' more (' + fmt(total - shown) + ' not shown)';
+  row.className = 'rs-more';
+  row.innerHTML = '<button type="button" class="btn ghost">' + label() + '</button>';
+  const btn = row.firstChild;
+  resultsEl.appendChild(row);
+  btn.addEventListener('click', () => {
+    btn.disabled = true; btn.textContent = 'Loading\u2026';
+    more(shown).then((cards) => {
+      if (mine !== searchSeq || !cards.length) { row.remove(); return; }
+      const have = new Set([...resultsEl.querySelectorAll('.rs-tile')].map((t) => t.dataset.name));   // a name may already show under its artist
+      row.insertAdjacentHTML('beforebegin', cards.filter((c) => !have.has(c.name)).map(tileHtml).join(''));
+      shown += cards.length;
+      if (shown >= total) row.remove(); else { btn.disabled = false; btn.textContent = label(); }
+    }).catch(() => { btn.disabled = false; btn.textContent = 'Could not reach the server. Try again'; });
+  });
+}
 // A search with codes (t: o: c: mv: s: a: -word, or) is matched here, with the same code as the builder's search box.
 const SHOWN = 60;
 const plainText = (t) => String(t).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -156,13 +177,15 @@ function codedSearch(text, mine) {
     bwSearch.hint(searchEl, res);
     const scope = scopeEl.value;
     const hits = d.commanders.filter((c) => (scope === 'all' || c.owned === (scope === 'owned')) && (res.empty || res.match(c)));
-    const tiles = hits.slice(0, SHOWN).map((c) => {
-      // show the printing the search asked about: the artist's, else the set's
+    // show the printing the search asked about: the artist's, else the set's
+    const picked = (c) => {
       const who = res.painter(c, namesOf(c));
       const by = who ? byArtist.map((m) => m[c.key]).find((x) => x && x.artist === who) : bySet.map((m) => m[c.key]).find(Boolean);
-      return tileHtml(by ? Object.assign({}, c, { id: by.id, artist: who || '', picked: true }) : c);
-    }).join('');
-    resultsEl.innerHTML = hits.length ? tiles + (hits.length > SHOWN ? '<div class="rs-by">The ' + SHOWN + ' most popular of ' + fmt(hits.length) + '. Add to the search to narrow it.</div>' : '') : noteHtml('No commanders match.');
+      return by ? Object.assign({}, c, { id: by.id, artist: who || '', picked: true }) : c;
+    };
+    const page = (from) => hits.slice(from, from + SHOWN).map(picked);
+    resultsEl.innerHTML = hits.length ? page(0).map(tileHtml).join('') : noteHtml('No commanders match.');
+    addMore(Math.min(SHOWN, hits.length), hits.length, SHOWN, (from) => Promise.resolve(page(from)));
   });
 }
 function runSearch() {
@@ -177,14 +200,18 @@ function runSearch() {
     if (mine !== searchSeq) return;
     if (d.error) { resultsEl.innerHTML = noteHtml(d.error); return; }
     const named = d.results;
+    const next = (address, from) => getOnce(address + '&offset=' + from).then((x) => x.results || []);
     if (named.length || !d.artist) resultsEl.innerHTML = named.length ? named.map(tileHtml).join('') : noteHtml('No commanders match.');
+    if (named.length) addMore(named.length, d.total, 24, (from) => next(url, from));
     if (!d.artist) return;
     // then the ones painted by an artist of that name, under the ones called it (Scryfall knows the artists, so this takes a moment)
     return lookup(url + '&by=artist', mine).catch((e) => ({ error: e.message })).then((a) => {
       if (mine !== searchSeq) return;
       const painted = (a.results || []).filter((x) => !named.some((n) => n.name === x.name));
-      if (named.length) { if (painted.length) resultsEl.insertAdjacentHTML('beforeend', '<div class="rs-by">Painted by a matching artist</div>' + painted.map(tileHtml).join('')); return; }
+      const rest = () => addMore((a.results || []).length, a.total, 60, (from) => next(url + '&by=artist', from));
+      if (named.length) { if (painted.length) { resultsEl.insertAdjacentHTML('beforeend', '<div class="rs-by">Painted by a matching artist</div>' + painted.map(tileHtml).join('')); rest(); } return; }
       resultsEl.innerHTML = painted.length ? painted.map(tileHtml).join('') : noteHtml(a.error || 'No commanders match.');
+      if (painted.length) rest();
     });
   }).catch(failed);
 }
