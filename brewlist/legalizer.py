@@ -13,6 +13,8 @@ is instant. The page keeps the deck, so a new bracket never needs the link again
 """
 from __future__ import annotations
 
+import re
+
 from .brewlist_core import (
     PERMANENT_FAST_MANA, WOTC_BRACKET_LABELS, CardEntry, categorize, commander_eligible, commander_legality_in_index,
     creates_loop_lock_or_win, deck_wotc_bracket, estimate_deck_bracket, find_deck_combos, game_changers_in_index, gameplay_data_in_index, is_lock_only,
@@ -331,13 +333,41 @@ def check_deck(cards: list[dict], bracket: str) -> dict:
     }
 
 
+# Mana that is only as good as the number of one basic land type you control: Cabal Coffers, Cabal Stronghold, Crypt Ghast...
+_COUNTS_LANDS_RE = re.compile(r"add [^.]*for each (basic )?(plains|island|swamp|mountain|forest) you control"
+                              r"|whenever you tap an? (plains|island|swamp|mountain|forest) for mana", re.I)
+_LANDS_SHARE_NEEDED = 0.5   # Coffers pays {2} to make one mana a Swamp, so it wants four in play: that takes a deck of mostly Swamps
+
+
+def _short_of_lands(name: str, deck: list[CardEntry], gameplay: dict) -> bool:
+    """Whether a card counts a land type that fewer than half of this deck's lands are (planeswalkers have other uses)."""
+    info = gameplay.get(normalize_name(name)) or {}
+    m = _COUNTS_LANDS_RE.search(info.get("oracle_text") or "")
+    if not m or "Planeswalker" in (info.get("type_line") or ""):
+        return False
+    basic, kind = bool(m.group(1)), (m.group(2) or m.group(3)).capitalize()
+    lands = of_kind = 0
+    for e in deck:
+        front = (e.type_line or "").split(" // ")[0]
+        if "Land" not in front:
+            continue
+        lands += e.quantity
+        # Urborg and Yavimaya turn every land into their type, but a deck can't count on drawing them: each is one land of it
+        is_kind = kind in front or (e.name, kind) in (("Urborg, Tomb of Yawgmoth", "Swamp"), ("Yavimaya, Cradle of Growth", "Forest"))
+        if is_kind and (not basic or "Basic" in front):
+            of_kind += e.quantity
+    return of_kind < lands * _LANDS_SHARE_NEEDED
+
+
 def _clean(candidates: list[dict], deck: list[CardEntry], target: str, bracket: str, gameplay: dict) -> list[dict]:
-    """Drops replacement picks that would bring the problem straight back: mass land denial below Bracket 5, a second extra-turn
-    card where only one is allowed, and (Brackets 1 to 3) a card that makes a two-card loop, lock or win with one already in the deck."""
+    """Drops replacement picks that would not work or would bring the problem straight back: mana that counts a land type the deck
+    is short of, mass land denial below Bracket 5, a second extra-turn card where only one is allowed, and (Brackets 1 to 3) a card
+    that makes a two-card loop, lock or win with one already in the deck."""
     limits = LIMITS[bracket]
+    rest = [e for e in deck if normalize_name(e.name) != normalize_name(target)]
+    candidates = [c for c in candidates if not _short_of_lands(c["name"], rest, gameplay)]
     if not candidates or (limits["land_denial"] and limits["extra_turns"] is None and limits["pairs"]):
         return candidates
-    rest = [e for e in deck if normalize_name(e.name) != normalize_name(target)]
     extra_in_deck = 0
     if limits["extra_turns"] is not None:
         try:

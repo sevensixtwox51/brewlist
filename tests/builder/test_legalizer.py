@@ -103,6 +103,20 @@ try:
 except ValueError:
     check("an unknown bracket is refused", True)
 
+# -- a land that counts Swamps is only offered to a deck that has them
+gp = core.gameplay_data_in_index()
+def offered(cards, names):
+    pool = [{"name": n} for n in names]
+    return [c["name"] for c in lg._clean(pool, lg._entries(cards, gp), "Ancient Tomb", "3", gp)]
+swampy = ["Cabal Coffers", "Cabal Stronghold", "Crypt Ghast", "Command Tower"]
+three = deck("Sauron, the Dark Lord", [("Ancient Tomb", 1), ("Swamp", 4), ("Island", 10), ("Mountain", 10), ("Watery Grave", 1), ("Blood Crypt", 1), ("Urborg, Tomb of Yawgmoth", 1), ("Command Tower", 1)])
+check("Cabal Coffers is not offered to a deck with few Swamps, nor other mana that counts them", offered(three, swampy) == ["Command Tower"], offered(three, swampy))
+mono = deck("Sheoldred, the Apocalypse", [("Ancient Tomb", 1), ("Swamp", 28), ("Reliquary Tower", 1), ("War Room", 1)])
+check("a deck that is mostly Swamps is still offered them", offered(mono, swampy) == swampy, offered(mono, swampy))
+duals = deck("Sauron, the Dark Lord", [("Ancient Tomb", 1), ("Watery Grave", 1), ("Blood Crypt", 1), ("Swamp", 10), ("Command Tower", 1), ("Island", 8)])
+check("dual lands that are Swamps count; Cabal Stronghold wants basic ones", offered(duals, swampy) == ["Cabal Coffers", "Crypt Ghast", "Command Tower"], offered(duals, swampy))
+check("Bracket 5, with no other limits, checks it too", [c["name"] for c in lg._clean([{"name": "Cabal Coffers"}], lg._entries(three, gp), "Ancient Tomb", "5", gp)] == [])
+
 # -- swap-ins
 owned = core.load_collection(app.COLLECTION_PATH) if app.os.path.isfile(app.COLLECTION_PATH) else None
 view = owned_collection_gameplay_view(owned, core.gameplay_data_in_index()) if owned else []
