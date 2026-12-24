@@ -571,7 +571,12 @@ def _classify(entry: CardEntry, info: dict) -> dict:
     elif fixes and category not in ("Lands", "Basic Lands") and (not fixes.group(1) or not re.search(r"^\{t\}: add ", text, re.I | re.M)):
         base["fixer"] = set("WUBRG") if "any color" in fixes.group(2).lower() else {c.upper() for c in re.findall(r"\{([wubrg])\}", fixes.group(2), re.I)}
     if category in ("Lands", "Basic Lands") and re.search(r"(?im)^creatures you control can't attack\.?$", text) and re.search(r"(?im)^when (?:this land|.+?) enters(?: the battlefield)?, sacrifice a land\.?$", text):
-        return {**base, "mv": 99, "paid_mv": True}  # Glacial Chasm: a land that costs a land, taps for nothing and stops your attacks is never played
+        # Glacial Chasm: a land that costs a land, taps for nothing and stops your attacks. Its own kind, so nothing that reaches for a
+        # mana land ever takes it by mistake; the game decides when it is worth playing (turn_clock's haven_* rules)
+        upkeep = re.search(r"(?im)^cumulative upkeep\W+pay (\d+) life", text)
+        return {**base, "kind": "haven", "mv": 99, "paid_mv": True, "makes": set(), "amount": 0,
+                "haven": {"life": int(upkeep.group(1)) if upkeep else 0,
+                          "shield": bool(re.search(r"(?im)^prevent all damage that would be dealt to you\.?$", text))}}
     if category in ("Lands", "Basic Lands"):
         tapped, rule = tapped_rule(text)
         conds = _conditional_taps(text)
@@ -910,6 +915,7 @@ class Table:
         self.extra_now = 0     # "you may play an additional land this turn" spells cast so far this turn
         self.top_lands = False  # "you may play lands from the top of your library": the top land is played before one from the hand
         self.drops_used = 0
+        self.held_drops = 0    # land drops kept back for after combat (Glacial Chasm)
         self.untapped_lands = False  # "Lands you control enter untapped" (The Wandering Minstrel, Warp Speed)
         self.double_draws = False    # "If you would draw a card except the first one you draw in each of your draw steps, draw two cards instead"
         self.rebounding: list[dict] = []  # land ramp with rebound, cast at the next upkeep for free
@@ -1010,7 +1016,7 @@ class Table:
     def play_extra(self, turn: int) -> list[dict]:
         """Land drops still open once the turn's spells are cast (an Exploration that came down this turn, an "additional land
         this turn" spell): plays those lands. Returns them."""
-        n = max(0, self.land_drops - self.drops_used) + self.extra_now
+        n = max(0, self.land_drops - self.held_drops - self.drops_used) + self.extra_now
         self.extra_now = 0
         out = []
         for _ in range(n):
@@ -1275,7 +1281,7 @@ class Table:
         self.land_played = None
         self.lands_played = []
         self.extra_now = 0
-        for _ in range(self.land_drops):
+        for _ in range(self.land_drops - self.held_drops):
             if self.top_lands and self.library and self.library[0].get("kind") == "land":
                 self.hand.append(self.library.pop(0))  # played off the top, the land in hand kept for later
             land = self.play_land(turn)
@@ -1342,7 +1348,9 @@ class Table:
         sources = sorted(
             [*((set("WUBRG") if self.lands_any and p["land"] and not p.get("manland") and not isinstance(source_of(p), RestrictedMana)
               else (source_of(p) | also) if also and p["land"] and not p.get("manland") and not isinstance(source_of(p), RestrictedMana) else source_of(p))
-             for p in self.battlefield if p["ready_turn"] <= turn and short >= (p.get("card") or {}).get("lands_needed", 0) for _ in range(p["amount"])),
+             for p in self.battlefield if p["ready_turn"] <= turn and short >= (p.get("card") or {}).get("lands_needed", 0)
+             # Glacial Chasm taps for nothing of its own, but Urborg or Chromatic Lantern give it mana
+             for _ in range(p["amount"] or int(bool((also or self.lands_any) and (p.get("card") or {}).get("haven"))))),
              *(x for p in self.battlefield if p["ready_turn"] <= turn for x in extras_of(p))],
             key=lambda x: (isinstance(x, RestrictedMana), len(x)),  # mana for only some spells is last in line
         )
@@ -1382,8 +1390,9 @@ class Table:
                 if self.on_sacrifice:
                     for _ in range(used):
                         self.on_sacrifice()
-        spent_up = [p for p in self.battlefield if not p["amount"] and p.get("body")]
-        self.battlefield = [p for p in self.battlefield if p["amount"]]
+        # only a used-up one-shot goes: Cabal Coffers short of Swamps, or Glacial Chasm, makes no mana and stays where it is
+        spent_up = [p for p in self.battlefield if not p["amount"] and p.get("once") and p.get("body")]
+        self.battlefield = [p for p in self.battlefield if p["amount"] or not p.get("once")]
         for source in spent_up:
             if self.sacrificed:
                 self.sacrificed(source["body"])

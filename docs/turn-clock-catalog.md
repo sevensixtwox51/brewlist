@@ -192,6 +192,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
+| Glacial Chasm: sacrifices a land as it enters (itself, for the graveyard, when the shield isn't wanted), cumulative upkeep (let die unless it is saving you and nothing could attack), your creatures can't attack while it is out, all damage to you prevented. Against opponents who fight back it is played after combat, or returned mid-attack (Teval), only when their creatures are a real threat | `haven` | Glacial Chasm | glacial_chasm |
 | Whenever you cast a spell; X as the spell's mana value (counters, a Shark token, an Army, +X/+0, a card at four), a floor on the spell's mana value, Opus (five mana makes a bigger result or no discard), "untap ~" for another ping | `on_cast` | Guttersnipe; Edgar Markov; Shark Typhoon; Saruman, the White Hand; Tackle Artist; Thermo-Alchemist | basics, damage_routes, counters |
 | Cast triggers on the second spell each turn, on a spell with mana value N or greater, or on a noncreature spell that took N mana (a `min_mv`); a team pump "creatures you control get +1/+0 until end of turn" | `on_cast` | Illvoi Operative; Lurking Lizards; Sahagin; Winter, Team Player | basics, damage_routes, counters |
 | A creature that does something when it connects (a Treasure, a clue, a counter on itself or another creature, life and a card) | `hit_effects` | Stromkirk Noble; Undercover Crocodelf; Snooping Page | basics, damage_routes, counters |

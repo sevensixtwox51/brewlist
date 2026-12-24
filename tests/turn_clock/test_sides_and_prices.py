@@ -1,4 +1,4 @@
-"""Sieges' chosen sides, "with a commander, both" spells, other prices, kin wipes, werewolves turning back and Glacial Chasm."""
+"""Sieges' chosen sides, "with a commander, both" spells, other prices, kin wipes and werewolves turning back."""
 import os, sys
 exec(open(os.path.dirname(os.path.abspath(sys.argv[0])) + '/harness.py').read())
 from brewlist import coverage as cov
@@ -26,7 +26,7 @@ check('Vanquish the Horde counts every creature', one('Vanquish the Horde')['cos
 check('Blasphemous Edict has its cheap price', one('Blasphemous Edict')['alt_cost'] == {'pips': {'B': 1}, 'mv': 1, 'life': 0, 'cond': 'crowd'}, '')
 check("Olivia's Wrath spares Vampires and grows with them", one("Olivia's Wrath")['solo_answer']['wipe']['spare'] == 'Vampire', one("Olivia's Wrath").get('solo_answer'))
 chasm = one('Glacial Chasm')
-check('Glacial Chasm is never played', chasm['kind'] != 'land' and chasm['mv'] == 99, (chasm['kind'], chasm['mv']))
+check('Glacial Chasm is not one of your mana lands', chasm['kind'] == 'haven' and chasm['mv'] == 99, (chasm['kind'], chasm['mv']))
 
 
 def run(cards, commander, turns, s):

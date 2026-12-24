@@ -13711,7 +13711,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             binned[0] += len(table.library[:n])
             reaped = [c for c in table.library[:n] if c.get("creature") and c.get("profile")] if hive("reaver") else []
             milled.extend(table.library[:n])
-            lands = [c for c in table.library[:n] if c.get("kind") == "land"]
+            lands = [c for c in table.library[:n] if c.get("kind") in ("land", "haven")]
             yard.extend(table.library[:n])
             del table.library[:n]
             lands_to_yard(lands, turn_now)
@@ -13808,6 +13808,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         ninth_land(land, turn)
         nonlocal lost
         arrived_land[:] = [land]
+        if land.get("haven"):
+            haven_arrived(land, turn)
         gate_arrived(land)
         gain_life(land.get("gain_life", 0))
         lost += land.get("lose_life", 0)
@@ -13948,7 +13950,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     apply_effects(t, turn, perm["creature"])
 
     def return_lands(turn: int) -> None:
-        lands_from_yard([c for c in yard if c.get("kind") == "land"], turn, True)
+        lands_from_yard([c for c in yard if c.get("kind") in ("land", "haven")], turn, True)
 
     def weak_creatures() -> list[dict]:
         """Creatures worth trading for a random one off the library: small ones and tokens, never the commander."""
@@ -14964,8 +14966,87 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
     def land_to_give_up():
         """A land of the table that can be given up (Aggressive Mining, Hammer of Purphoros) while the rest still cast the dearest card in hand."""
         plain = [e for e in table.battlefield if e["land"] and not e.get("manland") and not e.get("saga")]
-        need = max([5] + [c.get("mv", 0) for c in table.hand if c["kind"] != "land"])
+        need = max([5] + [c.get("mv", 0) for c in table.hand if c["kind"] not in ("land", "haven")])
         return plain[-1] if len(plain) > need else None
+
+    attacked_now = [0]  # the turn whose attackers have been declared: from then on, "creatures can't attack" costs nothing
+
+    def haven_on() -> dict | None:
+        """Glacial Chasm on the battlefield."""
+        return next((e for e in table.battlefield if (e.get("card") or {}).get("haven")), None)
+
+    def haven_replays() -> bool:
+        return any(p["profile"]["recast"] or p["profile"]["yard_lands"] for p in permanents)
+
+    def haven_returns() -> bool:
+        """Whether there is a way to get it out of the graveyard again (a land drop from there, or Teval's attack)."""
+        return haven_replays() or any(x.get("yard_land") for p in permanents for x in p["profile"]["on_attack"])
+
+    def haven_threatened(turn: int) -> bool:
+        """Whether preventing all damage is worth a land: their creatures could finish you in two swings, or your lands come back
+        from the graveyard anyway (Icetill Explorer), and you can spare one."""
+        if not fight or turn < rivals.FROM_TURN or not any((c.get("haven") or {}).get("shield") for c in deck):
+            return False
+        swing_at_you = their_creatures(turn) * _blockers_at(turn)[2]
+        spare = sum(1 for e in table.battlefield if e["land"] and not (e.get("card") or {}).get("haven"))
+        if swing_at_you <= 0:
+            return False
+        return spare >= 2 if haven_replays() else spare >= 4 and swing_at_you * 2 >= life_banked + gained - lost
+
+    def haven_free(turn: int) -> bool:
+        """Whether having it out now stops none of your attacks."""
+        return attacked_now[0] == turn or not any(c["ready"] <= turn and may_attack(c) and power_of(c) > 0 for c in creatures)
+
+    def haven_arrived(land: dict, turn: int) -> None:
+        """"When it enters, sacrifice a land": a spare one to keep it, or itself (for the graveyard and what watches it)."""
+        entry = next((e for e in reversed(table.battlefield) if e.get("card") is land), None)
+        if entry is None:
+            return
+        entry["age"] = 0
+        others = [e for e in table.battlefield if e["land"] and e is not entry]
+        if others and haven_threatened(turn) and haven_free(turn):
+            give_up_land(min(others, key=lambda e: (bool(e.get("manland") or e.get("saga")), e["amount"], len(e["makes"]))), turn)
+        else:
+            give_up_land(entry, turn)
+
+    def haven_upkeep(turn: int) -> None:
+        """Cumulative upkeep: paid only while it is saving you and nothing of yours could attack anyway."""
+        nonlocal lost
+        entry = haven_on()
+        if entry is None:
+            return
+        entry["age"] = entry.get("age", 0) + 1
+        price = entry["age"] * entry["card"]["haven"]["life"]
+        if haven_threatened(turn) and haven_free(turn) and life_banked + gained - lost > price:
+            lost += price
+        else:
+            give_up_land(entry, turn)
+
+    def haven_hold(turn: int) -> None:
+        """A land drop kept back to play it after combat, when it is wanted and there is one to play."""
+        table.held_drops = 0
+        here = any(c.get("haven") for c in table.hand) or haven_replays() and (haven_on() is not None or any(c.get("haven") for c in yard))
+        if here and haven_threatened(turn):
+            table.held_drops = 1
+
+    def haven_after_combat(turn: int) -> None:
+        """A land drop that is still open once the attacks are made goes to it: to shield you, or to the graveyard for something
+        that brings it back."""
+        table.held_drops = 0
+        if table.drops_used >= table.land_drops:
+            return
+        wanted = haven_threatened(turn)
+        card = next((c for c in table.hand if c.get("haven")), None) if wanted or haven_returns() else None
+        if card is not None:
+            table.hand.remove(card)
+        elif haven_replays() and (card := next((c for c in yard if c.get("haven")), None)) is not None:
+            yard.take([card])
+        if card is None:
+            return
+        table.battlefield.append(table.land_entry(card, turn, False))
+        table.drops_used += 1
+        land_arrived(card, turn)
+        land_entered(turn)
 
     def play_from_top(turn: int) -> None:
         """Bolas's Citadel: the top card of the library is played if it is a land (while a land drop is left) or cast for its mana
@@ -15575,7 +15656,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         if a.get("lander"):
             landers[0] += a["lander"]
         if a.get("yard_land"):
-            buried = next((c for c in yard if c.get("kind") == "land"), None)
+            chasm = next((c for c in yard if c.get("haven")), None)
+            buried = (chasm if chasm is not None and haven_on() is None and haven_threatened(turn) and haven_free(turn) else None) \
+                or next((c for c in yard if c.get("kind") == "land"), None) or chasm
             if buried is not None:
                 land_from_yard(buried, turn, True)
         if a.get("must_sac"):
@@ -17826,7 +17909,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             def kills(c): return strength(c) >= size or "deathtouch" in keywords_of(c)
             def lives(c): return (toughness_of(c) > size or "indestructible" in keywords_of(c)
                                   or bool({"first strike", "double strike"} & set(keywords_of(c))) and strength(c) >= size)
-            dire = (len(unblocked) + 1) * size >= life_banked
+            dire = haven_on() is None and (len(unblocked) + 1) * size >= life_banked
             pick = (min((c for c in able if lives(c)), key=lambda c: (not kills(c), strength(c)), default=None)
                     or min((c for c in able if kills(c) and (c["token"] or strength(c) <= size)), key=strength, default=None)
                     or (min(able, key=strength, default=None) if dire else None))
@@ -17839,6 +17922,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                 life_banked += strength(pick)
             if not lives(pick):
                 fallen.append(pick)
+        if haven_on() is not None:
+            unblocked = []  # all damage to you is prevented, so nothing got through
         hurt = len(unblocked) * size
         if hurt >= life_banked:
             fog = next((c for c in table.hand if c.get("fog")), None)
@@ -19901,6 +19986,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         table.double_draws = any(p["profile"]["double_draws"] for p in permanents)
         miracle = table.library[0] if table.library and not table.skip_draw and hive("molecule") else None
         table.top_lands = bool(hive("top_lands") or top_open())
+        haven_hold(turn)
         table.begin_turn(turn)
         villain_upkeep(turn, miracle)
         harnessed_upkeep(turn)
@@ -19934,7 +20020,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
         for played in table.lands_played:
             land_arrived(played, turn)
         entered = sum(1 for p in table.battlefield if p["land"]) - lands_before
-        drops_left = table.land_drops - len(table.lands_played)
+        drops_left = table.land_drops - len(table.lands_played) - table.held_drops
         while drops_left > 0 and any(p["profile"]["recast"] or p["profile"]["yard_lands"] for p in permanents):
             land = next((c for c in yard if c.get("kind") == "land"), None)  # a land drop from the graveyard
             if land is None:
@@ -19988,6 +20074,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             if life_banked <= 0 and not any(_text_of(p).get("no_lose") for p in permanents):
                 died = True
                 break
+        haven_upkeep(turn)  # after their turns: it protected you through them
         stopped = False
         if wipe_turn and turn == wipe_turn and not wiped:
             wiped = True
@@ -20849,6 +20936,9 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     c["tapped"], c["untapped_once"] = None, turn
         attackers = [c for c in creatures if c["ready"] <= turn and c.get("tapped") != turn and not any(c is x for x in asleep)
                      and may_attack(c)]
+        if haven_on() is not None:
+            attackers = []  # Glacial Chasm: your creatures can't attack
+        attacked_now[0] = turn
         if vehicles and not link:
             attackers = station_up(attackers, turn)
             attackers = crew_vehicles(attackers, turn, asleep)
@@ -21483,6 +21573,8 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
                     sources, extra = paid, extra + 1
             if hive("tifa") and any(power_of(c) >= 7 and swing(c) > 0 for c in attackers):
                 extra += 1
+            if haven_on() is not None:  # it came back during the attack: no further combat can attack
+                extra, solo = extra_turns, {}
             attack_damage *= 1 + min(extra, 4)
             attack_damage += sum(swing(c) * solo.get(id(c), 0) for c in attackers if "infect" not in keywords_of(c))
             for _ in hive("moraug_grow"):  # +1/+0 for each time it has attacked: 1 in the first combat, 2 in the second, ...
@@ -21692,6 +21784,7 @@ def _game(deck: list[dict], commander: dict | None, deck_colors: set[str], combo
             sources = sources[table.cast_draw_spells(free_mana(sources)):]
             table_casts(turn)
         table.land_drops = drops_allowed()
+        haven_after_combat(turn)
         for land in table.play_extra(turn):  # Exploration came down this turn, or an "additional land" spell was cast
             land_arrived(land, turn)
             land_entered(turn)
