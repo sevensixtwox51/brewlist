@@ -160,6 +160,43 @@ console.log(covHtml({ audited: true, summary: { cards: 1000, verified: 700, na: 
         check(f"the key names {label!r} with its count", f"{label} <b>{count}</b>" in key, key)
 
 
+def health_run_checks():
+    """While commanders are being rated, the health card shows the loading bar, not a score that shifts under your eyes."""
+    from brewlist.collection_page import COLLECTION_SCRIPT, JOB_PROGRESS_JS
+    cut = lambda start, end: COLLECTION_SCRIPT[COLLECTION_SCRIPT.index(start):COLLECTION_SCRIPT.index(end)]
+    script = ("const fmt = (n) => n.toLocaleString('en-US'); const esc = (s) => String(s); const tipAttr = () => ''; const tipHtml = () => '';\n"
+              "const HEALTH_INFO = ''; const hlLevel = () => ''; const hlPips = () => ''; const packingHtml = () => ''; const fixesHtml = () => '';\n"
+              + JOB_PROGRESS_JS + cut("function healthJob(r, none) {", "function packingHtml(")
+              + cut("function healthHtml(r) {", "let healthTimer") + """
+const part = { score: 50, viable: 3, rated: 40, full: 40, covered: 2, total: 32, types: 2 };
+const health = { rated: 40, score: 61, grade: 'Good', viable: 3, thresholds: { pct: 75, core: 25 }, combos: [], archetypes: [], tips: [],
+  parts: { reach: part, colors: part, spread: part, roles: part } };
+console.log(JSON.stringify([healthHtml({ health, running: true, done: 40, total: 200, current: 'Teval' }),
+  healthHtml({ health: { rated: 0 }, running: true, done: 0, total: 0 }), healthHtml({ health, running: false, pending: 0 })]));
+""")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "health.js")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(script)
+        done = subprocess.run(["node", path], capture_output=True, text=True)
+    out = json.loads(done.stdout) if done.returncode == 0 else ["", "", ""]
+    check("the health card script runs", done.returncode == 0, done.stderr[-400:])
+    check("during a run it shows the loading bar", "40 of 200" in out[0] and "ph-progress" in out[0], out[0][:300])
+    check("and no score from the ratings saved so far", "hl-score" not in out[0], out[0][:300])
+    check("a first run shows the bar too", "ph-progress" in out[1] and "hl-score" not in out[1], out[1][:300])
+    check("the score shows once the run is over", "hl-score" in out[2] and "ph-progress" not in out[2], out[2][:300])
+    script = ("const fmt = (n) => n.toLocaleString('en-US'); const esc = (s) => String(s); const tipAttr = () => ''; const tipHtml = () => '';\n"
+              + JOB_PROGRESS_JS + cut("function packingHtml(", "function fixesHtml(")
+              + "console.log(packingHtml({ running: true, done: 30, total: 179, found: 5, current: 'Teval' }, 75));\n")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "pack.js")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(script)
+        done = subprocess.run(["node", path], capture_output=True, text=True)
+    check("the deck packing bar shows how far it is", "30 of 179" in done.stdout and "Teval" in done.stdout, done.stderr[-400:] or done.stdout)
+    check("and no running result", "fit so far" not in done.stdout, done.stdout)
+
+
 if __name__ == "__main__":   # the audit's own processes import this file again
     import app as A
     from brewlist import coverage
@@ -168,4 +205,5 @@ if __name__ == "__main__":   # the audit's own processes import this file again
     server_checks(A, coverage)
     page_checks()
     key_checks()
+    health_run_checks()
     print("FAILURES:", failures or "none")

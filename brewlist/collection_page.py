@@ -980,7 +980,7 @@ function packingHtml(pk, thr) {
   const btn = (label) => '<button type="button" class="btn small" id="hl-pack-go" style="margin-top:8px;">' + label + '</button>';
   if (pk.running) {
     return head + '<div class="hl-pack">' + jobBar('packing', 'Building decks from what is left', pk.done, pk.total, 'commanders tried')
-      + '<div class="ph-note">' + fmt(pk.found) + ' fit so far' + (pk.current ? ' · ' + esc(pk.current) : '') + '</div></div>';
+      + (pk.current ? '<div class="ph-note">' + esc(pk.current) + '</div>' : '') + '</div>';
   }
   const r = pk.result;
   const err = pk.error ? '<div class="ph-note" style="color:var(--missing);">Could not finish: ' + esc(pk.error) + '</div>' : '';
@@ -1061,6 +1061,11 @@ function hlOpenIdeas(ci) {
 function healthHtml(r) {
   const h = r.health || {};
   const head = '<h2>Collection health ' + HEALTH_INFO + '</h2>';
+  // While commanders are being rated the server sends the ratings saved so far: a score drawn from those would shift every few
+  // seconds, so only the loading bar shows until the run is over.
+  if (r.running) {
+    return '<div class="card ins-section" id="hl-card">' + head + '<p class="ins-sub">Rating each commander you own against its EDHREC deck. Your score appears when this is done.</p>' + healthJob(r, false) + '</div>';
+  }
   if (!h.rated) {
     return '<div class="card ins-section" id="hl-card">' + head + '<p class="ins-sub">Do you own enough variety to build a range of Commander decks? This scores that from how well your collection can fill each commander you own, and it needs those commanders rated first.</p>' + (healthJob(r, true) || '<p class="ins-sub">None of your commanders could be rated.</p>') + '</div>';
   }
@@ -1095,7 +1100,7 @@ function healthHtml(r) {
     + (h.archetypes.length > 18 ? '<span class="ins-chip" style="color:var(--text-dim);">+' + (h.archetypes.length - 18) + ' more</span>' : '');
   const tips = h.tips.length ? '<div class="hl-h3">What would help most</div><ul class="hl-tips">' + h.tips.map((t) => '<li>' + esc(t.text) + '</li>').join('') + '</ul>' : '';
   const sum = 'You own <b>' + fmt(h.viable) + '</b> commander' + (h.viable === 1 ? '' : 's') + ' that can be built to a decent standard, covering <b>' + p.colors.covered + ' of 32</b> color combinations and <b>' + p.spread.types + '</b> different deck types.';
-  const stale = r.running ? '' : (r.pending ? '<div class="ph-note">The score uses the ratings as they are until you update them.</div>' : '');
+  const stale = r.pending ? '<div class="ph-note">The score uses the ratings as they are until you update them.</div>' : '';
   return '<div class="card ins-section" id="hl-card">' + head
     + '<p class="ins-sub">Do you own enough variety to build a range of Commander decks? Each commander you own is rated by how much of its EDHREC deck your collection can fill.</p>'
     + '<div class="hl-top"><div class="hl-score">' + h.score + '<small>/ 100</small></div><div><span class="hl-grade ' + hlLevel(h.score) + '">' + esc(h.grade) + '</span><div class="hl-sum">' + sum + '</div></div></div>'
