@@ -192,7 +192,6 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
-| Glacial Chasm: sacrifices a land as it enters (itself, for the graveyard, when the shield isn't wanted), cumulative upkeep (let die unless it is saving you and nothing could attack), your creatures can't attack while it is out, all damage to you prevented. Against opponents who fight back it is played after combat, or returned mid-attack (Teval), only when their creatures are a real threat | `haven` | Glacial Chasm | glacial_chasm |
 | Whenever you cast a spell; X as the spell's mana value (counters, a Shark token, an Army, +X/+0, a card at four), a floor on the spell's mana value, Opus (five mana makes a bigger result or no discard), "untap ~" for another ping | `on_cast` | Guttersnipe; Edgar Markov; Shark Typhoon; Saruman, the White Hand; Tackle Artist; Thermo-Alchemist | basics, damage_routes, counters |
 | Cast triggers on the second spell each turn, on a spell with mana value N or greater, or on a noncreature spell that took N mana (a `min_mv`); a team pump "creatures you control get +1/+0 until end of turn" | `on_cast` | Illvoi Operative; Lurking Lizards; Sahagin; Winter, Team Player | basics, damage_routes, counters |
 | A creature that does something when it connects (a Treasure, a clue, a counter on itself or another creature, life and a card) | `hit_effects` | Stromkirk Noble; Undercover Crocodelf; Snooping Page | basics, damage_routes, counters |
@@ -416,6 +415,7 @@ Added by `_prepare`, not part of the board profile.
 
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
+| Glacial Chasm: sacrifices a land as it enters (itself, for the graveyard, when the shield isn't wanted), cumulative upkeep (let die unless it is saving you and nothing could attack), your creatures can't attack while it is out, all damage to you prevented. Against opponents who fight back it is played after combat, or returned mid-attack (Teval), only when their creatures are a real threat | `haven` | Glacial Chasm | glacial_chasm |
 | Card draw spells, with what they cost: "draw X" takes the mana left over, a sacrifice needs something to give up, a buff needs a creature. Only a card's arrival or your own upkeep, draw step or end step counts | `draw` | Divination; Village Rites; Finale of Revelation | draw_prices, free_things |
 | A permanent whose arrival draws only while you control a creature with power N or greater ("ferocious") | `draw_if` | Garruk's Uprising | conditional_draw |
 | Cycling with an X (Shark Typhoon: "when you cycle this card, create an X/X flying Shark"): cycled at the end step when the mana left over makes a Shark of 2 or more, all of it spent | `cycling` | Shark Typhoon | cycle_token |
