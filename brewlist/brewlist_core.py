@@ -304,50 +304,120 @@ def extract_entries(source: str, deck: dict, include_sideboard: bool, include_ma
     return _extract_moxfield_entries(deck, include_sideboard, include_maybeboard)
 
 
-_PASTED_LINE_RE = re.compile(r"^(\d+)x?\s+(.+?)$", re.IGNORECASE)
-_PASTED_PRINTING_SUFFIX_RE = re.compile(r"\s*\([A-Za-z0-9]{2,6}\)\s*\S+\s*$")
+_PASTED_LINK_RE = re.compile(r"!?\[([^\[\]\n]*)\]\([^()\n]*\)")        # "[Sol Ring](https://…)" or a picture's, as a copied web page can paste
+_PASTED_BULLET_RE = re.compile(r"^[*\-•]\s+")
+_PASTED_SECTION_RE = re.compile(r"^(commanders?|deck|main(?:deck|board)?|sideboard|maybeboard|companion)\s*(?:\(\d+\))?\s*:?$", re.IGNORECASE)
+_PASTED_GROUP_RE = re.compile(r"^[A-Za-z][A-Za-z ,/&'\-]*\(\d+\)\s*:?$")    # "Creature (36)": a heading of the site's own
+_PASTED_LINE_RE = re.compile(r"^(?:(\d+)\s*x?\s+)?(.+)$", re.IGNORECASE)
+_PASTED_SUFFIX_RE = re.compile(r"\s+(?:\*[^*]{1,20}\*|\[[^\]]*\]|\^[^^]*\^|#\S+|\([A-Za-z0-9]{2,6}(?::[\w-]+)?\)(?:\s+[\w★\-]+)?)\s*$")
+
+
+def _pasted_name_index(gameplay: dict) -> dict[str, str]:
+    """{front face: the card's full key} for cards with two faces, so a list that writes only the front one gets the name a
+    collection uses. A reversible printing ("Sol Ring // Sol Ring") is not one."""
+    faces = {}
+    for key in gameplay:
+        front, sep, back = key.partition(" // ")
+        if sep and front != back:
+            faces[front] = key
+    return faces
+
+
+def _loose_name(name: str) -> str:
+    """A card name with only its letters and numbers, as a web address writes it ("urzas saga")."""
+    return re.sub(r"[^a-z0-9]+", " ", normalize_name(name).replace("'", "")).strip()
 
 
 def parse_pasted_decklist(text: str) -> dict:
-    """Parses a plain-text decklist paste ("1 Sol Ring", "4x Opt", "2
-    Command Tower (LTR) 262" -- one card per line) into CardEntry objects,
-    resolving each name against gameplay_data_in_index() (the full,
-    not-owned-only index -- see its own docstring -- so an "improve an
-    imported list" build can search/reason about unowned cards too) so
-    only real cards make it through. Returns {"entries": [...],
-    "unresolved": [raw line strings that didn't resolve to a real card]}
-    -- unresolved lines are reported back to the caller rather than
-    silently dropped, same "tell the user, don't guess" discipline this
-    app already follows for MTGJSON's legality-omission convention.
+    """Parses a card list copied from a deck site or typed: "1 Sol Ring", "4x Opt", "2 Command Tower (LTR) 262 *F*", a
+    plain name, or a web page's links, under headings ("Commander (1)", "Sideboard", "Creature (36)"). Names are resolved
+    against gameplay_data_in_index() (every real card, owned or not). Returns {"entries": [CardEntry], "unresolved": [the
+    lines that are no card], "commander_missing": bool, "name": the deck's name if the list carries one} -- the unread lines are reported back to the caller, never silently
+    dropped; commander_missing is a Commander heading with no name under it (a site that shows the commander as a picture).
 
-    No commander detection: Moxfield's own paste-import doesn't embed the
-    commander in the pasted list either (confirmed live against its UI
-    earlier this session, see the Deck Builder's "Copy Decklist" export)
-    -- every line here becomes a mainboard entry, and the caller supplies
-    the commander separately, same as brew_to_card_entries()."""
+    The commander is whatever the list says it is: a Commander heading, a *CMDR* mark, or a [Commander] category."""
     gameplay = gameplay_data_in_index()
-    entries: list[CardEntry] = []
+    faces = _pasted_name_index(gameplay)
+    found: dict[tuple[str, str, bool], CardEntry] = {}
     unresolved: list[str] = []
+    section, commanders_here = "mainboard", 0
+    saw_commander_heading = False
+    loose: dict[str, str] = {}    # filled the first time a name is not found as written
+    deck_name, about = "", False  # a site's export can open with "About" and "Name <the deck's name>"
     for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or line.startswith("//"):
+        line = _PASTED_BULLET_RE.sub("", _PASTED_LINK_RE.sub(r"\1", raw_line.strip())).strip()
+        if not line:
+            if section == "commander" and commanders_here:
+                section = "mainboard"
             continue
+        if line.startswith("#") or line.startswith("//"):
+            continue
+        if line.lower() == "about" and not found:
+            about = True
+            continue
+        if about and line.lower().startswith("name "):
+            deck_name, about = line[5:].strip(), False
+            continue
+        heading = _PASTED_SECTION_RE.match(line)
+        if heading:
+            word = heading.group(1).lower()
+            section = ("commander" if word.startswith("commander") else word if word in ("sideboard", "maybeboard", "companion") else "mainboard")
+            commanders_here = 0
+            saw_commander_heading = saw_commander_heading or section == "commander"
+            continue
+        if _PASTED_GROUP_RE.match(line):
+            section = "mainboard"
+            continue
+        here = section
+        if line.lower().startswith("sb:"):
+            line, here = line[3:].strip(), "sideboard"
         match = _PASTED_LINE_RE.match(line)
         if not match:
             unresolved.append(raw_line)
             continue
-        quantity = int(match.group(1))
-        name_part = _PASTED_PRINTING_SUFFIX_RE.sub("", match.group(2)).strip()
-        gp = gameplay.get(normalize_name(name_part))
+        quantity, name, foil = int(match.group(1) or 1), match.group(2), False
+        suffix = _PASTED_SUFFIX_RE.search(name)
+        while suffix:
+            mark = suffix.group(0).strip()
+            foil = foil or mark.upper() in ("*F*", "*E*")
+            if mark.upper() == "*CMDR*" or mark.lower().startswith("[commander"):
+                here = "commander"
+            elif mark.lower().startswith("[maybeboard"):
+                here = "maybeboard"
+            elif mark.lower().startswith("[sideboard"):
+                here = "sideboard"
+            name = name[:suffix.start()]
+            suffix = _PASTED_SUFFIX_RE.search(name)
+        def look_up(written: str):
+            key = normalize_name(re.sub(r"\s+/{1,2}\s+", " // ", written.strip()))
+            key = faces.get(key, key)
+            return gameplay.get(key) or gameplay.get(key.split(" // ")[0])
+
+        gp = look_up(name)
+        if not gp and name.rstrip().lower().endswith(" flip"):    # a site's own "Flip" link beside a two-faced card
+            name = name.rstrip()[:-5]
+            gp = look_up(name)
+        if not gp:
+            if not loose:
+                loose = {_loose_name(key): key for key in gameplay}
+            gp = look_up(loose.get(_loose_name(name), name))
         if not gp:
             unresolved.append(raw_line)
             continue
-        entries.append(CardEntry(
-            name=gp.get("name") or name_part, quantity=quantity, type_line=gp.get("type_line") or "",
-            is_foil=False, section="mainboard", scryfall_id=gp.get("scryfall_id") or None,
+        if here == "commander":
+            commanders_here += quantity
+        name = gp.get("name") or name.strip()
+        entry = found.get((name, here, foil))
+        if entry:
+            entry.quantity += quantity
+            continue
+        found[(name, here, foil)] = CardEntry(
+            name=name, quantity=quantity, type_line=gp.get("type_line") or "",
+            is_foil=foil, section=here, scryfall_id=gp.get("scryfall_id") or None,
             color_identity=gp.get("color_identity") or [], cmc=gp.get("cmc") or 0.0, mana_cost=gp.get("mana_cost") or "",
-        ))
-    return {"entries": entries, "unresolved": unresolved}
+        )
+    missing = saw_commander_heading and not any(e.section == "commander" for e in found.values())
+    return {"entries": list(found.values()), "unresolved": unresolved, "commander_missing": missing, "name": deck_name}
 
 
 def deck_is_commander_format(source: str, deck: dict) -> bool:

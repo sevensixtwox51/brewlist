@@ -16,7 +16,7 @@ and checks any [Moxfield](https://moxfield.com) or
   EDHREC deck data, Scryfall Oracle Tags and Commander Spellbook combos. Then
   analyze it (mana curve, mana and turn-clock simulation, bracket estimate)
   and export it back to Moxfield or Archidekt.
-- **Compare a decklist**: paste a deck URL to see what you already own,
+- **Compare a decklist**: paste a deck URL or a card list to see what you already own,
   what's missing, and what it'll cost to finish at today's market prices,
   with budget alternatives, Game Changers, legality and combos.
 - **See your collection**: a **Collection insights** page shows where your
@@ -206,6 +206,14 @@ commander you own has come up.
 Paste a Moxfield or Archidekt link on the Decks page. (Or drag **Compare this
 deck** from that panel to your bookmarks bar once, and click it on any deck page
 at either site to bring the deck over.)
+
+**Other sites.** Use **Paste a card list instead** with one card a line, the way
+a site copies or exports it: counts, set codes, foil marks and headings
+(`Commander`, `Sideboard`, `Maybeboard`) are read, and any line that is not a card
+is listed on the report. On a TappedOut deck the same bookmark takes the list off
+the page you are looking at; on any other site, select the card list first and
+then click it. Some sites show the commander only as a picture, so a copy leaves
+it out: type it in the **Commander** box.
 
 - See what you own and what's missing, with prices at today's market. Owned
   cards are priced by the *exact printing you have*, missing ones by the
@@ -665,7 +673,7 @@ on the home page) to replace it.
 
 **To compare a decklist**
 
-1. On the **Decks** page, paste a Moxfield or Archidekt deck URL
+1. On the **Decks** page, paste a Moxfield or Archidekt deck URL, or **Paste a card list instead**
 2. Hit **Compare**
 
 Both tools use a local card database (prices, legality, Game Changers, Oracle
@@ -923,6 +931,7 @@ The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and
 | `brewlist/thumb_lightbox.py` | The glue between a card picture and that lightbox on the compare report and the Deck Builder: stepping through a section, opening on the printing and face shown, your collection from `/collection/browse`. |
 | `brewlist/report_lightbox.py` | What the compare report's tiles tell the lightbox (name, type line, price at the cheapest store, the section). |
 | `brewlist/legalizer.py`, `brewlist/legalizer_page.py` | The Legalizer: what in a deck isn't legal for a bracket and what could replace it, and its page. |
+| `brewlist/pasted_list.py` | Comparing from a pasted card list, and the "Compare this deck" bookmark, for sites Brewlist can't read. |
 | `brewlist/price_history.py` | Keeps the daily price history of the printings you own (from MTGJSON) and works out the value-over-time series and card price changes. |
 | `brewlist/searchsyntax.py` | The Scryfall-style search language (`t:`, `o:`, `mv`, `c:`, `id:`, `s:`, `is:`, `-`, `or`) and the **?** examples popover shared by the builder and Browse. |
 | `brewlist/clearable.py` | The × inside the search boxes (builder, Browse, Research) that clears what was typed. |

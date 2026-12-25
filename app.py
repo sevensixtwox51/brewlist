@@ -78,7 +78,6 @@ from brewlist.brewlist_core import (
     load_store_prefs,
     normalize_name,
     parse_deck_ref,
-    parse_pasted_decklist,
     price_index_built_at,
     render_html,
     save_store_prefs,
@@ -88,7 +87,8 @@ from brewlist.brewlist_core import (
 from brewlist.mana_sim import land_count_curve, simulate_mana
 from brewlist.synergy import deck_synergy_packages
 from brewlist.turn_clock import hold_early_combos, simulate_fight_clock, simulate_resilience, simulate_turn_clock
-from brewlist import fastest
+from brewlist import fastest, pasted_list
+from brewlist.pasted_list import PASTE_CSS, PASTE_HTML, PASTE_JS
 from brewlist.fastest_page import render_fastest_page
 from brewlist.legalizer import check_deck, measure_bracket, replacement_options
 from brewlist.legalizer_page import render_legalizer_page
@@ -321,8 +321,17 @@ def _commander_summary(entries) -> dict | None:
     return {"name": cmd.name, "scryfall_id": row.get("scryfall_id"), "color_identity": row.get("color_identity") or []}
 
 
+def _project_entries(project: dict, deck_id: str) -> list:
+    """A saved comparison's cards: from the list it keeps if it was pasted, else asked from its deck site again."""
+    if project.get("list_text"):
+        got = pasted_list.read_list(project["list_text"], project.get("list_commander") or "")
+        return [e for e in got["entries"] if e.section not in ("sideboard", "maybeboard")]
+    source, ref = parse_deck_ref(project.get("deck_url") or deck_id)
+    return extract_entries(source, fetch_deck(source, ref), False, False)
+
+
 def _run_compare_job(job_id, entries, owned, break_out_basics, reserved,
-                      deck_id, deck_name, deck_url, options, is_commander_format=False, stores=None):
+                      deck_id, deck_name, deck_url, options, is_commander_format=False, stores=None, keep=None, notice=""):
     def _on_progress(done, total, stage=None):
         with _JOBS_LOCK:
             job = JOBS.get(job_id)
@@ -337,7 +346,7 @@ def _run_compare_job(job_id, entries, owned, break_out_basics, reserved,
             on_progress=_on_progress, is_commander_format=is_commander_format, stores=stores,
         )
         save_project(deck_id, deck_name=deck_name, deck_url=deck_url, options=options, reserved=reserved,
-                     commander=_commander_summary(entries) or load_project(deck_id).get("commander"))
+                     commander=_commander_summary(entries) or load_project(deck_id).get("commander"), **(keep or {}))
         # The tile's bracket is for the deck itself, so a run that counted the side or maybe board doesn't set it.
         if totals.get("wotc_bracket") and not (options.get("include_sideboard") or options.get("include_maybeboard")):
             save_project(deck_id, _touch=False, bracket=_bracket_record(totals["wotc_bracket"], ""))
@@ -346,6 +355,7 @@ def _run_compare_job(job_id, entries, owned, break_out_basics, reserved,
             overrides_endpoint=f"/api/overrides/{deck_id}",
             is_commander_format=is_commander_format,
         )
+        html_report = html_report.replace("</header>", "</header>" + notice, 1)
         with _JOBS_LOCK:
             job = JOBS.get(job_id)
             if job:
@@ -1182,12 +1192,21 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
             glow = _MANA_COLORS[colors[len(colors) // 2]] if commander else "var(--gold)"
             deck_url = p.get("deck_url", deck_id)
             source = "Archidekt" if "archidekt" in deck_url.lower() else "Moxfield"
+            what, again = f"A {source} deck", f'data-url="{_esc(deck_url)}"'
+            label = f"{source} deck"
+            if p.get("list_text"):      # pasted: the tile keeps the list, to load it back into the form
+                source = urllib.parse.urlparse(deck_url).hostname or "list"
+                source = source.removeprefix("www.")
+                what = "A pasted card list"
+                label = "Pasted list" if source == "list" else f"{source} deck"
+                again += (f' data-list-id="{_esc(deck_id)}" data-list="{_esc(p["list_text"])}" data-name="{_esc(raw_name)}"'
+                          f' data-commander="{_esc(p.get("list_commander") or "")}"')
             return (
                 f'<li class="deck-tile compare-deck" data-kind="compare" data-source="{source}"{bracket_attrs} data-need-art="{"" if art else "1"}" style="--tile-glow:{glow}">'
-                f'<a href="#" class="deck-link recent-deck-link" data-type="compare" data-url="{_esc(deck_url)}" title="A {source} deck compared against your collection -- click to load it into the Compare form above">'
+                f'<a href="#" class="deck-link recent-deck-link" data-type="compare" {again} title="{_esc(what)} compared against your collection -- click to load it into the Compare form above">'
                 f'<div class="deck-art" style="{art_style}"><span class="kind-badge compare">&#8644; Comparison</span>{"" if art else "<div class=no-art>&#10070;</div>"}{bracket_html}</div><div class="deck-stripe">{stripe}</div>'
                 f'<div class="deck-body"><div class="deck-commander">{_esc(raw_name)}</div>'
-                f'<div class="deck-name">{source} deck{" &middot; " + _esc(commander.get("name")) if commander else ""}</div>'
+                f'<div class="deck-name">{_esc(label)}{" &middot; " + _esc(commander.get("name")) if commander else ""}</div>'
                 f'<div class="deck-foot"><span class="pips">{pips}</span><span class="sep">compared {when}</span></div></div></a>{delete_btn}</li>'
             )
         commander = p.get("commander") or {}
@@ -1273,7 +1292,7 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
 <title>Brewlist -- Decks</title>
-<style>{PAGE_STYLE}{CLEARABLE_CSS}</style>
+<style>{PAGE_STYLE}{CLEARABLE_CSS}{PASTE_CSS}</style>
 </head>
 <body>
 <main class="wide">
@@ -1281,13 +1300,15 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
   <form class="compare-panel" id="compare-form">
     <div class="compare-title">
       <h2>Compare a decklist</h2>
-      <p>Paste a Moxfield or Archidekt link to see what you already own and what is missing, with live prices.
-      Or drag <a class="cmp-bm" id="cmp-bm" href="#" title="Drag this to your bookmarks bar">Compare this deck</a> to your bookmarks bar once, then click it while you are looking at any deck on Moxfield or Archidekt: it brings the deck here, ready to compare.</p>
+      <p>Paste a Moxfield or Archidekt link to see what you already own and what is missing, with live prices. For any other site, paste the deck's card list.
+      Or drag <a class="cmp-bm" id="cmp-bm" href="#" title="Drag this to your bookmarks bar">Compare this deck</a> to your bookmarks bar once, then click it while you are looking at a deck on Moxfield, Archidekt or TappedOut: it brings the deck here, ready to compare. On another site, select the card list first.</p>
     </div>
+    {PASTE_HTML}
     <div class="compare-row">
       <input type="url" id="moxfield_url" name="moxfield_url" placeholder="https://moxfield.com/decks/...  or  https://archidekt.com/decks/..." value="{_esc(prefill_url)}" required>
       <button type="submit" class="btn" id="submit-btn">Compare</button>
     </div>
+    <button type="button" class="cmp-switch" id="cmp-switch">Paste a card list instead</button>
     <div class="compare-options">
       <label class="opt-chip" title="Also compare the deck's sideboard cards"><input type="checkbox" id="include_sideboard" name="include_sideboard"> Sideboard</label>
       <label class="opt-chip" title="Also compare the deck's maybeboard cards"><input type="checkbox" id="include_maybeboard" name="include_maybeboard"> Maybeboard</label>
@@ -1345,19 +1366,27 @@ document.querySelectorAll('.recent-deck-link').forEach(link => {{
     if (link.dataset.type === 'brew') return; // real navigation to /builder?id=...
     e.preventDefault();
     // A comparison isn't a saved deck to open: it fills the Compare form below, which then needs Compare pressed.
-    moxfieldUrlInput.value = link.dataset.url;
+    if (link.dataset.listId) {{
+      cmpFill({{ card_list: link.dataset.list, list_name: link.dataset.name, list_commander: link.dataset.commander, list_url: link.dataset.url, list_id: link.dataset.listId }});
+    }} else {{
+      cmpMode(false);
+      moxfieldUrlInput.value = link.dataset.url;
+    }}
     form.scrollIntoView({{ behavior: 'smooth', block: 'center' }});
     form.classList.remove('flash'); void form.offsetWidth; form.classList.add('flash');
     submitBtn.focus({{ preventScroll: true }});
     submitBtn.classList.add('needs-click');  // pulse until Compare is pressed
   }});
 }});
-// The bookmark opens this page with the deck you are looking at in the address (?deck=...), which fills the form above; it only works on a deck's own page.
-document.getElementById('cmp-bm').href = "javascript:(function(){{var p=location.pathname.split('/');if(p[1]!=='decks'||!p[2]||/^(personal|public|following|liked|bookmarked|private|new)$/.test(p[2])){{alert('Open a deck first, then click this.');return}}window.open('" + location.origin + "/decks?deck='+encodeURIComponent(location.origin+'/decks/'+p[2]))}})();";
+// The bookmark opens this page with the deck you are looking at: its address (?deck=...) or, for a site Brewlist can't read,
+// its card list (after the #). Either fills the form above.
+{PASTE_JS}
+document.getElementById('cmp-bm').href = bwBookmarkHref(location.origin);
 document.getElementById('cmp-bm').addEventListener('click', (e) => {{ e.preventDefault(); alert('Drag it to your bookmarks bar; clicking it here does nothing.'); }});
 const stopComparePulse = () => submitBtn.classList.remove('needs-click');
 submitBtn.addEventListener('click', stopComparePulse);
-if (moxfieldUrlInput.value && new URLSearchParams(location.search).has('deck')) {{  // arrived with a deck (the bookmark): Compare is the next click
+const handed = cmpHandedOver();
+if (handed || (moxfieldUrlInput.value && new URLSearchParams(location.search).has('deck'))) {{  // arrived with a deck (the bookmark): Compare is the next click
   form.classList.add('flash'); submitBtn.focus({{ preventScroll: true }}); submitBtn.classList.add('needs-click');
 }}
 moxfieldUrlInput.addEventListener('input', stopComparePulse);  // they changed the link: it's no longer "press Compare for this one"
@@ -1571,12 +1600,15 @@ form.addEventListener('submit', (e) => {{
   submitBtn.textContent = 'Working...';
   progressWrap.style.display = 'block';
   progressFill.style.width = '0%';
-  progressLabel.textContent = 'Fetching deck from Moxfield\\u2026';
+  progressLabel.textContent = listMode ? 'Reading your list\\u2026' : 'Fetching your deck\\u2026';
 
   fetch('/compare/start', {{ method: 'POST', body: new FormData(form) }})
     .then(r => r.json())
     .then(data => {{
-      if (data.error) {{ showError(data.error); resetForm(); return; }}
+      if (data.error) {{
+        if (data.paste) {{ cmpFill({{ list_url: moxfieldUrlInput.value }}); listFields.card_list.focus(); }}   // a site we can't read
+        showError(data.error); resetForm(); return;
+      }}
       pollProgress(data.job_id);
     }})
     .catch(() => {{
@@ -7987,9 +8019,7 @@ def project_commander():
     if time.time() - failed < 86400:
         return jsonify(commander=None)
     try:
-        source, ref = parse_deck_ref(project.get("deck_url") or deck_id)
-        deck = fetch_deck(source, ref)
-        commander = _commander_summary(extract_entries(source, deck, False, False))
+        commander = _commander_summary(_project_entries(project, deck_id))
     except Exception:  # noqa: BLE001 -- offline, deleted deck, site changed: the tile just stays plain
         commander = None
     if commander:
@@ -8016,8 +8046,7 @@ def project_bracket():
         if project.get("type") == "brew":
             entries = brew_to_card_entries(project)
         else:
-            source, ref = parse_deck_ref(project.get("deck_url") or deck_id)
-            entries = extract_entries(source, fetch_deck(source, ref), False, False)
+            entries = _project_entries(project, deck_id)
     except Exception:  # noqa: BLE001 -- offline, deleted deck, site changed: try again tomorrow
         save_project(deck_id, _touch=False, bracket=_bracket_record(value, sig, keep=86400))
         return jsonify(bracket=_bracket_badge(value, project))
@@ -9699,14 +9728,19 @@ def _deck_link_ref(text: str) -> tuple[str, str, str | None]:
 
 @app.route("/compare/start", methods=["POST"])
 def compare_start():
-    deck_url_input = (request.form.get("moxfield_url") or "").strip()
-    if not deck_url_input:
-        return jsonify(error="A Moxfield or Archidekt deck URL is required."), 400
-
-    source, deck_id, problem = _deck_link_ref(deck_url_input)
-    if problem:
-        return jsonify(error=problem), 400
-    project_key = deck_key(source, deck_id)
+    list_text = request.form.get("card_list") or ""
+    listed = bool(list_text.strip())
+    if not listed:
+        deck_url_input = (request.form.get("moxfield_url") or "").strip()
+        if not deck_url_input:
+            return jsonify(error="A Moxfield or Archidekt deck link is required, or paste the deck's card list."), 400
+        source, deck_id, problem = _deck_link_ref(deck_url_input)
+        if problem:
+            if re.match(r"(?i)https?://", deck_url_input) and not re.search(r"(?i)(moxfield\.com|archidekt\.com)/", deck_url_input):
+                return jsonify(error="Brewlist can only read Moxfield and Archidekt links. For any other site, paste the deck's card list here "
+                                     "(or use the “Compare this deck” bookmark on that page).", paste=True), 400
+            return jsonify(error=problem), 400
+        project_key = deck_key(source, deck_id)
 
     include_sideboard = "include_sideboard" in request.form
     include_maybeboard = "include_maybeboard" in request.form
@@ -9721,20 +9755,40 @@ def compare_start():
     if not os.path.isfile(COLLECTION_PATH):
         return jsonify(error="No ManaBox collection on file yet -- upload your export on the Collection & Settings page first."), 400
 
-    try:
-        deck = fetch_deck(source, deck_id)
-    except ValueError as e:
-        return jsonify(error=str(e)), 400
-    except Exception as e:  # noqa: BLE001 -- offline, the site is down or changed: say so instead of a server error
-        return jsonify(error=f"Couldn't load that deck from {'Archidekt' if source == 'archidekt' else 'Moxfield'} ({type(e).__name__}). Check the link and your internet connection."), 502
-
-    deck_name = deck.get("name", deck_id)
-    if source == "archidekt":
-        deck_url = f"https://archidekt.com/decks/{deck_id}"
+    keep, notice = {}, ""
+    if listed:
+        commander = (request.form.get("list_commander") or "").strip()[:120]
+        got = pasted_list.read_list(list_text, commander)
+        if got["problem"]:
+            return jsonify(error=got["problem"]), 400
+        entries = got["entries"]
+        is_commander_format = pasted_list.is_commander_deck(entries)
+        deck_url = (request.form.get("list_url") or "").strip()[:300]
+        deck_url = deck_url if re.match(r"(?i)https?://", deck_url) else ""
+        name = (request.form.get("list_name") or "").strip()[:120] or got["name"][:120]
+        project_key = request.form.get("list_id") or ""
+        if not (project_key.startswith("list-") and load_project(project_key)):
+            project_key = pasted_list.list_key(deck_url, name, entries)
+        deck_name = name or next((e.name for e in entries if e.section == "commander"), "Pasted list")
+        keep = {"list_text": list_text[:pasted_list.MAX_TEXT], "list_commander": commander}
+        notice = pasted_list.notice_html(got["unresolved"], got["commander_missing"])
+        wanted = {"sideboard": include_sideboard, "maybeboard": include_maybeboard}
+        entries = [e for e in entries if wanted.get(e.section, True)]
     else:
-        deck_url = deck.get("publicUrl", f"https://moxfield.com/decks/{deck_id}")
-    entries = extract_entries(source, deck, include_sideboard, include_maybeboard)
-    is_commander_format = deck_is_commander_format(source, deck)
+        try:
+            deck = fetch_deck(source, deck_id)
+        except ValueError as e:
+            return jsonify(error=str(e)), 400
+        except Exception as e:  # noqa: BLE001 -- offline, the site is down or changed: say so instead of a server error
+            return jsonify(error=f"Couldn't load that deck from {'Archidekt' if source == 'archidekt' else 'Moxfield'} ({type(e).__name__}). Check the link and your internet connection."), 502
+
+        deck_name = deck.get("name", deck_id)
+        if source == "archidekt":
+            deck_url = f"https://archidekt.com/decks/{deck_id}"
+        else:
+            deck_url = deck.get("publicUrl", f"https://moxfield.com/decks/{deck_id}")
+        entries = extract_entries(source, deck, include_sideboard, include_maybeboard)
+        is_commander_format = deck_is_commander_format(source, deck)
 
     try:
         owned = load_collection(COLLECTION_PATH)
@@ -9756,7 +9810,7 @@ def compare_start():
     threading.Thread(
         target=_run_compare_job,
         args=(job_id, entries, owned, break_out_basics, reserved, project_key, deck_name, deck_url, options),
-        kwargs={"is_commander_format": is_commander_format, "stores": selected_stores or None},
+        kwargs={"is_commander_format": is_commander_format, "stores": selected_stores or None, "keep": keep, "notice": notice},
         daemon=True,
     ).start()
 
@@ -9869,7 +9923,9 @@ form .btn {{ padding: 11px 18px; }}
     <input type="hidden" name="next" value="{_esc(target)}">
     <button type="submit" class="btn" style="width:100%;">Sign in</button>
   </form>
-</main></body></html>"""
+</main>
+<script>if (location.hash.startsWith('#list=')) document.querySelector('form').action = '/login' + location.hash;  // a card list the bookmark handed over</script>
+</body></html>"""
 
 
 @app.route("/login", methods=["GET", "POST"])
