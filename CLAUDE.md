@@ -1,0 +1,42 @@
+# Brewlist standards
+
+How things look and behave in this app. These are settled: follow them without being asked.
+
+## Before building anything a person will see
+
+1. Find it in the table below and **use the named shared piece**. Do not write a second version.
+2. Not in the table? Search **every** page for how it is already done, not just one or two. If there is no single answer,
+   **ask before inventing a look**.
+3. A page listed under "Not following it yet" is a known gap. **Never copy from it.**
+4. In the reply, say which shared piece was used.
+5. When a new standard is agreed, or one is repeated to you, add it here.
+
+## The standards
+
+| Standard | Shared piece | Test that guards it |
+|---|---|---|
+| **Where to buy a card:** pills with the short store name and price (`MP $2.00`, `TCGP`, `CK`), one per store ticked in Settings, cheapest first and highlighted gold. Never a plain text link. | `tokenPills` + `TOKENS_CSS` (`brewlist/tokens_ui.py`); offers from `store_offers` (`brewlist/brewlist_core.py`). The compare report draws the same pill itself (`.price-pill`). | `test_research_store_links.py` (Commander research only) |
+| **Card pictures:** hover enlarges, two-faced cards flip, a click opens the Browse lightbox, foils are marked, sideways cards turn upright. | `cardPic` (`brewlist/cardpic.py`); Builder and compare report go through `brewlist/thumb_lightbox.py`; sideways cards `brewlist/landscape.py`. | `test_card_surfaces.py`, `test_report_lightbox.py`, `test_builder_lightbox.py` |
+| **Money** is written `$1,234.56`. | `money` in `brewlist/formatjs.py` | `test_card_surfaces.py` |
+| **Waiting** shows the brewing pot. | `loader_img` / `loaderImg` (`brewlist/formatjs.py`) | |
+| **Long jobs** show a count, a bar and the time left. A bar with colours has a visible key. No half-finished results while it runs. | No shared piece yet. Closest: the job progress in `brewlist/collection_page.py`. | `test_job_progress.py` (Collection only) |
+| **Search boxes** have an × to clear them. | `bwClearable` (`brewlist/clearable.py`) | |
+| **Mana and color symbols** are Brewlist's own gems, never Wizards' symbols. | `brewlist/symbols.py` | `test_symbols.py` |
+| **Light and dark** both work; colours come from the page's `var(--…)` values. | `brewlist/theme.py` | `test_theme.py` |
+| **Header and tabs** are the same width on every tab (`main.wide`), have no box behind them, and scroll away on phones. | `brewlist/sitenav.py`, the page style in `app.py` | `test_header_bar.py`, `test_phone_headers.py` |
+| **Tiles on phones** open on the first tap; hover effects only where a pointer can hover. | | `test_touch_tiles.py` |
+| **The not-affiliated note** is on every page, word for word. | | `test_legal_note.py` |
+
+Tests are in `tests/browse/`; run them with `python3 tests/run.py <part of a file name>`.
+
+## Not following it yet
+
+Change these only when asked.
+
+- **Store pills:** the Deck Builder (its "Not owned" badges, arrow links and name links), Collection, Legalizer, the
+  enlarged card's "Cheapest: … at …" line and the "All printings" list. The Legalizer's printable swap sheet is a printed
+  document, where plain text is fine.
+
+## Before saying a visual change is done
+
+Look at it wide, at about 900px and at phone width, and read the screenshot. Check two-faced cards, owned and not owned.
