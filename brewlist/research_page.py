@@ -62,6 +62,7 @@ RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + CARDBOX_CSS
 .rs-card .cp-star { position:absolute; right:6px; top:6px; margin:0; padding:0 6px; border-radius:999px; background:rgba(0,0,0,0.8); z-index:3; }
 .rs-card .pill { position:absolute; left:6px; bottom:6px; background:rgba(0,0,0,0.78); color:var(--text); font-weight:600; font-size:0.68rem; padding:1px 7px; border-radius:999px; }
 .rs-card .price { display:inline-block; margin-top:2px; font-size:0.72rem; font-weight:600; color:var(--gold); }
+.stat-sub a.price { color:var(--accent); font-weight:600; white-space:nowrap; }
 .rs-by { grid-column:1 / -1; font-size:0.85rem; color:var(--text-dim); margin:6px 0 -4px; }
 .rs-more { grid-column:1 / -1; text-align:center; padding:6px 0; font-size:0.85rem; color:var(--text-dim); }
 .rs-tile .art-by { font-size:0.72rem; color:var(--text-dim); margin-top:2px; }
@@ -285,11 +286,17 @@ function chooseArchetype(slug) {
     deckCache[key] = d; renderDeck(d);
   }).catch(() => { if (mine === deckSeq) deckEl.innerHTML = '<div class="rs-pick"><p>Could not reach the server.</p></div>'; });
 }
+// The price of a card you don't own, as a link to the cheapest of your stores that lists it.
+function buyLink(c, lead) {
+  const linked = c.url && c.url.startsWith('https://');
+  if (!linked) return lead ? '' : '<span class="price">' + money(c.price) + '</span>';
+  return '<a class="price" href="' + esc(c.url) + '" target="_blank" rel="noopener noreferrer">' + (lead || money(c.price) + ' · ') + esc(c.store || 'store') + ' ↗</a>';
+}
 function cardTile(c, missing) {
   return '<div class="rs-card' + (missing ? ' miss' : '') + '">'
-    + cardPic(c.id, { name: c.name, layout: c.layout, cls: 'pic', info: { type_line: c.type_line, ownedQty: missing ? 0 : 1, offer: missing && c.price != null ? { price: c.price } : null }, extra: '<span class="pill">' + c.inclusion + '% of decks</span>' + cpStar(c.id) })
+    + cardPic(c.id, { name: c.name, layout: c.layout, cls: 'pic', info: { type_line: c.type_line, ownedQty: missing ? 0 : 1, offer: missing && c.price != null ? { price: c.price, store: c.store, url: c.url } : null }, extra: '<span class="pill">' + c.inclusion + '% of decks</span>' + cpStar(c.id) })
     + '<div class="nm">' + esc(c.name) + '</div>'
-    + (missing ? (c.price != null ? '<span class="price">' + money(c.price) + '</span>' : '<span class="sub">no price found</span>') : '<span class="sub">&#10003; you own it</span>') + '</div>';
+    + (missing ? (c.price != null ? buyLink(c) : '<span class="sub">no price found</span>') : '<span class="sub">&#10003; you own it</span>') + '</div>';
 }
 function renderDeck(d) {
   const deckEl = document.getElementById('rs-deck');
@@ -299,7 +306,7 @@ function renderDeck(d) {
   // The banner already says whether you own the commander, so this tile only appears when there is something to add:
   // what it costs to get one.
   const cmdTile = c.owned ? '' : '<div class="stat-tile"><div class="stat-value">' + (c.price != null ? money(c.price) : '&mdash;') + '</div>'
-    + '<div class="stat-label">To buy the commander</div><div class="stat-sub">' + (c.price != null ? (selected.art ? 'Price of its usual printing.' : 'Price of the copy shown.') : 'No price found.') + '</div></div>';
+    + '<div class="stat-label">To buy the commander</div><div class="stat-sub">' + (c.price != null ? (selected.art ? 'Price of its usual printing.' : 'Price of the copy shown.') + ' ' + buyLink(c, 'Buy at ') : 'No price found.') + '</div></div>';
   deckEl.innerHTML =
     '<div class="rs-section"><h2>What you own of it</h2><p class="rs-sub">' + esc(d.note) + '</p>'
     + '<div class="stat-tiles">'

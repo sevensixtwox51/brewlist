@@ -21,7 +21,7 @@ import re
 import urllib.error
 import urllib.request
 
-from .brewlist_core import PRICE_INDEX_PATH, best_offer, commander_eligible, gameplay_data_in_index, normalize_name, pictured_offer, prices_data_in_index
+from .brewlist_core import PRICE_INDEX_PATH, STORE_DISPLAY_NAMES, best_offer, commander_eligible, gameplay_data_in_index, normalize_name, pictured_offer, prices_data_in_index
 from . import edhrec_data
 from .tag_synergy import _index as _tag_index
 from .turn_clock import _PROTECT_RE, _REANIMATE_RE
@@ -231,20 +231,24 @@ def _use_best_printings(result: dict, owned_ids: dict[str, str]) -> None:
         if row is not None:
             r["id"] = row.get("scryfall_id") or r.get("id")
             r["owned"] = False
-            offer = pictured_offer(row["print"])
-            r["price"] = offer[1] if offer else None
+            _priced(r, pictured_offer(row["print"]))
             continue
         r["id"] = owned_id or prints.get(_front(r["name"])) or r.get("id")
         r["owned"] = bool(owned_id)
         if not owned_id:
-            r["price"] = _cheapest(price_data, r["name"])
+            _priced(r, _cheapest(price_data, r["name"]))
 
 
-def _cheapest(price_data: dict, name: str) -> float | None:
-    """Cheapest nonfoil USD price among the stores the user picked (Cardmarket is EUR and never mixed in), or None."""
-    entry = price_data.get(normalize_name(name)) or price_data.get(_front(name)) or {}
-    offer = best_offer(entry)
-    return offer[1] if offer else None
+def _priced(ref: dict, offer: list | None) -> None:
+    """Puts what a [store_label, price, url] offer says on a card reference: the price, and where to buy it."""
+    ref["price"] = offer[1] if offer else None
+    if offer:
+        ref["store"], ref["url"] = STORE_DISPLAY_NAMES.get(offer[0], offer[0]), offer[2]
+
+
+def _cheapest(price_data: dict, name: str) -> list | None:
+    """Cheapest nonfoil USD offer among the stores the user picked (Cardmarket is EUR and never mixed in), or None."""
+    return best_offer(price_data.get(normalize_name(name)) or price_data.get(_front(name)) or {})
 
 
 def commander_ranks() -> dict[str, dict[str, int]]:
