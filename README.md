@@ -417,9 +417,9 @@ Artists and sets are asked of Scryfall, so those need the internet.
   so the ones shown add up to less than 100%.
 - **What you own of the typical build:** for the deck type you pick, the cards
   most often included (a consensus of what people play, not one real decklist),
-  how many you own, the price of each one you're missing (for the printing shown) as a link to the
-  cheapest of your chosen stores, the total to complete it, whether you own the commander (with the
-  same link to buy one), and the same "buildable from
+  how many you own, the price of each one you're missing (for the printing shown) with a pill linking to
+  each of your chosen stores (cheapest highlighted), the total to complete it, whether you own the commander (with the
+  same pills to buy one), and the same "buildable from
   your collection" percentage the builder shows on commander tiles.
 - **What that build is weak to:** the Matchups analysis from Analyze, run on
   the typical list, with a check mark on the answers you already own. Handy

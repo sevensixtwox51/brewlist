@@ -32,10 +32,11 @@ try:
     result = {"cards": [{"name": n, "id": "x"} for n in ("Pictured Card", "Old Card", "Priceless", "Mine")]}
     matchups._use_best_printings(result, {"mine": "m1"})
     a, b, c, d = result["cards"]
-    check("the card pictured carries its cheapest store and link", (a.get("price"), a.get("store"), a.get("url")) == (3.0, "ManaPool", "https://m.example/a"), a)
-    check("a card priced the old way does too", (b.get("price"), b.get("store"), b.get("url")) == (2.0, "Card Kingdom", "https://c.example/b"), b)
-    check("a card no store lists has no link", c.get("price") is None and not c.get("url"), c)
-    check("a card you own is not sold to you", "url" not in d and "price" not in d, d)
+    mp, tcg = {"label": "ManaPool", "price": 3.0, "url": "https://m.example/a"}, {"label": "TCGplayer", "price": 4.0, "url": "https://t.example/a"}
+    check("the card pictured carries every ticked store, cheapest first", a.get("price") == 3.0 and a.get("offers") == [mp, tcg], a)
+    check("a card priced the old way does too", (b.get("price"), b.get("offers")) == (2.0, [{"label": "Card Kingdom", "price": 2.0, "url": "https://c.example/b"}]), b)
+    check("a card no store lists has no link", c.get("price") is None and not c.get("offers"), c)
+    check("a card you own is not sold to you", "offers" not in d and "price" not in d, d)
 finally:
     matchups.gameplay_data_in_index, matchups.prices_data_in_index, matchups._load_prints, matchups._fetch_default_prints = real
     brewlist_core.active_price_stores = real_stores
@@ -45,11 +46,12 @@ node = shutil.which("node")
 if not node:
     print("skip  node is not installed")
 else:
-    esc = "const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/\"/g, '&quot;').replace(/</g, '&lt;');\n"
-    fns = "".join(m.group(0) + "\n" for name in ("buyLink", "cardTile") for m in [re.search(r"^function " + name + r"\(.*?^}$", page, re.S | re.M)] if m)
+    esc = "const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/\"/g, '&quot;').replace(/</g, '&lt;');\nconst escapeHtml = esc;\n"
+    fns = "".join(m.group(0) + "\n" for name in ("tokenPills", "buyOffers", "buyPills", "cardTile") for m in [re.search(r"^function " + name + r"\(.*?^}$", page, re.S | re.M)] if m)
     stubs = esc + "const money = (n) => '$' + n.toFixed(2); const cpStar = () => ''; let seen; const cardPic = (id, o) => { seen = o.info; return ''; };\n"
-    cards = [{"name": "A", "id": "1", "inclusion": 50, "price": 3, "store": "ManaPool", "url": "https://m.example/a"},
-             {"name": "B", "id": "2", "inclusion": 50, "price": 2, "store": "Card Kingdom", "url": "javascript:alert(1)"},
+    mp, tcg = {"label": "ManaPool", "price": 3, "url": "https://m.example/a"}, {"label": "TCGplayer", "price": 4, "url": "https://t.example/a"}
+    cards = [{"name": "A", "id": "1", "inclusion": 50, "price": 3, "offers": [mp, tcg]},
+             {"name": "B", "id": "2", "inclusion": 50, "price": 2, "offers": [{"label": "Card Kingdom", "price": 2, "url": "javascript:alert(1)"}]},
              {"name": "C", "id": "3", "inclusion": 50, "price": None}]
     script = stubs + fns + "console.log(JSON.stringify(" + json.dumps(cards) + ".map((c) => ({ html: cardTile(c, true), offer: seen.offer }))));"
     run = subprocess.run([node, "-e", script], capture_output=True, text=True)
@@ -57,11 +59,14 @@ else:
     check("the tiles can be drawn", out is not None, run.stderr[-600:])
     if out:
         a, b, c = out
-        check("a missing card links to the store, opening apart", 'href="https://m.example/a"' in a["html"] and 'target="_blank"' in a["html"] and "ManaPool" in a["html"], a["html"])
-        check("the enlarged card gets the same link", a["offer"] == {"price": 3, "store": "ManaPool", "url": "https://m.example/a"}, a["offer"])
+        check("each ticked store is a pill with its short name", ">MP $3.00</a>" in a["html"] and ">TCGP $4.00</a>" in a["html"], a["html"])
+        check("only the cheapest is highlighted", a["html"].count("tk-pill best") == 1 and 'class="tk-pill best" href="https://m.example/a"' in a["html"], a["html"])
+        check("a pill opens apart", 'target="_blank"' in a["html"], a["html"])
+        check("the enlarged card gets the cheapest link", a["offer"] == {"price": 3, "store": "ManaPool", "url": "https://m.example/a"}, a["offer"])
         check("an address that is not https is never linked", "href=" not in b["html"] and "$2.00" in b["html"], b["html"])
         check("no price, no link", "href=" not in c["html"] and "no price found" in c["html"], c["html"])
-check("the commander's To buy box links too", "buyLink(c, 'Buy at ')" in page)
+check("the pills are styled", ".tk-pill.best" in page)
+check("the commander's To buy box has the pills too", "buyPills(c)" in page.split("const cmdTile")[-1][:600])
 
 print("FAILURES:", failures or "none")
 sys.exit(1 if failures else 0)

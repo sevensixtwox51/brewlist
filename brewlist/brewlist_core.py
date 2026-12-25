@@ -40,7 +40,7 @@ __all__ = [
     "normalize_name", "find_collection_candidates", "load_collection", "load_overrides",
     "fetch_scryfall_prices_by_id", "price_for_printing", "select_used_printings", "check_image_versions", "cached_image_version",
     "printing_info_fetch_running", "printing_progress", "artists_for", "artists_in_cache", "flavor_names_in_cache", "surge_foil_ids", "ensure_printing_info", "colors_produced", "price_index_age_days", "price_index_built_at", "token_prices_in_index", "rebuild_price_index", "rebuild_price_index_isolated", "download_spellbook_combos_isolated", "ensure_price_index", "game_changers_in_index",
-    "load_store_prefs", "save_store_prefs", "active_price_stores", "best_offer", "STORE_LABELS", "STORE_DISPLAY_NAMES", "update_from_git",
+    "load_store_prefs", "save_store_prefs", "active_price_stores", "store_offers", "best_offer", "STORE_LABELS", "STORE_DISPLAY_NAMES", "update_from_git",
     "EXTRA_STORE_LABELS", "PICKABLE_STORE_LABELS",
     "commander_legality_in_index", "deck_is_commander_format",
     "find_deck_combos", "estimate_deck_bracket", "download_spellbook_combos", "spellbook_status", "bracket_flags_in_index", "BRACKET_TAG_LABELS", "scryfall_prices_in_index",
@@ -1056,21 +1056,25 @@ def active_price_stores(path: str = STORE_PREFS_PATH) -> list[str]:
     return _price_stores_cache["stores"]
 
 
+def store_offers(offers: list | None) -> list:
+    """The [store_label, price, url] offers from the stores the user picked (active_price_stores), cheapest first."""
+    stores = active_price_stores()
+    return sorted((o for o in offers or [] if o and o[0] in stores and o[1] is not None), key=lambda o: o[1])
+
+
 def best_offer(entry: dict | None, finish: str = "nonfoil"):
     """The cheapest [store_label, price, url] in a price-index entry's `finish` list among the stores the user picked
     (active_price_stores), or None when none of those stores lists the card."""
-    stores = active_price_stores()
-    offers = [o for o in ((entry or {}).get(finish) or []) if o and o[0] in stores and o[1] is not None]
-    return min(offers, key=lambda o: o[1]) if offers else None
+    offers = store_offers((entry or {}).get(finish))
+    return offers[0] if offers else None
 
 
 def pictured_offer(print_info: dict | None):
     """The cheapest [store_label, price, url] among the stores the user picked for the printing in a card's PICTURE (the card
     database's gameplay[name]["print"], see printing_quality), or None when none of those stores lists that printing. Unlike
     best_offer, which takes the cheapest printing of any set, this prices and links the exact printing being shown."""
-    stores = active_price_stores()
-    offers = [o for o in ((print_info or {}).get("offers") or []) if o and o[0] in stores and o[1] is not None]
-    return min(offers, key=lambda o: o[1]) if offers else None
+    offers = store_offers((print_info or {}).get("offers"))
+    return offers[0] if offers else None
 
 
 def price_index_built_at(path: str = PRICE_INDEX_PATH) -> datetime.datetime | None:

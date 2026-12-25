@@ -1,4 +1,5 @@
 """The Tokens panel's look and its HTML builder, shared by the builder's Analyze and the compare report's Deck Analysis.
+(Commander research draws its store pills with tokenPills too.)
 
 Plain strings so each page can drop them in without escaping braces: TOKENS_CSS goes in a <style>, TOKENS_JS in a <script>
 next to the page's own escapeHtml(text) and muImg(scryfallId). tokensHtml(res) turns the /builder/tokens answer (see tokens.py)
@@ -35,7 +36,7 @@ function tokenPills(links) {
   const short = { TCGplayer: 'TCGP', 'Card Kingdom': 'CK', ManaPool: 'MP', Cardmarket: 'CM' };
   const sorted = links.slice().sort((a, b) => (a.price ? 0 : 1) - (b.price ? 0 : 1) || (a.price || 0) - (b.price || 0));
   return '<div class="tk-buy">' + sorted.map((l, i) => {
-    const tip = (l.exact ? l.label + ': this card' : 'Search ' + l.label + ' for this token') + (l.price ? '. The price is the cheapest printing' + (l.exact ? ', which this link opens.' : '.') : '.');
+    const tip = l.tip || ((l.exact ? l.label + ': this card' : 'Search ' + l.label + ' for this token') + (l.price ? '. The price is the cheapest printing' + (l.exact ? ', which this link opens.' : '.') : '.'));
     return '<a class="tk-pill' + (l.price && i === 0 ? ' best' : '') + (l.exact || l.price ? '' : ' search') + '" href="' + escapeHtml(l.url) + '" target="_blank" rel="noopener noreferrer" title="' + escapeHtml(tip) + '">'
       + (short[l.label] || escapeHtml(l.label)) + (l.price ? ' $' + l.price.toFixed(2) : '') + '</a>';
   }).join('') + '</div>';
