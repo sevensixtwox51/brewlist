@@ -48,7 +48,8 @@ for title in ("start", "stop", "save"):
 check("the bookmark hint on Decks is a line on the page, as on the Legalizer", 'id="cmp-bm-msg"' in pages["/decks"])
 
 from brewlist.confirm import CONFIRM_JS as BOX  # noqa: E402
-check("the box is narrow, with its title and words centred over its buttons", "max-width:360px" in BOX and "text-align:center" in BOX and "text-align:left" not in BOX)
+check("the box is as wide as its words need, within limits", "width:fit-content" in BOX and "min-width:min(280px,100%)" in BOX and "max-width:min(400px,100%)" in BOX)
+check("its title and words are centred over its buttons", "text-align:center" in BOX and "text-align:left" not in BOX)
 leave = pages["/builder"].split('id="leave-modal"')[1].split("leave-stay")[0]
 check("the Unsaved changes box centres its words the same way (it stays wider: three buttons on one line)", leave.count("text-align:center") >= 2, leave[:200])
 
