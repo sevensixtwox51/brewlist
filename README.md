@@ -254,8 +254,8 @@ it out: type it in the **Commander** box.
   so a report saved as a plain file shows the curve, colors and sample hand and
   says to open it from the app for the rest
 - Deck value, a
-  **Shopping List**, an **In-Store CSV** grouped like a store's binders, a price
-  slider, and per-card "reserved for another deck" overrides that are
+  **Shopping List**, an **In-Store CSV** grouped like a store's binders, lowest and
+  highest price boxes, and per-card "reserved for another deck" overrides that are
   remembered
 - The same **View** menu and flavor-name search as the builder, and a blurred
   commander-art backdrop

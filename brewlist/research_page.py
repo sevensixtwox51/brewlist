@@ -14,6 +14,7 @@ from .tokens_ui import TOKENS_CSS, TOKENS_JS
 
 from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
 from .clearable import CLEARABLE_CSS, CLEARABLE_JS
+from .pricerange import price_range_html
 from .searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
 
 RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + CARDBOX_CSS + CARDPIC_CSS + """
@@ -98,7 +99,7 @@ RESEARCH_BODY = """
     <div class="rs-controls rs-filters">
       <span class="color-pips" id="rs-colors" title="Click a color to allow it, click again to require it (every commander shown has it), a third time to clear">""" + _COLOR_PIPS + """</span>
       <label class="exact-color-toggle" title="Only commanders whose color identity is exactly the selected colors, not also smaller ones that fit inside them"><input type="checkbox" id="rs-exact" checked> Exact colors</label>
-      <span class="price-range"><span class="pr-label" title="What a commander you don't own costs at your cheapest ticked store">Price to buy $</span><span class="pr-boxes"><input type="number" id="rs-pmin" min="0" step="0.01" placeholder="min" aria-label="Lowest price">to<input type="number" id="rs-pmax" min="0" step="0.01" placeholder="max" aria-label="Highest price"></span></span>
+      """ + price_range_html("rs", "Price to buy", "What a commander you don't own costs at your cheapest ticked store") + """
       <select id="rs-build" aria-label="Can build" title="How much of its EDHREC deck your collection can fill, as scored by the Deck Builder's Score completeness button. Only commanders you own are scored.">
         <option value="0">Can build: any</option>
         <option value="50">Can build: 50% or more</option>

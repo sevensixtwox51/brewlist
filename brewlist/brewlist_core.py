@@ -15,7 +15,6 @@ import gzip
 import html
 import json
 import logging
-import math
 import os
 import re
 from functools import lru_cache
@@ -33,6 +32,7 @@ from dataclasses import dataclass, field
 from . import art_credit, spellbook, symbols
 from .sitenav import DATA_CREDITS, LEGAL_WORDS, site_nav
 from .confirm import CONFIRM_JS
+from .pricerange import PRICE_RANGE_CSS, price_range_html
 from .theme import LIGHT_CSS
 
 __all__ = [
@@ -3722,25 +3722,8 @@ label.toggle {{
   color: #0f1117;
   font-weight: 600;
 }}
-.price-filter {{
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.85rem;
-  color: var(--text-dim);
-}}
-.price-filter label {{ display: flex; align-items: center; gap: 4px; white-space: nowrap; }}
-.price-filter #price-filter-value {{
-  color: var(--text);
-  font-weight: 600;
-  display: inline-block;
-  min-width: {value_box_ch}ch;
-  text-align: center;
-}}
-.price-filter input[type="range"] {{
-  width: 140px;
-  accent-color: var(--accent);
-}}
+{price_range_css}
+.price-note {{ flex-basis: 100%; font-size: 0.78rem; color: var(--text-dim); }}
 main {{ padding: 20px 24px 60px; max-width: 1100px; margin: 0 auto; }}
 details.bucket {{
   margin-bottom: 14px;
@@ -4317,15 +4300,13 @@ details.combos-panel > summary {{ font-family: var(--serif); font-size: 1.08rem;
       <button type="button" class="seg-btn" data-value="gallery">Gallery</button>
       <button type="button" class="seg-btn" data-value="compact">Compact</button>
     </div>
-    <div class="price-filter" title="Hide missing cards above this price (uses whichever finish is currently shown)">
-      <label for="price-filter">Max price <span id="price-filter-value">${slider_max}</span></label>
-      <input type="range" id="price-filter" min="0" max="{slider_max}" step="1" value="{slider_max}">
-    </div>
+    {price_range}
     {shopping_button}
     {instore_button}
     <button class="btn ghost" id="copy-decklist-btn" title="Copies a plain-text decklist (with exact set/collector number) of every card in this comparison -- owned and missing alike -- to paste into Moxfield or Archidekt">&#128203; Copy Decklist</button>
     <button class="btn ghost" id="save-overrides-btn" title="{save_overrides_title}">&#128190; Save Overrides</button>
     {cheapest_pricing_html}
+    <span class="price-note" id="cr-price-note" hidden>With a price filter on, cards you own and ones with no price are left out.</span>
   </div>
 </header>
 <section class="hero">
@@ -4396,9 +4377,14 @@ window.ANALYSIS_DECK = {analysis_deck_json};
 
 const search = document.getElementById('search');
 const missingOnly = document.getElementById('missing-only');
-const priceFilter = document.getElementById('price-filter');
-const priceFilterValue = document.getElementById('price-filter-value');
-const priceFilterMax = priceFilter ? Number(priceFilter.max) : 0;
+const priceMinBox = document.getElementById('cr-pmin'), priceMaxBox = document.getElementById('cr-pmax');
+const boxPrice = (box) => box.value === '' ? null : Number(box.value);
+// A price to buy: with either box filled, cards you own (nothing to buy) and ones with no price are left out.
+function priceAllows(owned, price, min, max) {{
+  if (min == null && max == null) return true;
+  if (owned || price == null) return false;
+  return (min == null || price >= min) && (max == null || price <= max);
+}}
 
 function updateOverrideCounts() {{
   document.querySelectorAll('details.bucket').forEach(section => {{
@@ -4473,8 +4459,8 @@ function applyFilter() {{
   const q = search.value.trim().toLowerCase();
   const onlyMissing = missingOnly.checked;
   const showFoilPrices = document.body.classList.contains('show-foil-prices');
-  const maxPrice = priceFilter ? Number(priceFilter.value) : Infinity;
-  const noLimit = priceFilter && Number(priceFilter.value) >= priceFilterMax;
+  const minPrice = boxPrice(priceMinBox), maxPrice = boxPrice(priceMaxBox);
+  document.getElementById('cr-price-note').hidden = minPrice == null && maxPrice == null;
 
   document.querySelectorAll('.card').forEach(card => {{
     const name = card.dataset.name;
@@ -4484,12 +4470,8 @@ function applyFilter() {{
     const ci = card.dataset.ci || '';
     const matchesColor = !activeColors.size || [...activeColors].some(c => c === 'C' ? ci === '' : ci.includes(c));
 
-    let matchesPrice = true;
-    if (isMissing && !noLimit) {{
-      const priceStr = showFoilPrices ? card.dataset.priceFoil : card.dataset.priceNonfoil;
-      const price = priceStr ? Number(priceStr) : null;
-      matchesPrice = price === null || price <= maxPrice;
-    }}
+    const priceStr = showFoilPrices ? card.dataset.priceFoil : card.dataset.priceNonfoil;
+    const matchesPrice = priceAllows(!isMissing, priceStr ? Number(priceStr) : null, minPrice, maxPrice);
 
     card.classList.toggle('hidden', !(matchesText && matchesMissing && matchesPrice && matchesColor));
   }});
@@ -4502,14 +4484,8 @@ function applyFilter() {{
 search.addEventListener('input', applyFilter);
 missingOnly.addEventListener('change', applyFilter);
 
-if (priceFilter) {{
-  const updatePriceLabel = () => {{
-    const v = Number(priceFilter.value);
-    priceFilterValue.textContent = v >= priceFilterMax ? 'no limit' : ('$' + v);
-  }};
-  updatePriceLabel();
-  priceFilter.addEventListener('input', () => {{ updatePriceLabel(); applyFilter(); }});
-}}
+priceMinBox.addEventListener('input', applyFilter);
+priceMaxBox.addEventListener('input', applyFilter);
 
 const priceSegBtns = document.querySelectorAll('#price-finish-toggle .seg-btn');
 priceSegBtns.forEach(btn => {{
@@ -5091,7 +5067,6 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
     gameplay = gameplay_data_in_index()
     total_cards = totals["owned"] + totals["missing"]
     pct = (totals["owned"] / total_cards * 100) if total_cards else 100.0
-    max_card_price = 0.0
 
     game_changers_html = ""
     if is_commander_format:
@@ -5701,10 +5676,6 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
 
             nonfoil_cheapest = best_nonfoil[0][1] if best_nonfoil else None
             foil_cheapest = best_foil[0][1] if best_foil else None
-            if nonfoil_cheapest is not None:
-                max_card_price = max(max_card_price, nonfoil_cheapest)
-            if foil_cheapest is not None:
-                max_card_price = max(max_card_price, foil_cheapest)
             price_nonfoil_attr = f'{nonfoil_cheapest:.2f}' if nonfoil_cheapest is not None else ''
             price_foil_attr = f'{foil_cheapest:.2f}' if foil_cheapest is not None else ''
             store_nonfoil_attr = html.escape(best_nonfoil[0][0]) if best_nonfoil else ''
@@ -5807,8 +5778,6 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
 </details>""")
 
     any_missing = totals["missing"] > 0
-    slider_max = max(1, math.ceil(max_card_price)) if max_card_price else 1
-    value_box_ch = max(len(f"${slider_max}"), len("no limit"))
     deck_id_json = json.dumps(deck_id)
     deck_name_json = json.dumps(deck_name)
 
@@ -5895,8 +5864,8 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         commander_thumbs_html=commander_thumbs_html,
         hero_banner_html=hero_banner_html,
         color_pips_html=color_pips_html,
-        slider_max=slider_max,
-        value_box_ch=value_box_ch,
+        price_range=price_range_html("cr", "Price to buy", "What a card you are missing costs at your cheapest ticked store, in the finish shown"),
+        price_range_css=PRICE_RANGE_CSS,
         body_attrs=body_attrs,
         deck_id_json=deck_id_json,
         deck_name_json=deck_name_json,

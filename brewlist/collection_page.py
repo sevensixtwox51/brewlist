@@ -9,6 +9,7 @@ from .cardbox import CARDBOX_CHART_JS, CARDBOX_CSS, CARDBOX_HTML, CARDBOX_LIGHTB
 from .clearable import CLEARABLE_CSS, CLEARABLE_JS
 from .colorpips import COLOR_PIPS_JS
 from .formatjs import FORMAT_JS, loader_img
+from .pricerange import price_range_html
 from .searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
 
 # A long job's count, bar and time left, used by every job on this page (its own string so a test can run it).
@@ -309,7 +310,7 @@ COLLECTION_BODY = """
       <div class="br-filters">
         <select id="br-role"><option value="">Any role</option></select>
         <select id="br-theme"><option value="">Any theme</option></select>
-        <span class="price-range"><span class="pr-label" title="Judged by the priciest copy you own of each card">Price of a copy $</span><span class="pr-boxes"><input type="number" id="br-pmin" min="0" step="0.01" placeholder="min" aria-label="Lowest price">to<input type="number" id="br-pmax" min="0" step="0.01" placeholder="max" aria-label="Highest price"></span></span>
+        """ + price_range_html("br", "Price of a copy", "Judged by the priciest copy you own of each card") + """
         <label class="br-check" title="Only cards that can lead a Commander deck: legendary creatures, legendary Vehicles and cards that say they can be your commander"><input type="checkbox" id="br-cmdr"> Can be a commander</label>
         <label class="br-check"><input type="checkbox" id="br-foil"> Has a foil</label>
         <select id="br-sort" title="How to order the cards">

@@ -39,6 +39,7 @@ from flask import Flask, Response, abort, jsonify, make_response, redirect, requ
 
 from brewlist.art_credit import add_art_credit
 from brewlist.confirm import CONFIRM_JS
+from brewlist.pricerange import PRICE_RANGE_CSS
 from brewlist.theme import LIGHT_CSS, add_theme
 from brewlist.webapp import MANIFEST, PUBLIC_PATHS, SERVICE_WORKER, add_app_head
 from brewlist.brewlist_core import (
@@ -664,12 +665,8 @@ input[type="text"], input[type="url"], input[type="file"] {
 .color-pip.muted { opacity:0.2; cursor:not-allowed; }
 @media (prefers-reduced-motion: reduce) { .color-pip { transition:none; } }
 /* A lowest and highest price (Collection's Browse cards, Find a commander). The two boxes stay together. */
-.price-range { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px 8px; }
-.price-range .pr-label { color:var(--text-dim); font-size:0.82rem; }
-.price-range .pr-boxes { display:inline-flex; align-items:center; gap:8px; white-space:nowrap; color:var(--text-dim); font-size:0.82rem; }
-.price-range input[type=number] { width:86px; margin:0; padding:7px 10px; border:1px solid var(--card-border); border-radius:8px; background:var(--bg); color:var(--text); font-size:0.85rem; }
-@media (max-width: 480px) { .price-range input[type=number] { width:76px; } }
-""".replace("/*light-palette*/", LIGHT_CSS)
+/*price-range*/
+""".replace("/*light-palette*/", LIGHT_CSS).replace("/*price-range*/", PRICE_RANGE_CSS)
 
 
 _MANA_COLORS = {"W": "#e8dfb8", "U": "#4a90c8", "B": "#6b5a7a", "R": "#d1553a", "G": "#4f9a5a", "C": "#9b9689"}

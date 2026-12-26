@@ -20,7 +20,7 @@ This starts at the proposal: look at how the app already does it **before descri
 | **Where to buy a card:** pills with the short store name and price (`MP $2.00`, `TCGP`, `CK`), one per store ticked in Settings, cheapest first and highlighted gold. Never a plain text link. | `tokenPills` + `TOKENS_CSS` (`brewlist/tokens_ui.py`); offers from `store_offers` (`brewlist/brewlist_core.py`). The compare report draws the same pill itself (`.price-pill`). | `test_research_store_links.py` (Commander research only) |
 | **Card pictures:** hover enlarges, two-faced cards flip, a click opens the Browse lightbox, foils are marked, sideways cards turn upright. | `cardPic` (`brewlist/cardpic.py`); Builder and compare report go through `brewlist/thumb_lightbox.py`; sideways cards `brewlist/landscape.py`. | `test_card_surfaces.py`, `test_report_lightbox.py`, `test_builder_lightbox.py` |
 | **Filtering by color:** gem buttons; one click allows, a second requires, a third clears. An **Exact colors** box. Colorless is its own gem. | `brewlist/colorpips.py` (rule) and `.color-pip` in `PAGE_STYLE` (`app.py`). Collection has its own copy of the look; the Deck Builder its own copy of the rule. | `test_research_filters.py` |
-| **Filtering by price:** typed **min** and **max** boxes; cards with no price are left out, and the page says so. | `.price-range` in `PAGE_STYLE` (`app.py`), as on Collection's **Browse cards**. | `test_research_filters.py` |
+| **Filtering by price:** typed **min** and **max** boxes; cards with no price are left out, and the page says so. | `price_range_html` and `PRICE_RANGE_CSS` (`brewlist/pricerange.py`), as on Collection's **Browse cards**. | `test_research_filters.py` |
 | **Popups** (a question, or an error to read) use the app's own box, never the browser's `confirm()` or `alert()`. Red button when it deletes or throws work away, gold otherwise. Bookmarklets run on other sites and keep the browser's. | `bwConfirm` and `bwAlert` (`brewlist/confirm.py`) | `test_confirm.py` |
 | **Money** is written `$1,234.56`. | `money` in `brewlist/formatjs.py` | `test_card_surfaces.py` |
 | **Waiting** shows the brewing pot. | `loader_img` / `loaderImg` (`brewlist/formatjs.py`) | |
@@ -38,7 +38,7 @@ Tests are in `tests/browse/`; run them with `python3 tests/run.py <part of a fil
 
 Change these only when asked.
 
-- **Filters:** the compare report has one-click color gems and a **Max price** slider.
+- **Filters:** the compare report has one-click color gems.
 - **Store pills:** the Deck Builder (its "Not owned" badges, arrow links and name links), Collection, Legalizer, the
   enlarged card's "Cheapest: … at …" line and the "All printings" list. The Legalizer's printable swap sheet is a printed
   document, where plain text is fine.

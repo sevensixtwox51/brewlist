@@ -1,4 +1,5 @@
-"""Find a commander: filters for colors, what one costs to get, and how much of its deck you could build."""
+"""Find a commander: filters for colors, what one costs to get, and how much of its deck you could build. Also the price boxes it shares with
+Collection and the compare report."""
 import json
 import os
 import re
@@ -75,12 +76,26 @@ check("Collection's dropdowns take the theme's colors", themed(collection, ".br-
 check("the price boxes take the theme's colors", themed(A.PAGE_STYLE, ".price-range input[type=number]"))
 for where, html in (("Find a commander", page), ("Collection", collection)):
     check(where + " keeps its two price boxes together", re.search(r'<span class="price-range">.*?<span class="pr-boxes"><input type="number"[^>]*>.*?to.*?<input type="number"[^>]*></span></span>', html))
+E = lambda n: brewlist_core.CardEntry(name=n, quantity=1, type_line="Artifact", is_foil=False, section="mainboard")
+names, buckets, totals = brewlist_core.build_comparison([E("Sol Ring")], {}, ignore_basics=True, is_commander_format=False)
+report = brewlist_core.render_html("Test deck", "", "t1", names, buckets, totals, overrides_endpoint="/api/overrides/t1", is_commander_format=False)
+check("the compare report has the same two price boxes", re.search(r'<span class="price-range">.*?Price to buy \$.*?<span class="pr-boxes"><input type="number" id="cr-pmin"[^>]*>to<input type="number" id="cr-pmax"[^>]*></span></span>', report))
+check("and no price slider", 'type="range" id="price-filter"' not in report and "Max price" not in report)
+check("they are styled by the shared rules", themed(report, ".price-range input[type=number]"))
+check("the report says what a price filter leaves out", 'id="cr-price-note"' in report and "cards you own and ones with no price are left out" in report)
 check("the two boxes never split", re.search(r"\.price-range \.pr-boxes \{[^}]*white-space:nowrap", A.PAGE_STYLE))
 
 node = shutil.which("node")
 if not node:
     print("skip  node is not installed")
 else:
+    rule = re.search(r"^function priceAllows\(.*?^}$", report, re.S | re.M)
+    wanted = [[owned, price, lo, hi] for owned, price, lo, hi in ((True, 2, None, None), (True, 2, None, 5), (False, 2, None, 5), (False, 9, None, 5),
+              (False, 2, 5, None), (False, 9, 5, None), (False, None, None, 5), (False, None, None, None), (False, 5, 5, 5))]
+    js = (rule.group(0) if rule else "") + "\nconsole.log(JSON.stringify(%s.map((a) => priceAllows(a[0], a[1], a[2], a[3]))));" % json.dumps(wanted)
+    done = subprocess.run([node, "-e", js], capture_output=True, text=True)
+    got = json.loads(done.stdout) if done.returncode == 0 else done.stderr[-300:]
+    check("the report's rule: with a price set, only cards to buy that are priced inside it", got == [True, False, True, False, False, True, False, True, True], got)
     fns = "".join(m.group(0) + "\n" for name in ("bwColorMatch", "bwPipClick", "passesFilters", "tokenPills", "buyOffers", "buyPills", "tileHtml")
                   for m in [re.search(r"^function " + name + r"\(.*?^}$", page, re.S | re.M)] if m)
     stubs = ("const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/\"/g, '&quot;').replace(/</g, '&lt;');\nconst escapeHtml = esc;\n"
