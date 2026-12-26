@@ -1,8 +1,10 @@
-"""Asking before something that shuts down or deletes, in the app's own box instead of the browser's.
+"""Questions and error messages in the app's own box instead of the browser's.
 
-bwConfirm({title, text, ok}) resolves true for the red button and false for Cancel, Escape or a click outside. It looks like
-the Deck Builder's "Unsaved changes" box and carries its own style, so the pages and the compare report share it. Cancel has
-the focus, so a stray Enter does nothing.
+bwConfirm({title, text, ok}) resolves true for the yes button and false for Cancel, Escape or a click outside. The button is
+red, for something that deletes or throws work away; safe: true makes it gold. Cancel has the focus, so a stray Enter does
+nothing. bwAlert({title, text}) only tells: one gold OK button.
+
+It looks like the Deck Builder's "Unsaved changes" box and carries its own style, so the pages and the compare report share it.
 """
 
 CONFIRM_JS = r"""function bwConfirm(o) {
@@ -20,6 +22,9 @@ CONFIRM_JS = r"""function bwConfirm(o) {
       + '#bw-confirm button:hover{color:var(--accent);border-color:var(--accent)}'
       + '#bw-confirm button.bw-yes{color:color-mix(in srgb,var(--missing) 55%,var(--text-dim));border-color:color-mix(in srgb,var(--missing) 45%,var(--card-border))}'
       + '#bw-confirm button.bw-yes:hover{color:var(--missing);border-color:var(--missing)}'
+      + '#bw-confirm button.bw-yes.bw-safe{background:var(--gold);color:#241f00;border-color:transparent;font-weight:600}'
+      + '#bw-confirm button.bw-yes.bw-safe:hover{color:#241f00;border-color:transparent;filter:brightness(1.08)}'
+      + '#bw-confirm button[hidden]{display:none}'
       + '#bw-confirm button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}';
     document.head.appendChild(css);
     wrap = document.createElement('div');
@@ -34,6 +39,9 @@ CONFIRM_JS = r"""function bwConfirm(o) {
   wrap.querySelector('h3').textContent = o.title;
   wrap.querySelector('.bw-say').textContent = o.text;
   yes.textContent = o.ok;
+  yes.classList.toggle('bw-safe', !!o.safe);
+  no.hidden = !!o.tell;
+  wrap.querySelector('.bw-ask').setAttribute('role', o.safe ? 'dialog' : 'alertdialog');
   return new Promise((resolve) => {
     const done = (answer) => {
       wrap.classList.remove('show');
@@ -44,14 +52,15 @@ CONFIRM_JS = r"""function bwConfirm(o) {
     };
     const key = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
-      else if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === no ? yes : no).focus(); }
+      else if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === no || o.tell ? yes : no).focus(); }
     };
     wrap.bwDone = done;
     // clicks stay in the box, so they don't close whatever the page has open behind it
     wrap.onclick = (e) => { e.stopPropagation(); if (e.target === yes) done(true); else if (e.target === no || e.target === wrap) done(false); };
     document.addEventListener('keydown', key, true);
     wrap.classList.add('show');
-    no.focus();
+    (o.tell ? yes : no).focus();
   });
 }
+function bwAlert(o) { return bwConfirm({ title: o.title, text: o.text, ok: 'OK', safe: true, tell: true }); }
 """

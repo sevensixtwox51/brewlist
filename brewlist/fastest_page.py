@@ -254,19 +254,19 @@ $('fk-pairs').addEventListener('change', () => {
 });
 $('fk-go').addEventListener('click', async () => {
   $('fk-go').disabled = true;
-  try { await post('/fastest/start', { bracket, blocks, two_card: twoCard() }); } catch (e) { alert(e.message); }
+  try { await post('/fastest/start', { bracket, blocks, two_card: twoCard() }); } catch (e) { bwAlert({ title: 'Could not start the search', text: e.message }); }
   shownKey = ''; refresh();
 });
 $('fk-all').addEventListener('click', async () => {
   const swap = $('fk-swap').checked;
-  if (!confirm('Search all four brackets, one after another' + (swap ? ', swapping cards in every deck? This runs for many hours.' : '?') + '\\nThe new results replace the saved ones for these settings.')) return;
+  if (!await bwConfirm({ title: 'Search all four brackets?', text: 'One after another' + (swap ? ', swapping cards in every deck. This runs for many hours.' : '.') + '\n\nThe new results replace the saved ones for these settings.', ok: 'Search all four', safe: true })) return;
   const pairs = {};     // brackets 4 and 5 each remember their own two-card combo tick
   ['4', '4+'].forEach((b) => { pairs[b] = localStorage.getItem('brewlist-fastest-pairs-' + b) !== '0'; });
   $('fk-all').disabled = true;
-  try { await post('/fastest/run-all', { blocks, swap, pairs }); } catch (e) { alert(e.message); }
+  try { await post('/fastest/run-all', { blocks, swap, pairs }); } catch (e) { bwAlert({ title: 'Could not start the search', text: e.message }); }
   shownKey = ''; refresh();
 });
-$('fk-stop').addEventListener('click', async () => { try { await post('/fastest/stop'); } catch (e) { alert(e.message); } shownKey = ''; refresh(); });
+$('fk-stop').addEventListener('click', async () => { try { await post('/fastest/stop'); } catch (e) { bwAlert({ title: 'Could not stop the search', text: e.message }); } shownKey = ''; refresh(); });
 
 $('fk-results').addEventListener('click', async (e) => {
   const btn = e.target.closest('[data-act]');
@@ -275,12 +275,12 @@ $('fk-results').addEventListener('click', async (e) => {
   if (btn.dataset.act === 'cards') { open.has(key) ? open.delete(key) : open.add(key); renderResults(); return; }
   if (btn.dataset.act === 'faster') {
     btn.disabled = true;
-    try { await post('/fastest/improve', { bracket, key, blocks, two_card: twoCard() }); } catch (err) { alert(err.message); }
+    try { await post('/fastest/improve', { bracket, key, blocks, two_card: twoCard() }); } catch (err) { bwAlert({ title: 'Could not start the search', text: err.message }); }
     shownKey = ''; refresh(); window.scrollTo({ top: 0, behavior: 'smooth' }); return;
   }
   btn.disabled = true;
   try { location.href = '/builder?id=' + encodeURIComponent((await post('/fastest/save', { bracket, key, blocks, two_card: twoCard() })).deck_id); }
-  catch (err) { alert(err.message); btn.disabled = false; }
+  catch (err) { bwAlert({ title: 'Could not save the deck', text: err.message }); btn.disabled = false; }
 });
 
 render();

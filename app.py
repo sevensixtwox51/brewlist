@@ -1324,7 +1324,7 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
     <div class="compare-title">
       <h2>Compare a decklist</h2>
       <p>Paste a Moxfield or Archidekt link to see what you already own and what is missing, with live prices. For any other site, paste the deck's card list.
-      Or drag <a class="cmp-bm" id="cmp-bm" href="#" title="Drag this to your bookmarks bar">Compare this deck</a> to your bookmarks bar once, then click it while you are looking at a deck on Moxfield, Archidekt or TappedOut: it brings the deck here, ready to compare. On another site, select the card list first.</p>
+      Or drag <a class="cmp-bm" id="cmp-bm" href="#" title="Drag this to your bookmarks bar">Compare this deck</a> to your bookmarks bar once, then click it while you are looking at a deck on Moxfield, Archidekt or TappedOut: it brings the deck here, ready to compare. On another site, select the card list first.<span id="cmp-bm-msg" role="status" style="display:block;color:var(--accent);"></span></p>
     </div>
     {PASTE_HTML}
     <div class="compare-row">
@@ -1405,7 +1405,7 @@ document.querySelectorAll('.recent-deck-link').forEach(link => {{
 // its card list (after the #). Either fills the form above.
 {PASTE_JS}
 document.getElementById('cmp-bm').href = bwBookmarkHref(location.origin);
-document.getElementById('cmp-bm').addEventListener('click', (e) => {{ e.preventDefault(); alert('Drag it to your bookmarks bar; clicking it here does nothing.'); }});
+document.getElementById('cmp-bm').addEventListener('click', (e) => {{ e.preventDefault(); document.getElementById('cmp-bm-msg').textContent = 'Drag it to your bookmarks bar; clicking it here does nothing.'; }});
 const stopComparePulse = () => submitBtn.classList.remove('needs-click');
 submitBtn.addEventListener('click', stopComparePulse);
 const handed = cmpHandedOver();
@@ -6149,10 +6149,10 @@ const pitchNote = document.getElementById('rule0-pitch-note');
 pitchBox.addEventListener('input', () => {{ brew.pitch = pitchBox.value; }});
 const houseRulesBox = document.getElementById('rule0-house-rules');
 houseRulesBox.addEventListener('input', () => {{ brew.house_rules = houseRulesBox.value; }});
-document.getElementById('rule0-pitch-draft-btn').addEventListener('click', () => {{
+document.getElementById('rule0-pitch-draft-btn').addEventListener('click', async () => {{
   if (!lastPitchDraft) {{ pitchNote.textContent = 'The draft is written once the deck check below finishes.'; return; }}
   const current = pitchBox.value.trim();
-  if (current && current !== lastPitchDraft.trim() && !confirm('Replace your pitch with a new draft?')) return;
+  if (current && current !== lastPitchDraft.trim() && !await bwConfirm({{ title: 'Replace your pitch?', text: 'A new draft takes its place, and what you wrote is lost.', ok: 'Replace' }})) return;
   pitchBox.value = lastPitchDraft;
   brew.pitch = lastPitchDraft;
   pitchNote.textContent = 'Draft written \u2014 edit it into your own words.';
