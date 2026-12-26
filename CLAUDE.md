@@ -4,6 +4,8 @@ How things look and behave in this app. These are settled: follow them without b
 
 ## Before building anything a person will see
 
+This starts at the proposal: look at how the app already does it **before describing a design**, not after.
+
 1. Find it in the table below and **use the named shared piece**. Do not write a second version.
 2. Not in the table? Search **every** page for how it is already done, not just one or two. If there is no single answer,
    **ask before inventing a look**.
