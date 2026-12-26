@@ -646,7 +646,7 @@ input[type="text"], input[type="url"], input[type="file"] {
   #collection-form .dropzone { flex: 1; justify-content: center; padding-top: 16px; padding-bottom: 16px; }
   #continue-card { display: flex; flex-direction: column; justify-content: center; }
 }
-/* Color gems, their clear button and the Exact colors box: the Deck Builder and Find a commander. */
+/* Color gems and the Exact colors box: the Deck Builder and Find a commander. */
 .exact-color-toggle {
   display:flex; align-items:center; gap:5px; font-size:0.8rem; color:var(--text-dim);
   white-space:nowrap; cursor:pointer; user-select:none;
@@ -657,8 +657,10 @@ input[type="text"], input[type="url"], input[type="file"] {
 .color-pip img { width:24px; height:24px; display:block; }
 .color-pip:hover { opacity:0.85; transform:translateY(-1px); }
 .color-pip.on { opacity:1; border-color:var(--accent); box-shadow:0 0 10px -2px var(--accent); }
-.pip-clear { width:26px; height:26px; margin-left:4px; padding:0; border-radius:50%; border:1px solid var(--card-border); background:transparent; color:var(--text-dim); font-size:1rem; line-height:1; cursor:pointer; }
-.pip-clear:hover { color:var(--accent); border-color:var(--accent); }
+.color-pip.on:not(.must) { border-style:dashed; }
+.color-pip.must { border-style:solid; border-width:3px; box-shadow:0 0 12px 0 var(--accent); position:relative; }
+.color-pip.must::after { content:"✓"; position:absolute; top:-6px; right:-6px; width:15px; height:15px; border-radius:50%; background:var(--accent); color:var(--bg); font-size:0.62rem; font-weight:700; line-height:15px; text-align:center; }
+.color-pip.muted { opacity:0.2; cursor:not-allowed; }
 @media (prefers-reduced-motion: reduce) { .color-pip { transition:none; } }
 """.replace("/*light-palette*/", LIGHT_CSS)
 
@@ -2389,10 +2391,8 @@ body.gallery .builder-tile > .ci-stripe { display:none; }
 .view-opt.active { color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); font-weight:600; }
 .sort-field { display:inline-flex; align-items:center; gap:6px; }
 .sort-dir { width:38px; padding:0; justify-content:center; font-size:1.05rem; }
-.color-pip.on:not(.must) { border-style:dashed; }
-.color-pip.must { border-style:solid; border-width:3px; box-shadow:0 0 12px 0 var(--accent); position:relative; }
-.color-pip.must::after { content:"✓"; position:absolute; top:-6px; right:-6px; width:15px; height:15px; border-radius:50%; background:var(--accent); color:var(--bg); font-size:0.62rem; font-weight:700; line-height:15px; text-align:center; }
-.color-pip.muted { opacity:0.2; cursor:not-allowed; }
+.pip-clear { width:26px; height:26px; margin-left:4px; padding:0; border-radius:50%; border:1px solid var(--card-border); background:transparent; color:var(--text-dim); font-size:1rem; line-height:1; cursor:pointer; }
+.pip-clear:hover { color:var(--accent); border-color:var(--accent); }
 .art-by { margin:0 0 2px; font-size:0.74rem; color:var(--text-dim); }
 body.compact .art-by, body.gallery .art-by { display:none; }
 .flavor-name { margin:0 0 2px; font-size:0.74rem; font-style:italic; color:var(--accent); }

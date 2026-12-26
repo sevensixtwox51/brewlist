@@ -6,6 +6,7 @@ the routes the page calls; the Matchups panel is drawn with the code shared with
 """
 from .cardbox import CARDBOX_CSS, CARDBOX_HTML
 from .cardpic import CARDPIC_CSS, CARDPIC_HTML, CARDPIC_JS
+from .colorpips import COLOR_PIPS_JS
 from .formatjs import FORMAT_JS
 from .matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
 from .thumb_lightbox import THUMB_LIGHTBOX_JS
@@ -31,6 +32,10 @@ RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + CARDBOX_CSS
 .rs-controls select { padding:9px 10px; border-radius:9px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); }
 .rs-filters { margin-top:-4px; }
 .rs-filters .color-pips { flex-wrap:wrap; }
+.rs-filters input[type=number] { width:86px; margin:0; padding:7px 10px; border-radius:9px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); }
+.rs-filters .rs-sep { color:var(--text-dim); font-size:0.82rem; }
+.rs-price { display:inline-flex; align-items:center; gap:8px; white-space:nowrap; }
+@media (max-width: 480px) { .rs-filters input[type=number] { width:70px; } }
 .rs-tile .price-none { font-size:0.68rem; color:var(--text-dim); margin-top:3px; }
 .rs-results { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:14px; }
 .rs-tile { cursor:pointer; position:relative; min-width:0; border:2px solid transparent; border-radius:12px; padding:5px 5px 7px; }
@@ -95,27 +100,23 @@ RESEARCH_BODY = """
       </select>
     </div>
     <div class="rs-controls rs-filters">
-      <span class="color-pips" id="rs-colors" title="Click colors to filter by color identity; click again to clear">""" + _COLOR_PIPS + """<button type="button" class="pip-clear" id="rs-colors-clear" title="Clear all colors" aria-label="Clear all colors" style="display:none;">&times;</button></span>
-      <label class="exact-color-toggle" title="Ticked: only commanders with exactly the colors picked. Unticked: also those that use just some of them."><input type="checkbox" id="rs-exact" checked> Exact colors</label>
-      <select id="rs-price" aria-label="Price" title="What a commander you don't own costs at your cheapest ticked store. Ones you own always stay.">
-        <option value="0">Price: any</option>
-        <option value="2">Price: under $2</option>
-        <option value="5">Price: under $5</option>
-        <option value="10">Price: under $10</option>
-        <option value="20">Price: under $20</option>
-      </select>
+      <span class="color-pips" id="rs-colors" title="Click a color to allow it, click again to require it (every commander shown has it), a third time to clear">""" + _COLOR_PIPS + """</span>
+      <label class="exact-color-toggle" title="Only commanders whose color identity is exactly the selected colors, not also smaller ones that fit inside them"><input type="checkbox" id="rs-exact" checked> Exact colors</label>
+      <span class="rs-price"><span class="rs-sep" title="What a commander you don't own costs at your cheapest ticked store">Price to buy $</span><input type="number" id="rs-pmin" min="0" step="0.01" placeholder="min" aria-label="Lowest price"><span class="rs-sep">to</span><input type="number" id="rs-pmax" min="0" step="0.01" placeholder="max" aria-label="Highest price"></span>
       <select id="rs-build" aria-label="Can build" title="How much of its EDHREC deck your collection can fill, as scored by the Deck Builder's Score completeness button. Only commanders you own are scored.">
         <option value="0">Can build: any</option>
         <option value="50">Can build: 50% or more</option>
         <option value="80">Can build: 80% or more</option>
       </select>
+      <a href="#" id="rs-reset" style="font-size:0.85rem;">Reset filters</a>
     </div>
+    <p class="rs-sub" id="rs-filter-note" style="display:none;">With a price filter on, commanders you own and ones with no price are left out.</p>
     <div id="rs-results" class="rs-results" data-cp-noclick></div>
   </div>
   <div id="rs-detail"></div>
 """ + CARDBOX_HTML + CARDPIC_HTML
 
-RESEARCH_SCRIPT = LANDSCAPE_JS + CLEARABLE_JS + SEARCH_SYNTAX_JS + CARDPIC_JS + THUMB_LIGHTBOX_JS + r"""
+RESEARCH_SCRIPT = LANDSCAPE_JS + CLEARABLE_JS + SEARCH_SYNTAX_JS + CARDPIC_JS + THUMB_LIGHTBOX_JS + COLOR_PIPS_JS + r"""
 bwClearable(document.getElementById('rs-search'));
 bwSearch.help(document.getElementById('rs-search'));
 
@@ -181,24 +182,27 @@ function lookup(url, mine) {
   if (asked[url]) return asked[url];
   return new Promise((ok, stale) => setTimeout(() => (mine === searchSeq ? ok() : stale(new Error(''))), SETTLE)).then(() => getOnce(url));
 }
-// Colors, price and "can build": what a commander must pass. f = {colors, colorless, exact, under, build}
+// Colors, price and "can build": what a commander must pass. f = {pips, colorless, exact, min, max, build}
 function passesFilters(c, f) {
-  const ci = (c.color_identity || []).filter((x) => 'WUBRG'.includes(x));
-  if (f.colors.length) {
-    const fits = ci.every((x) => f.colors.includes(x)) && (!f.exact || ci.length === f.colors.length);
-    if (!fits && !(f.colorless && !ci.length)) return false;
-  } else if (f.colorless && ci.length) return false;
-  if (f.under && !c.owned && !(c.price != null && c.price < f.under)) return false;
+  if (!bwColorMatch((c.color_identity || []).filter((x) => 'WUBRG'.includes(x)), f, f.exact)) return false;
+  if (f.min != null || f.max != null) {   // a price to buy: one you own has none
+    if (c.owned || c.price == null) return false;
+    if (f.min != null && c.price < f.min) return false;
+    if (f.max != null && c.price > f.max) return false;
+  }
   if (f.build && !(c.owned && c.build != null && c.build >= f.build)) return false;
   return true;
 }
-const colorsEl = document.getElementById('rs-colors'), colorEls = [...colorsEl.querySelectorAll('.color-pip')], colorsClear = document.getElementById('rs-colors-clear');
-const exactEl = document.getElementById('rs-exact'), priceEl = document.getElementById('rs-price'), buildEl = document.getElementById('rs-build');
+const colorsEl = document.getElementById('rs-colors'), colorEls = [...colorsEl.querySelectorAll('.color-pip')];
+const exactEl = document.getElementById('rs-exact'), buildEl = document.getElementById('rs-build');
+const pminEl = document.getElementById('rs-pmin'), pmaxEl = document.getElementById('rs-pmax');
+const gems = { pips: { W: 0, U: 0, B: 0, R: 0, G: 0 }, colorless: false };
+const numOrNull = (v) => (v === '' || isNaN(Number(v))) ? null : Number(v);
+const colorsOn = () => gems.colorless || Object.values(gems.pips).some(Boolean);
 function filtersNow() {
-  const on = colorEls.filter((b) => b.classList.contains('on')).map((b) => b.dataset.c);
-  return { colors: on.filter((c) => c !== 'C'), colorless: on.includes('C'), exact: exactEl.checked, under: +priceEl.value, build: +buildEl.value };
+  return { pips: gems.pips, colorless: gems.colorless, exact: exactEl.checked, min: numOrNull(pminEl.value), max: numOrNull(pmaxEl.value), build: +buildEl.value };
 }
-const filtering = (f) => !!(f.colors.length || f.colorless || f.under || f.build);
+const filtering = (f) => !!(colorsOn() || f.min != null || f.max != null || f.build);
 function codedSearch(text, mine) {
   const toks = bwSearch.tokens(text).filter((t) => !t.or);
   const artists = toks.filter((t) => bwSearch.kind(t) === 'artist').map((t) => ['artist=' + encodeURIComponent(t.val), t]);
@@ -244,6 +248,7 @@ function runSearch() {
   const text = searchEl.value.trim();
   const failed = (e) => { if (mine === searchSeq) resultsEl.innerHTML = noteHtml(e && e.message && e.name === 'Error' ? e.message : 'Could not reach the server.'); };
   resultsEl.innerHTML = loadingHtml('Searching&hellip;');
+  document.getElementById('rs-filter-note').style.display = filtersNow().min != null || filtersNow().max != null ? '' : 'none';
   if (bwSearch.coded(text) || filtering(filtersNow())) { codedSearch(text, mine).catch(failed); return; }
   bwSearch.hint(searchEl, null);
   const url = '/research/search?q=' + encodeURIComponent(text) + '&scope=' + scopeEl.value + '&window=' + windowEl.value;
@@ -270,12 +275,16 @@ let searchTimer = null;
 searchEl.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 200); });
 scopeEl.addEventListener('change', runSearch);
 windowEl.addEventListener('change', runSearch);
-function colorsChanged() { colorsClear.style.display = colorEls.some((b) => b.classList.contains('on')) ? '' : 'none'; runSearch(); }
-colorEls.forEach((b) => b.addEventListener('click', () => { b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); colorsChanged(); }));
-colorsClear.addEventListener('click', () => { colorEls.forEach((b) => { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); }); colorsChanged(); });
-exactEl.addEventListener('change', () => { if (filtersNow().colors.length) runSearch(); });
-priceEl.addEventListener('change', runSearch);
+colorEls.forEach((b) => b.addEventListener('click', () => { if (bwPipClick(gems, b.dataset.c)) { bwPipShow(colorEls, exactEl, gems); runSearch(); } }));
+exactEl.addEventListener('change', () => { if (colorsOn()) runSearch(); });
+[pminEl, pmaxEl].forEach((el) => el.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 200); }));
 buildEl.addEventListener('change', runSearch);
+document.getElementById('rs-reset').addEventListener('click', (e) => {
+  e.preventDefault();
+  Object.keys(gems.pips).forEach((c) => { gems.pips[c] = 0; }); gems.colorless = false; bwPipShow(colorEls, exactEl, gems);
+  exactEl.checked = true; pminEl.value = pmaxEl.value = searchEl.value = ''; buildEl.value = '0'; scopeEl.value = 'all';
+  searchEl.dispatchEvent(new Event('input'));   // the search box's × goes too, and the list is drawn again
+});
 resultsEl.addEventListener('click', (e) => { if (e.target.closest('.cp-flip') || e.target.closest('a')) return; const t = e.target.closest('.rs-tile'); if (t) chooseCommander(t.dataset.name, t.dataset.art); });
 changeBtn.addEventListener('click', () => { selected = null; deckSeq++; detailEl.innerHTML = ''; pickEl.style.display = ''; changeBtn.style.display = 'none'; cpHide(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 

@@ -7,6 +7,7 @@ scripts) so this module doesn't import it; the page fetches /collection/data onc
 from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
 from .cardbox import CARDBOX_CHART_JS, CARDBOX_CSS, CARDBOX_HTML, CARDBOX_LIGHTBOX_END_JS, CARDBOX_LIGHTBOX_JS
 from .clearable import CLEARABLE_CSS, CLEARABLE_JS
+from .colorpips import COLOR_PIPS_JS
 from .formatjs import FORMAT_JS, loader_img
 from .searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
 
@@ -650,7 +651,7 @@ document.addEventListener('mouseleave', hideTip);
 document.addEventListener('scroll', hideTip, true);
 document.addEventListener('click', hideTip, true);
 
-// ---- Browse cards: every card you own, filtered and added up ----
+""" + COLOR_PIPS_JS + r"""// ---- Browse cards: every card you own, filtered and added up ----
 const brEl = (id) => document.getElementById(id);
 const BR = { data: null, loaded: false, loading: false, q: '', cat: '', role: '', theme: '', pips: { W: 0, U: 0, B: 0, R: 0, G: 0 }, colorless: false, exact: true,
   sets: new Set(), surge: new Set(), pmin: null, pmax: null, foil: false, cmdr: false, sort: 'each', desc: true, view: 'cards', shown: 96 };
@@ -664,16 +665,6 @@ const shownIsFoil = (c) => { const x = (c.pr || []).find((p) => p.id === c.id); 
 // Found by its artist (c.artId, set by the filter), it is shown as the printing they painted.
 const shownPr = (c) => (c.artId ? (c.pr || []).find((p) => p.id === c.artId) : (BR.sort === 'added' && c.newest)) || null;
 const shownId = (c) => { const x = shownPr(c); return x ? x.id : c.id; };
-function brMatchesColor(ci) {
-  const must = 'WUBRG'.split('').filter((c) => BR.pips[c] === 2), allowed = 'WUBRG'.split('').filter((c) => BR.pips[c] >= 1);
-  if (must.length) return must.every((c) => ci.includes(c)) && ci.every((c) => allowed.includes(c));
-  if (allowed.length) {
-    if (BR.exact) return (ci.length === allowed.length && allowed.every((c) => ci.includes(c))) || (BR.colorless && ci.length === 0);
-    if (allowed.length === 1) return ci.includes(allowed[0]) || (BR.colorless && ci.length === 0);
-    return (ci.length > 0 && ci.every((c) => allowed.includes(c))) || (BR.colorless && ci.length === 0);
-  }
-  return BR.colorless ? ci.length === 0 : true;
-}
 const BR_SEARCH = { name: (c) => c.name, type: (c) => c.type_line, oracle: (c) => c.o, cost: (c) => c.mana_cost, cmc: (c) => c.cmc, identity: (c) => c.ci || [],
   sets: (c) => c.sets || [], commander: (c) => c.cmdr, artist: (c) => c.artist,
   bare: (c) => (c.name + ' ' + (c.type_line || '') + ' ' + (c.artist || '')).toLowerCase() };
@@ -688,7 +679,7 @@ function brFiltered() {
     c.artWho = sq.empty ? null : sq.painter(c, c.art_prints ? Object.keys(c.art_prints) : (c.artist ? [c.artist] : []));
     c.artId = (c.artWho && c.art_prints && c.art_prints[c.artWho]) || null;
     if (BR.cat && c.category !== BR.cat) return false;
-    if (!brMatchesColor(c.ci || [])) return false;
+    if (!bwColorMatch(c.ci || [], BR, BR.exact)) return false;
     if (role >= 0 && !c.roles.includes(role)) return false;
     if (theme >= 0 && !c.themes.includes(theme)) return false;
     if (BR.sets.size && !c.sets.some((s) => BR.sets.has(s))) return false;
@@ -761,16 +752,7 @@ function brRender() {
 }
 function brChanged() { BR.shown = PAGE; brRender(); }
 
-function brSyncPips() {
-  brEl('br-pips').querySelectorAll('.br-pip').forEach((b) => {
-    const c = b.dataset.c;
-    const st = c === 'C' ? (BR.colorless ? 1 : 0) : BR.pips[c];
-    b.classList.toggle('on', st === 1); b.classList.toggle('must', st === 2);
-  });
-  const anyMust = 'WUBRG'.split('').some((c) => BR.pips[c] === 2);
-  brEl('br-exact').disabled = anyMust;
-  brEl('br-exact').closest('label').style.opacity = anyMust ? '0.45' : '';
-}
+function brSyncPips() { bwPipShow(brEl('br-pips').querySelectorAll('.br-pip'), brEl('br-exact'), BR); }
 function brRenderSets() {
   const q = brEl('br-setq').value.trim().toLowerCase();
   brEl('br-setlist').innerHTML = BR.data.sets.filter((s) => !q || (s.name + ' ' + s.code).toLowerCase().includes(q)).map((s) =>
@@ -835,9 +817,7 @@ brEl('br-viewmode').addEventListener('click', (e) => {
 });
 brEl('br-pips').addEventListener('click', (e) => {
   const b = e.target.closest('.br-pip'); if (!b) return;
-  const c = b.dataset.c;
-  if (c === 'C') { if ('WUBRG'.split('').some((x) => BR.pips[x] === 2)) return; BR.colorless = !BR.colorless; }
-  else { BR.pips[c] = (BR.pips[c] + 1) % 3; if (BR.pips[c] === 2) BR.colorless = false; }
+  if (!bwPipClick(BR, b.dataset.c)) return;
   brSyncPips(); brChanged();
 });
 brEl('br-setbtn').addEventListener('click', (e) => {

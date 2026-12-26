@@ -412,11 +412,13 @@ Artists and sets are asked of Scryfall, so those need the internet.
 
 A second row narrows the list, together with the search box:
 
-- **Color gems:** with **Exact colors** ticked, blue and black shows only
-  blue-black commanders; unticked, also the mono-blue, mono-black and colorless
-  ones. The colorless gem adds colorless commanders.
-- **Price:** under $2, $5, $10 or $20 at your cheapest chosen store. Commanders
-  you own stay in, and every one you don't own shows its store pills.
+- **Color gems:** as in the Collection's **Browse cards**: one click allows a
+  color, a second requires it, a third clears it. **Exact colors** keeps only
+  commanders of exactly the allowed colors, and the colorless gem adds colorless
+  ones.
+- **Price to buy:** a lowest and highest price at your cheapest chosen store.
+  With either set, commanders you own and ones with no price are left out. Every
+  one you don't own shows its store pills.
 - **Can build:** 50% or 80% and up of its EDHREC deck fillable from your
   collection. It covers commanders you own that the Deck Builder's **Score
   completeness** button has scored.

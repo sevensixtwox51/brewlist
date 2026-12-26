@@ -58,26 +58,30 @@ finally:
 
 # ---------- the page ----------
 page = A.app.test_client().get("/research").get_data(as_text=True)
-for what, mark in (("the six color gems", 'id="rs-colors"'), ("the Exact colors box", 'id="rs-exact"'), ("the price choice", 'id="rs-price"'),
+for what, mark in (("the six color gems", 'id="rs-colors"'), ("the Exact colors box", 'id="rs-exact"'), ("the price boxes", 'id="rs-pmin"'), ("the price ceiling box", 'id="rs-pmax"'), ("Reset filters", 'id="rs-reset"'),
                    ("the can-build choice", 'id="rs-build"')):
     check("the page has " + what, mark in page)
-check("the gems are styled as the builder's are", ".color-pip.on {" in page and ".color-pip img {" in page)
-check("the Deck Builder still gets the gem styles", ".color-pip.on {" in A.PAGE_STYLE and ".color-pip.must {" in A.BUILDER_STYLE)
+check("the gems are styled as the builder's are", all(m in page for m in (".color-pip.on {", ".color-pip img {", ".color-pip.must {", ".color-pip.muted {")))
+check("the Deck Builder still gets the gem styles", ".color-pip.on {" in A.PAGE_STYLE and ".color-pip.must {" in A.PAGE_STYLE and ".pip-clear {" in A.BUILDER_STYLE)
+collection = A.app.test_client().get("/collection").get_data(as_text=True)
+check("Collection and Find a commander run the same color rule", all("function bwColorMatch(" in t and "function bwPipClick(" in t for t in (page, collection)))
 
 node = shutil.which("node")
 if not node:
     print("skip  node is not installed")
 else:
-    fns = "".join(m.group(0) + "\n" for name in ("passesFilters", "tokenPills", "buyOffers", "buyPills", "tileHtml")
+    fns = "".join(m.group(0) + "\n" for name in ("bwColorMatch", "bwPipClick", "passesFilters", "tokenPills", "buyOffers", "buyPills", "tileHtml")
                   for m in [re.search(r"^function " + name + r"\(.*?^}$", page, re.S | re.M)] if m)
     stubs = ("const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/\"/g, '&quot;').replace(/</g, '&lt;');\nconst escapeHtml = esc;\n"
              "const money = (n) => '$' + n.toFixed(2); const fmt = String; const cpStar = () => ''; const icons = () => ''; const cardPic = () => '';\n"
              "const windowEl = { value: '2years' }; const WINDOW_LABEL = { '2years': 'past 2 years' };\n")
     cards = {"dimir": {"color_identity": ["U", "B"]}, "blue": {"color_identity": ["U"]}, "none": {"color_identity": []}, "esper": {"color_identity": ["W", "U", "B"]}}
-    off = {"colors": [], "colorless": False, "exact": True, "under": 0, "build": 0}
-    colors = {"nothing picked": {}, "exact UB": {"colors": ["U", "B"]}, "within UB": {"colors": ["U", "B"], "exact": False},
-              "colorless": {"colorless": True}, "exact UB or colorless": {"colors": ["U", "B"], "colorless": True}}
-    money_cards = {"mine": {"owned": True, "build": 87}, "cheap": {"owned": False, "price": 4.99}, "edge": {"owned": False, "price": 5},
+    none = {"W": 0, "U": 0, "B": 0, "R": 0, "G": 0}
+    off = {"pips": none, "colorless": False, "exact": True, "min": None, "max": None, "build": 0}
+    allow = dict(none, U=1, B=1)
+    colors = {"nothing picked": {}, "exact UB": {"pips": allow}, "within UB": {"pips": allow, "exact": False}, "one color, not exact": {"pips": dict(none, U=1), "exact": False},
+              "colorless": {"colorless": True}, "exact UB or colorless": {"pips": allow, "colorless": True}, "U required, B allowed": {"pips": dict(none, U=2, B=1)}}
+    money_cards = {"mine": {"owned": True, "build": 87}, "cheap": {"owned": False, "price": 1}, "mid": {"owned": False, "price": 5}, "dear": {"owned": False, "price": 40},
                    "unpriced": {"owned": False, "price": None}, "weak": {"owned": True, "build": 40}, "unscored": {"owned": True}}
     mp = {"label": "ManaPool", "price": 3, "url": "https://m.example/a"}
     tiles = [{"name": "A", "id": "1", "owned": False, "price": 3, "offers": [mp]},
@@ -85,12 +89,14 @@ else:
              {"name": "C", "id": "3", "owned": False, "price": None},
              {"name": "D", "id": "4", "owned": True, "build": 87}]
     script = stubs + fns + (
-        "const cards = %s, colors = %s, money_cards = %s, off = %s, tiles = %s;\n"
+        "const cards = JSON.parse(%s), colors = JSON.parse(%s), money_cards = JSON.parse(%s), off = JSON.parse(%s), tiles = JSON.parse(%s);\n"
         "const pass = (set, f) => Object.keys(set).filter((k) => passesFilters(set[k], Object.assign({}, off, f)));\n"
-        "console.log(JSON.stringify({ colors: Object.fromEntries(Object.entries(colors).map(([k, f]) => [k, pass(cards, f)])),\n"
-        "  under: pass(money_cards, { under: 5 }), build: pass(money_cards, { build: 50 }),\n"
+        "const s = { pips: { W: 0, U: 0, B: 0, R: 0, G: 0 }, colorless: false }, clicks = [];\n"
+        "for (const c of ['C', 'U', 'U', 'C', 'U']) { bwPipClick(s, c); clicks.push(s.pips.U + (s.colorless ? 'C' : '')); }\n"
+        "console.log(JSON.stringify({ colors: Object.fromEntries(Object.entries(colors).map(([k, f]) => [k, pass(cards, f)])), clicks,\n"
+        "  max: pass(money_cards, { max: 5 }), min: pass(money_cards, { min: 5 }), both: pass(money_cards, { min: 2, max: 20 }), build: pass(money_cards, { build: 50 }),\n"
         "  tiles: tiles.map((t) => tileHtml(t)), withBuild: tileHtml(tiles[3], true) }));"
-    ) % tuple(json.dumps(x) for x in (cards, colors, money_cards, off, tiles))
+    ) % tuple(json.dumps(json.dumps(x)) for x in (cards, colors, money_cards, off, tiles))
     run = subprocess.run([node, "-e", script], capture_output=True, text=True)
     out = json.loads(run.stdout) if run.returncode == 0 else None
     check("the filters can be run", out is not None, run.stderr[-600:])
@@ -98,10 +104,15 @@ else:
         c = out["colors"]
         check("no color picked shows every commander", c["nothing picked"] == ["dimir", "blue", "none", "esper"], c)
         check("exact colors means those colors and no others", c["exact UB"] == ["dimir"], c)
-        check("unticked, anything that fits inside them", c["within UB"] == ["dimir", "blue", "none"], c)
+        check("unticked, what fits inside them, colorless not among them", c["within UB"] == ["dimir", "blue"], c)
+        check("one color, unticked, is anything with that color", c["one color, not exact"] == ["dimir", "blue", "esper"], c)
         check("the colorless gem alone shows colorless commanders", c["colorless"] == ["none"], c)
         check("the colorless gem adds them to the picked colors", c["exact UB or colorless"] == ["dimir", "none"], c)
-        check("under $5 keeps the ones you own and the cheaper ones", out["under"] == ["mine", "cheap", "weak", "unscored"], out["under"])
+        check("a required color is in every result, and nothing outside the lit ones", c["U required, B allowed"] == ["dimir", "blue"], c)
+        check("a gem goes allow, require, off; requiring drops colorless, which then can't be added", out["clicks"] == ["0C", "1C", "2", "2", "0"], out["clicks"])
+        check("a highest price leaves out yours and ones with no price", out["max"] == ["cheap", "mid"], out["max"])
+        check("a lowest price does too", out["min"] == ["mid", "dear"], out["min"])
+        check("both ends together", out["both"] == ["mid"], out["both"])
         check("can build 50%+ keeps only scored ones you own that reach it", out["build"] == ["mine"], out["build"])
         a, b, c_, d = out["tiles"]
         check("a commander you don't own has the store pill", ">MP $3.00</a>" in a and "the printing shown" in a, a)

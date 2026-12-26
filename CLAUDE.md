@@ -17,7 +17,8 @@ How things look and behave in this app. These are settled: follow them without b
 |---|---|---|
 | **Where to buy a card:** pills with the short store name and price (`MP $2.00`, `TCGP`, `CK`), one per store ticked in Settings, cheapest first and highlighted gold. Never a plain text link. | `tokenPills` + `TOKENS_CSS` (`brewlist/tokens_ui.py`); offers from `store_offers` (`brewlist/brewlist_core.py`). The compare report draws the same pill itself (`.price-pill`). | `test_research_store_links.py` (Commander research only) |
 | **Card pictures:** hover enlarges, two-faced cards flip, a click opens the Browse lightbox, foils are marked, sideways cards turn upright. | `cardPic` (`brewlist/cardpic.py`); Builder and compare report go through `brewlist/thumb_lightbox.py`; sideways cards `brewlist/landscape.py`. | `test_card_surfaces.py`, `test_report_lightbox.py`, `test_builder_lightbox.py` |
-| **Picking colors** to filter by uses the gem buttons, with an × to clear and, for sets of colors, an **Exact colors** box. | `.color-pips` / `.color-pip` styles in `PAGE_STYLE` (`app.py`); the compare report carries its own identical copy. | `test_research_filters.py` |
+| **Filtering by color:** gem buttons; one click allows, a second requires, a third clears. An **Exact colors** box. Colorless is its own gem. | `brewlist/colorpips.py` (rule) and `.color-pip` in `PAGE_STYLE` (`app.py`). Collection has its own copy of the look; the Deck Builder its own copy of the rule. | `test_research_filters.py` |
+| **Filtering by price:** typed **min** and **max** boxes; cards with no price are left out, and the page says so. | No shared piece yet. Copy Collection's **Browse cards** (`brewlist/collection_page.py`). | `test_research_filters.py` (Commander research only) |
 | **Money** is written `$1,234.56`. | `money` in `brewlist/formatjs.py` | `test_card_surfaces.py` |
 | **Waiting** shows the brewing pot. | `loader_img` / `loaderImg` (`brewlist/formatjs.py`) | |
 | **Long jobs** show a count, a bar and the time left. A bar with colours has a visible key. No half-finished results while it runs. | No shared piece yet. Closest: the job progress in `brewlist/collection_page.py`. | `test_job_progress.py` (Collection only) |
@@ -34,6 +35,7 @@ Tests are in `tests/browse/`; run them with `python3 tests/run.py <part of a fil
 
 Change these only when asked.
 
+- **Filters:** the compare report has one-click color gems and a **Max price** slider.
 - **Store pills:** the Deck Builder (its "Not owned" badges, arrow links and name links), Collection, Legalizer, the
   enlarged card's "Cheapest: … at …" line and the "All printings" list. The Legalizer's printable swap sheet is a printed
   document, where plain text is fine.
