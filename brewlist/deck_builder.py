@@ -755,6 +755,54 @@ def deck_archetype(signals: dict, combos: int = 0, alt_win: int = 0) -> tuple[st
     return "Midrange", f"{round(creatures * 100)}% creatures, average mana value {avg_mv:.1f}"
 
 
+_WIN_WORDS = {"combo": "a combo", "combat": "combat damage", "drain": "incremental life drain",
+              "commander": "commander damage", "poison": "poison"}
+
+
+def _simulated_wins(clock: dict) -> list[tuple[str, float]]:
+    """How the Turn Clock's table kills came about, as (words, share of them), biggest first. Empty when it finishes the table too
+    seldom to say, and a way that is under a tenth of the wins is left out as a fluke."""
+    table = clock.get("table_kill_rate") or 0
+    if table < 25:
+        return []
+    how = dict(clock.get("how_won") or {})
+    how["combo"] = (how.get("combo") or 0) + (how.pop("combo_one", 0) or 0)
+    ways = [(_WIN_WORDS[k], v / table) for k, v in how.items() if k in _WIN_WORDS and v and v / table >= 0.1]
+    return sorted(ways, key=lambda w: -w[1])
+
+
+def _either(words: list[str], last: str) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + f" {last} " + words[-1]
+
+
+def _clock_sentences(clock: dict, fight: dict) -> list[str]:
+    """When the deck gets there, from the simulations: alone, then against opponents who fight back."""
+    if not clock:
+        return []
+    last = clock.get("max_turn")
+    if (clock.get("kill_rate") or 0) < 60 or not clock.get("median_turn"):
+        return [f"Left alone, it takes out an opponent in only {clock.get('kill_rate', 0)}% of games by turn {last}."]
+    median, fast, table = clock["median_turn"], clock.get("fast_turn"), clock.get("table_median_turn")
+    said = f"Left alone, it usually takes out its first opponent around turn {median}"
+    if fast and fast < median:
+        said += f" (turn {fast} on a fast draw)"
+    if table:
+        said += f" and the whole table around turn {table}"
+    elif clock.get("table_kill_rate") is not None:
+        said += f", and the whole table in {clock['table_kill_rate']}% of games by turn {last}"
+    out = [said + "."]
+    if fight:
+        rarely = f"{fight.get('table_kill_rate', 0)}% of games by turn {fight.get('max_turn', last)}"
+        if fight.get("table_median_turn"):
+            out.append(f"Against opponents who fight back, the table usually falls around turn {fight['table_median_turn']}.")
+        elif fight.get("median_turn"):
+            out.append(f"Against opponents who fight back, its first opponent usually falls around turn {fight['median_turn']} "
+                       f"and the whole table in only {rarely}.")
+        else:
+            out.append(f"Against opponents who fight back, it finishes the whole table in only {rarely}.")
+    return out
+
+
 def deck_pitch_draft(
     entries: list[CardEntry], commander_name: str | None, commander_type_line: str | None,
     deck_label: str | None, facts: dict, role_members: dict[str, frozenset[str]] | None = None,
@@ -762,10 +810,10 @@ def deck_pitch_draft(
     """A first-person Rule 0 pitch for a finished or partial Commander deck, assembled from
     what the cards show (no AI, no guessing): pace and style from the curve and the creature
     share, the theme from EDHREC's deck type for the commander, a sub-theme from card types and
-    mechanics, win routes from the creature share, drain cards and known combos, then the
-    interaction/ramp/draw counts and the bracket facts. Returns {"text", "signals"} or None for
+    mechanics, then how and when it wins (from the Turn Clock and fight-back simulations where they are given, otherwise from the
+    creature share, drain cards and known combos), then the interaction/ramp/draw counts and the bracket facts. Returns {"text", "signals"} or None for
     an empty deck. It is a draft: intent can't be inferred, so the player edits it.
-    `facts`: combos_included, wotc_bracket ((n, label) or None), game_changers, mass_land_denial,
+    `facts`: clock, fight (the simulations' results), combos_included, wotc_bracket ((n, label) or None), game_changers, mass_land_denial,
     extra_turn_count."""
     budget_alt = budget_alt_data_in_index()
     if role_members is None:
@@ -785,7 +833,9 @@ def deck_pitch_draft(
         return sum(e.quantity for e in spells if word in e.type_line) / total
 
     roles = collections.Counter()
-    tag_counts = collections.Counter()
+    tag_counts = collections.Counter()  # copies of cards carrying each tag
+    # A card often carries several tags of one kind (Swan Song has three "counterspell-..." ones), so these count cards
+    counters = sacrifice = theft = 0
     # Interaction is counted as spells (removal, counters, wipes you cast) apart from bodies
     # (creatures whose attached removal is a bonus, like Massacre Wurm): a table reads "12
     # removal spells" very differently from "12 interaction pieces" when half are creatures.
@@ -799,14 +849,15 @@ def deck_pitch_draft(
                 interaction_bodies += e.quantity
             else:
                 interaction_spells += e.quantity
-        for t in tags_by_name.get(normalize_name(e.name), ()):
-            label = labels.get(t, t)
+        here = {labels.get(t, t) for t in tags_by_name.get(normalize_name(e.name), ())}
+        for label in here:
             tag_counts[label] += e.quantity
-            if label in ("sweeper", "sweeper-one-sided") and not is_body:
-                wipes += e.quantity  # a creature's board-clearing ETB isn't a wipe you cast
-    counters = sum(n for label, n in tag_counts.items() if label.startswith("counterspell"))
+        if not is_body and here & {"sweeper", "sweeper-one-sided"}:
+            wipes += e.quantity  # a creature's board-clearing ETB isn't a wipe you cast
+        counters += e.quantity if any(label.startswith("counterspell") for label in here) else 0
+        sacrifice += e.quantity if any(label.startswith("sacrifice outlet") for label in here) else 0
+        theft += e.quantity if any(label.startswith("theft-") for label in here) else 0
     drain = tag_counts["opponent loses life"]
-    sacrifice = sum(n for label, n in tag_counts.items() if label.startswith("sacrifice outlet"))
     instants_sorceries = share("Instant") + share("Sorcery")
 
     pace = "fast" if avg_mv < 2.7 else ("midrange" if avg_mv < 3.3 else "top-heavy")
@@ -830,20 +881,26 @@ def deck_pitch_draft(
 
     combos = int(facts.get("combos_included") or 0)
     alt_win = tag_counts["alternate win condition"]
+    # With a simulation behind it, how the deck wins is what the simulation did; what it can't see (an alternate win, milling)
+    # comes from the cards. Without one, the cards are all there is to go on, and they can't show commander damage.
+    clock = facts.get("clock") or {}
+    wins = _simulated_wins(clock)
+    also = []
+    if tag_counts["mill-opponent"] >= 4:
+        also.append("milling opponents")
+    if alt_win:
+        also.append("an alternate win condition")
+    if combos:
+        also.append(f"{_plural(combos, 'known combo')} that can close the game early")
     routes = []
     if creature_share >= 0.3:
-        routes.append("combat and commander damage" if "Creature" in (commander_type_line or "") else "combat damage")
+        routes.append("combat damage")
     if drain >= 6:
         routes.append("incremental life drain")
-    if tag_counts["mill-opponent"] >= 4:
-        routes.append("milling opponents")
-    if alt_win:
-        routes.append("an alternate win condition")
-    if combos:
-        routes.append(f"{_plural(combos, 'known combo')} that can close the game early")
+    routes += also
     if not routes:
         routes.append("steady value and board presence")
-    routes_text = routes[0] if len(routes) == 1 else ", ".join(routes[:-1]) + " and " + routes[-1]
+    routes_text = _either(routes, "and")
 
     # Speed signals the Rule 0 guides ask for: how many tutors and how much fast mana.
     game_changers = game_changers_in_index()
@@ -862,7 +919,6 @@ def deck_pitch_draft(
             if is_fast_mana_land((gp_all.get(normalize_name(e.name)) or {}).get("oracle_text")):
                 fast_mana += e.quantity
     # A rough turn window, from how fast the curve is and whether it can combo or tutor to it.
-    clock = facts.get("clock") or {}
     if (tutors >= 5 or (combos and not clock)) and pace != "top-heavy":  # the clock reads combos but not tutors
         window = "4-7"
     elif clock.get("kill_rate", 0) >= 60 and clock.get("median_turn"):
@@ -874,10 +930,25 @@ def deck_pitch_draft(
     interaction_n = interaction_spells
     level = "light" if interaction_n < 8 else ("moderate" if interaction_n < 14 else "heavy")
 
-    parts = [
-        f"Today I'm bringing a {pace} {style} {theme}{sub}.",
-        f"It looks to win through {routes_text}, usually threatening it around turns {window}.",
-    ]
+    parts = [f"Today I'm bringing a {pace} {style} {theme}{sub}."]
+    if wins:
+        words = [w for w, _ in wins]
+        if len(words) == 1:
+            parts.append(f"In simulated games it wins by {words[0]}.")
+        elif wins[0][1] >= 0.6:
+            parts.append(f"In simulated games it mostly wins by {words[0]}, sometimes by {_either(words[1:], 'or')}.")
+        else:
+            parts.append(f"In simulated games it wins by {_either(words, 'or')}.")
+        if also:
+            parts.append(f"It also has {_either(also, 'and')}.")
+        parts += _clock_sentences(clock, facts.get("fight") or {})
+    elif clock:
+        parts.append(f"It looks to win through {routes_text}.")
+        parts += _clock_sentences(clock, facts.get("fight") or {})
+    else:
+        parts.append(f"It looks to win through {routes_text}, usually threatening it around turns {window}.")
+    if clock and tutors >= 5:
+        parts.append("Its tutors can make that faster than the simulations show.")
     inter = f"Interaction is {level}: {interaction_n} removal and counter {'spell' if interaction_n == 1 else 'spells'}"
     extras = []
     if wipes:
@@ -891,7 +962,6 @@ def deck_pitch_draft(
     parts.append(f"{inter}.")
     parts.append(f"It also runs {roles['Ramp']} ramp and {roles['Draw']} card draw, at an average mana value of {avg_mv:.1f}.")
     parts.append(f"It runs {_plural(tutors, 'tutor') if tutors else 'no tutors'} and {_plural(fast_mana, 'piece') + ' of fast mana' if fast_mana else 'no fast mana'}.")
-    theft = sum(n for label, n in tag_counts.items() if label.startswith("theft-"))
     xt = int(facts.get("extra_turn_count") or 0)
     flags = []
     if facts.get("mass_land_denial"):

@@ -950,13 +950,19 @@ def typical_entries(commander_name: str) -> dict:
             "note": typical["note"]}
 
 
-def simulate_duel(entries, their_entries, games: int = GAMES, combos_included: list[dict] | None = None) -> dict | None:
-    """Your deck against theirs, `games` times, alternating who starts. None when either list is too small."""
+def simulate_duel(entries, their_entries, games: int = GAMES, combos_included: list[dict] | None = None,
+                  on_progress=None) -> dict | None:
+    """Your deck against theirs, `games` times, alternating who starts. None when either list is too small.
+    `on_progress(done, total)` is told after each game."""
     mine, theirs = _prepared(entries, combos_included), _prepared(their_entries)
     if not mine or not theirs:
         return None
     rng = random.Random(SEED)
-    runs = [play_duel(mine, theirs, rng, first=i % 2 == 0) for i in range(games)]
+    runs = []
+    for i in range(games):
+        runs.append(play_duel(mine, theirs, rng, first=i % 2 == 0))
+        if on_progress:
+            on_progress(i + 1, games)
 
     def share(rows, test) -> float:
         return round(100.0 * sum(1 for r in rows if test(r)) / len(rows), 1) if rows else 0.0

@@ -167,8 +167,10 @@ commander you own has come up.
   colored sources against Karsten's numbers, a **mana simulation**, a **Turn
   Clock** (how fast the deck kills opponents who block a little, and all three
   of them; 21 commander damage counts against each separately), a
-  **Resilience** check, and **Synergy Packages**. **Print Battle Card** makes a
-  one-page summary for the table. The Turn Clock reads card text by patterns,
+  **Resilience** check, and **Synergy Packages**. When the simulations finish, a
+  first-person **pitch** for the table is written from what they found (how the
+  deck wins and around which turn); change it to make it yours. **Print Battle
+  Card** makes a one-page summary for the table. The Turn Clock reads card text by patterns,
   so a **Not counted** box quotes any of your commander's abilities it played
   the games without. It covers, among much else, cast, landfall, attack and
   tap triggers, damage reflected off your own creature (Pain for All with
@@ -177,7 +179,8 @@ commander you own has come up.
 - **Duel** (in Analyze) plays your deck against a real one: another of your
   saved decks, or EDHREC's typical deck for any commander. Both sides cast,
   attack and block, use their targeted removal and board wipes, and may answer
-  with a protection spell. It reports who gets there first, how often nobody
+  with a protection spell. A bar counts the games as they are played. It reports
+  who gets there first, how often nobody
   does, what the opponent costs you compared with an empty table, and how your
   creatures were lost. It is a stress test rather than a win rate: the choices
   follow simple rules, it is one opponent rather than a pod, and counterspells,

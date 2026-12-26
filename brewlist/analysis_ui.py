@@ -283,7 +283,7 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
     note.hidden = false; note.textContent = 'The deeper checks (Rule 0 summary, mana simulation, Turn Clock, Resilience, Matchups, Tokens) run when this report is opened from the Brewlist app.';
     return;
   }
-  const stages = { stats: 'deck stats and combos', mana: 'mana simulation', land: 'land-count table', clock: 'Turn Clock', resilience: 'resilience', matchups: 'matchups', tokens: 'tokens' };
+  const stages = { stats: 'deck stats and combos', mana: 'mana simulation', land: 'land-count table', clock: 'Turn Clock', fight: 'fight-back clock', resilience: 'resilience', matchups: 'matchups', tokens: 'tokens' };
   const pending = new Set(Object.keys(stages));
   const progress = () => {
     const left = pending.size, total = Object.keys(stages).length;
@@ -327,7 +327,7 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
           const toggle = hasPairs ? '<label class="hint" style="display:block;margin:0 0 8px;cursor:pointer;"><input type="checkbox" id="fa-pairs"' + (counted ? ' checked' : '') + '> Count two-card combos</label>' : '';
           fill('fa-clock', toggle + turnClockHtml(clock));
           const slot = () => $('fa-clock').querySelector('.fa-fight');
-          post('/builder/fight-clock', { cards: deck.cards, commander: deck.commander, combos }).then((fight) => { const s = slot(); if (s) s.innerHTML = fight && !fight.error ? fightHtml(fight, clock) : ''; }).catch(() => { const s = slot(); if (s) s.innerHTML = ''; });
+          post('/builder/fight-clock', { cards: deck.cards, commander: deck.commander, combos }).then((fight) => { const s = slot(); if (s) s.innerHTML = fight && !fight.error ? fightHtml(fight, clock) : ''; done('fight'); }).catch(() => { const s = slot(); if (s) s.innerHTML = ''; done('fight'); });
           const box = document.getElementById('fa-pairs');
           if (box) box.onchange = () => {
             localStorage.setItem('brewlist-two-card-combos-' + aim, box.checked ? '1' : '0');
@@ -335,9 +335,9 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
             runClock();
           };
           post('/builder/resilience', { cards: deck.cards, commander: deck.commander, combos }).then((res) => { if (res && !res.error) fill('fa-resilience', resilienceHtml(res)); done('resilience'); }).catch(() => done('resilience'));
-        } else done('resilience');
+        } else { done('fight'); done('resilience'); }
         done('clock');
-      }).catch(() => { done('clock'); done('resilience'); });
+      }).catch(() => { done('clock'); done('fight'); done('resilience'); });
       };
       runClock();
     }).catch(() => fail('Could not reach the Brewlist app, so the deeper checks were skipped.'));

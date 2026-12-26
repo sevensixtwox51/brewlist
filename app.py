@@ -2363,6 +2363,7 @@ body.gallery .builder-tile.in-deck::after { content:"\2713"; position:absolute; 
 .duel-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 #duel-result { margin-top:10px; }
 #duel-result > .hint:first-child { margin-top:0; }
+#duel-progress-label { margin:8px 0 0; }
 .duel-controls select, .duel-controls input { flex:1 1 180px; min-width:0; margin:0; padding:8px 10px; border-radius:8px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-size:0.85rem; }
 .an-panel > h4.analysis-heading, .an-panel > h4.analysis-heading:first-child { margin:0 0 12px; padding-bottom:7px; border-bottom:1px solid var(--card-border); font-family:var(--serif); font-size:1.1rem; font-weight:600; color:var(--accent); letter-spacing:0.01em; }
 .an-grid { columns:2 440px; column-gap:16px; }
@@ -2909,7 +2910,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
       <h4 class="analysis-heading">Rule 0 summary</h4>
       <div id="pitch-block" style="margin:0 0 12px;">
         <label for="rule0-pitch" class="hint" style="margin:0 0 4px;display:block;">Your pitch &mdash; what you'd say at the table. Saved with the deck; shown on the battle card and in the report.</label>
-        <textarea id="rule0-pitch" rows="4" placeholder="e.g. &ldquo;Today I'm bringing a midrange abilities-matter deck with an artifacts sub-theme...&rdquo;" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid var(--card-border);background:var(--bg);color:var(--text);font:inherit;font-size:0.85rem;line-height:1.45;resize:vertical;"></textarea>
+        <textarea id="rule0-pitch" rows="6" placeholder="e.g. &ldquo;Today I'm bringing a midrange abilities-matter deck with an artifacts sub-theme...&rdquo;" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid var(--card-border);background:var(--bg);color:var(--text);font:inherit;font-size:0.85rem;line-height:1.45;resize:vertical;"></textarea>
         <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap;">
           <button type="button" class="btn ghost small" id="rule0-pitch-draft-btn" title="Writes a first draft from this deck's curve, creature count, EDHREC deck type, win routes, interaction and bracket facts -- then edit it into your own words.">&#9998; Write a draft</button>
           <span class="hint" id="rule0-pitch-note" style="margin:0;"></span>
@@ -6220,26 +6221,52 @@ function rule0Items(data) {{
   return items;
 }}
 
-// The player's own Rule 0 pitch (saved with the deck as brew.pitch). The draft button fills it from
-// the server's rule-based draft (deck_pitch_draft) -- a starting point, never auto-applied.
+// The player's own Rule 0 pitch (saved with the deck as brew.pitch). While they haven't written one, the box shows a draft
+// written from the simulations (deck_pitch_draft); it is saved only once they change it or take it with the button.
 let lastPitchDraft = '';
 const pitchBox = document.getElementById('rule0-pitch');
 const pitchNote = document.getElementById('rule0-pitch-note');
-pitchBox.addEventListener('input', () => {{ brew.pitch = pitchBox.value; }});
+// as tall as what is in it, so a draft is never cut off
+function fitPitchBox() {{
+  pitchBox.style.height = 'auto';
+  if (pitchBox.scrollHeight) pitchBox.style.height = (pitchBox.scrollHeight + 2) + 'px';
+}}
+pitchBox.addEventListener('input', () => {{ brew.pitch = pitchBox.value; fitPitchBox(); }});
 const houseRulesBox = document.getElementById('rule0-house-rules');
 houseRulesBox.addEventListener('input', () => {{ brew.house_rules = houseRulesBox.value; }});
 document.getElementById('rule0-pitch-draft-btn').addEventListener('click', async () => {{
-  if (!lastPitchDraft) {{ pitchNote.textContent = 'The draft is written once the deck check below finishes.'; return; }}
+  if (!lastPitchDraft) {{ pitchNote.textContent = 'The draft is written once the simulations below finish.'; return; }}
   const current = pitchBox.value.trim();
   if (current && current !== lastPitchDraft.trim() && !await bwConfirm({{ title: 'Replace your pitch?', text: 'A new draft takes its place, and what you wrote is lost.', ok: 'Replace' }})) return;
   pitchBox.value = lastPitchDraft;
   brew.pitch = lastPitchDraft;
+  fitPitchBox();
   pitchNote.textContent = 'Draft written \u2014 edit it into your own words.';
 }});
 function showPitchFor(data) {{
-  lastPitchDraft = (data && data.pitch_draft && data.pitch_draft.text) || '';
   document.getElementById('pitch-block').style.display = data && data.is_commander_format === false ? 'none' : 'block';
-  pitchNote.textContent = brew.pitch ? '' : (lastPitchDraft ? 'No pitch yet \u2014 click "Write a draft" for a starting point.' : '');
+  pitchNote.textContent = brew.pitch ? '' : 'A draft is written here once the simulations finish.';
+}}
+// Asked for when both clocks are in, so it says how and when the deck really won.
+function writePitch(requestSeq, clock, fight) {{
+  if (requestSeq !== analyzeRequestSeq || !lastAnalyzeData || lastAnalyzeData.is_commander_format === false) return;
+  const d = lastAnalyzeData;
+  fetch('/builder/pitch', {{
+    method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
+    body: JSON.stringify({{ cards: brew.cards, commander: brew.commander, clock, fight,
+      facts: {{ combos_included: d.combos_included, wotc_bracket: d.wotc_bracket, game_changers: d.game_changers,
+        mass_land_denial: d.mass_land_denial, extra_turn_count: d.extra_turn_count }} }}),
+  }})
+    .then(r => r.json())
+    .then(res => {{
+      if (requestSeq !== analyzeRequestSeq || !res.text) return;
+      lastPitchDraft = res.text;
+      if (brew.pitch) {{ pitchNote.textContent = ''; return; }}
+      pitchBox.value = res.text;
+      fitPitchBox();
+      pitchNote.textContent = 'Written from the simulations. Change it and yours is saved with the deck.';
+    }})
+    .catch(() => {{}});
 }}
 
 function renderComboReference(data) {{
@@ -6281,7 +6308,7 @@ let lastAnalyzeData = null;
 let analyzeRequestSeq = 0;
 // Which of Analyze's loading stages are still running. Every stage is registered up front so the status line can
 // say "2 of 5 done"; a stage that won't run (constructed decks) or fails is simply marked finished.
-const ANALYZE_STAGES = {{ stats: 'deck stats and combos', mana: 'mana simulation', land: 'land-count table', clock: 'Turn Clock', resilience: 'resilience', matchups: 'matchups', tokens: 'tokens' }};
+const ANALYZE_STAGES = {{ stats: 'deck stats and combos', mana: 'mana simulation', land: 'land-count table', clock: 'Turn Clock', fight: 'fight-back clock', resilience: 'resilience', matchups: 'matchups', tokens: 'tokens' }};
 const analyzeBusy = {{ pending: new Set() }};
 function renderAnalyzeBusy() {{
   const body = document.querySelector('#analyze-modal .modal-body');
@@ -6327,7 +6354,8 @@ analyzeBtn.addEventListener('click', () => {{
   }}
   const unchanged = analysisKey() === analyzedDeck;
   if (!unchanged) {{ lastAnalyzeData = null; lastPitchDraft = ''; }}
-  pitchBox.value = brew.pitch || '';
+  pitchBox.value = brew.pitch || lastPitchDraft;
+  fitPitchBox();
   houseRulesBox.value = brew.house_rules || '';
   analyzeModal.classList.add('show');
   document.getElementById('analyze-modal-title').textContent = brew.deck_name || document.getElementById('deck-name').value || 'Analyze Deck';
@@ -6392,7 +6420,7 @@ analyzeBtn.addEventListener('click', () => {{
       if (requestSeq !== analyzeRequestSeq) return; // a newer analyze request has since started -- discard this stale response
       analyzeStage(requestSeq, 'stats', false);
       if (data.error || data.spellbook_unavailable) analysisFailed(requestSeq);
-      if (data.error) {{ showError(data.error); ['clock', 'resilience'].forEach(k => analyzeStage(requestSeq, k, false)); return; }}
+      if (data.error) {{ showError(data.error); ['clock', 'fight', 'resilience'].forEach(k => analyzeStage(requestSeq, k, false)); return; }}
       lastAnalyzeData = data;
       document.getElementById('analyze-badges').innerHTML = statBadges(data).map(b =>
         `<span class="bv-badge ${{b.cls || ''}}">${{b.label}}<span class="tooltip-popup">${{b.tip}}</span></span>`
@@ -6576,16 +6604,32 @@ function runTurnClock(requestSeq) {{
     .then(clock => {{
       if (requestSeq !== analyzeRequestSeq) return;
       analyzeStage(requestSeq, 'clock', false);
-      if (!clock || clock.error) {{ analysisFailed(requestSeq); analyzeStage(requestSeq, 'resilience', false); return; }}
+      if (!clock || clock.error) {{
+        analysisFailed(requestSeq);
+        analyzeStage(requestSeq, 'fight', false); analyzeStage(requestSeq, 'resilience', false);
+        writePitch(requestSeq, null, null);
+        return;
+      }}
       renderTurnClock(clock);
+      lastClock = clock;
+      const fought = fight => {{
+        if (requestSeq !== analyzeRequestSeq) return;
+        renderFightClock(fight, clock);
+        analyzeStage(requestSeq, 'fight', false);
+        writePitch(requestSeq, clock, fight && !fight.error ? fight : null);
+      }};
       fetch('/builder/fight-clock', {{
         method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
         body: JSON.stringify({{ cards: brew.cards, commander: brew.commander, combos: clockCombos() }}),
-      }}).then(r => r.json()).then(fight => {{ if (requestSeq === analyzeRequestSeq) renderFightClock(fight, clock); }}).catch(() => renderFightClock(null));
+      }}).then(r => r.json()).then(fought).catch(() => fought(null));
       loadResilience(requestSeq);
       offerDuel(requestSeq);
     }})
-    .catch(() => {{ analysisFailed(requestSeq); analyzeStage(requestSeq, 'clock', false); analyzeStage(requestSeq, 'resilience', false); }});
+    .catch(() => {{
+      analysisFailed(requestSeq);
+      ['clock', 'fight', 'resilience'].forEach(k => analyzeStage(requestSeq, k, false));
+      writePitch(requestSeq, null, null);
+    }});
 }}
 function loadMatchups(requestSeq) {{
   fetch('/builder/matchups', {{
@@ -6672,8 +6716,10 @@ function loadResilience(requestSeq) {{
 // Duel (duel.py): on demand, since it needs an opponent picked.
 const DUEL_TYPICAL = '__typical__';
 let duelRun = 0;
+let lastClock = null;    // the Turn Clock's result, for what this deck does with no opponent playing back
 function resetDuel() {{
   duelRun++;
+  lastClock = null;
   document.getElementById('duel-heading').style.display = 'none';
   document.getElementById('duel').style.display = 'none';
   document.getElementById('duel-result').innerHTML = '';
@@ -6723,7 +6769,18 @@ document.getElementById('duel-run').addEventListener('click', () => {{
   const button = document.getElementById('duel-run');
   const run = ++duelRun;
   button.disabled = true;
-  box.innerHTML = '<p class="hint">Playing the games&hellip;</p>';
+  box.innerHTML = '<div class="progress-track"><div class="progress-fill" id="duel-progress"></div></div><p class="hint" id="duel-progress-label">Starting&hellip;</p>';
+  const stop = why => {{ button.disabled = false; box.innerHTML = `<p class="hint">${{escapeHtml(why)}}</p>`; }};
+  const watch = id => fetch('/builder/duel/progress/' + id)
+    .then(r => r.json())
+    .then(p => {{
+      if (run !== duelRun) return;
+      if (p.status === 'running') {{ showDuelProgress('duel' + run, p); setTimeout(() => watch(id), 400); return; }}
+      if (p.status !== 'done') {{ stop(p.error || 'That game was lost track of. Try again.'); return; }}
+      button.disabled = false;
+      renderDuel(p.result);
+    }})
+    .catch(() => {{ if (run === duelRun) stop('Could not reach the server.'); }});
   fetch('/builder/duel', {{
     method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
     body: JSON.stringify(Object.assign({{ cards: brew.cards, commander: brew.commander, combos: clockCombos() }},
@@ -6732,16 +6789,18 @@ document.getElementById('duel-run').addEventListener('click', () => {{
     .then(r => r.json())
     .then(res => {{
       if (run !== duelRun) return;
-      button.disabled = false;
-      if (res.error) {{ box.innerHTML = `<p class="hint">${{escapeHtml(res.error)}}</p>`; return; }}
-      renderDuel(res);
+      if (res.error) {{ stop(res.error); return; }}
+      watch(res.job_id);
     }})
-    .catch(() => {{
-      if (run !== duelRun) return;
-      button.disabled = false;
-      box.innerHTML = '<p class="hint">Could not reach the server.</p>';
-    }});
+    .catch(() => {{ if (run === duelRun) stop('Could not reach the server.'); }});
 }});
+function showDuelProgress(key, p) {{
+  const fill = document.getElementById('duel-progress'), label = document.getElementById('duel-progress-label');
+  if (!fill || !label) return;
+  if (p.stage === 'deck') {{ label.textContent = 'Getting their typical deck\u2026'; return; }}
+  fill.style.width = (p.total ? Math.round(100 * p.done / p.total) : 0) + '%';
+  label.textContent = 'Playing the games: ' + p.done.toLocaleString() + ' of ' + p.total.toLocaleString() + ' \u00b7 ' + jobLeft(key, p.done, p.total, Date.now());
+}}
 function renderDuel(res) {{
   const tiles = statTilesHtml([
     statTile(res.win + '%', 'You get there first', res.win_turn ? 'typically on turn ' + res.win_turn : 'not in any game', '', 'Games in which you killed them (damage, commander damage, poison or a combo) before they killed you.'),
@@ -6749,13 +6808,14 @@ function renderDuel(res) {{
     statTile(res.neither + '%', 'Nobody dies', 'by turn ' + res.max_turn, '', 'Games still going after ' + res.max_turn + ' turns each.'),
   ]);
   const them = res.them;
+  const alone = lastClock ? lastClock.by_turn[12] : null;
   const count = (n, one, many) => n + ' ' + (n === 1 ? one : many);
   const line = (label, text) => `<li><b>${{label}}:</b> ${{text}}</li>`;
   document.getElementById('duel-result').innerHTML =
     `<p class="hint" style="margin:0 0 10px;">Against <b>${{escapeHtml(res.opponent)}}</b>: ${{count(them.creatures, 'creature', 'creatures')}}, ${{count(them.removal, 'removal card', 'removal cards')}}, ${{count(them.wipes, 'board wipe', 'board wipes')}}. ${{res.games.toLocaleString()}} games, half with you going first.</p>`
     + tiles
     + `<ul class="hint" style="margin:8px 0 0;padding-left:18px;">`
-    + (res.alone_by_12 === null ? '' : line('What the opponent costs you', `with nobody there you kill by turn 12 in ${{res.alone_by_12}}% of games; against this deck, in ${{res.win_by_12}}%.`))
+    + (alone === null ? '' : line('What the opponent costs you', `against an opponent who does nothing, you kill by turn 12 in ${{alone}}% of games; against this deck, in ${{res.win_by_12}}%.`))
     + line('Going first', `you win ${{res.win_first}}% going first and ${{res.win_second}}% going second.`)
     + line('Your creatures lost per game', `${{res.removed}} to targeted removal, ${{res.wiped}} to board wipes, ${{res.lost_in_combat}} in combat. Your commander is removed ${{res.commander_removed}} times a game.`)
     + line('Theirs lost per game', `${{res.their_removed}} to your removal, ${{res.their_wiped}} to your wipes, ${{res.their_lost_in_combat}} in combat.`)
@@ -6977,7 +7037,7 @@ function buildBattleCardHtml(data) {{
     <h1>${{name}}</h1>
     <div class="bc-sub">${{commanderLine}}</div>
     <div class="bc-badges">${{badges.map(b => `<span>${{b}}</span>`).join('')}}</div>
-    ${{brew.pitch && brew.pitch.trim() ? `<h2>The pitch</h2><p>${{escapeHtml(brew.pitch.trim()).replace(/\\n/g, '<br>')}}</p>` : ''}}
+    ${{pitchBox.value.trim() ? `<h2>The pitch</h2><p>${{escapeHtml(pitchBox.value.trim()).replace(/\\n/g, '<br>')}}</p>` : ''}}
     ${{brew.house_rules && brew.house_rules.trim() ? `<h2>House rules &amp; asks</h2><p>${{escapeHtml(brew.house_rules.trim()).replace(/\\n/g, '<br>')}}</p>` : ''}}
     <h2>Rule 0 Summary</h2>
     <ul>${{rule0Items(data).map(t => `<li>${{t}}</li>`).join('')}}</ul>
@@ -7040,7 +7100,7 @@ function saveThenViewReport() {{
       window.history.replaceState(null, '', '/builder?id=' + encodeURIComponent(deckId));
       return fetch('/builder/report/start', {{
         method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
-        body: JSON.stringify({{ deck_id: deckId }}),
+        body: JSON.stringify({{ deck_id: deckId, draft_pitch: analysisKey() === analyzedDeck ? lastPitchDraft : '' }}),
       }});
     }})
     .then(r => r.json())
@@ -8923,8 +8983,8 @@ def _playable_combos(body: dict, totals: dict) -> list[dict]:
     return hold_early_combos((totals.get("combos") or {}).get("included") or [], bracket)
 
 
-def _pitch_draft_for(body: dict, entries, totals: dict):
-    """The Rule 0 pitch draft for /builder/stats (see deck_builder.deck_pitch_draft)."""
+def _pitch_draft_for(body: dict, entries, facts: dict):
+    """The Rule 0 draft (see deck_builder.deck_pitch_draft). `facts` also carries the simulations' results once there are any."""
     commander = body.get("commander") or {}
     deck_label = None
     if commander.get("name"):
@@ -8932,23 +8992,24 @@ def _pitch_draft_for(body: dict, entries, totals: dict):
             deck_label = ((edhrec_commander_view(commander["name"], body.get("edhrec_theme") or None).get("deck_type")) or {}).get("value")
         except Exception:  # noqa: BLE001 -- the pitch is a nicety; never fail Analyze over it
             deck_label = None
-    combos = totals.get("combos") or {}
-    try:
-        clock = simulate_turn_clock(entries, games=600, combos_included=_playable_combos(body, totals))
-    except Exception:  # noqa: BLE001
-        clock = None
-    facts = {
-        "clock": clock,
-        "combos_included": len(combos.get("included") or []),
-        "wotc_bracket": totals.get("wotc_bracket"),
-        "game_changers": totals.get("game_changers"),
-        "mass_land_denial": totals.get("mass_land_denial"),
-        "extra_turn_count": totals.get("extra_turn_count"),
-    }
     try:
         return deck_pitch_draft(entries, commander.get("name"), commander.get("type_line"), deck_label, facts)
     except Exception:  # noqa: BLE001
         return None
+
+
+@app.route("/builder/pitch", methods=["POST"])
+def builder_pitch():
+    """The Rule 0 draft the page asks for when its simulations have finished, so it says what they found."""
+    body = request.get_json(silent=True) or {}
+    entries = brew_to_card_entries({"commander": body.get("commander"), "cards": body.get("cards") or []})
+    gameplay = gameplay_data_in_index()
+    for e in entries:
+        info = gameplay.get(normalize_name(e.name)) or {}
+        e.cmc, e.mana_cost = info.get("cmc") or 0, info.get("mana_cost") or ""
+    facts = dict(body.get("facts") or {}, clock=body.get("clock"), fight=body.get("fight"))
+    draft = _pitch_draft_for(body, entries, facts) if entries else None
+    return jsonify(text=(draft or {}).get("text", ""))
 
 
 @app.route("/builder/auto-mix", methods=["POST"])
@@ -9213,7 +9274,11 @@ def builder_stats():
         color_sources=color_sources,
         synergy=synergy,
         mana_fixes=mana_fixes_list,
-        pitch_draft=_pitch_draft_for(body, entries, totals) if is_commander_format else None,
+        pitch_draft=_pitch_draft_for(body, entries, {      # for the deck-style badge; the words come from /builder/pitch
+            "combos_included": len(combos.get("included") or []), "wotc_bracket": totals.get("wotc_bracket"),
+            "game_changers": totals.get("game_changers"), "mass_land_denial": totals.get("mass_land_denial"),
+            "extra_turn_count": totals.get("extra_turn_count"),
+        }) if is_commander_format else None,
         role_targets=deck_shape_targets_with_mix(
             deck_format, target_size, _mix_targets_from(body),
             commander_card=gameplay_data_in_index().get(normalize_name((body.get("commander") or {}).get("name") or "")),
@@ -9271,35 +9336,67 @@ def builder_duel_opponents():
     return jsonify(decks=_duel_opponents())
 
 
+def _run_duel_job(job_id, entries, foe: dict | None, foe_commander: str, combos: list):
+    def _set(**changes):
+        with _JOBS_LOCK:
+            job = JOBS.get(job_id)
+            if job:
+                job.update(changes)
+
+    try:
+        note = None
+        if foe_commander:
+            _set(stage="deck")     # EDHREC's typical deck may have to be fetched first
+            found = duel.typical_entries(foe_commander)
+            if found.get("error"):
+                return _set(status="error", error=found["error"])
+            theirs, name, note = found["entries"], found["name"], found["note"]
+        else:
+            theirs, name = brew_to_card_entries(foe), foe.get("deck_name") or "Brew"
+        _set(stage="games")
+        result = duel.simulate_duel(entries, theirs, combos_included=combos, on_progress=lambda done, total: _set(done=done))
+        if not result:
+            return _set(status="error", error="Both decks need at least 40 cards besides the commander.")
+        result.update(opponent=name, note=note)
+        _set(status="done", result=result)
+    except Exception:  # noqa: BLE001 -- a nicety panel; never break Analyze over it
+        app.logger.exception("duel failed")
+        _set(status="error", error="Could not play that matchup.")
+
+
 @app.route("/builder/duel", methods=["POST"])
 def builder_duel():
-    """This deck against another real one, both played out (see duel.py): a saved brew, or EDHREC's typical deck."""
+    """This deck against another real one, both played out (see duel.py): a saved brew, or EDHREC's typical deck. Starts the
+    games as a job; /builder/duel/progress says how far they are and hands over the result."""
     body = request.get_json(silent=True) or {}
     entries = brew_to_card_entries({"commander": body.get("commander"), "cards": body.get("cards") or []})
     if not entries:
         return jsonify(error="Add some cards first.")
-    try:
-        note = None
-        if body.get("opponent_commander"):
-            found = duel.typical_entries(str(body["opponent_commander"]))
-            if found.get("error"):
-                return jsonify(error=found["error"])
-            theirs, name, note = found["entries"], found["name"], found["note"]
-        else:
-            brew = load_project(str(body.get("opponent_id") or ""))
-            if not brew or brew.get("type") != "brew":
-                return jsonify(error="Pick a deck to play against.")
-            theirs, name = brew_to_card_entries(brew), brew.get("deck_name") or "Brew"
-        result = duel.simulate_duel(entries, theirs, combos_included=body.get("combos") or [])
-        if not result:
-            return jsonify(error="Both decks need at least 40 cards besides the commander.")
-        alone = simulate_turn_clock(entries, games=600, combos_included=body.get("combos") or [])
-    except Exception:  # noqa: BLE001 -- a nicety panel; never break Analyze over it
-        app.logger.exception("duel failed")
-        return jsonify(error="Could not play that matchup.")
-    result.update(opponent=name, note=note, alone_by_12=alone["by_turn"][12] if alone else None,
-                  alone_turn=alone["median_turn"] if alone else None)
-    return jsonify(result)
+    foe_commander, foe = str(body.get("opponent_commander") or ""), None
+    if not foe_commander:
+        foe = load_project(str(body.get("opponent_id") or ""))
+        if not foe or foe.get("type") != "brew":
+            return jsonify(error="Pick a deck to play against.")
+    job_id = uuid.uuid4().hex
+    with _JOBS_LOCK:
+        for old in [i for i, j in JOBS.items() if j.get("kind") == "duel" and j.get("status") != "running"]:  # never collected
+            del JOBS[old]
+        JOBS[job_id] = {"status": "running", "done": 0, "total": duel.GAMES, "stage": None, "html": None, "error": None,
+                        "result": None, "kind": "duel"}
+    threading.Thread(target=_run_duel_job, args=(job_id, entries, foe, foe_commander, body.get("combos") or []), daemon=True).start()
+    return jsonify(job_id=job_id)
+
+
+@app.route("/builder/duel/progress/<job_id>", methods=["GET"])
+def builder_duel_progress(job_id):
+    with _JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if not job or job.get("kind") != "duel":
+            return jsonify(status="not_found"), 404
+        out = {k: job[k] for k in ("status", "done", "total", "stage", "error", "result")}
+        if job["status"] != "running":
+            del JOBS[job_id]
+    return jsonify(out)
 
 
 _ART_FOCUS_LOCK = threading.Lock()
@@ -9471,7 +9568,7 @@ def builder_report_start():
         args=(job_id, entries, owned, deck_id, brew.get("deck_name") or "Brew", is_commander_format),
         kwargs={
             "ai_summary": brew.get("ai_summary") or "", "further_optimizations": brew.get("further_optimizations") or [],
-            "maybeboard": brew.get("maybeboard") or [], "pitch": brew.get("pitch") or "",
+            "maybeboard": brew.get("maybeboard") or [], "pitch": brew.get("pitch") or str(body.get("draft_pitch") or ""),
             "house_rules": brew.get("house_rules") or "",
         },
         daemon=True,
