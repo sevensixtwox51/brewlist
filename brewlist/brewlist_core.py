@@ -3554,7 +3554,7 @@ header {{
   display: flex;
   gap: 8px;
 }}
-.home-link, .shutdown-btn {{
+.shutdown-btn {{
   font-size: 0.85rem;
   text-decoration: none;
   white-space: nowrap;
@@ -3565,12 +3565,10 @@ header {{
   cursor: pointer;
   font-family: inherit;
 }}
-.home-link {{ color: var(--text-dim); }}
 .shutdown-btn {{
   color: color-mix(in srgb, var(--missing) 55%, var(--text-dim));
   border-color: color-mix(in srgb, var(--missing) 45%, var(--card-border));
 }}
-.home-link:hover {{ color: var(--accent); border-color: var(--accent); }}
 .shutdown-btn:hover {{ color: var(--missing); border-color: var(--missing); }}
 .kofi-link {{ display: flex; align-items: center; border-radius: 8px; overflow: hidden; }}
 .kofi-link img {{ display: block; height: 30px; width: auto; }}
@@ -4141,6 +4139,7 @@ footer {{
 }}
 .btn.primary {{ background: var(--gold); color: #241f00; }}
 .btn.primary:hover {{ filter: brightness(1.08); }}
+.back-link {{ flex: none; text-decoration: none; white-space: nowrap; }}
 .btn.ghost {{
   background: transparent;
   border: 1px solid var(--card-border);
@@ -4279,6 +4278,7 @@ details.combos-panel > summary {{ font-family: var(--serif); font-size: 1.08rem;
 <body{body_attrs}>
 <header>
   <div class="header-top">
+    {back_html}
     {commander_thumbs_html}
     <div class="header-title">
       <h1>{title}</h1>
@@ -5801,16 +5801,16 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         save_overrides_js = _post_overrides_js(overrides_endpoint)
         site_nav_html = site_nav("decks")    # a report served by the app is one of the decks; the downloaded file has no pages to go to
         save_overrides_title = "Save which owned cards are reserved for other decks -- remembered automatically for this deck"
-        # A report made from a brew needs a way back to that brew, not just to the deck list.
-        builder_link = (
-            f'<a class="home-link" href="/builder?id={html.escape(deck_id)}" title="Back to this deck in the Deck Builder">'
+        # A report made from a brew needs a way back to that brew, not just to the deck list. It is a solid button, first
+        # in the header: as a dim link among the donate and Shut Down buttons it was missed altogether.
+        back_html = (
+            f'<a class="btn primary back-link" href="/builder?id={html.escape(deck_id)}" title="Back to this deck in the Deck Builder">'
             '&larr; Back to builder</a>'
             if str(deck_id).startswith("brew-") else ""
         )
         header_actions_html = (
             '<div class="header-actions">'
             f'{kofi_html}'
-            f'{builder_link}'
             '<button type="button" class="shutdown-btn" id="shutdown-btn" title="Stops the local server">&#9209; Shut Down</button>'
             '</div>'
         )
@@ -5821,7 +5821,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
             "drop it in your ManaBox export folder and future runs will account for it automatically"
         )
         header_actions_html = f'<div class="header-actions">{kofi_html}</div>'
-        site_nav_html = ""
+        site_nav_html = back_html = ""    # a downloaded file has nowhere to go back to
 
     cheapest_pricing_html = (
         '<span class="price-basis-note" title="Every price reflects the cheapest paper printing found for that card">'
@@ -5872,6 +5872,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         save_overrides_js=save_overrides_js,
         save_overrides_title=save_overrides_title,
         header_actions_html=header_actions_html,
+        back_html=back_html,
         site_nav_html=site_nav_html,
         cheapest_pricing_html=cheapest_pricing_html,
     ))
