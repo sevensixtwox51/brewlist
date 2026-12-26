@@ -908,6 +908,9 @@ links are Scryfall's own affiliate links.
 
 ## Legal
 
+The Stained Glass theme uses [Grenze Gotisch](https://github.com/Omnibus-Type/Grenze-Gotisch), under the SIL Open
+Font License ([copy](static/fonts/GrenzeGotisch-OFL.txt)).
+
 Brewlist is unofficial Fan Content permitted under the
 [Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy).
 Not approved/endorsed by Wizards. Portions of the materials used are property of

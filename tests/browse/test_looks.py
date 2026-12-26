@@ -78,5 +78,16 @@ for name, css in sheets.items():
 font = os.path.join(ROOT, "static", "fonts", "brewpixel.ttf")
 check("the pixel font is there", os.path.exists(font) and open(font, "rb").read(4) == b"\x00\x01\x00\x00")
 
+window = os.path.join(folder, "glass-window.svg")
+glass = open(window, encoding="utf-8").read() if os.path.exists(window) else ""
+check("Stained Glass stands in front of a window of coloured panes", "/static/looks/glass-window.svg" in sheets.get("glass", "")
+      and glass.count("<path") + glass.count("<polygon") > 150 and all(c in glass for c in ("#e8d48a", "#1f5fbf", "#5b3586", "#b3232b", "#1f7a45")))
+
+gothic = os.path.join(ROOT, "static", "fonts", "GrenzeGotisch.ttf")
+check("Stained Glass has its gothic font", "/static/fonts/GrenzeGotisch.ttf" in sheets.get("glass", "") and os.path.exists(gothic)
+      and open(gothic, "rb").read(4) == b"\x00\x01\x00\x00")
+licence = os.path.join(ROOT, "static", "fonts", "GrenzeGotisch-OFL.txt")
+check("with the licence it has to travel with", os.path.exists(licence) and "SIL Open Font License" in open(licence, encoding="utf-8").read())
+
 print("FAILURES:", failures or "none")
 raise SystemExit(1 if failures else 0)

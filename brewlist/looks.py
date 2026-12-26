@@ -15,10 +15,10 @@ LOOKS = (
     ("outrun", "Outrun", "Sunset road, chrome lettering",
      ("linear-gradient(light-dark(#ffd9c2,#3a0f5c),light-dark(#ff9ec4,#a81f72) 45%,light-dark(#fff1e6,#170a33) 46%)",
       "light-dark(#fffaf6,#1e0f3f)", "linear-gradient(#ffd36b,#ff2e88)", "#21062f", "'Avenir Next Condensed',Futura,sans-serif")),
-    ("spellbook", "Spellbook", "Parchment, wax and leather",
-     ("light-dark(#e2d2ac,#1c120a)", "light-dark(#f4ead2,#2b1d11)", "light-dark(#7a1f1f,#a3352c)", "#fbeed2", "Luminari,'Hoefler Text',Georgia,serif")),
+    ("spellbook", "Spellbook", "Midnight tome, gilt and sapphire",
+     ("light-dark(#d5ddef,#0a1230)", "light-dark(#f1f4fc,#141f48)", "light-dark(#233f96,#3a5cc4)", "#fdf1cd", "Luminari,'Hoefler Text',Georgia,serif")),
     ("glass", "Stained Glass", "Leaded panes and jewel colors",
-     ("light-dark(#d9d5cc,#101014)", "light-dark(#f2efe8,#1b1a22)", "linear-gradient(90deg,#1f5fbf,#7a2a9a,#b3232b,#1f7a45)", "#fff", "Didot,'Bodoni 72',Georgia,serif")),
+     ("light-dark(#d9d5cc,#101014)", "light-dark(#f2efe8,#1b1a22)", "linear-gradient(90deg,#1f5fbf,#7a2a9a,#b3232b,#1f7a45)", "#fff", "'Grenze Gotisch',Didot,Georgia,serif")),
     ("pixel", "8-bit Quest", "An old role-playing game menu",
      ("light-dark(#c9d8a0,#0f0f23)", "light-dark(#eef4d3,#1b1b3a)", "light-dark(#2f5d23,#ffd23f)", "light-dark(#fff,#1b1b3a)", "BrewPixel,Menlo,monospace")),
     ("drafting", "Drafting Table", "Blueprint by night, graph paper by day",
@@ -82,6 +82,7 @@ def picker_html(chosen: str) -> str:
 
 PICKER_CSS = """
 @font-face { font-family:BrewPixel; src:url(/static/fonts/brewpixel.ttf); }
+@font-face { font-family:"Grenze Gotisch"; src:url(/static/fonts/GrenzeGotisch.ttf); font-weight:100 900; }
 .setup-grid > #look-card { grid-column:1 / -1; }
 .look-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:12px; }
 .look-grid .look-tile { display:flex; flex-direction:column; gap:3px; margin:0; padding:8px; cursor:pointer; border:2px solid var(--card-border); border-radius:10px; position:relative; }
