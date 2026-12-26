@@ -1023,13 +1023,20 @@ def deck_color_sources(entries: list[CardEntry]) -> list[dict] | None:
     gameplay = gameplay_data_in_index()
     spells: dict[str, list[tuple[int, int, str]]] = {col: [] for col in _BASIC_FOR_COLOR}
     have = {col: 0 for col in _BASIC_FOR_COLOR}
+    basic_colors = {col for e in entries if "Basic" in (e.type_line or "") and "Land" in e.type_line
+                    for sub, col in _BASIC_SUBTYPE_COLOR.items() if sub in e.type_line}
     for e in entries:
         category = categorize(e.type_line)
         info = gameplay.get(normalize_name(e.name)) or {}
         if category in ("Lands", "Basic Lands"):
             if e.section == "commander":
                 continue
-            made = _land_produces({"type_line": e.type_line, "oracle_text": info.get("oracle_text") or ""})
+            text = info.get("oracle_text") or ""
+            made = _land_produces({"type_line": e.type_line, "oracle_text": text})
+            sought = _basic_colors_sought(text)
+            if sought:   # what it taps for itself, plus what it can fetch: only basics that are there to be found
+                taps_for = _land_produces({"type_line": e.type_line, "oracle_text": re.sub(r"(?i)search your library for [^.]*", "", text)})
+                made = taps_for | (made & sought & basic_colors)
             for col in made:
                 have[col] += e.quantity
             continue
@@ -1112,12 +1119,18 @@ def mana_fixes(
             for col in _land_produces({"type_line": e.type_line, "oracle_text": ""}):
                 slot = basics.setdefault(col, {"name": e.name, "qty": 0})
                 slot["qty"] += e.quantity
+    gameplay = gameplay_data_in_index()
+    sought = set().union(set(), *(_basic_colors_sought((gameplay.get(normalize_name(e.name)) or {}).get("oracle_text"))
+                                  for e in entries if "Land" in e.type_line))
     candidates = []
     for row in owned_lands:
         if normalize_name(row["name"]) in in_deck or not set(row.get("color_identity") or []) <= commander_identity:
             continue
         reliable, tapped = _reliable_land(row)
         makes = reliable & set(need)
+        fetches = _basic_colors_sought(row.get("oracle_text"))
+        if fetches:
+            makes -= {col for col in fetches if col not in basics}   # nothing of that color to find
         if len(makes) < 2:
             continue
         candidates.append({"row": row, "makes": makes, "tapped": tapped})
@@ -1130,7 +1143,7 @@ def mana_fixes(
         best = None
         for cand in candidates:
             for color, slot in basics.items():
-                if slot["qty"] <= 0 or color not in need:
+                if slot["qty"] <= (1 if color in sought else 0) or color not in need:
                     continue
                 after = dict(have)
                 for col in cand["makes"]:
@@ -1657,6 +1670,16 @@ def _land_produces(c: dict) -> set[str]:
     if "search your library for" in low and "land" in low:
         named = {col for sub, col in _BASIC_SUBTYPE_COLOR.items() if sub.lower() in low}
         out |= named if named else (set(_BASIC_FOR_COLOR) if "basic land" in low else set())
+    return out
+
+
+def _basic_colors_sought(text: str) -> set[str]:
+    """The colors a "search your library for ... basic ... card" looks for: those of the types it names, else all five. It only
+    finds one if the deck holds that basic."""
+    out: set[str] = set()
+    for m in re.finditer(r"search your library for (?:a|an|up to \w+) basic ([^.]*?)cards?\b", text or "", re.I):
+        named = {col for sub, col in _BASIC_SUBTYPE_COLOR.items() if sub in m.group(1)}
+        out |= named or set(_BASIC_FOR_COLOR)
     return out
 
 
@@ -3308,7 +3331,7 @@ def suggest_builder_cards(
         land_slots = role_needed.get("Lands", 0)
         while good:
             fetchers = sum(1 for c in good if _BASIC_FETCH_RE.search(c.get("oracle_text") or ""))
-            reserve = min(8, 2 * fetchers, sum(basics_available.values()))
+            reserve = min(8, max(2 * fetchers, len(deck_colors)) if fetchers else 0, sum(basics_available.values()))
             if len(good) <= land_slots - reserve:
                 break
             over_cap.insert(0, good.pop())
@@ -3630,7 +3653,7 @@ def suggest_builder_cards(
         # (2 per such land, up to 8), counting the fetchers picked so far and the one a swap would add.
         def _basics_floor(extra: int = 0) -> int:
             n = sum(1 for c in ordered if "Land" in (c.get("type_line") or "") and _BASIC_FETCH_RE.search(c.get("oracle_text") or ""))
-            return min(8, 2 * (n + extra), sum(basics_available.values()))
+            return min(8, max(2 * (n + extra), len(deck_colors)) if n + extra else 0, sum(basics_available.values()))
 
         while lands_gap > _basics_floor() and fixer_pool and len(deck_colors) >= 2:
             best = None
@@ -3674,6 +3697,19 @@ def suggest_builder_cards(
             {col: caps[col] - alloc[col] for col in in_order},
         )
         alloc = {col: alloc[col] + rest[col] for col in in_order}
+        # A color other lands already cover can end with no basic at all, and then a land or spell that searches for a basic
+        # can never find it. Each color they look for keeps two (one if there is not room), taken from the color with most.
+        searched = set().union(set(), *(_basic_colors_sought(c.get("oracle_text")) for c in ordered),
+                               *(_basic_colors_sought(_cost_and_text(e.name, e.type_line).get("oracle_text")) for e in wip_entries))
+        had = {col: sum(e.quantity for e in wip_entries if e.name == _BASIC_FOR_COLOR[col]) for col in in_order}
+        for floor in (1, 2):
+            for col in (c for c in in_order if c in searched):
+                while alloc[col] + had[col] < floor and alloc[col] < caps[col]:
+                    spare = [c for c in in_order if c != col and alloc[c] > 0 and alloc[c] + had[c] > floor]
+                    if not spare:
+                        break
+                    alloc[max(spare, key=lambda c: alloc[c])] -= 1
+                    alloc[col] += 1
         basic_picks = [(basics_by_color[col], n) for col, n in alloc.items() if n > 0]
         placed_per_role["Lands"] = placed_per_role.get("Lands", 0) + sum(n for _, n in basic_picks)
 
