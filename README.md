@@ -277,8 +277,9 @@ card database and Scryfall's Oracle Tags.
   Four parts make the score: how many viable commanders you own, how many of the
   32 color combinations have one (shown as a grid; click a combination for every
   commander you own there, viable ones first, then the most played in those
-  colors, with how much of each one's EDHREC deck your collection could fill;
-  both lists load more), how many different EDHREC deck
+  colors, each with its rank as a commander, how much of its EDHREC deck your
+  collection could fill and how many signature cards you own; both lists load
+  more), how many different EDHREC deck
   types they play, and whether their colors have enough ramp, card draw and
   interaction. A short list says what would help most, such as the color
   combination with no viable commander and the closest one you own, and a
@@ -328,7 +329,8 @@ card database and Scryfall's Oracle Tags.
   rank), each with the cheapest nonfoil price of the printing shown (its set code is
   on the price) and a link to that listing, so a thin
   spot comes with suggestions for filling it (a cell with none owned opens on
-  that tab)
+  that tab). Sixty show at a time, with **Show 60 more** for the rest, and the
+  filter box searches the whole list
 
 ![Popular to add: the most popular green ramp you don't own, with prices](screenshots/collection-popular.png)
 

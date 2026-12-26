@@ -97,6 +97,11 @@ def search_commanders(query: str, owned_ids: dict[str, str], limit: int | None =
     return [_card_for(r, owned_ids, window) for r in _by_popularity(rows, window)[:limit]]
 
 
+def commander_rank(name: str, window: str = "2years") -> int | None:
+    """Where a commander stands by play on EDHREC (1 = most played), or None when nobody played it in the window."""
+    return _ranks().get(window, {}).get(_front(name))
+
+
 def popular_in_colors(identity: str, owned_ids: dict[str, str], window: str = "2years", limit: int = 8) -> list[dict]:
     """The most played commanders with exactly this color identity ("" = colorless, "G" = mono green, "WU"...), most popular as a
     commander first, in the same shape as search_commanders plus the type line. Only commanders anyone actually played in the window."""

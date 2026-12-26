@@ -60,6 +60,7 @@ COLLECTION_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + """
 .ins-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; align-items: center; }
 .ins-chips .lbl { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-dim); margin-right: 4px; }
 .ins-chip { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--card-border); font-size: 0.82rem; background: var(--bg); }
+button.ins-chip.more { font-family: inherit; color: var(--accent); cursor: pointer; }
 .ins-chip.bad { border-color: color-mix(in srgb, var(--missing) 60%, var(--card-border)); color: var(--missing); }
 .ins-chip.good { border-color: color-mix(in srgb, var(--owned) 55%, var(--card-border)); color: var(--owned); }
 .ins-table-wrap { overflow-x: auto; }
@@ -281,10 +282,13 @@ table.br-list { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
 .hl-cell { cursor: pointer; }
 .hl-cell:hover { border-color: var(--accent); }
 .hl-ideas { padding: 16px 18px 20px; }
-.hl-fc .rk { font-size: 0.7rem; color: var(--text-dim); }
-.hl-fc .rd { font-size: 0.74rem; color: var(--text-dim); line-height: 1.3; margin-top: 3px; }
-.hl-fc .rd.good { color: var(--owned); }
-.hl-fc .rd.near { color: var(--accent); }
+.hl-ideas .hl-fixcards { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }   /* room for the three numbers on a line */
+.hl-fc .rd { display: flex; flex-wrap: wrap; gap: 2px 7px; font-size: 0.75rem; color: var(--text-dim); margin-top: 3px; font-variant-numeric: tabular-nums; }
+.hl-ideas .good { color: var(--owned); }
+.hl-ideas .near { color: var(--accent); }
+.hl-nkey { margin: 0; }
+.hl-nkey b { color: var(--text); }
+.hl-nkey + .hl-h3 { margin-top: 14px; }
 .hl-fc .own { display: inline-block; font-size: 0.64rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--owned); border: 1px solid color-mix(in srgb, var(--owned) 50%, var(--card-border)); border-radius: 999px; padding: 0 6px; margin-top: 3px; }
 .hl-tips { margin: 0; padding-left: 18px; font-size: 0.88rem; line-height: 1.55; }
 .hl-job { margin-top: 12px; }
@@ -506,11 +510,13 @@ const STORES = { MP: 'ManaPool', TCGP: 'TCGplayer', CK: 'Card Kingdom' };
 const scryUrl = (name) => 'https://scryfall.com/search?q=' + encodeURIComponent('!"' + name + '"');
 function renderModalCards() {
   const q = modalFilter.value.trim().toLowerCase();
-  const shown = q ? modalCards.filter((c) => (c.name + ' ' + (c.type_line || '')).toLowerCase().includes(q)) : modalCards;
   const missing = modalMode === 'missing';
+  // what you don't own is searched by the server: there is far more of it than is on screen
+  const shown = q && !missing ? modalCards.filter((c) => (c.name + ' ' + (c.type_line || '')).toLowerCase().includes(q)) : modalCards;
   modalShown = shown;
+  const total = missing ? modalTotal : shown.length, left = missing ? modalTotal - modalCards.length : 0;
   const copies = shown.reduce((n, c) => n + (c.quantity || 1), 0);
-  document.getElementById('ins-modal-count').textContent = shown.length + (shown.length === 1 ? ' card' : ' cards') + (!missing && copies !== shown.length ? ' · ' + copies + ' copies' : '');
+  document.getElementById('ins-modal-count').textContent = fmt(total) + (total === 1 ? ' card' : ' cards') + (!missing && copies !== shown.length ? ' · ' + copies + ' copies' : '');
   const noneOwned = modalCache.owned && modalCache.owned.length === 0;
   const hint = missing ? '<div class="ins-modal-hint">' + (noneOwned ? 'You don\u2019t own any of these yet. ' : '') + 'The most popular Commander-legal cards like this that aren’t in your collection, most popular first (EDHREC rank). Prices are for the printing shown, the cheapest nonfoil from ' + esc(priceStores) + ' (change the stores on the Decks page); click a price to open that listing, or a card for its Scryfall page.</div>' : '';
   const tile = (c) => {
@@ -524,16 +530,37 @@ function renderModalCards() {
       + (c.rank ? '<span class="rank">#' + fmt(c.rank) + '</span>' : '') + '</div>'
       + '<div class="nm">' + esc(c.name) + '</div><div class="ty">' + esc(c.type_line || '') + '</div>' + price + '</div>';
   };
-  modalBody.innerHTML = hint + (shown.length ? '<div class="ins-cards">' + shown.map(tile).join('') + '</div>' : '<div class="ins-empty">' + (missing && !modalCards.length ? 'Nothing popular left to add here.' : 'No cards match.') + '</div>');
+  modalBody.innerHTML = hint + (shown.length ? '<div class="ins-cards">' + shown.map(tile).join('') + '</div>' : '<div class="ins-empty">' + (missing && !q && !modalCards.length ? 'Nothing popular left to add here.' : 'No cards match.') + '</div>')
+    + (left > 0 ? '<div class="br-more"><button type="button" class="btn ghost" data-more="missing">Show ' + Math.min(MISSING_STEP, left) + ' more (' + fmt(left) + ' not shown)</button></div>' : '');
+}
+const MISSING_STEP = 60;   // as many as the server sends at once (MISSING_PER_KEY)
+let modalTotal = 0, modalTyping = null;
+function loadMissing(from) {
+  const mine = ++modalSeq, q = modalFilter.value.trim();
+  fetch('/collection/cards?key=' + encodeURIComponent(modalKey) + '&missing=1&from=' + from + '&q=' + encodeURIComponent(q)).then((r) => r.json()).then((d) => {
+    if (mine !== modalSeq) return;
+    if (d.error) { modalBody.innerHTML = '<div class="ins-empty">' + esc(d.error) + '</div>'; return; }
+    modalCards = from ? modalCards.concat(d.cards) : d.cards;
+    modalTotal = d.total;
+    if (!q) modalCache.missing = { cards: modalCards, total: modalTotal };
+    renderModalCards();
+  }).catch(() => { if (mine === modalSeq) modalBody.innerHTML = '<div class="ins-empty">Could not reach the server.</div>'; });
 }
 function loadModalMode() {
   const mine = ++modalSeq;
   document.querySelectorAll('.ins-modal-head .ins-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.mode === modalMode));
   modalFilter.value = '';
+  if (modalMode === 'missing') {
+    if (modalCache.missing) { modalCards = modalCache.missing.cards; modalTotal = modalCache.missing.total; renderModalCards(); return; }
+    document.getElementById('ins-modal-count').textContent = '';
+    modalBody.innerHTML = '<div class="ins-empty">' + loaderImg(96) + 'Loading…</div>';
+    loadMissing(0);
+    return;
+  }
   if (modalCache[modalMode]) { modalCards = modalCache[modalMode]; renderModalCards(); return; }
   document.getElementById('ins-modal-count').textContent = '';
   modalBody.innerHTML = '<div class="ins-empty">' + loaderImg(96) + 'Loading…</div>';
-  fetch('/collection/cards?key=' + encodeURIComponent(modalKey) + (modalMode === 'missing' ? '&missing=1' : '')).then((r) => r.json()).then((d) => {
+  fetch('/collection/cards?key=' + encodeURIComponent(modalKey)).then((r) => r.json()).then((d) => {
     if (mine !== modalSeq) return;
     if (d.error) { modalBody.innerHTML = '<div class="ins-empty">' + esc(d.error) + '</div>'; return; }
     modalCache[modalMode] = d.cards;
@@ -566,7 +593,19 @@ modalBody.addEventListener('click', (e) => {
   }
   brShowCard(t.dataset.name, modalShown.map((c) => c.name));
 });
-modalFilter.addEventListener('input', renderModalCards);
+modalFilter.addEventListener('input', () => {
+  clearTimeout(modalTyping);
+  if (modalMode !== 'missing') { renderModalCards(); return; }
+  modalTyping = setTimeout(() => {
+    if (modalMode !== 'missing' || !modal.classList.contains('show')) return;
+    if (!modalFilter.value.trim() && modalCache.missing) { modalSeq++; modalCards = modalCache.missing.cards; modalTotal = modalCache.missing.total; renderModalCards(); }
+    else loadMissing(0);
+  }, 250);
+});
+modalBody.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-more="missing"]');
+  if (b) { b.disabled = true; loadMissing(modalCards.length); }
+});
 document.querySelector('.ins-modal-head .ins-tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (b && b.dataset.mode !== modalMode) { modalMode = b.dataset.mode; loadModalMode(); }
@@ -589,6 +628,7 @@ const hideZoom = () => { zoomId = null; zoomEl.classList.remove('show'); };
 // fallers lists get the hover too
 function attachZoom(box) {
   box.addEventListener('mousemove', (e) => {
+    if (e.target.closest && e.target.closest('[data-tip]')) { hideZoom(); return; }   // its hover text, not the big card over it
     const card = e.target.closest ? e.target.closest('.ins-card[data-id], .hl-fc[data-id], .ph-movers a[data-id]') : null;
     const id = card && card.dataset.id;
     if (!id) { if (zoomId) hideZoom(); return; }
@@ -996,14 +1036,16 @@ function fixesHtml(fixes, fp) {
 let hlThr = { pct: 75, core: 25 };
 const hlReady = {};   // commander name -> rating (from your saved ratings, or /research/buildable)
 let hlIdeasSeq = 0;
-function hlReadyHtml(sc) {
-  if (!sc) return ['Checking your collection…', ''];
-  if (sc.pct === undefined) return ['No EDHREC deck data to compare with', ''];
-  const need = Math.ceil((sc.core_total || 0) * hlThr.core / 100), short = [];
-  if (sc.pct < hlThr.pct) short.push(hlThr.pct + '% filled');
-  if (sc.core_total && sc.core_owned < need) short.push(need + ' signature cards');
-  return ['You could fill ' + sc.pct + '% of its deck' + (sc.core_total ? ' · ' + sc.core_owned + ' of ' + sc.core_total + ' signature cards' : '') + (short.length ? ' — not viable: needs ' + short.join(' and ') : ' — viable'),
-    !short.length ? 'good' : (sc.pct >= 60 ? 'near' : '')];
+// The numbers under a commander: rank, how much of its deck you could fill, signature cards owned. Green meets the bar for viable,
+// yellow falls short; the words are in the hover, and in the key above the lists for a screen with no pointer.
+function hlNums(rank, sc) {
+  const num = (text, cls, title, lines) => '<span class="' + cls + '"' + tipAttr(tipHtml(title, lines)) + '>' + text + '</span>';
+  const out = rank ? num('#' + fmt(rank), '', 'Rank as a commander', ['#' + fmt(rank) + ' most played commander on EDHREC, past 2 years.']) : '';
+  if (!sc) return out + num('…', '', 'Checking your collection', ['Working out how much of its deck you could fill.']);
+  if (sc.pct === undefined) return out + num('–', '', 'No deck data', ['EDHREC has no deck to compare your collection with.']);
+  const need = Math.ceil((sc.core_total || 0) * hlThr.core / 100);
+  return out + num(sc.pct + '%', sc.pct >= hlThr.pct ? 'good' : 'near', 'Deck you could fill', ['You could fill <b>' + sc.pct + '%</b> of its EDHREC deck.', 'Viable needs ' + hlThr.pct + '%.'])
+    + (sc.core_total ? num(sc.core_owned + '/' + sc.core_total, sc.core_owned >= need ? 'good' : 'near', 'Signature cards', ['You own <b>' + sc.core_owned + '</b> of its ' + sc.core_total + ' signature cards.', 'Viable needs ' + need + '.']) : '');
 }
 const hlModal = document.getElementById('hl-modal');
 function hlCloseIdeas() { hlIdeasSeq++; hideZoom(); hlModal.classList.remove('show'); document.body.style.overflow = ''; }
@@ -1027,19 +1069,21 @@ function hlOpenIdeas(ci) {
     // every viable one of yours shows at once; with only a few, or none, the closest of the others fill it up
     const shown = { mine: Math.max(viable, HL_FIRST), popular: HL_FIRST };
     lists.mine.concat(lists.popular).forEach((c) => { if (c.score && !hlReady[c.name]) hlReady[c.name] = c.score; });
-    const tile = (c) => '<a class="hl-fc" target="_blank" rel="noopener noreferrer" href="/research?commander=' + encodeURIComponent(c.name) + '"' + (c.id ? ' data-id="' + esc(c.id) + '"' : '') + '>'
+    const tile = (c, key) => '<a class="hl-fc" target="_blank" rel="noopener noreferrer" href="/research?commander=' + encodeURIComponent(c.name) + '"' + (c.id ? ' data-id="' + esc(c.id) + '"' : '') + '>'
       + (c.id ? '<div class="pic"><img loading="lazy" alt="' + esc(c.name) + '" src="' + smallImg(c.id) + '">' + flipBtn({ scryfall_id: c.id, layout: c.layout }) + '</div>' : '')
-      + '<div class="nm">' + esc(c.name.split(' // ')[0]) + '</div>' + (c.rank ? '<div class="rk">#' + fmt(c.rank) + ' as a commander</div>' : '')
-      + (c.rank && c.owned ? '<span class="own">you own it</span>' : '') + '<div class="rd" data-name="' + esc(c.name) + '"></div></a>';
+      + '<div class="nm">' + esc(c.name.split(' // ')[0]) + '</div>' + (key === 'popular' && c.owned ? '<span class="own">you own it</span>' : '')
+      + '<div class="rd" data-name="' + esc(c.name) + '"></div></a>';
     const part = (key, head, none) => '<div class="hl-h3">' + head + '</div>' + (lists[key].length ? '<div class="hl-fixcards" data-list="' + key + '"></div><div data-foot="' + key + '"></div>' : '<div class="ins-empty">' + none + '</div>');
-    body.innerHTML = '<div class="hl-ideas">' + (lists.mine.length ? part('mine', 'Yours: ' + viable + ' viable of ' + lists.mine.length, '') : '')
+    const key = '<div class="ph-note hl-nkey"><b>#</b> rank as a commander · <b>%</b> of its deck you could fill · <b>x/40</b> signature cards you own · '
+      + '<span class="good">green</span> meets the bar for viable, <span class="near">yellow</span> falls short</div>';
+    body.innerHTML = '<div class="hl-ideas">' + key + (lists.mine.length ? part('mine', 'Yours: ' + viable + ' viable of ' + lists.mine.length, '') : '')
       + part('popular', 'Most played in these colors', 'No commanders with EDHREC play data in these colors.') + '</div>';
-    const paint = (c) => { const [t, cls] = hlReadyHtml(hlReady[c.name]); body.querySelectorAll('.rd[data-name="' + CSS.escape(c.name) + '"]').forEach((el) => { el.textContent = t; el.className = 'rd ' + cls; }); };
+    const paint = (c) => { const t = hlNums(c.rank, hlReady[c.name]); body.querySelectorAll('.rd[data-name="' + CSS.escape(c.name) + '"]').forEach((el) => { el.innerHTML = t; }); };
     const draw = (key) => {
       const grid = body.querySelector('[data-list="' + key + '"]');
       if (!grid) return;
       const list = lists[key], upTo = Math.min(shown[key], list.length), added = list.slice(grid.children.length, upTo), left = list.length - upTo;
-      grid.insertAdjacentHTML('beforeend', added.map(tile).join(''));
+      grid.insertAdjacentHTML('beforeend', added.map((c) => tile(c, key)).join(''));
       added.forEach(paint);
       body.querySelector('[data-foot="' + key + '"]').innerHTML = left > 0 ? '<div class="br-more"><button type="button" class="btn ghost" data-more="' + key + '">Show ' + Math.min(HL_STEP, left) + ' more (' + fmt(left) + ' not shown)</button></div>' : '';
     };
@@ -1101,8 +1145,9 @@ function healthHtml(r) {
   const grid = bySize.map((cs, i) => '<div class="hl-group"><span class="lbl">' + sizeName[i] + '</span><div class="hl-cells">' + cs.map(cell).join('') + '</div></div>').join('')
     + '<div class="hl-key"><span><i class="v"></i>Has a viable commander</span><span><i class="o"></i>You own commanders here, none viable yet</span><span><i class="n"></i>No commander owned</span><span>Click a combination to see your commanders there and the most played ones</span></div>';
 
-  const arch = h.archetypes.slice(0, 18).map((a) => '<span class="ins-chip">' + esc(a.name) + ' <b>' + a.count + '</b></span>').join('')
-    + (h.archetypes.length > 18 ? '<span class="ins-chip" style="color:var(--text-dim);">+' + (h.archetypes.length - 18) + ' more</span>' : '');
+  const plans = hlAllPlans ? h.archetypes : h.archetypes.slice(0, 18), plansLeft = h.archetypes.length - plans.length;
+  const arch = plans.map((a) => '<span class="ins-chip">' + esc(a.name) + ' <b>' + a.count + '</b></span>').join('')
+    + (plansLeft ? '<button type="button" class="ins-chip more" id="hl-arch-more">Show ' + plansLeft + ' more (' + plansLeft + ' not shown)</button>' : '');
   const tips = h.tips.length ? '<div class="hl-h3">What would help most</div><ul class="hl-tips">' + h.tips.map((t) => '<li>' + esc(t.text) + '</li>').join('') + '</ul>' : '';
   const sum = 'You own <b>' + fmt(h.viable) + '</b> commander' + (h.viable === 1 ? '' : 's') + ' that can be built to a decent standard, covering <b>' + p.colors.covered + ' of 32</b> color combinations and <b>' + p.spread.types + '</b> different deck types.';
   const stale = r.pending ? '<div class="ph-note">The score uses the ratings as they are until you update them.</div>' : '';
@@ -1116,7 +1161,7 @@ function healthHtml(r) {
     + '<p class="ins-note" style="margin-top:14px;">Based on ' + fmt(h.rated) + ' rated commanders' + (h.no_data ? ' (' + fmt(h.no_data) + ' more had no EDHREC data and are left out)' : '') + '. Hover any part for how it is worked out.</p></div>';
 }
 
-let healthTimer = null;
+let healthTimer = null, hlAllPlans = false;   // kept across the redraws while a job runs
 function loadHealth() {
   clearTimeout(healthTimer);
   fetch('/collection/health').then((r) => r.json()).then((r) => {
@@ -1128,6 +1173,8 @@ function loadHealth() {
     if (b) b.addEventListener('click', () => { b.disabled = true; fetch('/builder/commander-scores/start', { method: 'POST' }).then(() => setTimeout(loadHealth, 500)); });
     if (r.health && r.health.thresholds) hlThr = r.health.thresholds;
     document.querySelectorAll('.hl-cell').forEach((el) => el.addEventListener('click', () => hlOpenIdeas(el.dataset.ci)));
+    const am = document.getElementById('hl-arch-more');
+    if (am) am.addEventListener('click', () => { hlAllPlans = true; loadHealth(); });
     const pg = document.getElementById('hl-pack-go');
     if (pg) pg.addEventListener('click', () => { pg.disabled = true; fetch('/collection/packing/start', { method: 'POST' }).then(() => setTimeout(loadHealth, 500)); });
     if (r.running || (r.packing && r.packing.running)) healthTimer = setTimeout(loadHealth, 2500);

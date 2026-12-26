@@ -438,16 +438,13 @@ def build_insights(owned: dict, owned_rows: list[dict]) -> dict:
 
     # ---- the most popular cards you don't own, behind every number (the "popular to add" view) ----------------
     _mark(7)
-    price_data = prices_data_in_index()
     missing: dict[str, list[dict]] = {}
     pool_aliases = {id(g): _aliases(g["name"]) for g in pool}
     not_owned = sorted((g for g in pool if not (pool_aliases[id(g)] & my_names.keys())), key=_rank)
     wanted_tribes = {k.split(":", 1)[1] for k in lists if k.startswith("tribe:")}
 
     def add(key: str, g: dict) -> None:
-        bucket_list = missing.setdefault(key, [])
-        if len(bucket_list) < MISSING_PER_KEY:
-            bucket_list.append(_missing_card(g, price_data))
+        missing.setdefault(key, []).append(g)   # made into cards only when a page of them is asked for
 
     for g in not_owned:
         if _rank(g) >= 10**9:
@@ -511,7 +508,7 @@ def build_insights(owned: dict, owned_rows: list[dict]) -> dict:
         rows = staple_owned[k]
         top = sorted(rows, key=lambda r: (r.get("edhrec_rank") or 10**9))[:8]
         lists[f"staple:{k}"] = _sorted_cards(rows)
-        missing[f"staple:{k}"] = [_missing_card(g, price_data) for g in sorted(staple_gone[k], key=_rank)[:MISSING_PER_KEY]]
+        missing[f"staple:{k}"] = sorted(staple_gone[k], key=_rank)
         staples.append({"key": k, "label": label, "owned": len(rows), "pool": staple_total[k],
                         "top": [{"name": r["name"], "id": r.get("scryfall_id")} for r in top],
                         "names": [r["name"] for r in top]})
@@ -605,9 +602,25 @@ def browse_cards() -> dict | None:
     return _cache.get("browse")
 
 
+def missing_page(key: str, start: int = 0, q: str = "") -> tuple[list[dict], int] | None:
+    """The popular Commander-legal cards behind a number that you DON'T own, most popular first: MISSING_PER_KEY of them from
+    `start`, and how many there are. `q` keeps those whose name or type line holds it. None for a key with nothing behind it."""
+    rows = (_cache.get("missing") or {}).get(key)
+    if rows is None:
+        return None
+    q = q.strip().lower()
+    if q:
+        rows = [g for g in rows if q in (g["name"] + " " + (g.get("type_line") or "")).lower()]
+    some = rows[start:start + MISSING_PER_KEY]
+    # only a database from before printings carried their own listings needs the price file
+    price_data = prices_data_in_index() if any(g.get("print") is None for g in some) else {}
+    return [_missing_card(g, price_data) for g in some], len(rows)
+
+
 def missing_for(key: str) -> list[dict] | None:
-    """The most popular Commander-legal cards behind a number that you DON'T own, most popular first."""
-    return (_cache.get("missing") or {}).get(key)
+    """The first screenful of missing_page: what the cheap fixes pick from."""
+    page = missing_page(key)
+    return None if page is None else page[0]
 
 
 def cards_for(key: str) -> list[dict] | None:

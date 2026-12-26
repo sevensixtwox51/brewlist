@@ -128,7 +128,7 @@ from brewlist import tag_synergy
 from brewlist import price_history
 from brewlist.edhrec_data import bulk_commander_popularity, commander_data_problem, commander_profile, commander_theme_page, theme_shares
 from brewlist.edhrec_data import refresh_all as edhrec_refresh_all
-from brewlist.collection_insights import browse_cards, get_insights, cards_for, missing_for, progress as insights_progress
+from brewlist.collection_insights import browse_cards, get_insights, cards_for, missing_for, missing_page, progress as insights_progress
 from brewlist.collection_health import CHEAP_MAX, FIX_MAX_RANK, cheap_fixes, compute_health, owned_in_colors, pack_decks, viable_in_order
 from brewlist.matchups import analyze_matchups
 from brewlist.landscape import LANDSCAPE_CSS, LANDSCAPE_JS
@@ -142,7 +142,7 @@ from brewlist.focal import FOCAL_JS
 from brewlist import applog
 import logging
 from brewlist import tokens as deck_token_data
-from brewlist.research import archetypes as research_archetypes, commander_list, commander_summary, painted_commanders, popular_in_colors, search_commanders, typical_deck
+from brewlist.research import archetypes as research_archetypes, commander_list, commander_rank, commander_summary, painted_commanders, popular_in_colors, search_commanders, typical_deck
 from brewlist.research_page import render_research_page
 from brewlist.collection_page import JOB_PROGRESS_JS, render_collection_page
 from brewlist.edhrec_data import top_list_status as edhrec_top_list_status
@@ -1937,6 +1937,8 @@ body.compact .thumb-wrap { display:none; }
 .filler-link { cursor:pointer; text-decoration:underline dotted; text-underline-offset:2px; }
 .filler-link:hover { filter:brightness(1.2); }
 .buy-popup { position:fixed; z-index:270; width:360px; max-height:300px; overflow-y:auto; background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:10px; box-shadow:var(--shadow); padding:8px; font-size:0.82rem; }
+.popup-more { text-align:center; }
+.popup-more .btn { font-size:0.75rem; padding:5px 12px; margin:6px 0 2px; }
 .buy-head { padding:2px 4px 6px; font-size:0.72rem; color:var(--text-dim); text-transform:uppercase; letter-spacing:0.03em; }
 .buy-item { display:flex; align-items:center; gap:8px; padding:6px 4px; border-top:1px solid var(--card-border); }
 .buy-item .buy-text { flex:1; min-width:0; display:flex; flex-direction:column; }
@@ -4334,21 +4336,20 @@ function openReplacePopup(btn, card) {{
         placePopup(replacePopup, btn, 260);
         return;
       }}
-      replacePopup.innerHTML = '<h5>Suggested replacements</h5>' +
-        data.replacements.map((r, i) => `
+      replacePopup.innerHTML = '<h5>Suggested replacements</h5>';
+      pagedList(replacePopup, data.replacements, 6, 12, (r, i) => `
           <div class="replace-item" data-i="${{i}}" data-full="${{scryfallImg(r.scryfall_id, 'normal') || ''}}">
             ${{thumbHtml(r.scryfall_id, 'card-thumb small', layoutFor(r), r)}}
             <div><div>${{r.name}}${{foilMarkHtml(r.scryfall_id, r)}}</div><div class="reason">${{r.reason}}</div></div>
-          </div>`).join('');
+          </div>`);
       placePopup(replacePopup, btn, 260);
-      replacePopup.querySelectorAll('.replace-item').forEach(item => {{
-        const rep = data.replacements[Number(item.dataset.i)];
-        item.addEventListener('click', () => {{
-          removeCard(card.name);
-          addCard(rep);
-          closeReplacePopup();
-        }});
-      }});
+      replacePopup.onclick = e => {{
+        const item = e.target.closest('.replace-item');
+        if (!item) return;
+        removeCard(card.name);
+        addCard(data.replacements[Number(item.dataset.i)]);
+        closeReplacePopup();
+      }};
     }})
     .catch(() => {{ replacePopup.innerHTML = '<h5>Suggested replacements</h5><div class="hint">Could not reach the server.</div>'; }});
 }}
@@ -5011,6 +5012,22 @@ function getDeckPoolsWithout(card) {{
 // "Cards to buy instead" popup for a Slot filler pill in the Quick suggest list:
 // the best cards you don't own for the same role, from the same role pools the
 // guided wizard uses.
+// A popup's list, a screenful at a time: `first` rows, then `step` more for each press of the button under them.
+function pagedList(box, items, first, step, html) {{
+  const list = document.createElement('div'), more = document.createElement('div');
+  more.className = 'popup-more';
+  box.append(list, more);
+  let shown = 0;
+  const draw = n => {{
+    list.insertAdjacentHTML('beforeend', items.slice(shown, shown + n).map((it, i) => html(it, shown + i)).join(''));
+    shown = Math.min(items.length, shown + n);
+    const left = items.length - shown;
+    more.innerHTML = left ? '<button type="button" class="btn ghost">Show ' + Math.min(step, left) + ' more (' + left + ' not shown)</button>' : '';
+  }};
+  // the click stops here: the button is redrawn, and a click on something no longer in the popup would read as one outside it
+  more.addEventListener('click', e => {{ e.stopPropagation(); if (e.target.closest('button')) draw(step); }});
+  draw(first);
+}}
 let buyPopup = null;
 function closeBuyPopup() {{ if (buyPopup) {{ buyPopup.remove(); buyPopup = null; }} }}
 function openBuyPopup(anchor, suggestion, getPools) {{
@@ -5025,11 +5042,12 @@ function openBuyPopup(anchor, suggestion, getPools) {{
   getPools().then(pools => {{
     if (buyPopup !== pop) return;
     const step = (pools.steps || []).find(s => s.role === suggestion.role);
-    const options = ((step && step.unowned_alternates) || []).filter(c => !findCard(c.name)).slice(0, 12);
+    const options = ((step && step.unowned_alternates) || []).filter(c => !findCard(c.name));
     const body = pop.querySelector('.buy-body');
     body.classList.remove('hint');
     if (!options.length) {{ body.innerHTML = '<div class="hint" style="margin:0;">No purchase suggestions for this role.</div>'; placePopup(pop, anchor, 360); return; }}
-    body.innerHTML = options.map(c => {{
+    body.innerHTML = '';
+    pagedList(body, options, 12, 12, c => {{
       const price = c.price != null ? '$' + c.price.toFixed(2) : '';
       const buy = c.price_url
         ? '<a class="buy-price" href="' + escapeHtml(c.price_url) + '" target="_blank" rel="noopener" title="Buy this card' + (c.price_set ? ' (' + c.price_set + ' printing)' : '') + '">' + price + ' &rarr;</a>'
@@ -5038,7 +5056,7 @@ function openBuyPopup(anchor, suggestion, getPools) {{
         + thumbHtml(c.scryfall_id, 'card-thumb small', c.layout, c)
         + '<span class="buy-text"><b>' + escapeHtml(c.name) + '</b><span class="reason">' + escapeHtml(c.reason || '') + '</span></span>'
         + buy + '</div>';
-    }}).join('');
+    }});
     placePopup(pop, anchor, 360);
   }}).catch(() => {{
     if (buyPopup === pop) pop.querySelector('.buy-body').textContent = 'Could not look up cards to buy.';
@@ -7759,7 +7777,7 @@ def collection_commander_ideas():
     commanders = popular_in_colors(ci, owned_ids, limit=1000)     # the page shows a few and loads more
     scores, _ = _display_scores()
     mine = [{"name": c["name"], "id": owned_ids.get(normalize_name(c["name"]).split(" // ")[0]) or c["id"], "layout": c["layout"],
-             "owned": True, "viable": c["viable"], "score": {k: c[k] for k in ("pct", "core_owned", "core_total")}}
+             "owned": True, "viable": c["viable"], "rank": commander_rank(c["name"]), "score": {k: c[k] for k in ("pct", "core_owned", "core_total")}}
             for c in owned_in_colors(scores, gameplay_data_in_index(), ci)]
     for c in commanders:
         s = scores.get(normalize_name(c["name"])) if c.get("owned") else None
@@ -7989,12 +8007,17 @@ def collection_insights_cards():
     except ValueError as e:
         return jsonify(error=str(e)), 400
     key = request.args.get("key", "")
-    cards = missing_for(key) if request.args.get("missing") else cards_for(key)
-    if cards is None and request.args.get("missing") and cards_for(key) is not None:
-        cards = []  # a real key with nothing popular left to add
+    total = None
+    if request.args.get("missing"):   # what you don't own runs to thousands: sent a screenful at a time, searched here
+        page = missing_page(key, max(0, request.args.get("from", 0, type=int)), request.args.get("q", "")[:60])
+        if page is None and cards_for(key) is not None:
+            page = ([], 0)  # a real key with nothing popular left to add
+        cards, total = page or (None, None)
+    else:
+        cards = cards_for(key)
     if cards is None:
         return jsonify(error="Nothing to show for that."), 404
-    return jsonify(cards=cards)
+    return jsonify(cards=cards, total=total)
 
 
 @app.route("/collection/upload", methods=["POST"])
@@ -9001,6 +9024,7 @@ def builder_replace():
         excluded_set_codes=_excluded_set_codes(body),
         excluded_card_names=_excluded_card_names(body),
         edhrec_theme=body.get("edhrec_theme") or None,
+        limit=1000,   # the popup shows a few and loads more
     )
     return jsonify(replacements=replacements)
 
