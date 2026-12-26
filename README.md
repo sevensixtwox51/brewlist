@@ -297,7 +297,7 @@ card database and Scryfall's Oracle Tags.
 
 ![Collection health: the score and its four parts, decks you could build at once, the 32 color combinations, plans and cheap fixes](screenshots/collection-health.png)
 
-![Clicking a color combination: the most played commanders in those colors and how much of each deck your collection could fill](screenshots/collection-commander-ideas.png)
+![Clicking a color combination: your commanders in those colors, then the most played ones, each with its rank, how much of its deck you could fill and the signature cards you own](screenshots/collection-commander-ideas.png)
 
 - **Bracket staples:** how many Game Changers, tutors and fast mana you own,
   using the same tutor and fast-mana definitions as Analyze's Rule 0 line (a

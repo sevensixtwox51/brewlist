@@ -155,6 +155,16 @@ const shots = {
     const box = await narrow.ev(`(() => { const c = [...document.querySelectorAll('.card')].find((x) => /^Collection health/.test(x.innerText.trim())); const r = c.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height }; })()`);
     await narrow.shot(out + 'collection-health.png', box);
   },
+  async 'collection-commander-ideas'() {   // Green clicked in the color grid: your commanders, then the most played (needs the sample ratings)
+    await narrow.resize(1280, 1300);
+    await narrow.goto(B + '/collection', 3000);
+    await narrow.wait(`!!document.querySelector('.hl-cell[data-ci="G"]')`, 120000); await sleep(1000);
+    await narrow.ev(`document.querySelector('.hl-cell[data-ci="G"]').click(); 1`);
+    await narrow.wait(`document.querySelectorAll('#hl-modal .rd').length > 8 && [...document.querySelectorAll('#hl-modal .rd')].every((e) => e.textContent && !e.textContent.includes('…'))`, 180000);
+    await narrow.ev(`document.querySelectorAll('#hl-modal img[loading="lazy"]').forEach((i) => { i.loading = 'eager'; }); 1`);
+    await narrow.wait(`[...document.querySelectorAll('#hl-modal img')].every((i) => i.complete)`, 90000); await sleep(1500);
+    await narrow.shot(out + 'collection-commander-ideas.png', await narrow.rect('#hl-modal .ins-modal-panel'));
+  },
   async 'view-modes'() {   // the builder's three views side by side, put together from a strip of each
     await wide.goto(B + '/builder', 4000);
     await wide.ev(`const f = document.getElementById('filter-category'); f.value = ''; f.dispatchEvent(new Event('change', { bubbles: true })); 1`);

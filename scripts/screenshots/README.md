@@ -19,3 +19,5 @@ lsof -ti tcp:5053 | xargs kill          # stop the sandbox (never `pkill -f app.
   It needs node 22 or newer and Chrome.
 * `collection-health` (and the score on `collection-insights`) needs the sample commanders rated: press **Rate commanders**
   on the sandbox's Collection page first, or `curl -X POST http://127.0.0.1:5053/builder/commander-scores/start`, and wait.
+  `collection-commander-ideas` needs the ratings too. When the app's scoring changes it ignores the old sample file: rate
+  again (about seven minutes) and copy the sandbox's `data/commander_scores.json` over `sample/commander_scores.json`.
