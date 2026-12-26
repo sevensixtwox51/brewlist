@@ -64,6 +64,14 @@ top of each page switches it, and that browser remembers the choice.
 
 ![Decks page: Compare panel, Brew and Comparison tiles](screenshots/decks.png)
 
+**Built decks.** Tick **Built** on a tile once the deck exists on your table.
+When the built decks hold every copy of a card you own, it is marked **In
+&lt;deck&gt;** wherever the app shows it, and Suggest, Optimize, Replace, New cards
+and the land-swap tips leave it out. Tick **Use cards from built decks** in the
+Deck Builder to have them suggested anyway. Basic lands are never counted, a
+deck's own cards don't count against itself, and which printing is in which deck
+isn't tracked.
+
 ## Deck Builder
 
 Build a deck from what you own at `/builder` (or the **Brew something new**
@@ -931,6 +939,7 @@ The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and
 | `brewlist/brewlist_core.py` | Shared logic: Moxfield/Archidekt/Scryfall/MTGJSON fetching, ManaBox parsing, price comparison, HTML report rendering. No UI dependencies — imported by both entry points below. |
 | `brewlist/deck_builder.py` | Deck Builder logic: owned-collection browsing data, the fill-the-gaps Suggest heuristic (now synergy-weighted, see `brewlist/edhrec_data.py`), the Optimize combo-completion pass, brew-to-report conversion. No UI dependencies — imported by `app.py` only (the Deck Builder is web-app only). |
 | `brewlist/edhrec_data.py` | EDHREC commander-popularity ranks and per-commander card synergy scores — the real, non-AI data source behind the Deck Builder picker's popularity badges and Suggest/Optimize's synergy weighting. No UI dependencies — imported by `brewlist/deck_builder.py`/`app.py`. |
+| `brewlist/built_decks.py` | Decks marked Built: which cards they are holding, and the "In &lt;deck&gt;" label every page draws. |
 | `brewlist/synergy.py` | Deck-plan recognition: what an engine commander wants (sacrifice, tokens, counters, ...), used by the autobuilder and the plan guard. |
 | `brewlist/tag_synergy.py` | Scryfall Oracle Tags from the local card database: tag search, "Works with…" and similar-card suggestions. |
 | `brewlist/mana_sim.py`, `brewlist/turn_clock.py` | Goldfish simulations behind the Analyze panel's Mana Sim and Turn Clock. |

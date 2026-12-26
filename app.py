@@ -38,6 +38,7 @@ from datetime import datetime, timezone
 from flask import Flask, Response, abort, jsonify, make_response, redirect, request, send_file
 
 from brewlist.art_credit import add_art_credit
+from brewlist.built_decks import BUILT_JS, front as built_front, taken as built_taken
 from brewlist.confirm import CONFIRM_JS
 from brewlist.pricerange import PRICE_RANGE_CSS
 from brewlist.theme import LIGHT_CSS, add_theme
@@ -152,6 +153,7 @@ DATA_DIR = os.path.join(APP_DIR, "data")
 PROJECTS_DIR = os.path.join(DATA_DIR, "projects")
 COLLECTION_PATH = os.path.join(DATA_DIR, "collection.csv")
 COLLECTION_META_PATH = os.path.join(DATA_DIR, "collection_meta.json")
+BUILT_PREFS_PATH = os.path.join(DATA_DIR, "built_prefs.json")
 
 os.makedirs(PROJECTS_DIR, exist_ok=True)
 
@@ -323,6 +325,35 @@ def _commander_summary(entries) -> dict | None:
     return {"name": cmd.name, "scryfall_id": row.get("scryfall_id"), "color_identity": row.get("color_identity") or []}
 
 
+def _card_list_of(entries: list) -> list[dict]:
+    return [{"name": e.name, "quantity": e.quantity} for e in entries if e.section not in ("sideboard", "maybeboard")]
+
+
+def _taken_cards(exclude: str = "") -> dict[str, list[str]]:
+    """{collection name: [built decks]} for the cards with no free copy (see built_decks.py)."""
+    projects = list_projects()
+    if not any(p.get("built") for p in projects) or not os.path.isfile(COLLECTION_PATH):
+        return {}
+    try:
+        owned = load_collection(COLLECTION_PATH)
+    except ValueError:
+        return {}
+    return built_taken(projects, owned, gameplay_data_in_index(), exclude)
+
+
+def _use_built() -> bool:
+    try:
+        with open(BUILT_PREFS_PATH, encoding="utf-8") as f:
+            return bool(json.load(f).get("use_built"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _held_back(deck_id: str) -> set[str]:
+    """The cards suggestions leave out because a built deck holds them."""
+    return set() if _use_built() else set(_taken_cards(deck_id))
+
+
 def _project_entries(project: dict, deck_id: str) -> list:
     """A saved comparison's cards: from the list it keeps if it was pasted, else asked from its deck site again."""
     if project.get("list_text"):
@@ -349,6 +380,8 @@ def _run_compare_job(job_id, entries, owned, break_out_basics, reserved,
         )
         save_project(deck_id, deck_name=deck_name, deck_url=deck_url, options=options, reserved=reserved,
                      commander=_commander_summary(entries) or load_project(deck_id).get("commander"), **(keep or {}))
+        if load_project(deck_id).get("built"):      # a built deck's card list follows what was just compared
+            save_project(deck_id, _touch=False, built_cards=_card_list_of(entries))
         # The tile's bracket is for the deck itself, so a run that counted the side or maybe board doesn't set it.
         if totals.get("wotc_bracket") and not (options.get("include_sideboard") or options.get("include_maybeboard")):
             save_project(deck_id, _touch=False, bracket=_bracket_record(totals["wotc_bracket"], ""))
@@ -559,13 +592,22 @@ input[type="text"], input[type="url"], input[type="file"] {
 .deck-art .no-art { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-family: var(--serif); font-size: 2.2rem; color: color-mix(in srgb, var(--text) 30%, transparent); }
 .deck-stripe { height: 4px; display: flex; }
 .deck-stripe span { flex: 1; }
-.deck-body { padding: 10px 14px 14px; }
+.deck-body { padding: 10px 14px 8px; }
 .deck-commander { font-family: var(--serif); font-size: 1.12rem; font-weight: 600; line-height: 1.2; color: var(--text); }
 .deck-name { font-size: 0.8rem; color: var(--text-dim); margin: 2px 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .deck-foot { display: flex; align-items: center; gap: 8px; font-size: 0.75rem; color: var(--text-dim); }
 .deck-foot .pips { display: inline-flex; gap: 3px; }
 .deck-foot .pips img { width: 18px; height: 18px; display: block; }
-.deck-foot .sep { margin-left: auto; white-space: nowrap; }
+.deck-date { height: 14px; margin-top: 4px; font-size: 0.66rem; line-height: 14px; color: var(--text-dim); opacity: .8; white-space: nowrap; overflow: hidden; }
+/* a tile stretched by a taller neighbour keeps its foot row and date at the bottom, where the checkbox is */
+.deck-tile:not(.new-deck) { display: flex; flex-direction: column; }
+.deck-tile:not(.new-deck) a.deck-link, .deck-tile:not(.new-deck) .deck-body { flex: 1; display: flex; flex-direction: column; }
+.deck-tile:not(.new-deck) .deck-foot { margin-top: auto; }
+/* over the foot row, outside the link: the padding makes it easier to tap */
+.deck-built { position: absolute; right: 8px; bottom: 18px; height: 34px; margin: 0; padding: 0 6px; display: flex; align-items: center; gap: 5px; font-size: 0.75rem;
+  color: var(--text-dim); cursor: pointer; user-select: none; }
+.deck-built input { margin: 0; cursor: pointer; }
+.deck-built:has(:checked) { color: var(--text); font-weight: 600; }
 .deck-tile .delete-deck-btn { position: absolute; top: 8px; right: 8px; padding: 2px 9px; font-size: 1rem; line-height: 1.3; opacity: 0; transition: opacity .15s;
   background: color-mix(in srgb, var(--bg) 85%, transparent); }
 .deck-tile .delete-deck-btn:focus-visible { opacity: 1; }
@@ -654,6 +696,7 @@ input[type="text"], input[type="url"], input[type="file"] {
   white-space:nowrap; cursor:pointer; user-select:none;
 }
 .exact-color-toggle input { margin:0; cursor:pointer; }
+.exact-color-toggle[hidden] { display:none; }
 .color-pips { display:inline-flex; align-items:center; gap:3px; }
 .color-pip { width:30px; height:30px; padding:0; border-radius:50%; border:2px solid transparent; background:none; cursor:pointer; opacity:0.45; transition:opacity .12s ease, transform .12s ease, border-color .12s ease; display:flex; align-items:center; justify-content:center; }
 .color-pip img { width:24px; height:24px; display:block; }
@@ -835,6 +878,7 @@ SERVER_WATCH_SCRIPT = """
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ping(false); });
 })();
 """
+SERVER_WATCH_SCRIPT += BUILT_JS      # the "In <deck>" labels ride with the script every page has
 
 
 # Added to a report when this server serves it (see compare_result): the same instant tooltips the builder has
@@ -1201,6 +1245,8 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
         badge = _bracket_badge(value, p)
         bracket_html = f'<span class="bracket-badge" title="{_esc(badge["title"])}">{_esc(badge["text"])}</span>' if badge else ""
         bracket_attrs = f' data-deck-id="{_esc(deck_id)}"' + (' data-need-bracket="1"' if stale else "")
+        built_html = (f'<label class="deck-built" title="This deck is built: its cards are taken"><input type="checkbox" class="built-box" '
+                      f'data-deck-id="{_esc(deck_id)}"{" checked" if p.get("built") else ""}> Built</label>')
         if not is_brew:
             commander = p.get("commander") or {}
             colors = [c for c in "WUBRG" if c in (commander.get("color_identity") or [])] or ["C"]
@@ -1227,7 +1273,7 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
                 f'<div class="deck-art" style="{art_style}"><span class="kind-badge compare">&#8644; Comparison</span>{"" if art else "<div class=no-art>&#10070;</div>"}{bracket_html}</div><div class="deck-stripe">{stripe}</div>'
                 f'<div class="deck-body"><div class="deck-commander">{_esc(raw_name)}</div>'
                 f'<div class="deck-name">{_esc(label)}{" &middot; " + _esc(commander.get("name")) if commander else ""}</div>'
-                f'<div class="deck-foot"><span class="pips">{pips}</span><span class="sep">compared {when}</span></div></div></a>{delete_btn}</li>'
+                f'<div class="deck-foot"><span class="pips">{pips}</span></div><div class="deck-date">compared {when}</div></div></a>{built_html}{delete_btn}</li>'
             )
         commander = p.get("commander") or {}
         colors = [c for c in "WUBRG" if c in (commander.get("color_identity") or [])] or ["C"]
@@ -1247,7 +1293,7 @@ def render_decks_page(error: str | None = None, prefill_url: str = "") -> str:
             f'<div class="deck-stripe">{stripe}</div>'
             f'<div class="deck-body"><div class="deck-commander">{commander_name}</div>'
             f'<div class="deck-name">{deck_label or "&nbsp;"}</div>'
-            f'<div class="deck-foot"><span class="pips">{pips}</span><span class="sep">{count} cards &middot; {when}</span></div></div></a>'
+            f'<div class="deck-foot"><span class="pips">{pips}</span></div><div class="deck-date">{count} cards &middot; {when}</div></div></a>{built_html}'
             f'{delete_btn}</li>'
         )
 
@@ -1521,6 +1567,18 @@ deckSearch.addEventListener('input', filterDecks);
 deckSearch.addEventListener('keydown', (e) => {{ if (e.key === 'Escape' && deckSearch.value) {{ e.preventDefault(); deckSearch.value = ''; filterDecks(); }} }});
 window.addEventListener('pageshow', () => {{ if (deckSearch.value) filterDecks(); }});   // the browser restores the text on Back
 
+
+document.querySelectorAll('.built-box').forEach(box => {{
+  box.addEventListener('change', () => {{
+    box.disabled = true;
+    const undo = (why) => {{ box.checked = !box.checked; bwAlert({{ title: 'Could not change that', text: why }}); }};
+    fetch('/project/built', {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }}, body: JSON.stringify({{ deck_id: box.dataset.deckId, built: box.checked }}) }})
+      .then(r => r.json())
+      .then(data => {{ if (data.error) undo(data.error); }})
+      .catch(() => undo('Could not reach the server.'))
+      .finally(() => {{ box.disabled = false; }});
+  }});
+}});
 
 document.querySelectorAll('.delete-deck-btn').forEach(btn => {{
   btn.addEventListener('click', async () => {{
@@ -2712,6 +2770,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
         <button type="button" class="btn ghost" data-random-commander title="Roll the dice: a random commander from your cards">&#127922; Random commander</button>
         <button type="button" class="btn ghost" id="guided-suggest-btn" title="Review the autopicker's choices one deck role at a time, and swap any you disagree with">Suggest cards</button>
         <button type="button" class="btn ghost small" id="suggest-btn" title="One click: drop the autopicker's suggestions into a list below, no review step">Quick suggest</button>
+        <label class="exact-color-toggle" hidden title="Off: Suggest, Optimize and Replace leave out cards your built decks are holding"><input type="checkbox" id="bw-use-built"> Use cards from built decks</label>
         <select id="deck-type-select" style="display:none;" title="Which way of building this commander EDHREC's synergy data comes from (its tags on EDHREC). Each has its own card synergies, so this changes which cards are suggested. Separate from Preferred theme, which boosts cards you own that carry a theme's tags."></select>
       <span class="edhrec-warning" id="deck-type-warning" style="display:none;"></span>
         <div class="theme-picker">
@@ -3803,7 +3862,7 @@ function loadThemeOptions() {{
   const requestId = ++themeRequestId;
   fetch('/builder/themes', {{
     method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
-    body: JSON.stringify({{ format: brew.format, target_format: brew.target_format, commander: brew.commander, cards: brew.cards, excluded_set_codes: brew.excluded_set_codes, excluded_card_names: brew.excluded_card_names }}),
+    body: JSON.stringify({{ deck_id: deckId, format: brew.format, target_format: brew.target_format, commander: brew.commander, cards: brew.cards, excluded_set_codes: brew.excluded_set_codes, excluded_card_names: brew.excluded_card_names }}),
   }})
     .then(r => r.json())
     .then(data => {{
@@ -4321,7 +4380,7 @@ function openReplacePopup(btn, card) {{
   placePopup(replacePopup, btn, 260);
   fetch('/builder/replace', {{
     method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
-    body: JSON.stringify({{
+    body: JSON.stringify({{ deck_id: deckId,
       card_name: card.name, category: card.category, cards: brew.cards,
       commander: brew.commander, format: brew.format, target_format: brew.target_format, edhrec_theme: brew.edhrec_theme,
       excluded_set_codes: brew.excluded_set_codes, excluded_card_names: brew.excluded_card_names,
@@ -4833,7 +4892,7 @@ function wizardLoadPools(requestId) {{
   setWizardFooter({{ back: false, next: false, accept: false, status: '' }});
   fetch('/builder/suggest-pools', {{
     method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
-    body: JSON.stringify({{
+    body: JSON.stringify({{ deck_id: deckId,
       cards: brew.cards, commander: brew.commander, format: brew.format, target_format: brew.target_format,
       mix_targets: brew.mix_targets, mix_auto: mixAuto, intended_bracket: brew.intended_bracket,
       preferred_theme_tag_ids: brew.preferred_theme_tag_ids, preferred_theme_label: brew.preferred_theme_label,
@@ -4992,12 +5051,13 @@ function placePopup(el, anchor, width) {{
 // slot), which still gives the best cards you don't own for its role. Cached until
 // the deck changes.
 let deckPoolsCache = {{ sig: null, promise: null }};
+document.addEventListener('bw-use-built', () => {{ deckPoolsCache = {{ sig: null, promise: null }}; }});   // the picks change
 function getDeckPoolsWithout(card) {{
   const sig = card.name + '|' + brew.cards.map(x => x.name + x.quantity).join(',');
   if (deckPoolsCache.sig !== sig) {{
     deckPoolsCache = {{ sig, promise: fetch('/builder/suggest-pools', {{
       method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
-      body: JSON.stringify({{
+      body: JSON.stringify({{ deck_id: deckId,
         cards: brew.cards.filter(x => x.name !== card.name), commander: brew.commander, format: brew.format,
         target_format: brew.target_format, mix_targets: brew.mix_targets, intended_bracket: brew.intended_bracket,
         preferred_theme_tag_ids: brew.preferred_theme_tag_ids, preferred_theme_label: brew.preferred_theme_label,
@@ -5324,7 +5384,7 @@ suggestBtn.addEventListener('click', () => {{
   // commander whose EDHREC synergy data isn't cached yet costs a real
   // live fetch first.
   document.getElementById('suggestions-panel').innerHTML = brewingHtml('Finding suggestions&hellip;');
-  const batchBody = JSON.stringify({{
+  const batchBody = JSON.stringify({{ deck_id: deckId,
     cards: brew.cards, commander: brew.commander, format: brew.format, target_format: brew.target_format,
     mix_targets: brew.mix_targets, mix_auto: mixAuto, intended_bracket: brew.intended_bracket,
     preferred_theme_tag_ids: brew.preferred_theme_tag_ids, preferred_theme_label: brew.preferred_theme_label,
@@ -5549,7 +5609,7 @@ function checkNewCards(since, box) {{
   box.appendChild(status);
   return fetch('/builder/new-cards', {{
     method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
-    body: JSON.stringify({{
+    body: JSON.stringify({{ deck_id: deckId,
       since, cards: brew.cards, commander: brew.commander, target_format: brew.target_format,
       intended_bracket: brew.intended_bracket, edhrec_theme: brew.edhrec_theme, excluded_set_codes: brew.excluded_set_codes,
       excluded_card_names: brew.excluded_card_names, further_optimizations: brew.further_optimizations,
@@ -5599,7 +5659,7 @@ optimizeBtn.addEventListener('click', () => {{
   comboBox.innerHTML = brewingHtml('Checking for combos&hellip;');
   runs.push(fetch('/builder/optimize', {{
     method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
-    body: JSON.stringify({{
+    body: JSON.stringify({{ deck_id: deckId,
       cards: brew.cards, commander: brew.commander, format: brew.format, target_format: brew.target_format,
       intended_bracket: brew.intended_bracket, edhrec_theme: brew.edhrec_theme, excluded_set_codes: brew.excluded_set_codes,
       excluded_card_names: brew.excluded_card_names,
@@ -8107,6 +8167,40 @@ def project_bracket():
     return jsonify(bracket=_bracket_badge(list(estimate), project))
 
 
+@app.route("/project/built", methods=["POST"])
+def project_built():
+    """The Built checkbox on a deck's tile. Body: {deck_id, built}. A compared deck keeps its card list while built."""
+    body = request.get_json(silent=True) or {}
+    deck_id = str(body.get("deck_id") or "")
+    project = load_project(deck_id) if deck_id else {}
+    if not project:
+        return jsonify(error="That deck isn't saved any more."), 404
+    fields: dict = {"built": bool(body.get("built"))}
+    if fields["built"] and project.get("type") != "brew":
+        try:
+            fields["built_cards"] = _card_list_of(_project_entries(project, deck_id))
+        except Exception:  # noqa: BLE001 -- the deck site is down or the deck is gone: say so instead of a server error
+            return jsonify(error="Couldn't read that deck's card list from its site. Check your connection, or compare it again first."), 400
+    save_project(deck_id, _touch=False, **fields)
+    return jsonify(ok=True)
+
+
+@app.route("/built/taken", methods=["GET"])
+def built_taken_cards():
+    """Which cards the built decks hold, for the "In <deck>" labels. ?deck= leaves that deck's own cards out."""
+    cards = {built_front(name): decks for name, decks in _taken_cards(request.args.get("deck", "")).items()}
+    return jsonify(cards=cards, any_built=any(p.get("built") for p in list_projects()), use_built=_use_built())
+
+
+@app.route("/built/use", methods=["POST"])
+def built_use():
+    use = bool((request.get_json(silent=True) or {}).get("use_built"))
+    with open(BUILT_PREFS_PATH + ".tmp", "w", encoding="utf-8") as f:
+        json.dump({"use_built": use}, f)
+    os.replace(BUILT_PREFS_PATH + ".tmp", BUILT_PREFS_PATH)
+    return jsonify(ok=True)
+
+
 @app.route("/project/delete", methods=["POST"])
 def project_delete():
     body = request.get_json(silent=True) or {}
@@ -8637,6 +8731,7 @@ def _excluded_card_names(body: dict) -> set[str] | None:
     optimize, /builder/themes, or /builder/replace request body -- same
     "falsy = no restriction" convention as _excluded_set_codes."""
     names = {normalize_name(str(n)) for n in (body.get("excluded_card_names") or []) if n}
+    names |= _held_back(str(body.get("deck_id") or ""))
     return names or None
 
 
@@ -9069,7 +9164,9 @@ def builder_stats():
     if color_sources and body.get("commander"):
         try:
             identity = set(((gameplay_data_in_index().get(normalize_name(body["commander"].get("name") or "")) or {}).get("color_identity")) or [])
-            lands = [r for r in owned_collection_gameplay_view(owned, gameplay_data_in_index()) if r["category"] == "Lands"]
+            held = _held_back(str(body.get("deck_id") or ""))
+            lands = [r for r in owned_collection_gameplay_view(owned, gameplay_data_in_index())
+                     if r["category"] == "Lands" and normalize_name(r["name"]) not in held]
             mana_fixes_list = mana_fixes(entries, lands, color_sources, identity)
             # Decks share one collection, so say when a suggested land is already in another saved deck.
             elsewhere: dict[str, list[str]] = {}

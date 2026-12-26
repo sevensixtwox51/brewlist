@@ -10,6 +10,7 @@ import json
 
 from .brewlist_core import STORE_DISPLAY_NAMES
 from .cardbox import CARDBOX_CSS, CARDBOX_HTML
+from .built_decks import BUILT_JS
 from .thumb_lightbox import THUMB_LIGHTBOX_JS
 
 REPORT_LIGHTBOX_CSS = CARDBOX_CSS
@@ -38,4 +39,4 @@ function lbScope(img) {     // the cards of this section, in the order shown
 function lbClickable() { return true; }
 """
 
-REPORT_LIGHTBOX_JS = (_REPORT_JS + THUMB_LIGHTBOX_JS).replace("__STORE_NAMES__", json.dumps(STORE_DISPLAY_NAMES))
+REPORT_LIGHTBOX_JS = (_REPORT_JS + THUMB_LIGHTBOX_JS + BUILT_JS).replace("__STORE_NAMES__", json.dumps(STORE_DISPLAY_NAMES))
