@@ -1065,7 +1065,44 @@ def deck_color_sources(entries: list[CardEntry]) -> list[dict] | None:
 _CONDITIONAL_LINE_RE = re.compile(r"unless|if you control|if you don't|you may pay|if an opponent|if you have|if you reveal|if a player")
 
 
-def _reliable_land(row: dict) -> tuple[set[str], bool]:
+def _deck_words(rows) -> collections.Counter:
+    """How many cards of a deck carry each word of their type lines (basic, plains, planeswalker, vehicle, jace...), from
+    (type_line, quantity) pairs."""
+    out: collections.Counter = collections.Counter()
+    for type_line, quantity in rows:
+        for word in set(re.findall(r"[a-z]+", (type_line or "").lower())):
+            out[word] += quantity
+    return out
+
+
+def _never_untaps(text: str, deck: collections.Counter) -> bool:
+    """A land that enters tapped unless you control (reveal, behold) something no card in the deck is: a planeswalker, a Mount
+    or Vehicle, an Equipment... It always enters tapped there. Conditions about the game itself (opponents, life, turns, other
+    lands) are not judged, and neither is a legendary creature: the commander is one."""
+    low = (text or "").lower().replace("this land", "~")
+    if not re.search(r"enters(?: the battlefield)? tapped", low):
+        return False
+    if m := re.search(r"tapped unless you control (?:two|three) or more (basic lands|other [a-z]+?s)\b", low):
+        word = "basic" if m.group(1) == "basic lands" else m.group(1)[len("other "):-1]
+        return word != "land" and deck[word] < (2 if word == "basic" else 4)
+    m = (re.search(r"tapped unless you control an? ([^.]+)\.", low)
+         or re.search(r"you may reveal an? ([^.]+?) card from your hand", low)
+         or re.search(r"you may behold an? ([a-z]+)\. if you don't", low))
+    if not m:
+        return False
+    words = set(re.findall(r"[a-z]+", m.group(1))) - {"or", "a", "an", "land"}
+    if not words or words & {"legendary", "permanent"}:
+        return False
+    return not any(deck[word] for word in words)
+
+
+def _only_mana(text: str) -> bool:
+    """A land with nothing to it but its mana and the condition it enters untapped on."""
+    lines = [re.sub(r"\(.*?\)", "", line).strip() for line in (text or "").lower().split("\n")]
+    return all(not line or line.startswith("{t}: add") or re.search(r"enters(?: the battlefield)? tapped", line) for line in lines)
+
+
+def _reliable_land(row: dict, deck: collections.Counter | None = None) -> tuple[set[str], bool]:
     """(colors it makes dependably, enters tapped): colors from its basic land types, from "{T}: Add ..." lines
     with no extra cost or condition, and from fetchlands that sacrifice for a basic. Filter-style lands
     ("{1}, {T}: Add any color"), opponent-dependent lands (Exotic Orchard) and restricted mana don't count
@@ -1094,6 +1131,8 @@ def _reliable_land(row: dict) -> tuple[set[str], bool]:
             named = {col for sub, col in _BASIC_SUBTYPE_COLOR.items() if sub.lower() in line}
             colors |= named or set(_BASIC_FOR_COLOR)
             tapped = tapped or "tapped" in line
+    if deck is not None and _never_untaps(text, deck):
+        tapped = True
     return colors, tapped
 
 
@@ -1122,11 +1161,14 @@ def mana_fixes(
     gameplay = gameplay_data_in_index()
     sought = set().union(set(), *(_basic_colors_sought((gameplay.get(normalize_name(e.name)) or {}).get("oracle_text"))
                                   for e in entries if "Land" in e.type_line))
+    deck_words = _deck_words((e.type_line, e.quantity) for e in entries)
     candidates = []
     for row in owned_lands:
         if normalize_name(row["name"]) in in_deck or not set(row.get("color_identity") or []) <= commander_identity:
             continue
-        reliable, tapped = _reliable_land(row)
+        if _never_untaps(row.get("oracle_text"), deck_words) and _only_mana(row.get("oracle_text")):
+            continue
+        reliable, tapped = _reliable_land(row, deck_words)
         makes = reliable & set(need)
         fetches = _basic_colors_sought(row.get("oracle_text"))
         if fetches:
@@ -3588,6 +3630,17 @@ def suggest_builder_cards(
     basic_picks: list[tuple[dict, int]] = []
     pips_by_color: dict[str, float] = {}
     if use_basics and basics_by_color:
+        # a land that can never untap in this deck (Innovative Commons, no planeswalker) gives its slot back to a basic
+        deck_words = _deck_words([(c.get("type_line"), 1) for c in ordered] + [(e.type_line, e.quantity) for e in wip_entries]
+                                 + [(c["type_line"], basics_available.get(col, 0)) for col, c in basics_by_color.items()])
+
+        def _dud(c: dict) -> bool:
+            return _never_untaps(c.get("oracle_text"), deck_words) and _only_mana(c.get("oracle_text"))
+
+        spare_basics = sum(basics_available.values()) - max(0, role_needed.get("Lands", 0) - placed_per_role.get("Lands", 0))
+        for c in [c for c in ordered if role_of(c["name"], c["category"]) == "Lands" and _dud(c)][:max(0, spare_basics)]:
+            ordered.remove(c)
+            placed_per_role["Lands"] -= 1
         lands_gap = max(0, role_needed.get("Lands", 0) - placed_per_role.get("Lands", 0))
 
         def _cost_and_text(name: str, fallback_type: str = "") -> dict:
@@ -3602,14 +3655,14 @@ def suggest_builder_cards(
         tapped_lands = 0
         for c in ordered:
             if role_of(c["name"], c["category"]) == "Lands":
-                made, tapped = _reliable_land(c)
+                made, tapped = _reliable_land(c, deck_words)
                 tapped_lands += 1 if tapped else 0
                 for col in made & deck_colors:
                     sources[col] += 1
         for e in wip_entries:
             info = _cost_and_text(e.name, e.type_line)
             if categorize(e.type_line) in ("Lands", "Basic Lands") and e.section != "commander":
-                made, tapped = _reliable_land({**info, "type_line": info.get("type_line") or e.type_line})
+                made, tapped = _reliable_land({**info, "type_line": info.get("type_line") or e.type_line}, deck_words)
                 tapped_lands += e.quantity if tapped else 0
                 for col in made & deck_colors:
                     sources[col] += e.quantity
@@ -3643,9 +3696,9 @@ def suggest_builder_cards(
         # keeping the number of lands that enter tapped to a handful. Fixers are lands the EDHREC cap on nonbasics left out.
         fixer_pool = []
         for c in dropped_lands:
-            if _is_basic_land_card(c):
+            if _is_basic_land_card(c) or _dud(c):
                 continue
-            made, tapped = _reliable_land(c)
+            made, tapped = _reliable_land(c, deck_words)
             made &= deck_colors
             if len(made) >= 2:
                 fixer_pool.append((c, made, tapped))
