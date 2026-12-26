@@ -181,6 +181,7 @@ table.ins-grid { border-collapse: separate; border-spacing: 4px; width: 100%; mi
 .br-filters input[type=text], .br-filters input[type=number], .br-filters select { margin: 0; padding: 7px 10px; width: auto; }
 .br-filters input[type=text] { width: 220px; }
 .br-filters input[type=number] { width: 86px; }
+.br-filters input[type=number], .br-filters select { border: 1px solid var(--card-border); border-radius: 8px; background: var(--bg); color: var(--text); font-size: 0.85rem; }
 .br-filters .br-sep { color: var(--text-dim); font-size: 0.82rem; }
 .br-pips { display: inline-flex; align-items: center; gap: 3px; }
 .br-pip { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 2px solid transparent; background: none; cursor: pointer; opacity: 0.45; transition: opacity .12s ease, border-color .12s ease; display: flex; align-items: center; justify-content: center; position: relative; }
