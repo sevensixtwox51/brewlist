@@ -1,0 +1,57 @@
+"""Shutting down and deleting ask in the app's own box (brewlist/confirm.py), never the browser's."""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+sys.path.insert(0, ROOT)
+failures = []
+
+
+def check(what, ok, detail=""):
+    print("ok  " if ok else "FAIL", what, "" if ok else detail)
+    if not ok:
+        failures.append(what)
+
+
+import app as A  # noqa: E402
+from brewlist import brewlist_core as core  # noqa: E402
+
+# The browser's own box is still allowed for these two questions, which are neither a shut down nor a delete.
+STILL_PLAIN = ("Replace your pitch with a new draft?", "Search all four brackets")
+
+E = lambda n, t: core.CardEntry(name=n, quantity=1, type_line=t, is_foil=False, section="mainboard")
+names, buckets, totals = core.build_comparison([E("Sol Ring", "Artifact")], {}, ignore_basics=True, is_commander_format=False)
+client = A.app.test_client()
+pages = {path: client.get(path).get_data(as_text=True) for path in ("/", "/setup", "/decks", "/builder", "/collection", "/research", "/fastest", "/legalizer")}
+pages["compare report"] = core.render_html("Test deck", "", "t1", names, buckets, totals, overrides_endpoint="/api/overrides/t1", is_commander_format=False)
+
+for where, page in pages.items():
+    plain = [page[m.start():m.start() + 90] for m in re.finditer(r"(?<![\w$])(?<!function )confirm\(", page)]
+    plain = [p for p in plain if not any(s in p for s in STILL_PLAIN)]
+    check(f"{where} never shuts down or deletes through the browser's box", not plain, plain)
+    if "bwConfirm(" in page:
+        check(f"{where} carries the app's box once", page.count("function bwConfirm(") == 1, page.count("function bwConfirm("))
+    if 'id="shutdown-btn"' in page:
+        check(f"{where} asks before shutting down", re.search(r"bwConfirm\(\{[^}]*ok: [^}]*'Shut down", page) and "function bwConfirm(" in page)
+check("deleting a deck asks", "title: 'Delete this deck?'" in pages["/decks"])
+check("removing every card asks", "title: 'Remove all cards?'" in pages["/builder"])
+check("taking entries off the card list asks", "title: 'Take off the card list?'" in pages["/legalizer"])
+
+node = shutil.which("node")
+if not node:
+    print("skip  node is not installed")
+else:
+    from brewlist.confirm import CONFIRM_JS
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "c.js")
+        with open(path, "w") as f:
+            f.write(CONFIRM_JS)
+        done = subprocess.run([node, "--check", path], capture_output=True, text=True)
+    check("the box's script has no syntax error", done.returncode == 0, done.stderr[:300])
+
+print("FAILURES:", failures or "none")
+sys.exit(1 if failures else 0)

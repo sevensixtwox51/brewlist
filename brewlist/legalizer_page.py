@@ -692,9 +692,10 @@ $('lg-list-dl').addEventListener('click', async () => {
   } catch (e) { listMsg(e.message); }
 });
 [['lg-list-allgot', 'obtained'], ['lg-list-allneed', 'need']].forEach(([id, st]) => $(id).addEventListener('click', () => sendList({ action: 'status', ids: shownItems().map((x) => x.id), status: st }, 'Marked ' + shownItems().length + ' entries.')));
-$('lg-list-remove').addEventListener('click', () => {
+$('lg-list-remove').addEventListener('click', async () => {
   const ids = shownItems().map((x) => x.id);
-  if (ids.length && confirm('Take ' + ids.length + ' entr' + (ids.length === 1 ? 'y' : 'ies') + ' off the card list? This can’t be undone.')) sendList({ action: 'remove', ids }, 'Removed.');
+  if (!ids.length) return;
+  if (await bwConfirm({ title: 'Take off the card list?', text: ids.length + ' entr' + (ids.length === 1 ? 'y' : 'ies') + ' will be removed. This can’t be undone.', ok: 'Remove' })) sendList({ action: 'remove', ids }, 'Removed.');
 });
 $('lg-list-addbtn').addEventListener('click', async () => {
   const text = $('lg-list-text').value.trim(); if (!text) { listMsg('Paste some cards first.'); return; }

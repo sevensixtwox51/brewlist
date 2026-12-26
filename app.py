@@ -38,6 +38,7 @@ from datetime import datetime, timezone
 from flask import Flask, Response, abort, jsonify, make_response, redirect, request, send_file
 
 from brewlist.art_credit import add_art_credit
+from brewlist.confirm import CONFIRM_JS
 from brewlist.theme import LIGHT_CSS, add_theme
 from brewlist.webapp import MANIFEST, PUBLIC_PATHS, SERVICE_WORKER, add_app_head
 from brewlist.brewlist_core import (
@@ -756,10 +757,10 @@ def _page_chrome(subtitle: str, error: str | None, active: str | None = None) ->
     return header, footer
 
 
-SHUTDOWN_BTN_SCRIPT = """
+SHUTDOWN_BTN_SCRIPT = CONFIRM_JS + """
 document.getElementById('shutdown-btn').addEventListener('click', async () => {
   const busy = await fetch('/shutdown/check', { cache: 'no-store', signal: AbortSignal.timeout(3000) }).then(r => r.json()).then(j => j.warning || '').catch(() => '');
-  if (!confirm((busy ? busy + '\\n\\n' : '') + 'Shut down the server? You will need to relaunch it to use this again.')) return;
+  if (!await bwConfirm({ title: 'Shut down the server?', text: (busy ? busy + '\\n\\n' : '') + 'You will need to relaunch it to use this again.', ok: 'Shut down' })) return;
   window.__serverWatchStop = true;
   fetch('/shutdown', { method: 'POST' }).catch(() => {});
   document.body.innerHTML =
@@ -1525,8 +1526,8 @@ window.addEventListener('pageshow', () => {{ if (deckSearch.value) filterDecks()
 
 
 document.querySelectorAll('.delete-deck-btn').forEach(btn => {{
-  btn.addEventListener('click', () => {{
-    if (!confirm(`Delete "${{btn.dataset.deckName}}"? This cannot be undone.`)) return;
+  btn.addEventListener('click', async () => {{
+    if (!await bwConfirm({{ title: 'Delete this deck?', text: `"${{btn.dataset.deckName}}" will be deleted. This cannot be undone.`, ok: 'Delete' }})) return;
     btn.disabled = true;
     fetch('/project/delete', {{
       method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
@@ -3015,13 +3016,15 @@ const DECK_TEMPLATES = {json.dumps(deck_templates(100))};
 let lastSavedJson = JSON.stringify(brew);
 window.serverWatchDirty = () => brew.cards.length > 0 && JSON.stringify(brew) !== lastSavedJson;
 {SERVER_WATCH_SCRIPT}
+{CONFIRM_JS}
 document.getElementById('shutdown-btn').addEventListener('click', async () => {{
   const busy = await fetch('/shutdown/check', {{ cache: 'no-store', signal: AbortSignal.timeout(3000) }}).then(r => r.json()).then(j => j.warning || '').catch(() => '');
   const unsaved = brew.cards.length > 0 && JSON.stringify(brew) !== lastSavedJson;
   const msg = unsaved
-    ? 'This deck has unsaved changes. Shut down anyway? (Cancel, then Save or Copy Decklist first.)'
-    : 'Shut down the server? You will need to relaunch it to use this again.';
-  if (!confirm((busy ? busy + '\\n\\n' : '') + msg)) return;
+    ? 'This deck has unsaved changes. Cancel, then Save or Copy Decklist first.'
+    : 'You will need to relaunch it to use this again.';
+  const title = unsaved ? 'Shut down with unsaved changes?' : 'Shut down the server?';
+  if (!await bwConfirm({{ title, text: (busy ? busy + '\\n\\n' : '') + msg, ok: unsaved ? 'Shut down anyway' : 'Shut down' }})) return;
   window.__serverWatchStop = true;
   fetch('/shutdown', {{ method: 'POST' }}).catch(() => {{}});
   // Unlike the other pages, leave the builder on screen: the deck is still
@@ -3699,9 +3702,9 @@ document.addEventListener('click', (e) => {{
 document.addEventListener('keydown', (e) => {{ if (e.key === 'Escape') closeAvoidedPopup(); }});
 renderAvoidedBtn();
 
-document.getElementById('clear-cards-btn').addEventListener('click', () => {{
+document.getElementById('clear-cards-btn').addEventListener('click', async () => {{
   if (!brew.cards.length) return;
-  if (!confirm(`Remove all ${{brew.cards.length}} card(s) from this deck? Your commander is kept -- use its own Clear button to remove that separately.`)) return;
+  if (!await bwConfirm({{ title: 'Remove all cards?', text: `All ${{brew.cards.length}} card(s) come out of this deck. Your commander is kept -- use its own Clear button to remove that separately.`, ok: 'Remove all' }})) return;
   brew.cards = [];
   document.getElementById('suggestions-panel').innerHTML = '';   // Optimize / New cards results were about the deck that is now gone
   renderAll();

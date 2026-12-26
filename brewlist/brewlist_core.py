@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 
 from . import art_credit, spellbook, symbols
 from .sitenav import DATA_CREDITS, LEGAL_WORDS, site_nav
+from .confirm import CONFIRM_JS
 from .theme import LIGHT_CSS
 
 __all__ = [
@@ -5028,11 +5029,12 @@ if (saveOverridesBtn) {{
   }});
 }}
 
+{CONFIRM_JS}
 const shutdownBtn = document.getElementById('shutdown-btn');
 if (shutdownBtn) {{
   shutdownBtn.addEventListener('click', async () => {{
     const busy = await fetch('/shutdown/check', {{ cache: 'no-store', signal: AbortSignal.timeout(3000) }}).then(r => r.json()).then(j => j.warning || '').catch(() => '');
-    if (!confirm((busy ? busy + '\\n\\n' : '') + 'Shut down the server? You will need to relaunch it to use this again.')) return;
+    if (!await bwConfirm({{ title: 'Shut down the server?', text: (busy ? busy + '\\n\\n' : '') + 'You will need to relaunch it to use this again.', ok: 'Shut down' }})) return;
     fetch('/shutdown', {{ method: 'POST' }}).catch(() => {{}});
     document.body.innerHTML =
       '<main style="max-width:640px;margin:0 auto;padding:40px 24px;">'
