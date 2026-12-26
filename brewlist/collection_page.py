@@ -340,7 +340,7 @@ COLLECTION_BODY = """
       <div id="ins-modal-body"></div>
     </div>
   </div>
-  <div class="ins-modal" id="hl-modal" role="dialog" aria-modal="true" aria-label="Popular commanders">
+  <div class="ins-modal" id="hl-modal" role="dialog" aria-modal="true" aria-label="Commanders in these colors">
     <div class="ins-modal-panel">
       <div class="ins-modal-head">
         <h3 id="hl-modal-title"></h3>
@@ -1011,34 +1011,55 @@ document.getElementById('hl-modal-close').addEventListener('click', hlCloseIdeas
 hlModal.addEventListener('click', (e) => { if (e.target === hlModal) hlCloseIdeas(); });
 attachZoom(hlModal);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && hlModal.classList.contains('show')) hlCloseIdeas(); });
+const HL_FIRST = 8, HL_STEP = 24;
 function hlOpenIdeas(ci) {
   const mine = ++hlIdeasSeq, body = document.getElementById('hl-modal-body');
   const label = ci ? ci.split('').map((c) => ({ W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' }[c])).join('-') : 'Colorless';
-  document.getElementById('hl-modal-title').textContent = 'Popular ' + label + ' commanders';
-  document.getElementById('hl-modal-sub').textContent = 'Most played first. Click one to research it.';
-  body.innerHTML = '<div class="hl-ideas">' + loaderImg(72) + '<div class="ph-note" style="margin:0;text-align:center;">Finding popular commanders…</div></div>';
-  hlModal.classList.add('show'); document.body.style.overflow = 'hidden';
+  document.getElementById('hl-modal-title').textContent = label + ' commanders';
+  document.getElementById('hl-modal-sub').textContent = 'Click one to research it.';
+  body.onclick = null;
+  body.innerHTML = '<div class="hl-ideas">' + loaderImg(72) + '<div class="ph-note" style="margin:0;text-align:center;">Finding commanders…</div></div>';
+  hlModal.classList.add('show'); document.body.style.overflow = 'hidden'; hlModal.scrollTop = 0;
   fetch('/collection/commander-ideas?ci=' + encodeURIComponent(ci)).then((r) => r.json()).then((d) => {
     if (mine !== hlIdeasSeq) return;
-    if (!d.commanders.length) { body.innerHTML = '<div class="ins-empty">No commanders with EDHREC play data in these colors.</div>'; return; }
-    d.commanders.forEach((c) => { if (c.score && !hlReady[c.name]) hlReady[c.name] = c.score; });
+    const lists = { mine: d.mine || [], popular: d.commanders };
+    const viable = lists.mine.filter((c) => c.viable).length;
+    // every viable one of yours shows at once; with only a few, or none, the closest of the others fill it up
+    const shown = { mine: Math.max(viable, HL_FIRST), popular: HL_FIRST };
+    lists.mine.concat(lists.popular).forEach((c) => { if (c.score && !hlReady[c.name]) hlReady[c.name] = c.score; });
     const tile = (c) => '<a class="hl-fc" target="_blank" rel="noopener noreferrer" href="/research?commander=' + encodeURIComponent(c.name) + '"' + (c.id ? ' data-id="' + esc(c.id) + '"' : '') + '>'
       + (c.id ? '<div class="pic"><img loading="lazy" alt="' + esc(c.name) + '" src="' + smallImg(c.id) + '">' + flipBtn({ scryfall_id: c.id, layout: c.layout }) + '</div>' : '')
-      + '<div class="nm">' + esc(c.name.split(' // ')[0]) + '</div><div class="rk">#' + fmt(c.rank) + ' as a commander</div>'
-      + (c.owned ? '<span class="own">you own it</span>' : '') + '<div class="rd" data-name="' + esc(c.name) + '"></div></a>';
-    body.innerHTML = '<div class="hl-ideas"><div class="hl-fixcards">' + d.commanders.map(tile).join('') + '</div></div>';
-    const paint = (c) => { const el = body.querySelector('.rd[data-name="' + CSS.escape(c.name) + '"]'); if (!el) return; const [t, cls] = hlReadyHtml(hlReady[c.name]); el.textContent = t; el.className = 'rd ' + cls; };
-    d.commanders.forEach(paint);
-    (async () => {
-      for (const c of d.commanders) {
-        if (hlReady[c.name] || mine !== hlIdeasSeq) continue;
+      + '<div class="nm">' + esc(c.name.split(' // ')[0]) + '</div>' + (c.rank ? '<div class="rk">#' + fmt(c.rank) + ' as a commander</div>' : '')
+      + (c.rank && c.owned ? '<span class="own">you own it</span>' : '') + '<div class="rd" data-name="' + esc(c.name) + '"></div></a>';
+    const part = (key, head, none) => '<div class="hl-h3">' + head + '</div>' + (lists[key].length ? '<div class="hl-fixcards" data-list="' + key + '"></div><div data-foot="' + key + '"></div>' : '<div class="ins-empty">' + none + '</div>');
+    body.innerHTML = '<div class="hl-ideas">' + (lists.mine.length ? part('mine', 'Yours: ' + viable + ' viable of ' + lists.mine.length, '') : '')
+      + part('popular', 'Most played in these colors', 'No commanders with EDHREC play data in these colors.') + '</div>';
+    const paint = (c) => { const [t, cls] = hlReadyHtml(hlReady[c.name]); body.querySelectorAll('.rd[data-name="' + CSS.escape(c.name) + '"]').forEach((el) => { el.textContent = t; el.className = 'rd ' + cls; }); };
+    const draw = (key) => {
+      const grid = body.querySelector('[data-list="' + key + '"]');
+      if (!grid) return;
+      const list = lists[key], upTo = Math.min(shown[key], list.length), added = list.slice(grid.children.length, upTo), left = list.length - upTo;
+      grid.insertAdjacentHTML('beforeend', added.map(tile).join(''));
+      added.forEach(paint);
+      body.querySelector('[data-foot="' + key + '"]').innerHTML = left > 0 ? '<div class="br-more"><button type="button" class="btn ghost" data-more="' + key + '">Show ' + Math.min(HL_STEP, left) + ' more (' + fmt(left) + ' not shown)</button></div>' : '';
+    };
+    // how much of an unowned one you could build is asked one at a time, only for those on screen
+    let rating = false;
+    const rate = async () => {
+      if (rating) return;
+      rating = true;
+      let c;
+      while (mine === hlIdeasSeq && (c = lists.popular.slice(0, shown.popular).find((x) => !hlReady[x.name]))) {
         try {
           const r = await (await fetch('/research/buildable?name=' + encodeURIComponent(c.name))).json();
           hlReady[c.name] = r.score && r.score.pct !== undefined ? r.score : { status: 'no-data' };
         } catch (e) { hlReady[c.name] = { status: 'no-data' }; }
         if (mine === hlIdeasSeq) paint(c);
       }
-    })();
+      rating = false;
+    };
+    body.onclick = (e) => { const b = e.target.closest('[data-more]'); if (!b) return; shown[b.dataset.more] += HL_STEP; draw(b.dataset.more); rate(); };
+    draw('mine'); draw('popular'); rate();
   }).catch(() => { if (mine === hlIdeasSeq) body.innerHTML = '<div class="ins-empty">Could not reach the server.</div>'; });
 }
 
@@ -1073,12 +1094,12 @@ function healthHtml(r) {
     const lines = c.owned ? ['<b>' + c.viable + '</b> viable of the ' + c.owned + ' commander' + (c.owned === 1 ? '' : 's') + ' you own in these colors']
       : ['You do not own a commander in these colors.'];
     if (!c.viable && c.closest) lines.push('Closest: <b>' + esc(c.closest.name) + '</b>, ' + c.closest.pct + '% filled, ' + c.closest.core_owned + ' of ' + c.closest.core_total + ' signature cards owned.');
-    lines.push('Click for the most popular commanders in these colors.');
+    lines.push(c.owned ? 'Click to see yours and the most played ones.' : 'Click for the most played commanders in these colors.');
     const top = c.viable ? c.top : (c.closest ? [{ name: c.closest.name, id: c.closest.id }] : []);
     return '<div class="hl-cell ' + cls + '" data-ci="' + c.ci + '"' + tipAttr(tipHtml(c.label + (c.ci ? ' (' + c.ci + ')' : ''), lines, top, '', c.viable ? 'Best' : false)) + '><span class="pips">' + hlPips(c.ci) + '</span><b>' + (c.owned ? c.viable : '\u2013') + '</b><span class="nm">' + esc(c.label) + '</span></div>';
   };
   const grid = bySize.map((cs, i) => '<div class="hl-group"><span class="lbl">' + sizeName[i] + '</span><div class="hl-cells">' + cs.map(cell).join('') + '</div></div>').join('')
-    + '<div class="hl-key"><span><i class="v"></i>Has a viable commander</span><span><i class="o"></i>You own commanders here, none viable yet</span><span><i class="n"></i>No commander owned</span><span>Click a combination for popular commanders to look at</span></div>';
+    + '<div class="hl-key"><span><i class="v"></i>Has a viable commander</span><span><i class="o"></i>You own commanders here, none viable yet</span><span><i class="n"></i>No commander owned</span><span>Click a combination to see your commanders there and the most played ones</span></div>';
 
   const arch = h.archetypes.slice(0, 18).map((a) => '<span class="ins-chip">' + esc(a.name) + ' <b>' + a.count + '</b></span>').join('')
     + (h.archetypes.length > 18 ? '<span class="ins-chip" style="color:var(--text-dim);">+' + (h.archetypes.length - 18) + ' more</span>' : '');

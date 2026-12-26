@@ -76,7 +76,7 @@ def _rated_commanders(scores: dict, gameplay: dict) -> tuple[list[dict], int]:
         total = s.get("core_total") or 0
         core_share = (s.get("core_owned") or 0) / total if total else 1.0
         out.append({"name": g["name"], "ci": ci, "pct": s["pct"], "core_owned": s.get("core_owned") or 0, "core_total": total,
-                    "core_share": core_share, "deck_type": s.get("deck_type"), "id": g.get("scryfall_id")})
+                    "core_share": core_share, "deck_type": s.get("deck_type"), "id": g.get("scryfall_id"), "layout": g.get("layout")})
     return out, no_data
 
 
@@ -87,6 +87,14 @@ def _is_viable(c: dict) -> bool:
 def _shortfall(c: dict) -> float:
     """How far a commander is from viable (0 = viable): the two gaps, each as a share of its bar."""
     return max(0.0, VIABLE_PCT - c["pct"]) / VIABLE_PCT + max(0.0, VIABLE_CORE - c["core_share"]) / VIABLE_CORE
+
+
+def owned_in_colors(scores: dict, gameplay: dict, ci: str) -> list[dict]:
+    """Your rated commanders with exactly this color identity: the viable ones first, best filled first, then the rest, closest
+    first. The same ratings as the grid, so the counts agree."""
+    rated, _ = _rated_commanders(scores, gameplay)
+    here = [dict(c, viable=_is_viable(c)) for c in rated if c["ci"] == ci]
+    return sorted(here, key=lambda c: (not c["viable"], -c["pct"] if c["viable"] else _shortfall(c), c["name"]))
 
 
 def _role_counts(insights: dict) -> dict[str, dict[str, int]]:

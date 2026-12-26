@@ -129,7 +129,7 @@ from brewlist import price_history
 from brewlist.edhrec_data import bulk_commander_popularity, commander_data_problem, commander_profile, commander_theme_page, theme_shares
 from brewlist.edhrec_data import refresh_all as edhrec_refresh_all
 from brewlist.collection_insights import browse_cards, get_insights, cards_for, missing_for, progress as insights_progress
-from brewlist.collection_health import CHEAP_MAX, FIX_MAX_RANK, cheap_fixes, compute_health, pack_decks, viable_in_order
+from brewlist.collection_health import CHEAP_MAX, FIX_MAX_RANK, cheap_fixes, compute_health, owned_in_colors, pack_decks, viable_in_order
 from brewlist.matchups import analyze_matchups
 from brewlist.landscape import LANDSCAPE_CSS, LANDSCAPE_JS
 from brewlist.cardbox import CARDBOX_CSS, CARDBOX_HTML
@@ -7750,15 +7750,21 @@ def collection_health_data():
 
 @app.route("/collection/commander-ideas", methods=["GET"])
 def collection_commander_ideas():
-    """The most played commanders in one color combination (the Collection health grid), with how you stand on each you already own.
-    How much of the rest you could build is worked out one at a time by the page, through /research/buildable."""
-    ci = "".join(ch for ch in request.args.get("ci", "").upper() if ch in "WUBRG")
-    commanders = popular_in_colors(ci, _owned_print_ids(), limit=8)
+    """One color combination of the Collection health grid: every commander you own there ("mine", the number on the tile), and the
+    most played ones ("commanders"), owned or not. How much of an unowned one you could build is worked out one at a time by the
+    page, through /research/buildable."""
+    asked = request.args.get("ci", "").upper()
+    ci = "".join(ch for ch in "WUBRG" if ch in asked)
+    owned_ids = _owned_print_ids()
+    commanders = popular_in_colors(ci, owned_ids, limit=1000)     # the page shows a few and loads more
     scores, _ = _display_scores()
+    mine = [{"name": c["name"], "id": owned_ids.get(normalize_name(c["name"]).split(" // ")[0]) or c["id"], "layout": c["layout"],
+             "owned": True, "viable": c["viable"], "score": {k: c[k] for k in ("pct", "core_owned", "core_total")}}
+            for c in owned_in_colors(scores, gameplay_data_in_index(), ci)]
     for c in commanders:
         s = scores.get(normalize_name(c["name"])) if c.get("owned") else None
         c["score"] = s if isinstance(s, dict) and "pct" in s else None
-    return jsonify(ci=ci, commanders=commanders)
+    return jsonify(ci=ci, commanders=commanders, mine=mine)
 
 
 @app.route("/collection/finishes", methods=["GET"])
