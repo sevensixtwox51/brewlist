@@ -17,8 +17,12 @@ def _vars(indent: str) -> str:
     return "\n".join(f"{indent}{name}: {value};" for name, value in LIGHT)
 
 
-LIGHT_CSS = ('@media (prefers-color-scheme: light) {\n  :root:not([data-theme="dark"]) {\n' + _vars("    ") + "\n  }\n}\n"
-             ':root[data-theme="light"] {\n' + _vars("  ") + "\n}\n")
+# color-scheme and accent-color tell the browser how to draw what it draws itself: checkboxes, dropdown lists, scrollbars
+# and number arrows. Without them those stay light and blue whatever the page's own colours are.
+LIGHT_CSS = (':root { color-scheme: dark; accent-color: var(--accent); }\n'
+             '@media (prefers-color-scheme: light) {\n  :root:not([data-theme="dark"]) {\n    color-scheme: light;\n' + _vars("    ") + "\n  }\n}\n"
+             ':root[data-theme="light"] {\n  color-scheme: light;\n' + _vars("  ") + "\n}\n"
+             '@media print { :root:root { color-scheme: light; } }\n')
 
 THEME_HEAD = r"""<style>
 .theme-btn { flex:none; width:34px; height:34px; display:inline-grid; place-items:center; padding:0; border-radius:8px; cursor:pointer;

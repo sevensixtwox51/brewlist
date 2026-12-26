@@ -66,10 +66,16 @@ check("the Deck Builder still gets the gem styles", ".color-pip.on {" in A.PAGE_
 collection = A.app.test_client().get("/collection").get_data(as_text=True)
 check("Collection and Find a commander run the same color rule", all("function bwColorMatch(" in t and "function bwPipClick(" in t for t in (page, collection)))
 
-for control in ("input[type=number]", "select"):
-    rules = [body for names, body in re.findall(r"^([^{}\n]+)\{([^}]*)\}", collection, re.M) if ".br-filters " + control in names]
-    check("Collection's " + ("price boxes" if "number" in control else "dropdowns") + " take the theme's colors",
-          any("background: var(--bg)" in b and "color: var(--text)" in b and "var(--card-border)" in b for b in rules), rules)
+def themed(page_html, selector):
+    rules = [body for names, body in re.findall(r"^([^{}\n]+)\{([^}]*)\}", page_html, re.M) if selector in names]
+    return any("background:var(--bg)" in b and "color:var(--text)" in b and "var(--card-border)" in b for b in (r.replace(": ", ":") for r in rules))
+
+
+check("Collection's dropdowns take the theme's colors", themed(collection, ".br-filters select"))
+check("the price boxes take the theme's colors", themed(A.PAGE_STYLE, ".price-range input[type=number]"))
+for where, html in (("Find a commander", page), ("Collection", collection)):
+    check(where + " keeps its two price boxes together", re.search(r'<span class="price-range">.*?<span class="pr-boxes"><input type="number"[^>]*>.*?to.*?<input type="number"[^>]*></span></span>', html))
+check("the two boxes never split", re.search(r"\.price-range \.pr-boxes \{[^}]*white-space:nowrap", A.PAGE_STYLE))
 
 node = shutil.which("node")
 if not node:

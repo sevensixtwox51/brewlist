@@ -662,6 +662,12 @@ input[type="text"], input[type="url"], input[type="file"] {
 .color-pip.must::after { content:"✓"; position:absolute; top:-6px; right:-6px; width:15px; height:15px; border-radius:50%; background:var(--accent); color:var(--bg); font-size:0.62rem; font-weight:700; line-height:15px; text-align:center; }
 .color-pip.muted { opacity:0.2; cursor:not-allowed; }
 @media (prefers-reduced-motion: reduce) { .color-pip { transition:none; } }
+/* A lowest and highest price (Collection's Browse cards, Find a commander). The two boxes stay together. */
+.price-range { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px 8px; }
+.price-range .pr-label { color:var(--text-dim); font-size:0.82rem; }
+.price-range .pr-boxes { display:inline-flex; align-items:center; gap:8px; white-space:nowrap; color:var(--text-dim); font-size:0.82rem; }
+.price-range input[type=number] { width:86px; margin:0; padding:7px 10px; border:1px solid var(--card-border); border-radius:8px; background:var(--bg); color:var(--text); font-size:0.85rem; }
+@media (max-width: 480px) { .price-range input[type=number] { width:76px; } }
 """.replace("/*light-palette*/", LIGHT_CSS)
 
 

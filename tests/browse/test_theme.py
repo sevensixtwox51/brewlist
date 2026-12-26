@@ -37,6 +37,12 @@ check("the app's pages carry the palette", theme.LIGHT_CSS in app.PAGE_STYLE and
 a = colours(theme.LIGHT_CSS, ':root:not([data-theme="dark"]) {')
 b = colours(theme.LIGHT_CSS, ':root[data-theme="light"] {')
 check("chosen light and system light are the same colours", a == b and len(a) >= 10, (a, b))
+# The browser has to be told, or what it draws itself (checkboxes, dropdown lists, scrollbars) stays light and blue.
+css = theme.LIGHT_CSS
+check("the browser is told the app is dark", re.search(r"^:root \{[^}]*color-scheme: dark;[^}]*accent-color: var\(--accent\);", css, re.M), css[:200])
+check("and told when it is light, either way", all(re.search(re.escape(sel) + r" \{[^}]*color-scheme: light;", css)
+                                               for sel in (':root:not([data-theme="dark"])', ':root[data-theme="light"]')), css)
+check("paper is light", re.search(r"@media print \{ :root:root \{ color-scheme: light; \} \}", css))
 check("a page with no head is left alone", add_theme("<p>x</p>") == "<p>x</p>")
 with tempfile.TemporaryDirectory() as tmp:
     path = os.path.join(tmp, "t.js")

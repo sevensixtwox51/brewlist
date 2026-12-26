@@ -20,13 +20,13 @@ This starts at the proposal: look at how the app already does it **before descri
 | **Where to buy a card:** pills with the short store name and price (`MP $2.00`, `TCGP`, `CK`), one per store ticked in Settings, cheapest first and highlighted gold. Never a plain text link. | `tokenPills` + `TOKENS_CSS` (`brewlist/tokens_ui.py`); offers from `store_offers` (`brewlist/brewlist_core.py`). The compare report draws the same pill itself (`.price-pill`). | `test_research_store_links.py` (Commander research only) |
 | **Card pictures:** hover enlarges, two-faced cards flip, a click opens the Browse lightbox, foils are marked, sideways cards turn upright. | `cardPic` (`brewlist/cardpic.py`); Builder and compare report go through `brewlist/thumb_lightbox.py`; sideways cards `brewlist/landscape.py`. | `test_card_surfaces.py`, `test_report_lightbox.py`, `test_builder_lightbox.py` |
 | **Filtering by color:** gem buttons; one click allows, a second requires, a third clears. An **Exact colors** box. Colorless is its own gem. | `brewlist/colorpips.py` (rule) and `.color-pip` in `PAGE_STYLE` (`app.py`). Collection has its own copy of the look; the Deck Builder its own copy of the rule. | `test_research_filters.py` |
-| **Filtering by price:** typed **min** and **max** boxes; cards with no price are left out, and the page says so. | No shared piece yet. Copy Collection's **Browse cards** (`brewlist/collection_page.py`). | `test_research_filters.py` (Commander research only) |
+| **Filtering by price:** typed **min** and **max** boxes; cards with no price are left out, and the page says so. | `.price-range` in `PAGE_STYLE` (`app.py`), as on Collection's **Browse cards**. | `test_research_filters.py` |
 | **Money** is written `$1,234.56`. | `money` in `brewlist/formatjs.py` | `test_card_surfaces.py` |
 | **Waiting** shows the brewing pot. | `loader_img` / `loaderImg` (`brewlist/formatjs.py`) | |
 | **Long jobs** show a count, a bar and the time left. A bar with colours has a visible key. No half-finished results while it runs. | No shared piece yet. Closest: the job progress in `brewlist/collection_page.py`. | `test_job_progress.py` (Collection only) |
 | **Search boxes** have an × to clear them. | `bwClearable` (`brewlist/clearable.py`) | |
 | **Mana and color symbols** are Brewlist's own gems, never Wizards' symbols. | `brewlist/symbols.py` | `test_symbols.py` |
-| **Light and dark** both work; colours come from the page's `var(--…)` values. | `brewlist/theme.py` | `test_theme.py` |
+| **Light and dark** both work; colours come from the page's `var(--…)` values. Checkboxes, dropdown lists and scrollbars follow too: never restyle one to work around that. | `brewlist/theme.py` | `test_theme.py` |
 | **Header and tabs** are the same width on every tab (`main.wide`), have no box behind them, and scroll away on phones. | `brewlist/sitenav.py`, the page style in `app.py` | `test_header_bar.py`, `test_phone_headers.py` |
 | **Tiles on phones** open on the first tap; hover effects only where a pointer can hover. | | `test_touch_tiles.py` |
 | **The not-affiliated note** is on every page, word for word. | | `test_legal_note.py` |

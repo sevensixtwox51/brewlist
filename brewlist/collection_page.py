@@ -178,11 +178,9 @@ table.ins-grid { border-collapse: separate; border-spacing: 4px; width: 100%; mi
 .ins-view-tabs button:last-child { border-radius: 0 9px 9px 0; border-left: none; }
 .ins-view-tabs button.on { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg)); }
 .br-filters { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 0 0 10px; }
-.br-filters input[type=text], .br-filters input[type=number], .br-filters select { margin: 0; padding: 7px 10px; width: auto; }
+.br-filters input[type=text], .br-filters select { margin: 0; padding: 7px 10px; width: auto; }
 .br-filters input[type=text] { width: 220px; }
-.br-filters input[type=number] { width: 86px; }
-.br-filters input[type=number], .br-filters select { border: 1px solid var(--card-border); border-radius: 8px; background: var(--bg); color: var(--text); font-size: 0.85rem; }
-.br-filters .br-sep { color: var(--text-dim); font-size: 0.82rem; }
+.br-filters select { border: 1px solid var(--card-border); border-radius: 8px; background: var(--bg); color: var(--text); font-size: 0.85rem; }
 .br-pips { display: inline-flex; align-items: center; gap: 3px; }
 .br-pip { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 2px solid transparent; background: none; cursor: pointer; opacity: 0.45; transition: opacity .12s ease, border-color .12s ease; display: flex; align-items: center; justify-content: center; position: relative; }
 .br-pip img { width: 24px; height: 24px; display: block; }
@@ -311,7 +309,7 @@ COLLECTION_BODY = """
       <div class="br-filters">
         <select id="br-role"><option value="">Any role</option></select>
         <select id="br-theme"><option value="">Any theme</option></select>
-        <span class="br-sep" title="Judged by the priciest copy you own of each card">Price of a copy $</span><input type="number" id="br-pmin" min="0" step="0.01" placeholder="min"><span class="br-sep">to</span><input type="number" id="br-pmax" min="0" step="0.01" placeholder="max">
+        <span class="price-range"><span class="pr-label" title="Judged by the priciest copy you own of each card">Price of a copy $</span><span class="pr-boxes"><input type="number" id="br-pmin" min="0" step="0.01" placeholder="min" aria-label="Lowest price">to<input type="number" id="br-pmax" min="0" step="0.01" placeholder="max" aria-label="Highest price"></span></span>
         <label class="br-check" title="Only cards that can lead a Commander deck: legendary creatures, legendary Vehicles and cards that say they can be your commander"><input type="checkbox" id="br-cmdr"> Can be a commander</label>
         <label class="br-check"><input type="checkbox" id="br-foil"> Has a foil</label>
         <select id="br-sort" title="How to order the cards">

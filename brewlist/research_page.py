@@ -32,10 +32,6 @@ RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + CARDBOX_CSS
 .rs-controls select { padding:9px 10px; border-radius:9px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); }
 .rs-filters { margin-top:-4px; }
 .rs-filters .color-pips { flex-wrap:wrap; }
-.rs-filters input[type=number] { width:86px; margin:0; padding:7px 10px; border-radius:9px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); }
-.rs-filters .rs-sep { color:var(--text-dim); font-size:0.82rem; }
-.rs-price { display:inline-flex; align-items:center; gap:8px; white-space:nowrap; }
-@media (max-width: 480px) { .rs-filters input[type=number] { width:70px; } }
 .rs-tile .price-none { font-size:0.68rem; color:var(--text-dim); margin-top:3px; }
 .rs-results { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:14px; }
 .rs-tile { cursor:pointer; position:relative; min-width:0; border:2px solid transparent; border-radius:12px; padding:5px 5px 7px; }
@@ -102,7 +98,7 @@ RESEARCH_BODY = """
     <div class="rs-controls rs-filters">
       <span class="color-pips" id="rs-colors" title="Click a color to allow it, click again to require it (every commander shown has it), a third time to clear">""" + _COLOR_PIPS + """</span>
       <label class="exact-color-toggle" title="Only commanders whose color identity is exactly the selected colors, not also smaller ones that fit inside them"><input type="checkbox" id="rs-exact" checked> Exact colors</label>
-      <span class="rs-price"><span class="rs-sep" title="What a commander you don't own costs at your cheapest ticked store">Price to buy $</span><input type="number" id="rs-pmin" min="0" step="0.01" placeholder="min" aria-label="Lowest price"><span class="rs-sep">to</span><input type="number" id="rs-pmax" min="0" step="0.01" placeholder="max" aria-label="Highest price"></span>
+      <span class="price-range"><span class="pr-label" title="What a commander you don't own costs at your cheapest ticked store">Price to buy $</span><span class="pr-boxes"><input type="number" id="rs-pmin" min="0" step="0.01" placeholder="min" aria-label="Lowest price">to<input type="number" id="rs-pmax" min="0" step="0.01" placeholder="max" aria-label="Highest price"></span></span>
       <select id="rs-build" aria-label="Can build" title="How much of its EDHREC deck your collection can fill, as scored by the Deck Builder's Score completeness button. Only commanders you own are scored.">
         <option value="0">Can build: any</option>
         <option value="50">Can build: 50% or more</option>
