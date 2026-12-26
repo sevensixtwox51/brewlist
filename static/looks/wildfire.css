@@ -1,0 +1,31 @@
+/* Red, Wildfire: freedom, passion and no plan at all. An erupting mountain, a dragon, goblins with matches; nothing hangs straight. */
+:root[data-look="wildfire"][data-look] {
+  --bg: light-dark(#f6dfcd, #1c0c0b); --bg-elevated: light-dark(#fff4ea, #2d1512); --card-bg: light-dark(#fff4ea, #2d1512);
+  --card-border: light-dark(#b34a28, #a8432a); --text: light-dark(#2c120a, #ffeadd); --text-dim: light-dark(#76402d, #daa892);
+  --accent: light-dark(#a8210b, #ffb04a); --gold: light-dark(#a86c06, #ffc23c); --series-a: light-dark(#1f5fa0, #8cc4ff);
+  --missing: light-dark(#a3140c, #ff8070); --owned: light-dark(#2f7030, #9fe07a); --shadow: 0 12px 28px light-dark(rgba(120,40,10,.25), rgba(0,0,0,.65));
+  --serif: "Impact", "Haettenschweiler", "Arial Narrow Bold", sans-serif;
+  --sky: linear-gradient(light-dark(#f2b183, #2b0c07), light-dark(#f6dfcd, #1c0c0b) 460px);
+  --art-top: url(/static/looks/art/wildfire-top.svg?v=edf2451a); --art-perch: url(/static/looks/art/wildfire-perch.svg?v=b40c38d2);
+  --art-floor: url(/static/looks/art/wildfire-floor.svg?v=d4df7e60); --art-corner: url(/static/looks/art/wildfire-corner.svg?v=3803973c);
+  --art-foot: url(/static/looks/art/wildfire-foot.svg?v=6288cd2a); --art-left: url(/static/looks/art/wildfire-left.svg?v=61aec775);
+  --art-right: url(/static/looks/art/wildfire-right.svg?v=85c42369);
+
+  & body { font-family: "Avenir Next", "Trebuchet MS", "Segoe UI", sans-serif; }
+  & h1 { font-family: var(--serif); font-weight: 400; font-style: italic; letter-spacing: .03em; text-transform: uppercase; color: var(--accent); }
+  & .wordmark h1 { font-size: clamp(2.4rem, 9vw, 3.3rem); }
+  & h2, & h3 { font-family: var(--serif); font-weight: 400; font-style: italic; letter-spacing: .04em; text-transform: uppercase; }
+  & .site-nav { box-shadow: none; border-bottom: 3px solid var(--card-border); gap: 8px; padding-top: 6px; }
+  & .site-nav a { font-family: var(--serif); font-size: 1.05rem; letter-spacing: .05em; text-transform: uppercase; background: light-dark(#f8cfae, #43201a); color: var(--text);
+    border-radius: 3px 14px 0 0; transform: rotate(-1.6deg); transform-origin: bottom left; }
+  & .site-nav a:nth-of-type(even) { transform: rotate(1.4deg); transform-origin: bottom right; border-radius: 14px 3px 0 0; }
+  & .site-nav a.on { background: linear-gradient(#ffb02e, #e8431a); color: #240802; }
+  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel) { border: 2px solid var(--card-border); border-left-width: 7px; border-radius: 3px 22px 3px 22px; box-shadow: var(--shadow); }
+  & :is(input[type="text"], input[type="url"], input[type="search"], input[type="number"], select) { border: 2px solid var(--card-border); border-radius: 2px 10px 2px 10px; }
+  & .btn { border-radius: 2px 14px 2px 14px; font-family: var(--serif); letter-spacing: .06em; text-transform: uppercase; }
+  & .btn:not(.ghost):not(.danger) { background: linear-gradient(175deg, #ffd04a, #ff6a1f 55%, #c4220c); color: #1f0600; box-shadow: 0 0 14px rgba(255,106,31,.5); }
+  & .deck-tile:not(.new-deck) { border: 2px solid var(--card-border); border-radius: 3px 20px 3px 20px; }
+  & .deck-commander { font-family: var(--serif); font-weight: 400; font-size: 1.2rem; letter-spacing: .03em; text-transform: uppercase; }
+  & .kind-badge { border-radius: 1px 8px 1px 8px; }
+  & .hub-tile { border-radius: 4px 30px 4px 30px; border: 3px solid var(--card-border); }
+}

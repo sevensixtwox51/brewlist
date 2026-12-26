@@ -8,6 +8,8 @@ import math
 import os
 import random
 
+from stamp_art import stamp
+
 WIDTH, HEIGHT = 1600, 1000
 LEAD = "#0d0b12"
 WHITE = ("#e8d48a", "#f2e6b0", "#cfb45c")
@@ -128,4 +130,5 @@ def build() -> str:
 if __name__ == "__main__":
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(build())
+    stamp()
     print("wrote", OUT, os.path.getsize(OUT), "bytes")

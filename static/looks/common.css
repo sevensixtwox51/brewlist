@@ -28,3 +28,37 @@
   & .hub-bg img.in { opacity: .38; }
 }
 @media print { :root[data-look]::after { display: none; } }
+
+/* The five color themes share one layout. Each sets --art-* (its drawings, scripts/make_color_scenes.py) and --sky.
+   Every drawing is a background, so it is always behind the words and never over a card. */
+:root:is([data-look="citadel"], [data-look="tide"], [data-look="mire"], [data-look="wildfire"], [data-look="overgrowth"])[data-look] {
+  min-height: 100vh;
+  background: var(--art-top) center top / 1600px 300px no-repeat, var(--art-floor) center bottom / 1600px 260px repeat-x, var(--sky), var(--bg);
+  &::after { content: ""; position: fixed; inset: 0; z-index: -3; pointer-events: none;
+    background: var(--art-left) left top / 90px 900px repeat-y, var(--art-right) right top / 90px 900px repeat-y; }
+  & body { padding-bottom: 180px; }    /* room at the end of the page for the floor */
+  & .site-nav { background: var(--art-perch) right 52px bottom / 360px 44px no-repeat; min-height: 46px; }
+
+  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel) { background-image: var(--art-corner), var(--art-foot);
+    background-position: right top, left bottom; background-size: 150px 150px, 170px 90px; background-repeat: no-repeat; }
+
+  /* whatever would otherwise sit straight on the drawings gets a backing of its own */
+  & h1 { -webkit-text-stroke: 5px var(--bg); paint-order: stroke fill; }
+  & p.subtitle { color: var(--text); text-shadow: 0 0 4px var(--bg), 0 0 4px var(--bg), 0 0 10px var(--bg); }
+  & :is(.section-head, .legal-note) { background: var(--bg-elevated); border: 1px solid var(--card-border); border-radius: 8px; padding: 8px 14px; }
+  & .section-head h2 { margin: 0; }
+  & .deck-tile.new-deck { background: var(--card-bg); }
+  & .header-actions :is(.btn, .theme-btn) { background: var(--bg-elevated); }
+
+  @media (max-width: 1120px) { & .site-nav { background: none; } }    /* no room beside the tabs */
+  /* narrower windows: the scene behind the title moves over to the right, out from under the words */
+  @media (max-width: 1050px) { background-position: calc(50% + 120px) top, center bottom; }
+  @media (max-width: 700px) {
+    background-size: 800px 150px, 960px 156px, auto;
+    background-position: right -285px top, center bottom;
+    &::after { display: none; }
+    & body { padding-bottom: 100px; }
+    & :is(.card:not([data-display-name]), .lg-panel, .fk-panel) { background-size: 96px 96px, 108px 57px; }
+  }
+}
+@media print { :root[data-look] { background: #fff; } }

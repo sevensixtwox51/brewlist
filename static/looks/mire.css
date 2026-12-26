@@ -1,0 +1,31 @@
+/* Black, Mire: death, ambition and the price of both. A moonlit swamp, graves and candles, headstone tabs. */
+:root[data-look="mire"][data-look] {
+  --bg: light-dark(#d8d2de, #140f1c); --bg-elevated: light-dark(#efeaf2, #201829); --card-bg: light-dark(#efeaf2, #201829);
+  --card-border: light-dark(#5d4a6e, #5a4771); --text: light-dark(#1e1526, #e8e0ee); --text-dim: light-dark(#554861, #ab9dba);
+  --accent: light-dark(#54206f, #c99cec); --gold: light-dark(#8a6c16, #d9ad3c); --series-a: light-dark(#3f6b2a, #9fd86a);
+  --missing: light-dark(#9c1f35, #ff7f93); --owned: light-dark(#3c6b23, #a8e070); --shadow: 0 14px 30px light-dark(rgba(30,15,40,.28), rgba(0,0,0,.75));
+  --serif: "Grenze Gotisch", "Cochin", Georgia, serif;
+  --sky: linear-gradient(light-dark(#b2a6c2, #0b0812), light-dark(#d8d2de, #140f1c) 460px);
+  --art-top: url(/static/looks/art/mire-top.svg?v=d8e1b069); --art-perch: url(/static/looks/art/mire-perch.svg?v=3f77aa22);
+  --art-floor: url(/static/looks/art/mire-floor.svg?v=1ccf7016); --art-corner: url(/static/looks/art/mire-corner.svg?v=29152140);
+  --art-foot: url(/static/looks/art/mire-foot.svg?v=9338f13b); --art-left: url(/static/looks/art/mire-left.svg?v=c176814d);
+  --art-right: url(/static/looks/art/mire-right.svg?v=043ea250);
+
+  & body { font-family: "Cochin", "Palatino Linotype", Palatino, Georgia, serif; }
+  & h1 { font-family: var(--serif); font-weight: 800; letter-spacing: .02em; color: light-dark(#35134a, #e6dcc4); }
+  & .wordmark h1 { font-size: clamp(2.6rem, 10vw, 3.4rem); }
+  & h2, & h3 { font-family: var(--serif); font-weight: 700; letter-spacing: .02em; }
+  & h2 { font-size: 1.7rem; }
+  & .site-nav { box-shadow: none; border-bottom: 3px solid var(--card-border); gap: 8px; }
+  & .site-nav a { font-family: var(--serif); font-size: 1.12rem; letter-spacing: .03em; background: light-dark(#c4bbce, #2a2136); color: var(--text); border: 2px solid var(--card-border);
+    border-bottom: 0; border-radius: 40px 40px 0 0 / 26px 26px 0 0; padding-inline: 18px; }
+  & .site-nav a.on { background: light-dark(#4a1f63, #6d3d8c); color: #f4ecdc; }
+  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel) { border: 1px solid var(--card-border); border-radius: 2px; box-shadow: inset 0 0 40px light-dark(rgba(60,30,80,.12), rgba(0,0,0,.55)), var(--shadow); }
+  & :is(input[type="text"], input[type="url"], input[type="search"], input[type="number"], select) { border: 1px solid var(--card-border); border-radius: 1px; }
+  & .btn { border-radius: 2px; font-family: var(--serif); font-size: 1.12rem; letter-spacing: .03em; }
+  & .btn:not(.ghost):not(.danger) { background: linear-gradient(#5a2a74, #2a1238); color: #f4ecdc; border: 1px solid #b08ad0; box-shadow: 0 0 14px rgba(150,90,200,.4); }
+  & .deck-tile:not(.new-deck) { border: 2px solid var(--card-border); border-radius: 26px 26px 3px 3px; }
+  & .deck-commander { font-family: var(--serif); font-weight: 700; font-size: 1.34rem; }
+  & .kind-badge { border-radius: 1px; }
+  & .hub-tile { border-radius: 34px 34px 3px 3px; border: 2px solid var(--card-border); }
+}

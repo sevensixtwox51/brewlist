@@ -1,14 +1,15 @@
-/* Overgrowth: ruins the forest took back. Hanging vines, moss-edged stone, leaf-shaped tabs and buttons. */
+/* Green, Overgrowth: the forest takes it all back. A canopy full of animals, roots and vines, leaf-shaped tabs and buttons. */
 :root[data-look="overgrowth"][data-look] {
   --bg: light-dark(#dfe6c8, #10170d); --bg-elevated: light-dark(#f1f3df, #1d2817); --card-bg: light-dark(#f1f3df, #1d2817);
   --card-border: light-dark(#7d9356, #4f6b38); --text: light-dark(#1d2b14, #e8efd8); --text-dim: light-dark(#53663d, #a5b88a);
   --accent: light-dark(#3f6b2a, #a9d46a); --gold: light-dark(#a8842a, #d9c26a); --series-a: light-dark(#2a6b73, #7fc9c4);
   --missing: light-dark(#9c3a22, #f0967a); --owned: light-dark(#2f7a34, #8fe08a); --shadow: 0 12px 26px light-dark(rgba(40,60,20,.2), rgba(0,0,0,.6));
   --serif: "Cochin", "Palatino", "Palatino Linotype", Georgia, serif;
-  /* vines hanging from the top, over mossy stone */
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='150'%3E%3Cg fill='none' stroke='%234f7a32' stroke-width='3'%3E%3Cpath d='M30 0C50 40 5 60 34 108'/%3E%3Cpath d='M150 0C132 26 176 40 154 70'/%3E%3Cpath d='M268 0C292 48 240 78 272 140'/%3E%3Cpath d='M0 6C70 22 120 2 180 8S300 22 360 6'/%3E%3C/g%3E%3Cg fill='%236a9a3f'%3E%3Cpath id='l' d='M0 0C8-9 20-7 24 0C20 7 8 9 0 0Z' transform='translate(40 36) rotate(20)'/%3E%3Cuse href='%23l' x='-44' y='30'/%3E%3Cuse href='%23l' x='-14' y='62'/%3E%3Cuse href='%23l' x='104' y='-6'/%3E%3Cuse href='%23l' x='118' y='28'/%3E%3Cuse href='%23l' x='236' y='2'/%3E%3Cuse href='%23l' x='214' y='44'/%3E%3Cuse href='%23l' x='232' y='92'/%3E%3C/g%3E%3C/svg%3E") repeat-x 0 0,
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.018' numOctaves='5' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .45 0 0 0 0 .15 0 0 0 .8 -.22'/%3E%3C/filter%3E%3Crect width='400' height='400' filter='url(%23n)'/%3E%3C/svg%3E"),
-    var(--bg);
+  --sky: linear-gradient(light-dark(#bfd898, #070d06), light-dark(#dfe6c8, #10170d) 460px);
+  --art-top: url(/static/looks/art/overgrowth-top.svg?v=36030a09); --art-perch: url(/static/looks/art/overgrowth-perch.svg?v=1870887c);
+  --art-floor: url(/static/looks/art/overgrowth-floor.svg?v=6423dacc); --art-corner: url(/static/looks/art/overgrowth-corner.svg?v=6ed476f2);
+  --art-foot: url(/static/looks/art/overgrowth-foot.svg?v=255dd562); --art-left: url(/static/looks/art/overgrowth-left.svg?v=ec6b597b);
+  --art-right: url(/static/looks/art/overgrowth-right.svg?v=c177e42d);
 
   & h1 { font-family: var(--serif); font-weight: 700; font-style: italic; color: var(--accent); text-shadow: 0 2px 0 light-dark(#fff, #06110a); }
   & .wordmark h1 { font-size: clamp(2.3rem, 8.5vw, 3rem); }

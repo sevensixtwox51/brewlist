@@ -8,24 +8,22 @@ import html
 import json
 import os
 
-# key, name, what it is, and the little picture of it in Settings: background, panel, accent, words on the accent, font
+from . import symbols
+
+# key, name, what it is. The five after Classic are the colors of the game, in their usual order.
 LOOKS = (
-    ("classic", "Classic", "Brewlist's own look",
-     ("light-dark(#f6f0e4,#14110f)", "light-dark(#fffaf0,#1e1a17)", "light-dark(#e0b04a,#e9c46a)", "#241f00", "'Iowan Old Style',Palatino,Georgia,serif")),
-    ("outrun", "Outrun", "Sunset road, chrome lettering",
-     ("linear-gradient(light-dark(#ffd9c2,#3a0f5c),light-dark(#ff9ec4,#a81f72) 45%,light-dark(#fff1e6,#170a33) 46%)",
-      "light-dark(#fffaf6,#1e0f3f)", "linear-gradient(#ffd36b,#ff2e88)", "#21062f", "'Avenir Next Condensed',Futura,sans-serif")),
-    ("spellbook", "Spellbook", "Midnight tome, gilt and sapphire",
-     ("light-dark(#d5ddef,#0a1230)", "light-dark(#f1f4fc,#141f48)", "light-dark(#233f96,#3a5cc4)", "#fdf1cd", "Luminari,'Hoefler Text',Georgia,serif")),
-    ("glass", "Stained Glass", "Leaded panes and jewel colors",
-     ("light-dark(#d9d5cc,#101014)", "light-dark(#f2efe8,#1b1a22)", "linear-gradient(90deg,#1f5fbf,#7a2a9a,#b3232b,#1f7a45)", "#fff", "'Grenze Gotisch',Didot,Georgia,serif")),
-    ("pixel", "8-bit Quest", "An old role-playing game menu",
-     ("light-dark(#c9d8a0,#0f0f23)", "light-dark(#eef4d3,#1b1b3a)", "light-dark(#2f5d23,#ffd23f)", "light-dark(#fff,#1b1b3a)", "BrewPixel,Menlo,monospace")),
-    ("drafting", "Drafting Table", "Blueprint by night, graph paper by day",
-     ("light-dark(#f4f6f2,#0c3a66)", "light-dark(#fff,#11467a)", "light-dark(#b3341f,#ffe08a)", "light-dark(#fff,#0c2c4d)", "'DIN Condensed','DIN Alternate',sans-serif")),
-    ("overgrowth", "Overgrowth", "Mossy ruins the forest took back",
-     ("light-dark(#dfe6c8,#10170d)", "light-dark(#f1f3df,#1d2817)", "light-dark(#3f6b2a,#8fbf5a)", "light-dark(#fff,#102008)", "Cochin,Palatino,Georgia,serif")),
+    ("classic", "Classic", "Brewlist's own look"),
+    ("citadel", "Sun Citadel", "White: order, law and community"),
+    ("tide", "Tide Archive", "Blue: knowledge and the deep"),
+    ("mire", "Mire", "Black: death and ambition"),
+    ("wildfire", "Wildfire", "Red: freedom and fire"),
+    ("overgrowth", "Overgrowth", "Green: the forest takes it back"),
+    ("outrun", "Outrun", "Sunset road, chrome lettering"),
+    ("glass", "Stained Glass", "A leaded window in jewel colors"),
+    ("pixel", "8-bit Quest", "An old role-playing game menu"),
+    ("drafting", "Drafting Table", "Blueprint by night, graph paper by day"),
 )
+GEMS = {"citadel": "W", "tide": "U", "mire": "B", "wildfire": "R", "overgrowth": "G"}    # which color's theme it is
 KEYS = tuple(look[0] for look in LOOKS)
 _FOLDER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static", "looks")
 
@@ -64,16 +62,26 @@ def apply(page: str, key: str) -> str:
     return page.replace("</head>", _sheet("common") + _sheet(key) + "</head>", 1)
 
 
+def _preview(key: str, mode: str) -> str:
+    """The picture of a theme that Settings shows (scripts/make_look_previews.py takes them)."""
+    try:
+        stamp = int(os.path.getmtime(os.path.join(_FOLDER, "previews", f"{key}-{mode}.jpg")))
+    except OSError:
+        stamp = 0
+    return f"/static/looks/previews/{key}-{mode}.jpg?v={stamp}"
+
+
 def picker_html(chosen: str) -> str:
     """The Theme card in Settings."""
     tiles = []
-    for key, name, words, (bg, panel, accent, ink, font) in LOOKS:
+    for key, name, words in LOOKS:
         checked = " checked" if key == chosen else ""
+        gem = f'<img class="look-gem" src="{symbols.data_uri(GEMS[key])}" alt="">' if key in GEMS else ""
+        shots = "".join(f'<img class="look-shot {mode}" src="{_preview(key, mode)}" alt="{html.escape(name)} on the Decks page" loading="lazy">'
+                        for mode in ("dark", "light"))
         tiles.append(
-            f'<label class="look-tile"><input type="radio" name="look" value="{key}"{checked}>'
-            f'<span class="look-swatch" style="background:{bg};"><span class="look-panel" style="background:{panel};">'
-            f'<span class="look-button" style="background:{accent};color:{ink};font-family:{html.escape(font)};">Aa</span></span></span>'
-            f'<span class="look-name">{name}</span><span class="look-words">{html.escape(words)}</span></label>')
+            f'<label class="look-tile"><input type="radio" name="look" value="{key}"{checked}>{shots}'
+            f'<span class="look-name">{gem}{name}</span><span class="look-words">{html.escape(words)}</span></label>')
     return ('<div class="card" id="look-card"><label>Theme</label>'
             '<div class="hint" style="margin-top:-8px;margin-bottom:10px;">Saved on this computer. The sun and moon button still switches '
             'between light and dark.</div>'
@@ -81,19 +89,23 @@ def picker_html(chosen: str) -> str:
 
 
 PICKER_CSS = """
-@font-face { font-family:BrewPixel; src:url(/static/fonts/brewpixel.ttf); }
-@font-face { font-family:"Grenze Gotisch"; src:url(/static/fonts/GrenzeGotisch.ttf); font-weight:100 900; }
 .setup-grid > #look-card { grid-column:1 / -1; }
-.look-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:12px; }
-.look-grid .look-tile { display:flex; flex-direction:column; gap:3px; margin:0; padding:8px; cursor:pointer; border:2px solid var(--card-border); border-radius:10px; position:relative; }
+.look-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:14px; }
+.look-grid .look-tile { background:var(--card-bg); display:flex; flex-direction:column; gap:3px; margin:0; padding:8px; cursor:pointer; border:2px solid var(--card-border); border-radius:10px; position:relative; }
 .look-tile input { position:absolute; opacity:0; }
-.look-tile:has(:checked) { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); }
+.look-tile:has(:checked) { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); box-shadow:0 0 0 1px var(--accent); }
 .look-tile:has(:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
-.look-swatch { display:flex; align-items:flex-end; height:74px; border-radius:6px; padding:0 8px; overflow:hidden; border:1px solid var(--card-border); }
-.look-panel { display:flex; align-items:center; justify-content:center; width:100%; height:44px; border-radius:6px 6px 0 0; }
-.look-button { padding:2px 16px; border-radius:5px; font-size:0.95rem; }
-.look-name { font-size:0.9rem; }
-.look-words { font-size:0.74rem; font-weight:400; color:var(--text-dim); line-height:1.3; }
+.look-shot { display:block; width:100%; aspect-ratio:30 / 19; border-radius:6px; border:1px solid var(--card-border); margin-bottom:5px; }
+.look-shot.light { display:none; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .look-shot.dark { display:none; }
+  :root:not([data-theme="dark"]) .look-shot.light { display:block; }
+}
+:root[data-theme="light"] .look-shot.dark { display:none; }
+:root[data-theme="light"] .look-shot.light { display:block; }
+.look-name { display:flex; align-items:center; gap:6px; font-size:0.95rem; }
+.look-gem { width:17px; height:17px; }
+.look-words { font-size:0.76rem; font-weight:400; color:var(--text-dim); line-height:1.3; }
 """
 
 PICKER_JS = r"""

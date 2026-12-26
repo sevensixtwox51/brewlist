@@ -13,7 +13,7 @@
   /* a stained glass window behind everything (scripts/make_glass_window.py draws it), shaded at night and paled by day so
      the words in front of it stay readable */
   &::after { content: ""; position: fixed; inset: 0; z-index: -3; pointer-events: none;
-    background: linear-gradient(light-dark(rgba(246, 242, 234, .5), rgba(10, 8, 16, .42)) 0 0), url(/static/looks/glass-window.svg) center top / cover no-repeat; }
+    background: linear-gradient(light-dark(rgba(246, 242, 234, .5), rgba(10, 8, 16, .42)) 0 0), url(/static/looks/glass-window.svg?v=2ba3a168) center top / cover no-repeat; }
 
   --gothic: "Grenze Gotisch", var(--serif);
 
