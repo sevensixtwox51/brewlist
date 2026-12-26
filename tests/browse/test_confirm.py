@@ -47,6 +47,11 @@ for title in ("start", "stop", "save"):
     check(f"a failed {title} on Fastest Table Kill says so in the box", re.search(r"bwAlert\(\{ title: 'Could not %s" % title, pages["/fastest"]))
 check("the bookmark hint on Decks is a line on the page, as on the Legalizer", 'id="cmp-bm-msg"' in pages["/decks"])
 
+from brewlist.confirm import CONFIRM_JS as BOX  # noqa: E402
+check("the box is narrow, with its title and words centred over its buttons", "max-width:360px" in BOX and "text-align:center" in BOX and "text-align:left" not in BOX)
+leave = pages["/builder"].split('id="leave-modal"')[1].split("leave-stay")[0]
+check("the Unsaved changes box centres its words the same way (it stays wider: three buttons on one line)", leave.count("text-align:center") >= 2, leave[:200])
+
 node = shutil.which("node")
 if not node:
     print("skip  node is not installed")

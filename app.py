@@ -2950,10 +2950,10 @@ def render_builder_page(deck_id: str | None = None) -> str:
 <div class="modal-overlay" id="leave-modal">
   <div class="modal-box" style="max-width:460px;">
     <div class="modal-header">
-      <h3>Unsaved changes</h3>
+      <h3 style="flex:1;text-align:center;padding-left:24px;">Unsaved changes</h3>
       <button type="button" class="modal-close" id="leave-close" aria-label="Stay on this page">&times;</button>
     </div>
-    <div class="modal-body">
+    <div class="modal-body" style="text-align:center;">
       <p style="margin:0;">This deck has changes that have not been saved. Leaving now loses them.</p>
       <p class="hint" id="leave-error" style="margin:8px 0 0;color:var(--missing);display:none;"></p>
     </div>
