@@ -410,6 +410,16 @@ rest; the **?** in the box lists them), over every commander, owned or not.
 `a:ortiz` and `s:mh3` show the printing that artist painted or that set has.
 Artists and sets are asked of Scryfall, so those need the internet.
 
+A second row narrows the list, together with the search box:
+
+- **Color gems:** with **Exact colors** ticked, blue and black shows only
+  blue-black commanders; unticked, also the mono-blue, mono-black and colorless
+  ones. The colorless gem adds colorless commanders.
+- **Price:** under $2, $5, $10 or $20 at your cheapest chosen store. Commanders
+  you own stay in, and every one you don't own shows its store pills.
+- **Can build:** 50% or 80% and up of its EDHREC deck fillable from your
+  collection. It covers commanders you own that the Deck Builder's **Score
+  completeness** button has scored.
 
 - **How people build it:** EDHREC's deck types for that commander, most played
   first, each with its share of all the commander's tags (the Deck Builder shows

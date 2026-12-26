@@ -29,6 +29,9 @@ RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + CARDBOX_CSS
 .rs-controls { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:0 0 14px; }
 .rs-controls input[type=text] { flex:1 1 280px; min-width:0; margin:0; padding:9px 12px; border-radius:9px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-size:0.95rem; }
 .rs-controls select { padding:9px 10px; border-radius:9px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); }
+.rs-filters { margin-top:-4px; }
+.rs-filters .color-pips { flex-wrap:wrap; }
+.rs-tile .price-none { font-size:0.68rem; color:var(--text-dim); margin-top:3px; }
 .rs-results { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:14px; }
 .rs-tile { cursor:pointer; position:relative; min-width:0; border:2px solid transparent; border-radius:12px; padding:5px 5px 7px; }
 .rs-tile:hover { border-color:var(--accent); }
@@ -69,6 +72,10 @@ RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + CARDBOX_CSS
 .rs-loading { color:var(--text-dim); padding:26px 0; text-align:center; grid-column:1 / -1; }   /* the search results are a grid: take the whole row */
 """
 
+_COLOR_PIPS = "".join(
+    f'<button type="button" class="color-pip" data-c="{c}" aria-label="{name}"><img src="/static/mana/{c}.svg" alt=""></button>'
+    for c, name in (("W", "White"), ("U", "Blue"), ("B", "Black"), ("R", "Red"), ("G", "Green"), ("C", "Colorless")))
+
 RESEARCH_BODY = """
   <div class="ins-back"><button type="button" class="btn ghost small" id="rs-change" style="display:none;">&#8634; Pick a different commander</button></div>
   <div id="rs-pick" class="rs-pick">
@@ -85,6 +92,22 @@ RESEARCH_BODY = """
         <option value="all">All commanders</option>
         <option value="owned">Ones I own</option>
         <option value="unowned">Ones I don't own</option>
+      </select>
+    </div>
+    <div class="rs-controls rs-filters">
+      <span class="color-pips" id="rs-colors" title="Click colors to filter by color identity; click again to clear">""" + _COLOR_PIPS + """<button type="button" class="pip-clear" id="rs-colors-clear" title="Clear all colors" aria-label="Clear all colors" style="display:none;">&times;</button></span>
+      <label class="exact-color-toggle" title="Ticked: only commanders with exactly the colors picked. Unticked: also those that use just some of them."><input type="checkbox" id="rs-exact" checked> Exact colors</label>
+      <select id="rs-price" aria-label="Price" title="What a commander you don't own costs at your cheapest ticked store. Ones you own always stay.">
+        <option value="0">Price: any</option>
+        <option value="2">Price: under $2</option>
+        <option value="5">Price: under $5</option>
+        <option value="10">Price: under $10</option>
+        <option value="20">Price: under $20</option>
+      </select>
+      <select id="rs-build" aria-label="Can build" title="How much of its EDHREC deck your collection can fill, as scored by the Deck Builder's Score completeness button. Only commanders you own are scored.">
+        <option value="0">Can build: any</option>
+        <option value="50">Can build: 50% or more</option>
+        <option value="80">Can build: 80% or more</option>
       </select>
     </div>
     <div id="rs-results" class="rs-results" data-cp-noclick></div>
@@ -110,13 +133,16 @@ let searchSeq = 0, selected = null, archetype = null, deckSeq = 0;
 const deckCache = {};
 
 // ---------- finding a commander ----------
-function tileHtml(c) {
+function tileHtml(c, showBuild) {
+  // the price is of the commander's usual printing, which an artist or set search does not picture
+  const buy = c.owned ? '' : (c.price != null ? buyPills(c, c.artist || c.picked ? 'its usual printing' : 'the printing shown') || '<div class="price-none">' + money(c.price) + '</div>' : '<div class="price-none">no price found</div>');
   return '<div class="rs-tile" data-name="' + esc(c.name) + '"' + (c.artist || c.picked ? ' data-art="' + esc(c.id) + '"' : '') + '>'
     + cardPic(c.id, { name: c.name, layout: c.layout })
     + '<div class="nm">' + esc(c.name) + cpStar(c.id) + '</div>'
     + '<div class="meta">' + icons(c.color_identity) + (c.rank ? '<span title="Rank as a commander, ' + WINDOW_LABEL[windowEl.value] + '">#' + fmt(c.rank) + '</span>' : '<span title="Not played as a commander in this period">unranked</span>')
-    + '<span class="rs-badge ' + (c.owned ? 'own' : 'no') + '">' + (c.owned ? '&#10003; Owned' : 'Not owned') + '</span></div>'
-    + (c.artist ? '<div class="art-by">Art by ' + esc(c.artist) + '</div>' : '') + '</div>';
+    + '<span class="rs-badge ' + (c.owned ? 'own' : 'no') + '">' + (c.owned ? '&#10003; Owned' : 'Not owned') + '</span>'
+    + (showBuild === true && c.build != null ? '<span title="How much of its EDHREC deck your collection can fill">Can build ' + c.build + '%</span>' : '') + '</div>'
+    + buy + (c.artist ? '<div class="art-by">Art by ' + esc(c.artist) + '</div>' : '') + '</div>';
 }
 const loadingHtml = (text) => '<div class="rs-loading">' + loaderImg(96) + text + '</div>';
 const noteHtml = (text) => '<div class="rs-loading">' + esc(text) + '</div>';
@@ -134,7 +160,7 @@ function addMore(shown, total, step, more) {
     more(shown).then((cards) => {
       if (mine !== searchSeq || !cards.length) { row.remove(); return; }
       const have = new Set([...resultsEl.querySelectorAll('.rs-tile')].map((t) => t.dataset.name));   // a name may already show under its artist
-      row.insertAdjacentHTML('beforebegin', cards.filter((c) => !have.has(c.name)).map(tileHtml).join(''));
+      row.insertAdjacentHTML('beforebegin', cards.filter((c) => !have.has(c.name)).map((c) => tileHtml(c, !!filtersNow().build)).join(''));
       shown += cards.length;
       if (shown >= total) row.remove(); else { btn.disabled = false; btn.textContent = label(); }
     }).catch(() => { btn.disabled = false; btn.textContent = 'Could not reach the server. Try again'; });
@@ -155,6 +181,24 @@ function lookup(url, mine) {
   if (asked[url]) return asked[url];
   return new Promise((ok, stale) => setTimeout(() => (mine === searchSeq ? ok() : stale(new Error(''))), SETTLE)).then(() => getOnce(url));
 }
+// Colors, price and "can build": what a commander must pass. f = {colors, colorless, exact, under, build}
+function passesFilters(c, f) {
+  const ci = (c.color_identity || []).filter((x) => 'WUBRG'.includes(x));
+  if (f.colors.length) {
+    const fits = ci.every((x) => f.colors.includes(x)) && (!f.exact || ci.length === f.colors.length);
+    if (!fits && !(f.colorless && !ci.length)) return false;
+  } else if (f.colorless && ci.length) return false;
+  if (f.under && !c.owned && !(c.price != null && c.price < f.under)) return false;
+  if (f.build && !(c.owned && c.build != null && c.build >= f.build)) return false;
+  return true;
+}
+const colorsEl = document.getElementById('rs-colors'), colorEls = [...colorsEl.querySelectorAll('.color-pip')], colorsClear = document.getElementById('rs-colors-clear');
+const exactEl = document.getElementById('rs-exact'), priceEl = document.getElementById('rs-price'), buildEl = document.getElementById('rs-build');
+function filtersNow() {
+  const on = colorEls.filter((b) => b.classList.contains('on')).map((b) => b.dataset.c);
+  return { colors: on.filter((c) => c !== 'C'), colorless: on.includes('C'), exact: exactEl.checked, under: +priceEl.value, build: +buildEl.value };
+}
+const filtering = (f) => !!(f.colors.length || f.colorless || f.under || f.build);
 function codedSearch(text, mine) {
   const toks = bwSearch.tokens(text).filter((t) => !t.or);
   const artists = toks.filter((t) => bwSearch.kind(t) === 'artist').map((t) => ['artist=' + encodeURIComponent(t.val), t]);
@@ -177,7 +221,9 @@ function codedSearch(text, mine) {
     });
     bwSearch.hint(searchEl, res);
     const scope = scopeEl.value;
-    const hits = d.commanders.filter((c) => (scope === 'all' || c.owned === (scope === 'owned')) && (res.empty || res.match(c)));
+    const f = filtersNow();
+    const hits = d.commanders.filter((c) => (scope === 'all' || c.owned === (scope === 'owned')) && passesFilters(c, f) && (res.empty || res.match(c)));
+    if (d.scoring) delete asked['/research/all?window=' + windowEl.value];   // ask again once the scoring is done
     // show the printing the search asked about: the artist's, else the set's
     const picked = (c) => {
       const who = res.painter(c, namesOf(c));
@@ -185,7 +231,11 @@ function codedSearch(text, mine) {
       return by ? Object.assign({}, c, { id: by.id, artist: who || '', picked: true }) : c;
     };
     const page = (from) => hits.slice(from, from + SHOWN).map(picked);
-    resultsEl.innerHTML = hits.length ? page(0).map(tileHtml).join('') : noteHtml('No commanders match.');
+    // "can build" can come up empty for reasons the filters don't show
+    const none = !f.build ? 'No commanders match.' : d.scoring ? 'The Deck Builder is still scoring your commanders. Try again when it has finished.'
+      : !d.commanders.some((c) => c.build != null) ? 'None of your commanders are scored yet. Use \u201cScore completeness\u201d in the Deck Builder.'
+      : scope === 'unowned' ? '\u201cCan build\u201d only covers commanders you own.' : 'No commanders match.';
+    resultsEl.innerHTML = hits.length ? page(0).map((c) => tileHtml(c, !!f.build)).join('') : noteHtml(none);
     addMore(Math.min(SHOWN, hits.length), hits.length, SHOWN, (from) => Promise.resolve(page(from)));
   });
 }
@@ -194,7 +244,7 @@ function runSearch() {
   const text = searchEl.value.trim();
   const failed = (e) => { if (mine === searchSeq) resultsEl.innerHTML = noteHtml(e && e.message && e.name === 'Error' ? e.message : 'Could not reach the server.'); };
   resultsEl.innerHTML = loadingHtml('Searching&hellip;');
-  if (bwSearch.coded(text)) { codedSearch(text, mine).catch(failed); return; }
+  if (bwSearch.coded(text) || filtering(filtersNow())) { codedSearch(text, mine).catch(failed); return; }
   bwSearch.hint(searchEl, null);
   const url = '/research/search?q=' + encodeURIComponent(text) + '&scope=' + scopeEl.value + '&window=' + windowEl.value;
   fetch(url).then((r) => r.json()).then((d) => {
@@ -220,7 +270,13 @@ let searchTimer = null;
 searchEl.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 200); });
 scopeEl.addEventListener('change', runSearch);
 windowEl.addEventListener('change', runSearch);
-resultsEl.addEventListener('click', (e) => { if (e.target.closest('.cp-flip')) return; const t = e.target.closest('.rs-tile'); if (t) chooseCommander(t.dataset.name, t.dataset.art); });
+function colorsChanged() { colorsClear.style.display = colorEls.some((b) => b.classList.contains('on')) ? '' : 'none'; runSearch(); }
+colorEls.forEach((b) => b.addEventListener('click', () => { b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); colorsChanged(); }));
+colorsClear.addEventListener('click', () => { colorEls.forEach((b) => { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); }); colorsChanged(); });
+exactEl.addEventListener('change', () => { if (filtersNow().colors.length) runSearch(); });
+priceEl.addEventListener('change', runSearch);
+buildEl.addEventListener('change', runSearch);
+resultsEl.addEventListener('click', (e) => { if (e.target.closest('.cp-flip') || e.target.closest('a')) return; const t = e.target.closest('.rs-tile'); if (t) chooseCommander(t.dataset.name, t.dataset.art); });
 changeBtn.addEventListener('click', () => { selected = null; deckSeq++; detailEl.innerHTML = ''; pickEl.style.display = ''; changeBtn.style.display = 'none'; cpHide(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 
 // ---------- one commander ----------
@@ -290,8 +346,8 @@ function chooseArchetype(slug) {
 function buyOffers(c) {
   return (c.offers || []).filter((o) => o.url && o.url.startsWith('https://'));
 }
-function buyPills(c) {
-  return tokenPills(buyOffers(c).map((o) => Object.assign({ exact: true, tip: o.label + ': the printing shown' }, o)));
+function buyPills(c, which) {
+  return tokenPills(buyOffers(c).map((o) => Object.assign({ exact: true, tip: o.label + ': ' + (typeof which === 'string' ? which : 'the printing shown') }, o)));
 }
 function cardTile(c, missing) {
   return '<div class="rs-card' + (missing ? ' miss' : '') + '">'

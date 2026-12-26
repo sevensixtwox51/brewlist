@@ -646,6 +646,20 @@ input[type="text"], input[type="url"], input[type="file"] {
   #collection-form .dropzone { flex: 1; justify-content: center; padding-top: 16px; padding-bottom: 16px; }
   #continue-card { display: flex; flex-direction: column; justify-content: center; }
 }
+/* Color gems, their clear button and the Exact colors box: the Deck Builder and Find a commander. */
+.exact-color-toggle {
+  display:flex; align-items:center; gap:5px; font-size:0.8rem; color:var(--text-dim);
+  white-space:nowrap; cursor:pointer; user-select:none;
+}
+.exact-color-toggle input { margin:0; cursor:pointer; }
+.color-pips { display:inline-flex; align-items:center; gap:3px; }
+.color-pip { width:30px; height:30px; padding:0; border-radius:50%; border:2px solid transparent; background:none; cursor:pointer; opacity:0.45; transition:opacity .12s ease, transform .12s ease, border-color .12s ease; display:flex; align-items:center; justify-content:center; }
+.color-pip img { width:24px; height:24px; display:block; }
+.color-pip:hover { opacity:0.85; transform:translateY(-1px); }
+.color-pip.on { opacity:1; border-color:var(--accent); box-shadow:0 0 10px -2px var(--accent); }
+.pip-clear { width:26px; height:26px; margin-left:4px; padding:0; border-radius:50%; border:1px solid var(--card-border); background:transparent; color:var(--text-dim); font-size:1rem; line-height:1; cursor:pointer; }
+.pip-clear:hover { color:var(--accent); border-color:var(--accent); }
+@media (prefers-reduced-motion: reduce) { .color-pip { transition:none; } }
 """.replace("/*light-palette*/", LIGHT_CSS)
 
 
@@ -1723,11 +1737,6 @@ body::after {
   padding:8px 10px; border-radius:8px; border:1px solid var(--card-border);
   background:var(--bg); color:var(--text); font-size:0.85rem;
 }
-.exact-color-toggle {
-  display:flex; align-items:center; gap:5px; font-size:0.8rem; color:var(--text-dim);
-  white-space:nowrap; cursor:pointer; user-select:none;
-}
-.exact-color-toggle input { margin:0; cursor:pointer; }
 .collection-grid {
   display:grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap:10px; max-height:75vh; overflow-y:auto; padding-right:4px;
@@ -2253,11 +2262,6 @@ body.gallery .builder-tile:hover .tile-corner-actions, body.gallery .builder-til
 body.gallery .tile-corner-actions .mana-cost-pips { display:none; }
 body.gallery .tile-icon-btn { background:rgba(20,17,15,0.88); color:#fff; }
 body.gallery .builder-tile.in-deck::after { content:"\2713"; position:absolute; top:6px; left:6px; width:22px; height:22px; border-radius:50%; background:var(--owned); color:#06210f; font-weight:700; font-size:0.8rem; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 6px rgba(0,0,0,0.5); pointer-events:none; }
-.color-pips { display:inline-flex; align-items:center; gap:3px; }
-.color-pip { width:30px; height:30px; padding:0; border-radius:50%; border:2px solid transparent; background:none; cursor:pointer; opacity:0.45; transition:opacity .12s ease, transform .12s ease, border-color .12s ease; display:flex; align-items:center; justify-content:center; }
-.color-pip img { width:24px; height:24px; display:block; }
-.color-pip:hover { opacity:0.85; transform:translateY(-1px); }
-.color-pip.on { opacity:1; border-color:var(--accent); box-shadow:0 0 10px -2px var(--accent); }
 .btn.busy { pointer-events:none; opacity:.85; }
 #save-btn.dirty::before { content:''; display:inline-block; width:8px; height:8px; margin-right:8px; border-radius:50%; background:currentColor; vertical-align:1px; animation:save-pulse 1.6s ease-in-out infinite; }
 @keyframes save-pulse { 0%, 100% { opacity:1; } 50% { opacity:.3; } }
@@ -2266,7 +2270,7 @@ body.gallery .builder-tile.in-deck::after { content:"\2713"; position:absolute; 
 @keyframes btn-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .btn.busy::before { animation-duration:2s; } }
 .brewing { display:flex; flex-direction:column; align-items:center; gap:12px; padding:34px 6px; color:var(--text-dim); font-size:0.85rem; text-align:center; }
-@media (prefers-reduced-motion: reduce) { .builder-tile .card-thumb, .color-pip { transition:none; } }
+@media (prefers-reduced-motion: reduce) { .builder-tile .card-thumb { transition:none; } }
 .btn:active:not(:disabled) { transform:translateY(1px); }
 .btn.ghost:hover { background:color-mix(in srgb, var(--accent) 9%, transparent); }
 /* ---- Analyze modal: wide, two-column panels under a commander banner ---- */
@@ -2389,8 +2393,6 @@ body.gallery .builder-tile > .ci-stripe { display:none; }
 .color-pip.must { border-style:solid; border-width:3px; box-shadow:0 0 12px 0 var(--accent); position:relative; }
 .color-pip.must::after { content:"✓"; position:absolute; top:-6px; right:-6px; width:15px; height:15px; border-radius:50%; background:var(--accent); color:var(--bg); font-size:0.62rem; font-weight:700; line-height:15px; text-align:center; }
 .color-pip.muted { opacity:0.2; cursor:not-allowed; }
-.pip-clear { width:26px; height:26px; margin-left:4px; padding:0; border-radius:50%; border:1px solid var(--card-border); background:transparent; color:var(--text-dim); font-size:1rem; line-height:1; cursor:pointer; }
-.pip-clear:hover { color:var(--accent); border-color:var(--accent); }
 .art-by { margin:0 0 2px; font-size:0.74rem; color:var(--text-dim); }
 body.compact .art-by, body.gallery .art-by { display:none; }
 .flavor-name { margin:0 0 2px; font-size:0.74rem; font-style:italic; color:var(--accent); }
@@ -7593,8 +7595,18 @@ def commander_research_search():
 
 @app.route("/research/all", methods=["GET"])
 def commander_research_all():
-    """Every commander, for a search that uses codes (t: o: c: ...): the page matches them itself."""
-    return jsonify(commanders=commander_list(_owned_print_ids(), request.args.get("window", "2years")))
+    """Every commander, for a search that uses codes (t: o: c: ...) or a filter: the page matches them itself. One you own
+    that the Deck Builder has scored says how much of its deck you could build ("build"); "scoring" means a score run is
+    going, when no scores are shown."""
+    commanders = commander_list(_owned_print_ids(), request.args.get("window", "2years"))
+    scores, _names = _display_scores()
+    for card in commanders:
+        rating = card["owned"] and (scores.get(normalize_name(card["name"])) or scores.get(card["key"]))
+        if rating and rating.get("pct") is not None:
+            card["build"] = rating["pct"]
+    with _SCORES_LOCK:
+        scoring = _SCORES_JOB["running"]
+    return jsonify(commanders=commanders, scoring=scoring)
 
 
 @app.route("/research/printed", methods=["GET"])

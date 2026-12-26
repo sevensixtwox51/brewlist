@@ -12,9 +12,9 @@ real decklist.
 """
 from __future__ import annotations
 
-from .brewlist_core import commander_eligible, gameplay_data_in_index, normalize_name
+from .brewlist_core import commander_eligible, gameplay_data_in_index, normalize_name, prices_data_in_index, store_offers
 from .edhrec_data import commander_data_problem, commander_profile, commander_theme_page, theme_shares
-from .matchups import _front, _lookup, _use_best_printings, analyze_matchups, commander_ranks
+from .matchups import _front, _listed, _lookup, _priced, _use_best_printings, analyze_matchups, commander_ranks
 
 _cache: dict = {}
 
@@ -55,8 +55,12 @@ def _rank_of(row: dict, window: str) -> int | None:
 
 def _card_for(row: dict, owned_ids: dict[str, str], window: str = "2years") -> dict:
     front = _front(row["name"])
-    return {"name": row["name"], "id": owned_ids.get(front) or row.get("scryfall_id"), "layout": row.get("layout"), "color_identity": row.get("color_identity") or [],
+    card = {"name": row["name"], "id": owned_ids.get(front) or row.get("scryfall_id"), "layout": row.get("layout"), "color_identity": row.get("color_identity") or [],
             "rank": _rank_of(row, window), "owned": front in owned_ids}
+    if not card["owned"]:   # what it costs to get one: the printing pictured, priced as the card database lists it
+        pictured = row.get("print")
+        _priced(card, store_offers(pictured.get("offers")) if pictured is not None else _listed(prices_data_in_index(), row["name"]))
+    return card
 
 
 def _by_popularity(rows: list[dict], window: str) -> list[dict]:
