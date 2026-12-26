@@ -283,7 +283,7 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
     note.hidden = false; note.textContent = 'The deeper checks (Rule 0 summary, mana simulation, Turn Clock, Resilience, Matchups, Tokens) run when this report is opened from the Brewlist app.';
     return;
   }
-  const stages = { stats: 'deck stats and combos', mana: 'mana simulation', clock: 'Turn Clock', resilience: 'resilience', matchups: 'matchups', tokens: 'tokens' };
+  const stages = { stats: 'deck stats and combos', mana: 'mana simulation', land: 'land-count table', clock: 'Turn Clock', resilience: 'resilience', matchups: 'matchups', tokens: 'tokens' };
   const pending = new Set(Object.keys(stages));
   const progress = () => {
     const left = pending.size, total = Object.keys(stages).length;
@@ -302,10 +302,10 @@ function muImg(id) { return id ? 'https://cards.scryfall.io/normal/front/' + id[
     post('/builder/mana-sim', { cards: deck.cards, commander: deck.commander }).then((sim) => {
       if (sim && !sim.error) {
         fill('fa-mana', manaSimHtml(sim));
-        post('/builder/land-curve', { cards: deck.cards, commander: deck.commander }).then((c) => { if (c && !c.error) $('fa-mana').querySelector('.fa-content').insertAdjacentHTML('beforeend', landCurveHtml(c)); }).catch(() => {});
-      }
+        post('/builder/land-curve', { cards: deck.cards, commander: deck.commander }).then((c) => { if (c && !c.error) $('fa-mana').querySelector('.fa-content').insertAdjacentHTML('beforeend', landCurveHtml(c)); done('land'); }).catch(() => done('land'));
+      } else done('land');
       done('mana');
-    }).catch(() => done('mana'));
+    }).catch(() => { done('mana'); done('land'); });
     post('/builder/tokens', { cards: deck.cards, commander: deck.commander }).then((res) => { if (res && !res.error) fill('fa-tokens', tokensHtml(res)); done('tokens'); }).catch(() => done('tokens'));
     post('/builder/matchups', { cards: deck.cards, commander: deck.commander }).then((res) => { if (res && !res.error) fill('fa-matchups', muRender(res, { intro: 'Cards an opponent could use against this deck.' })); done('matchups'); }).catch(() => done('matchups'));
     post('/builder/stats', base).then((d) => {
