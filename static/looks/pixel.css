@@ -1,0 +1,36 @@
+/* 8-bit Quest: an old role-playing game menu. Square chunky borders, blocky buttons, an arrow on the open tab. The pixel
+   font is Brewlist's own (scripts/make_pixel_font.py); it is used for headings and controls, so body text stays easy. */
+@font-face { font-family: BrewPixel; src: url(/static/fonts/brewpixel.ttf); }
+:root[data-look="pixel"][data-look] {
+  --bg: light-dark(#c9d8a0, #0f0f23); --bg-elevated: light-dark(#eef4d3, #1b1b3a); --card-bg: light-dark(#eef4d3, #1b1b3a);
+  --card-border: light-dark(#26381c, #8d8dc4); --text: light-dark(#16240f, #f4f4ff); --text-dim: light-dark(#46592f, #a9a9d6);
+  --accent: light-dark(#2f5d23, #ffd23f); --gold: light-dark(#d9a300, #ffd23f); --series-a: light-dark(#1b5e8a, #5fd3ff);
+  --missing: light-dark(#a8261a, #ff7b7b); --owned: light-dark(#1f6b2c, #7dffa0); --shadow: none;
+  --serif: BrewPixel, "Menlo", "Consolas", monospace;
+  --frame: 0 -4px 0 0 var(--card-border), 0 4px 0 0 var(--card-border), -4px 0 0 0 var(--card-border), 4px 0 0 0 var(--card-border);
+  /* a sky of single pixels */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' shape-rendering='crispEdges'%3E%3Cg fill='%238888bb' fill-opacity='.4'%3E%3Crect x='8' y='12' width='4' height='4'/%3E%3Crect x='56' y='28' width='4' height='4'/%3E%3Crect x='28' y='68' width='4' height='4'/%3E%3Crect x='80' y='80' width='4' height='4'/%3E%3C/g%3E%3C/svg%3E"), var(--bg);
+
+  & body { font-family: "Menlo", "Consolas", monospace; font-size: 14px; }
+  & h1 { font-family: var(--serif); font-weight: 400; letter-spacing: 0; color: var(--accent); text-shadow: 3px 3px 0 light-dark(#9db56a, #5b2b7a); }
+  & .wordmark h1 { font-size: clamp(2rem, 8vw, 2.7rem); }
+  & h2, & h3 { font-family: var(--serif); font-weight: 400; font-size: 1.15rem; }
+  & .site-nav { box-shadow: none; gap: 10px; padding: 8px 4px; }
+  & .site-nav a { font-family: var(--serif); font-size: .9rem; border-radius: 0; border: 0; color: var(--text); background: var(--bg-elevated); box-shadow: var(--frame); margin: 0 2px; }
+  & .site-nav a.on { background: var(--accent); color: light-dark(#fff, #1b1b3a); font-weight: 400; }
+  & .site-nav a.on:not(.crumb)::before { content: "> "; }
+  /* the pixel letters are wide: all the tabs and the gear still fit a narrower window */
+  @media (max-width: 1040px) { & .site-nav { gap: 6px; } & .site-nav a { font-size: .66rem; padding-left: 7px; padding-right: 7px; } & .site-nav .site-gear { font-size: .9rem; } }
+
+  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel) { border: 0; border-radius: 0; box-shadow: var(--frame); margin-left: 4px; margin-right: 4px; }
+  & :is(input[type="text"], input[type="url"], input[type="search"], input[type="number"], select) { border: 3px solid var(--card-border); border-radius: 0; }
+  & .btn { font-family: var(--serif); font-weight: 400; border-radius: 0; font-size: .9rem; }
+  & .btn:not(.ghost):not(.danger) { background: var(--accent); color: light-dark(#fff, #1b1b3a); box-shadow: inset -4px -4px 0 rgba(0,0,0,.28), inset 4px 4px 0 rgba(255,255,255,.28); }
+  & .btn:is(.ghost, .danger) { border-width: 3px; }
+
+  & .deck-tile { border-radius: 0; }
+  & .deck-tile:not(.new-deck) { border: 4px solid var(--card-border); }
+  & .deck-commander { font-weight: 400; font-size: 1rem; line-height: 1.35; }
+  & .kind-badge, & .bracket-badge { border-radius: 0; font-family: var(--serif); font-weight: 400; }
+  & .hub-tile { border-radius: 0; border: 4px solid var(--card-border); }
+}

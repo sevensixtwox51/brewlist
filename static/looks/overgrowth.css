@@ -1,0 +1,33 @@
+/* Overgrowth: ruins the forest took back. Hanging vines, moss-edged stone, leaf-shaped tabs and buttons. */
+:root[data-look="overgrowth"][data-look] {
+  --bg: light-dark(#dfe6c8, #10170d); --bg-elevated: light-dark(#f1f3df, #1d2817); --card-bg: light-dark(#f1f3df, #1d2817);
+  --card-border: light-dark(#7d9356, #4f6b38); --text: light-dark(#1d2b14, #e8efd8); --text-dim: light-dark(#53663d, #a5b88a);
+  --accent: light-dark(#3f6b2a, #a9d46a); --gold: light-dark(#a8842a, #d9c26a); --series-a: light-dark(#2a6b73, #7fc9c4);
+  --missing: light-dark(#9c3a22, #f0967a); --owned: light-dark(#2f7a34, #8fe08a); --shadow: 0 12px 26px light-dark(rgba(40,60,20,.2), rgba(0,0,0,.6));
+  --serif: "Cochin", "Palatino", "Palatino Linotype", Georgia, serif;
+  /* vines hanging from the top, over mossy stone */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='150'%3E%3Cg fill='none' stroke='%234f7a32' stroke-width='3'%3E%3Cpath d='M30 0C50 40 5 60 34 108'/%3E%3Cpath d='M150 0C132 26 176 40 154 70'/%3E%3Cpath d='M268 0C292 48 240 78 272 140'/%3E%3Cpath d='M0 6C70 22 120 2 180 8S300 22 360 6'/%3E%3C/g%3E%3Cg fill='%236a9a3f'%3E%3Cpath id='l' d='M0 0C8-9 20-7 24 0C20 7 8 9 0 0Z' transform='translate(40 36) rotate(20)'/%3E%3Cuse href='%23l' x='-44' y='30'/%3E%3Cuse href='%23l' x='-14' y='62'/%3E%3Cuse href='%23l' x='104' y='-6'/%3E%3Cuse href='%23l' x='118' y='28'/%3E%3Cuse href='%23l' x='236' y='2'/%3E%3Cuse href='%23l' x='214' y='44'/%3E%3Cuse href='%23l' x='232' y='92'/%3E%3C/g%3E%3C/svg%3E") repeat-x 0 0,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.018' numOctaves='5' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .45 0 0 0 0 .15 0 0 0 .8 -.22'/%3E%3C/filter%3E%3Crect width='400' height='400' filter='url(%23n)'/%3E%3C/svg%3E"),
+    var(--bg);
+
+  & h1 { font-family: var(--serif); font-weight: 700; font-style: italic; color: var(--accent); text-shadow: 0 2px 0 light-dark(#fff, #06110a); }
+  & .wordmark h1 { font-size: clamp(2.3rem, 8.5vw, 3rem); }
+  & h2, & h3 { font-family: var(--serif); letter-spacing: .02em; }
+  & p.subtitle { font-family: var(--serif); font-style: italic; }
+  & .site-nav { box-shadow: none; border-bottom: 3px solid var(--card-border); gap: 6px; padding-top: 4px; }
+  & .site-nav a { font-family: var(--serif); font-size: 1.02rem; border: 1px solid var(--card-border); border-bottom: 0; border-radius: 22px 4px 0 0;
+    background: light-dark(#cfdaac, #24341b); color: var(--text); }
+  & .site-nav a.on { background: light-dark(#3f6b2a, #7ba843); color: light-dark(#fff, #0d1a06); }
+
+  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel) { border: 2px solid var(--card-border); border-radius: 26px 6px 26px 6px;
+    box-shadow: inset 0 0 0 3px light-dark(rgba(125,147,86,.22), rgba(120,170,70,.14)), var(--shadow); }
+  & :is(input[type="text"], input[type="url"], input[type="search"], input[type="number"], select) { border: 2px solid var(--card-border); border-radius: 14px 4px 14px 4px; }
+  & .btn { border-radius: 18px 4px 18px 4px; font-family: var(--serif); font-size: 1.02rem; }
+  & .btn:not(.ghost):not(.danger) { background: linear-gradient(160deg, light-dark(#5b8c3a, #b4dc74), light-dark(#2f541f, #6f9c38)); color: light-dark(#fff, #0d1a06);
+    box-shadow: 0 3px 6px rgba(0,0,0,.35); }
+
+  & .deck-tile:not(.new-deck) { border: 2px solid var(--card-border); border-radius: 22px 6px 22px 6px; }
+  & .deck-commander { font-style: italic; font-size: 1.18rem; }
+  & .kind-badge { border-radius: 10px 2px 10px 2px; }
+  & .hub-tile { border-radius: 30px 8px 30px 8px; border: 2px solid var(--card-border); }
+}

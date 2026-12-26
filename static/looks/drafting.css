@@ -1,0 +1,35 @@
+/* Drafting Table: white linework on blueprint at night, blue graph paper with a red pencil by day. */
+:root[data-look="drafting"][data-look] {
+  --bg: light-dark(#f4f6f2, #0c3a66); --bg-elevated: light-dark(#ffffff, #11467a); --card-bg: light-dark(#ffffff, #11467a);
+  --card-border: light-dark(#5c7fa8, #7fb0de); --text: light-dark(#102a4a, #eef6ff); --text-dim: light-dark(#476383, #b4d2ee);
+  --accent: light-dark(#b3341f, #ffe08a); --gold: light-dark(#d2691e, #ffe08a); --series-a: light-dark(#1766a6, #8fd6ff);
+  --missing: light-dark(#b3341f, #ffab9b); --owned: light-dark(#1d6b45, #a5f0bd); --shadow: none;
+  --serif: "DIN Condensed", "DIN Alternate", "Bahnschrift", "Arial Narrow", sans-serif;
+  --fine: light-dark(rgba(40,100,170,.14), rgba(255,255,255,.08)); --heavy: light-dark(rgba(40,100,170,.3), rgba(255,255,255,.18));
+  background: linear-gradient(var(--heavy) 1px, transparent 1px) 0 0 / 100% 90px, linear-gradient(90deg, var(--heavy) 1px, transparent 1px) 0 0 / 90px 100%,
+    linear-gradient(var(--fine) 1px, transparent 1px) 0 0 / 100% 18px, linear-gradient(90deg, var(--fine) 1px, transparent 1px) 0 0 / 18px 100%, var(--bg);
+
+  & body { font-family: "DIN Alternate", "Bahnschrift", "Avenir Next", sans-serif; }
+  & h1 { font-family: var(--serif); font-weight: 700; text-transform: uppercase; letter-spacing: .14em; color: var(--text); }
+  & .wordmark h1 { font-size: clamp(2.2rem, 8vw, 2.9rem); border-bottom: 2px solid var(--accent); }
+  & h2, & h3 { font-family: var(--serif); text-transform: uppercase; letter-spacing: .12em; }
+  & p.subtitle { text-transform: uppercase; letter-spacing: .07em; font-size: .8rem; }
+  & .site-nav { box-shadow: none; border-bottom: 2px solid var(--card-border); gap: 0; }
+  & .site-nav a { font-family: var(--serif); text-transform: uppercase; letter-spacing: .12em; font-size: 1rem; border-radius: 0; border: 1px dashed var(--card-border);
+    border-bottom: 0; margin-right: -1px; background: var(--bg); }
+  & .site-nav a.on { border-style: solid; border-bottom: 3px solid var(--accent); background: var(--bg-elevated); }
+
+  /* a drawing sheet: a double ruled border */
+  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel) { border: 1px solid var(--card-border); border-radius: 0; outline: 1px solid var(--card-border); outline-offset: 4px;
+    margin-left: 5px; margin-right: 5px; }
+  & :is(input[type="text"], input[type="url"], input[type="search"], input[type="number"], select) { border: 1px dashed var(--card-border); border-radius: 0; }
+  & .btn { border-radius: 0; font-family: var(--serif); text-transform: uppercase; letter-spacing: .12em; font-size: 1rem; }
+  & .btn:not(.ghost):not(.danger) { background: var(--accent); color: light-dark(#fff, #0c2c4d); outline: 1px solid var(--accent); outline-offset: 3px; }
+
+  & .deck-tile { border-radius: 0; }
+  & .deck-tile:not(.new-deck) { border: 1px solid var(--card-border); outline: 1px dashed var(--card-border); outline-offset: 4px; }
+  & .deck-commander { text-transform: uppercase; letter-spacing: .08em; font-size: 1.14rem; font-weight: 700; }
+  & .deck-name { border-top: 1px solid var(--fine); padding-top: 2px; }
+  & .kind-badge, & .bracket-badge { border-radius: 0; }
+  & .hub-tile { border-radius: 0; border: 1px solid var(--card-border); outline: 1px dashed var(--card-border); outline-offset: 4px; }
+}

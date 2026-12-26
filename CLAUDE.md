@@ -30,6 +30,7 @@ This starts at the proposal: look at how the app already does it **before descri
 | **Search boxes** have an × to clear them. | `bwClearable` (`brewlist/clearable.py`) | |
 | **Mana and color symbols** are Brewlist's own gems, never Wizards' symbols. | `brewlist/symbols.py` | `test_symbols.py` |
 | **Light and dark** both work; colours come from the page's `var(--…)` values. Checkboxes, dropdown lists and scrollbars follow too: never restyle one to work around that. | `brewlist/theme.py` | `test_theme.py` |
+| **Themes** (Settings) restyle every page, so build from the shared classes and `var(--…)` colours. A theme never colours or filters card art: a new wash over a picture gets a plain black version in `common.css`. Themes leave out the commander art backdrop; Classic keeps it. | `brewlist/looks.py`, `static/looks/` | `test_looks.py` |
 | **Header and tabs** are the same width on every tab (`main.wide`), have no box behind them, and scroll away on phones. | `brewlist/sitenav.py`, the page style in `app.py` | `test_header_bar.py`, `test_phone_headers.py` |
 | **Tiles on phones** open on the first tap; hover effects only where a pointer can hover. | | `test_touch_tiles.py` |
 | **The not-affiliated note** is on every page, word for word. | | `test_legal_note.py` |

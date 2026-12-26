@@ -1,0 +1,30 @@
+/* What every theme shares. The main job: card art is never tinted by a theme. The washes the app draws over pictures use
+   the page's own colour, which a theme changes, so here they become plain black dimming or go. Theme backgrounds are set
+   on the root, behind everything, so nothing decorative can end up in front of a card. */
+:root[data-look][data-look] {
+  background-color: var(--bg);
+  & body { background: none; }
+
+  /* deck tiles: no fade into the panel colour */
+  & .deck-art::after { content: none; }
+  & .bracket-badge, & .deck-tile .delete-deck-btn { background: rgba(0, 0, 0, .74); color: #fff; border-color: rgba(255, 255, 255, .4); }
+
+  /* light themes have deep accent colours, too dark for this badge's dark words */
+  & .kind-badge.compare { background: color-mix(in srgb, var(--series-a) 45%, #000); color: #fff; }
+
+  /* banners with art behind their words: black dimming, and light words to read over it */
+  & .an-hero, & .hero-banner, & .commander-banner { --text: #fff; --text-dim: #e2e2e2; --accent: #ffd978; --card-border: rgba(255, 255, 255, .35); color: #fff; }
+  & .an-hero::before, & .hero-banner::before { background: linear-gradient(90deg, rgba(0, 0, 0, .82) calc(100% - 560px), rgba(0, 0, 0, .2)); }
+  & .commander-banner::before { background: linear-gradient(90deg, rgba(0, 0, 0, .82) 30%, rgba(0, 0, 0, .2)); }
+  & .commander-banner .btn { background: rgba(0, 0, 0, .7); color: #fff; }
+
+  /* no commander art behind the builder or the report: it fights the theme's own background (Classic keeps it) */
+  & body::before, & body::after { display: none; }
+
+  /* the launch screen: art on black, so fading it is only dimming */
+  & .hub-tile { --text: #fff; --text-dim: #dcdcdc; background: #000; color: #fff; }
+  & .hub-tile::before { content: none; }
+  & .hub-bg { -webkit-mask-image: none; mask-image: none; }
+  & .hub-bg img.in { opacity: .38; }
+}
+@media print { :root[data-look]::after { display: none; } }

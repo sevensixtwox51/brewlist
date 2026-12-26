@@ -62,6 +62,13 @@ collection and settings). The Brewlist name at the top goes back to the home pag
 The app follows your computer's light or dark setting; the sun or moon button at the
 top of each page switches it, and that browser remembers the choice.
 
+**Themes.** Under the gear, **Theme** changes the whole look, not only the
+colors: **Classic** (the default), **Outrun**, **Spellbook**, **Stained Glass**,
+**8-bit Quest**, **Drafting Table** and **Overgrowth**, each with a light and a
+dark side. The choice is saved on the computer running Brewlist, so your phone
+gets the same one. No theme tints or filters card art, and only Classic shows the
+commander's art behind the Deck Builder and the card report.
+
 ![Decks page: Compare panel, Brew and Comparison tiles](screenshots/decks.png)
 
 **Built decks.** Tick **Built** on a tile once the deck exists on your table.
@@ -939,6 +946,7 @@ The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and
 | `brewlist/brewlist_core.py` | Shared logic: Moxfield/Archidekt/Scryfall/MTGJSON fetching, ManaBox parsing, price comparison, HTML report rendering. No UI dependencies — imported by both entry points below. |
 | `brewlist/deck_builder.py` | Deck Builder logic: owned-collection browsing data, the fill-the-gaps Suggest heuristic (now synergy-weighted, see `brewlist/edhrec_data.py`), the Optimize combo-completion pass, brew-to-report conversion. No UI dependencies — imported by `app.py` only (the Deck Builder is web-app only). |
 | `brewlist/edhrec_data.py` | EDHREC commander-popularity ranks and per-commander card synergy scores — the real, non-AI data source behind the Deck Builder picker's popularity badges and Suggest/Optimize's synergy weighting. No UI dependencies — imported by `brewlist/deck_builder.py`/`app.py`. |
+| `brewlist/looks.py`, `static/looks/` | The themes picked in Settings: the list and picker, one stylesheet each, and `common.css` which keeps theme colour off card art. |
 | `brewlist/built_decks.py` | Decks marked Built: which cards they are holding, and the "In &lt;deck&gt;" label every page draws. |
 | `brewlist/synergy.py` | Deck-plan recognition: what an engine commander wants (sacrifice, tokens, counters, ...), used by the autobuilder and the plan guard. |
 | `brewlist/tag_synergy.py` | Scryfall Oracle Tags from the local card database: tag search, "Works with…" and similar-card suggestions. |

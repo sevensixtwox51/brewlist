@@ -42,6 +42,7 @@ from brewlist.built_decks import BUILT_JS, front as built_front, taken as built_
 from brewlist.confirm import CONFIRM_JS
 from brewlist.pricerange import PRICE_RANGE_CSS
 from brewlist.theme import LIGHT_CSS, add_theme
+from brewlist import looks
 from brewlist.webapp import MANIFEST, PUBLIC_PATHS, SERVICE_WORKER, add_app_head
 from brewlist.brewlist_core import (
     BRACKET_RULES_VERSION,
@@ -154,6 +155,7 @@ PROJECTS_DIR = os.path.join(DATA_DIR, "projects")
 COLLECTION_PATH = os.path.join(DATA_DIR, "collection.csv")
 COLLECTION_META_PATH = os.path.join(DATA_DIR, "collection_meta.json")
 BUILT_PREFS_PATH = os.path.join(DATA_DIR, "built_prefs.json")
+LOOK_PATH = os.path.join(DATA_DIR, "look.json")    # the theme picked in Settings
 
 os.makedirs(PROJECTS_DIR, exist_ok=True)
 
@@ -976,7 +978,7 @@ def render_setup_page(error: str | None = None) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
 <title>Brewlist -- Setup</title>
-<style>{PAGE_STYLE}</style>
+<style>{PAGE_STYLE}{looks.PICKER_CSS}</style>
 </head>
 <body>
 <main class="setup">
@@ -1031,10 +1033,12 @@ def render_setup_page(error: str | None = None) -> str:
     <button type="button" class="btn ghost small" id="check-updates-btn">&#8635; Check for Updates</button>
     <div id="update-label" class="hint" style="margin-top:8px;"></div>
   </div>
+  {looks.picker_html(looks.current(LOOK_PATH))}
   </div>
   {footer_html}
 </main>
 <script>
+{looks.PICKER_JS}
 const errorBox = document.getElementById('error-box');
 
 const dropzone = document.getElementById('dropzone');
@@ -9795,10 +9799,17 @@ def card_image(size, face, a, b, sid):
 
 @app.after_request
 def _add_theme_switch(resp):
-    """The light/dark button, on every page (the comparison report included)."""
+    """The light/dark button and the theme picked in Settings, on every page (the comparison report included)."""
     if resp.mimetype == "text/html" and not resp.direct_passthrough:
-        resp.set_data(add_app_head(add_theme(resp.get_data(as_text=True))))
+        resp.set_data(looks.apply(add_app_head(add_theme(resp.get_data(as_text=True))), looks.current(LOOK_PATH)))
     return resp
+
+
+@app.route("/settings/look", methods=["POST"])
+def set_look():
+    if not looks.save(LOOK_PATH, (request.get_json(silent=True) or {}).get("look")):
+        return jsonify(error="There is no theme by that name."), 400
+    return jsonify(ok=True)
 
 
 @app.after_request

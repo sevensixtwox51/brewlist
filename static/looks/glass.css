@@ -1,0 +1,40 @@
+/* Stained Glass: cathedral stone, diamond leading, frames of lead with panes in the five card colors, arched tabs. */
+:root[data-look="glass"][data-look] {
+  --bg: light-dark(#d9d5cc, #101014); --bg-elevated: light-dark(#f2efe8, #1b1a22); --card-bg: light-dark(#f2efe8, #1b1a22);
+  --card-border: light-dark(#4b4740, #55505f); --text: light-dark(#1e1a26, #ece8f2); --text-dim: light-dark(#59535f, #aaa4b8);
+  --accent: light-dark(#6a1f8a, #f0c75e); --gold: light-dark(#c9962c, #f0c75e); --series-a: light-dark(#1f5fbf, #7db2ff);
+  --missing: light-dark(#b3232b, #ff8a8a); --owned: light-dark(#1f7a45, #7ee0a2); --shadow: 0 10px 26px light-dark(rgba(30,20,50,.25), rgba(0,0,0,.65));
+  --serif: "Didot", "Bodoni 72", "Hoefler Text", Georgia, serif;
+  --panes: linear-gradient(90deg, #e9e0b8 0 19.2%, #111 0 20%, #1f5fbf 0 39.2%, #111 0 40%, #4a2a6a 0 59.2%, #111 0 60%, #b3232b 0 79.2%, #111 0 80%, #1f7a45 0);
+  /* diamond quarries in lead, under light falling from a high window */
+  background: radial-gradient(ellipse 60% 340px at 50% 0, light-dark(rgba(255,240,190,.75), rgba(120,80,190,.38)), transparent) no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='88'%3E%3Cpath d='M28 0L56 44L28 88L0 44Z' fill='none' stroke='%23706a80' stroke-opacity='.28' stroke-width='2'/%3E%3C/svg%3E"),
+    var(--bg);
+
+  & h1 { font-family: var(--serif); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: light-dark(#3d1259, #f0c75e);
+    text-shadow: 0 1px 0 light-dark(#fff, #000), 0 0 18px light-dark(transparent, rgba(240,199,94,.45)); }
+  & .wordmark h1 { font-size: clamp(2rem, 7.5vw, 2.6rem); }
+  & h2, & h3 { font-family: var(--serif); letter-spacing: .03em; }
+  & p.subtitle { font-family: var(--serif); font-style: italic; }
+  & .site-nav { box-shadow: none; gap: 4px; border-bottom: 4px solid #111; }
+  & .site-nav a { font-family: var(--serif); letter-spacing: .04em; color: #fff; background: #1f5fbf; border: 3px solid #111; border-bottom: 0;
+    border-radius: 50% 50% 0 0 / 22px 22px 0 0; padding-top: 14px; }
+  & .site-nav a:nth-of-type(2) { background: #6a2d86; }
+  & .site-nav a:nth-of-type(3) { background: #a12129; }
+  & .site-nav a:nth-of-type(4) { background: #1c6b3d; }
+  & .site-nav a:nth-of-type(5) { background: #2f2b38; }
+  & .site-nav a:hover { color: #fff; filter: brightness(1.18); }
+  & .site-nav a.on { background: #f0c75e; color: #221505; }
+  & .site-nav .site-gear { background: #2f2b38; color: #fff; }
+
+  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel) { border: 5px solid #111; border-radius: 6px; box-shadow: 0 0 0 1px var(--gold), var(--shadow);
+    background-image: var(--panes); background-repeat: no-repeat; background-size: 100% 7px; }
+  & :is(input[type="text"], input[type="url"], input[type="search"], input[type="number"], select) { border: 2px solid light-dark(#3a3640, #6c6579); border-radius: 3px; }
+  & .btn { border-radius: 14px 14px 3px 3px; font-family: var(--serif); letter-spacing: .05em; }
+  & .btn:not(.ghost):not(.danger) { background: linear-gradient(135deg, #7a2a9a, #2a4fb0); color: #fff; border: 2px solid #111; box-shadow: 0 0 0 1px var(--gold); }
+
+  & .deck-tile:not(.new-deck) { border: 5px solid #111; border-radius: 6px; box-shadow: 0 0 0 1px var(--gold), var(--shadow); }
+  & .deck-commander { font-weight: 700; font-size: 1.16rem; }
+  & .kind-badge { border-radius: 2px; border: 2px solid #111; }
+  & .hub-tile { border-radius: 6px; border: 5px solid #111; box-shadow: 0 0 0 1px var(--gold); }
+}
