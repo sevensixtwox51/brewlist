@@ -39,7 +39,7 @@
   & body { padding-bottom: 180px; }    /* room at the end of the page for the floor */
   & .site-nav { background: var(--art-perch) right 52px bottom / 360px 44px no-repeat; min-height: 46px; }
 
-  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel) { background-image: var(--art-corner), var(--art-foot);
+  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel, .filter-bar) { background-image: var(--art-corner), var(--art-foot);
     background-position: right top, left bottom; background-size: 150px 150px, 170px 90px; background-repeat: no-repeat; }
 
   /* whatever would otherwise sit straight on the drawings gets a backing of its own */
@@ -58,7 +58,7 @@
     background-position: right -285px top, center bottom;
     &::after { display: none; }
     & body { padding-bottom: 100px; }
-    & :is(.card:not([data-display-name]), .lg-panel, .fk-panel) { background-size: 96px 96px, 108px 57px; }
+    & :is(.card:not([data-display-name]), .lg-panel, .fk-panel, .filter-bar) { background-size: 96px 96px, 108px 57px; }
   }
 }
 @media print { :root[data-look] { background: #fff; } }

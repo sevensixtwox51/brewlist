@@ -65,7 +65,7 @@ hand = {c["scryfall_id"]: c for c in json.loads(re.search(r"const SAMPLE_HAND_LI
 check("the sample hand list says which cards are foils and which are surge foils", hand[SID]["foil"] and hand[SID]["surge"] and hand[PLAIN]["foil"] and not hand[PLAIN]["surge"], str(hand))
 check("a drawn hand puts the star and the bands on those cards", 'class="hand-star"' in page2 and "c.surge ? '<span class=\"br-surge\"" in page2)
 
-# The commander's picture in the header wears the star, and the bands when it is a surge foil.
+# The commander's tile wears the star, and the bands when it is a surge foil.
 cmd = [core.CardEntry(name="Endless Sands", quantity=1, type_line="Legendary Land", is_foil=True, section="commander", scryfall_id=SID),
        core.CardEntry(name="Sol Ring", quantity=1, type_line="Artifact", is_foil=False, section="mainboard", scryfall_id=PLAIN)]
 n3, b3, t3 = core.build_comparison(cmd, {}, ignore_basics=False, is_commander_format=True)
@@ -74,8 +74,8 @@ try:
     page3 = core.render_html("Cmd", "", "t3", n3, b3, t3, overrides_endpoint="/api/overrides/t3", is_commander_format=True)
 finally:
     core.surge_foil_ids = real_surge
-strip = page3[page3.index('<span class="commander-pic">'):page3.index('<div class="header-title">')]
-check("the commander's picture in the header has the star and the surge bands", "hand-star" in strip and "br-surge" in strip, strip[:300])
+strip = page3[page3.index('data-display-name="Endless Sands"'):].split('<div class="card ')[0]
+check("the commander's card has the star and the surge bands", "foil-star" in strip and "br-surge" in strip, strip[:600])
 
 # A double-faced surge foil gets the bands too, the flip button stays a sibling of the picture's wrapper (the flip handler looks
 # at the element before it), and the sample hand puts the button right after the picture for the same reason.

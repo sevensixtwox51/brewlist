@@ -35,7 +35,7 @@
   & .site-nav a.on { background: #f0c75e; color: #221505; }
   & .site-nav .site-gear { background: #2f2b38; color: #fff; }
 
-  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel) { border: 5px solid #111; border-radius: 6px; box-shadow: 0 0 0 1px var(--gold), var(--shadow);
+  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel, .filter-bar) { border: 5px solid #111; border-radius: 6px; box-shadow: 0 0 0 1px var(--gold), var(--shadow);
     background-image: var(--panes); background-repeat: no-repeat; background-size: 100% 7px; }
   & :is(input[type="text"], input[type="url"], input[type="search"], input[type="number"], select) { border: 2px solid light-dark(#3a3640, #6c6579); border-radius: 3px; }
   & .btn { border-radius: 14px 14px 3px 3px; font-family: var(--serif); letter-spacing: .05em; }

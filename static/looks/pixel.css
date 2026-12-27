@@ -22,7 +22,7 @@
   /* the pixel letters are wide: all the tabs and the gear still fit a narrower window */
   @media (max-width: 1040px) { & .site-nav { gap: 6px; } & .site-nav a { font-size: .66rem; padding-left: 7px; padding-right: 7px; } & .site-nav .site-gear { font-size: .9rem; } }
 
-  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel) { border: 0; border-radius: 0; box-shadow: var(--frame); margin-left: 4px; margin-right: 4px; }
+  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel, .filter-bar) { border: 0; border-radius: 0; box-shadow: var(--frame); margin-left: 4px; margin-right: 4px; }
   & :is(input[type="text"], input[type="url"], input[type="search"], input[type="number"], select) { border: 3px solid var(--card-border); border-radius: 0; }
   & .btn { font-family: var(--serif); font-weight: 400; border-radius: 0; font-size: .9rem; }
   & .btn:not(.ghost):not(.danger) { background: var(--accent); color: light-dark(#fff, #1b1b3a); box-shadow: inset -4px -4px 0 rgba(0,0,0,.28), inset 4px 4px 0 rgba(255,255,255,.28); }

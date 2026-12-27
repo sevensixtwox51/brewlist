@@ -103,7 +103,8 @@ from brewlist.legalizer_page import render_legalizer_page
 from brewlist.hub_page import art_names as hub_art_names, random_art as random_hub_art, render_hub_page
 from brewlist import access, card_list, legalizer_work, printings
 from brewlist.formatjs import loader_img
-from brewlist.sitenav import DATA_CREDITS, LEGAL_WORDS, site_nav
+from brewlist.sitenav import DATA_CREDITS, LEGAL_WORDS, site_nav, WORDMARK_CSS
+from brewlist.colorpips import COLOR_PIPS_CSS
 from brewlist import duel
 from brewlist.deck_builder import (
     is_common_staple,
@@ -486,13 +487,7 @@ body {
 main { max-width: 640px; margin: 0 auto; padding: 0 24px 80px; }
 main.wide { max-width: 1560px; }   /* every tab shares this, so the header and the tab row don't jump when you switch */
 h1 { font-family: var(--serif); font-weight: 600; font-size: 2rem; letter-spacing: 0.02em; color: var(--accent); margin: 0 0 4px; line-height: 1.1; }
-.wordmark { display: flex; align-items: center; gap: 12px; }
-.wordmark .logo { width: 46px; height: 46px; display: block; flex: none; }
-/* hovered, the logo brews: its own picture is moved out of the way and the animated one shows in its place */
-@media (hover: hover) {
-  .wordmark:hover .logo { object-position: -999px 0; background: url("/static/logo-brew.svg") center / contain no-repeat; }
-}
-.wordmark h1 { margin: 0; }
+/*wordmark*/
 p.subtitle { color: var(--text-dim); margin-top: 0; }
 .card {
   background: var(--bg-elevated); border: 1px solid var(--card-border);
@@ -697,26 +692,10 @@ input[type="text"], input[type="url"], input[type="file"] {
   #collection-form .dropzone { flex: 1; justify-content: center; padding-top: 16px; padding-bottom: 16px; }
   #continue-card { display: flex; flex-direction: column; justify-content: center; }
 }
-/* Color gems and the Exact colors box: the Deck Builder and Find a commander. */
-.exact-color-toggle {
-  display:flex; align-items:center; gap:5px; font-size:0.8rem; color:var(--text-dim);
-  white-space:nowrap; cursor:pointer; user-select:none;
-}
-.exact-color-toggle input { margin:0; cursor:pointer; }
-.exact-color-toggle[hidden] { display:none; }
-.color-pips { display:inline-flex; align-items:center; gap:3px; }
-.color-pip { width:30px; height:30px; padding:0; border-radius:50%; border:2px solid transparent; background:none; cursor:pointer; opacity:0.45; transition:opacity .12s ease, transform .12s ease, border-color .12s ease; display:flex; align-items:center; justify-content:center; }
-.color-pip img { width:24px; height:24px; display:block; }
-.color-pip:hover { opacity:0.85; transform:translateY(-1px); }
-.color-pip.on { opacity:1; border-color:var(--accent); box-shadow:0 0 10px -2px var(--accent); }
-.color-pip.on:not(.must) { border-style:dashed; }
-.color-pip.must { border-style:solid; border-width:3px; box-shadow:0 0 12px 0 var(--accent); position:relative; }
-.color-pip.must::after { content:"✓"; position:absolute; top:-6px; right:-6px; width:15px; height:15px; border-radius:50%; background:var(--accent); color:var(--bg); font-size:0.62rem; font-weight:700; line-height:15px; text-align:center; }
-.color-pip.muted { opacity:0.2; cursor:not-allowed; }
-@media (prefers-reduced-motion: reduce) { .color-pip { transition:none; } }
+/*color-pips*/
 /* A lowest and highest price (Collection's Browse cards, Find a commander). The two boxes stay together. */
 /*price-range*/
-""".replace("/*light-palette*/", LIGHT_CSS).replace("/*price-range*/", PRICE_RANGE_CSS)
+""".replace("/*light-palette*/", LIGHT_CSS).replace("/*color-pips*/", COLOR_PIPS_CSS).replace("/*wordmark*/", WORDMARK_CSS).replace("/*price-range*/", PRICE_RANGE_CSS)
 
 
 _MANA_COLORS = {"W": "#e8dfb8", "U": "#4a90c8", "B": "#6b5a7a", "R": "#d1553a", "G": "#4f9a5a", "C": "#9b9689"}

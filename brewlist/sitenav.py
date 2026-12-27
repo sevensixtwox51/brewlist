@@ -45,6 +45,18 @@ NAV_CSS = """
 """
 
 
+# the logo and name above the tabs
+WORDMARK_CSS = r"""
+.wordmark { display: flex; align-items: center; gap: 12px; }
+.wordmark .logo { width: 46px; height: 46px; display: block; flex: none; }
+/* hovered, the logo brews: its own picture is moved out of the way and the animated one shows in its place */
+@media (hover: hover) {
+  .wordmark:hover .logo { object-position: -999px 0; background: url("/static/logo-brew.svg") center / contain no-repeat; }
+}
+.wordmark h1 { margin: 0; }
+"""
+
+
 def site_nav(active: str | None, inside: str | None = None) -> str:
     """The tab row with `active` ("decks", "collection", "research", "fastest" or "legalizer") lit; nothing for another value.
     `inside` names a page within that section ("Builder" within Decks): the lit tab then reads "Decks: Builder", and on hover

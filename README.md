@@ -249,6 +249,10 @@ the page you are looking at; on any other site, select the card list first and
 then click it. Some sites show the commander only as a picture, so a copy leaves
 it out: type it in the **Commander** box.
 
+- The report is laid out like the rest of the app, with the filters in a panel
+  that stays on screen as you scroll: name, color gems (one click allows a
+  color, a second requires it, a third clears it, plus **Exact colors**), only
+  missing, foil prices, price to buy, and Cards, Gallery or Compact views
 - See what you own and what's missing, with prices at today's market. Owned
   cards are priced by the *exact printing you have*, missing ones by the
   cheapest printing across the stores you pick (TCGPlayer, Card Kingdom and

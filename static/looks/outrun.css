@@ -30,7 +30,7 @@
     border: 0; border-radius: 0; transform: skewX(-14deg); background: light-dark(rgba(255,250,246,.92), rgba(30,15,63,.9)); color: var(--text); }
   & .site-nav a.on { background: linear-gradient(90deg, #ff2e88, #ff9f43); color: #1b0730; }
 
-  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel) { border: 0; border-top: 3px solid #ff2e88; border-bottom: 3px solid var(--series-a); border-radius: 4px; }
+  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel, .filter-bar) { border: 0; border-top: 3px solid #ff2e88; border-bottom: 3px solid var(--series-a); border-radius: 4px; }
   & :is(input[type="text"], input[type="url"], input[type="search"], input[type="number"], select) { border-radius: 0; border-left: 3px solid var(--series-a); }
   & .btn { border-radius: 0; font-family: var(--serif); font-style: italic; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; }
   & .btn:not(.ghost):not(.danger) { background: linear-gradient(180deg, #ffd36b, #ff7a45 55%, #ff2e88); color: #21062f; box-shadow: 3px 3px 0 var(--series-a); }

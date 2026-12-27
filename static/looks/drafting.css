@@ -20,7 +20,7 @@
   & .site-nav a.on { border-style: solid; border-bottom: 3px solid var(--accent); background: var(--bg-elevated); }
 
   /* a drawing sheet: a double ruled border */
-  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel) { border: 1px solid var(--card-border); border-radius: 0; outline: 1px solid var(--card-border); outline-offset: 4px;
+  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel, .filter-bar) { border: 1px solid var(--card-border); border-radius: 0; outline: 1px solid var(--card-border); outline-offset: 4px;
     margin-left: 5px; margin-right: 5px; }
   & :is(input[type="text"], input[type="url"], input[type="search"], input[type="number"], select) { border: 1px dashed var(--card-border); border-radius: 0; }
   & .btn { border-radius: 0; font-family: var(--serif); text-transform: uppercase; letter-spacing: .12em; font-size: 1rem; }

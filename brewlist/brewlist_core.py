@@ -30,7 +30,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from . import art_credit, spellbook, symbols
-from .sitenav import DATA_CREDITS, LEGAL_WORDS, site_nav
+from .colorpips import COLOR_PIPS_CSS, COLOR_PIPS_JS
+from .sitenav import DATA_CREDITS, LEGAL_WORDS, WORDMARK_CSS, site_nav
 from .confirm import CONFIRM_JS
 from .pricerange import PRICE_RANGE_CSS, price_range_html
 from .theme import LIGHT_CSS
@@ -3542,67 +3543,29 @@ body::after {{
   z-index: -1;
   pointer-events: none;
 }}
-header {{
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  background: var(--bg-elevated);
-  border-bottom: 1px solid var(--card-border);
-  padding: 20px 24px;
-  box-shadow: var(--shadow);
-}}
+header {{ max-width: 1560px; margin: 0 auto; padding: 40px 24px 0; }}
 .header-top {{
   display: flex;
-  align-items: center;
-  gap: 14px;
+  align-items: flex-start;
+  gap: 10px 16px;
 }}
+.header-title {{ min-width: 0; }}
+h1 {{ font-family: var(--serif); font-weight: 600; font-size: 2rem; letter-spacing: 0.02em; color: var(--accent); margin: 0 0 4px; line-height: 1.1; }}
+{wordmark_css}p.subtitle {{ color: var(--text-dim); margin: 0; }}
+p.subtitle a {{ color: inherit; overflow-wrap: anywhere; }}
+/* the filters stay on screen while the list scrolls under them */
+.filter-bar {{ position: sticky; top: 0; z-index: 10; width: calc(100% - 48px); max-width: 1512px; margin: 0 auto; padding: 14px 18px;
+  background: var(--bg-elevated); border: 1px solid var(--card-border); border-radius: 14px; box-shadow: var(--shadow); }}
 .header-actions {{
   margin-left: auto;
   flex-shrink: 0;
   display: flex;
   gap: 8px;
 }}
-.shutdown-btn {{
-  font-size: 0.85rem;
-  text-decoration: none;
-  white-space: nowrap;
-  padding: 7px 14px;
-  border: 1px solid var(--card-border);
-  border-radius: 8px;
-  background: transparent;
-  cursor: pointer;
-  font-family: inherit;
-}}
-.shutdown-btn {{
-  color: color-mix(in srgb, var(--missing) 55%, var(--text-dim));
-  border-color: color-mix(in srgb, var(--missing) 45%, var(--card-border));
-}}
-.shutdown-btn:hover {{ color: var(--missing); border-color: var(--missing); }}
 .kofi-link {{ display: flex; align-items: center; border-radius: 8px; overflow: hidden; }}
 .kofi-link img {{ display: block; height: 30px; width: auto; }}
 .kofi-link:hover {{ opacity: 0.85; }}
-.card-thumb.commander-thumb {{
-  width: 60px;
-  height: 84px;
-}}
-.commander-pic {{ position: relative; display: inline-flex; line-height: 0; }}
-.commander-pic .hand-star {{ position: absolute; top: 3px; left: 4px; z-index: 3; color: var(--accent); font-size: 0.9rem; line-height: 1; text-shadow: 0 0 3px #000, 0 0 6px #000; pointer-events: none; }}
-.commander-pic .br-surge {{ opacity: 1; }}
-header h1 {{
-  margin: 0 0 4px;
-  font-family: var(--serif);
-  font-weight: 600;
-  font-size: 1.6rem;
-  letter-spacing: 0.02em;
-  color: var(--accent);
-}}
 h2, .modal h2 {{ font-family: var(--serif); font-weight: 600; letter-spacing: 0.01em; }}
-header .source a {{
-  color: var(--text-dim);
-  font-size: 0.85rem;
-  text-decoration: none;
-}}
-header .source a:hover {{ color: var(--accent); }}
 .stats {{
   display: flex;
   flex-wrap: wrap;
@@ -3683,7 +3646,6 @@ header .source a:hover {{ color: var(--accent); }}
 .controls {{
   display: flex;
   gap: 12px;
-  margin-top: 14px;
   flex-wrap: wrap;
   align-items: center;
 }}
@@ -3730,19 +3692,14 @@ label.toggle {{
 }}
 {price_range_css}
 .price-note {{ flex-basis: 100%; font-size: 0.78rem; color: var(--text-dim); }}
-main {{ padding: 20px 24px 60px; max-width: 1100px; margin: 0 auto; }}
-details.bucket {{
-  margin-bottom: 14px;
-  border: 1px solid var(--card-border);
-  border-radius: 12px;
-  background: var(--bg-elevated);
-  overflow: hidden;
-}}
+main {{ padding: 20px 24px 60px; max-width: 1560px; margin: 0 auto; }}
+details.bucket {{ margin-bottom: 20px; }}
 details.bucket > summary {{
   cursor: pointer;
-  padding: 12px 16px;
+  padding: 6px 0 10px;
   font-family: var(--serif);
-  font-size: 1.05rem;
+  color: var(--accent);
+  font-size: 1.25rem;
   font-weight: 600;
   list-style: none;
   display: flex;
@@ -3786,9 +3743,8 @@ details.combos-panel > summary::before {{
 details.combos-panel[open] > summary::before {{ transform: rotate(90deg); }}
 .grid {{
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
   gap: 10px;
-  padding: 4px 16px 16px;
 }}
 .card {{
   display: flex;
@@ -3797,7 +3753,7 @@ details.combos-panel[open] > summary::before {{ transform: rotate(90deg); }}
   border-radius: 10px;
   border-left: 3px solid var(--card-border);
   background: var(--card-bg);
-  padding: 8px 12px 10px;
+  padding: 9px 10px 10px;
   box-shadow: var(--shadow);
   position: relative;
 }}
@@ -3875,8 +3831,8 @@ body:not(.compact) .prices {{
 body:not(.compact) .price-pill {{ font-size: 0.68rem; padding: 2px 8px; text-align: center; }}
 body:not(.compact) .trend {{ font-size: 0.62rem; }}
 .card-name {{
-  font-weight: 600;
-  font-size: 0.95rem;
+  font-weight: 700;
+  font-size: 0.9rem;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -4054,7 +4010,8 @@ body.compact .card-name {{ font-size: 0.85rem; }}
 body.compact .color-icons {{ display: none; }}
 body.compact .mana-cost-pips {{ display: inline-flex; }}
 body.compact .card-prices {{ flex-direction: row; max-width: none; }}
-body.compact .grid {{ grid-template-columns: 1fr; }}
+body.compact .grid {{ display: block; columns: 340px; column-gap: 10px; }}   /* reads down each column, in order */
+body.compact .grid .card {{ break-inside: avoid; margin-bottom: 6px; }}
 .qty {{
   color: var(--text-dim);
   font-size: 0.8rem;
@@ -4145,6 +4102,10 @@ footer {{
   font-weight: 600;
   font-family: inherit;
 }}
+.btn.small {{ padding: 7px 14px; font-size: 0.85rem; }}
+.btn.danger {{ background: transparent; font-weight: 500; white-space: nowrap; color: color-mix(in srgb, var(--missing) 55%, var(--text-dim));
+  border: 1px solid color-mix(in srgb, var(--missing) 45%, var(--card-border)); }}
+.btn.danger:hover {{ color: var(--missing); border-color: var(--missing); }}
 .btn.primary {{ background: var(--gold); color: #241f00; }}
 .btn.primary:hover {{ filter: brightness(1.08); }}
 .back-link {{ flex: none; text-decoration: none; white-space: nowrap; }}
@@ -4196,7 +4157,7 @@ footer {{
 }}
 
 /* ---- Report restyle: hero + stat tiles, richer card tiles, gallery view, colour pips, analysis panels ---- */
-.hero {{ max-width: 1100px; margin: 0 auto; padding: 18px 24px 0; }}
+.hero {{ max-width: 1560px; margin: 0 auto; padding: 14px 24px 0; }}
 .hero-banner {{ position: relative; overflow: hidden; border-radius: 14px; border: 1px solid var(--card-border); min-height: 104px; margin-bottom: 14px; background: var(--bg-elevated) var(--hero-art, none) no-repeat right 22% / auto 310%; }}
 .hero-banner::before {{ content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 94%, transparent) calc(100% - 560px), color-mix(in srgb, var(--bg) 22%, transparent)); }}
 .hero-banner > * {{ position: relative; }}
@@ -4228,16 +4189,11 @@ footer {{
 .stat-tile .stat-sub {{ margin-top: 2px; font-size: 0.74rem; color: var(--text-dim); }}
 .stat-tile .progress {{ margin-top: 8px; }}
 .hero-badges {{ display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin-top: 14px; }}
-.color-pips {{ display: inline-flex; align-items: center; gap: 3px; }}
-.color-pip {{ width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 2px solid transparent; background: none; cursor: pointer; opacity: 0.45; display: flex; align-items: center; justify-content: center; transition: opacity .12s ease, transform .12s ease, border-color .12s ease; }}
-.color-pip img {{ width: 24px; height: 24px; display: block; }}
-.color-pip:hover {{ opacity: 0.85; transform: translateY(-1px); }}
-.color-pip.on {{ opacity: 1; border-color: var(--accent); box-shadow: 0 0 10px -2px var(--accent); }}
+{color_pips_css}
 .card {{ transition: transform .15s ease, box-shadow .15s ease; }}
 .card:hover {{ transform: translateY(-2px); box-shadow: 0 8px 22px rgba(0,0,0,0.4); }}
-body:not(.compact):not(.gallery) .card .card-thumb {{ width: 62px; height: 86px; border-radius: 4.75% / 3.4%; box-shadow: 0 3px 10px rgba(0,0,0,0.45); transition: transform .18s ease, box-shadow .18s ease; }}
+body:not(.compact):not(.gallery) .card .card-thumb {{ width: 58px; height: 81px; border-radius: 4.75% / 3.4%; box-shadow: 0 3px 10px rgba(0,0,0,0.45); transition: transform .18s ease, box-shadow .18s ease; }}
 body:not(.compact):not(.gallery) .card:hover .card-thumb {{ transform: scale(1.06); box-shadow: 0 8px 18px rgba(0,0,0,0.55); }}
-.card-name {{ font-family: var(--serif); font-size: 1rem; }}
 .card.missing .qty {{ color: var(--missing); }}
 .card .override-toggle {{ position: absolute; top: 6px; right: 8px; z-index: 3; width: auto; margin: 0; padding: 2px 9px; border: 1px solid var(--card-border); border-radius: 999px; background: var(--bg-elevated); opacity: 0; transition: opacity .15s ease; }}
 .card:hover .override-toggle, .card .override-toggle:focus-within, .card .override-toggle:has(input:checked) {{ opacity: 1; }}
@@ -4245,13 +4201,15 @@ body:not(.compact):not(.gallery) .card:hover .card-thumb {{ transform: scale(1.0
 /* On a phone the title, tabs and every filter are over half the screen: the header scrolls away with the page instead of staying pinned
    over it, its buttons wrap instead of running off the edge, and the lists use the width there is. */
 @media (max-width: 700px) {{
-  header {{ position: static; padding: 14px 16px; }}
+  .filter-bar {{ position: static; width: calc(100% - 24px); padding: 12px; }}
+  header {{ padding: 14px 12px 0; }}
+  .hero {{ padding-left: 12px; padding-right: 12px; }}
   .header-top {{ flex-wrap: wrap; }}
   .header-actions {{ margin-left: 0; flex-shrink: 1; flex-wrap: wrap; }}
   main {{ padding-left: 12px; padding-right: 12px; }}
-  .grid, .combo-list {{ padding-left: 6px; padding-right: 6px; }}
+  .combo-list {{ padding-left: 6px; padding-right: 6px; }}
 }}
-body.gallery .grid {{ grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 14px; padding: 10px 16px 18px; }}
+body.gallery .grid {{ grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 14px; padding: 4px 0 8px; }}
 body.gallery .card {{ padding: 0; gap: 0; background: none; box-shadow: none; border-left: none; border-radius: 0; }}
 body.gallery .card:hover {{ box-shadow: none; }}
 body.gallery .card-main {{ display: block; }}
@@ -4270,7 +4228,7 @@ body.gallery .card.missing .qty {{ color: #ffb4a8; }}
 body.gallery .color-icons, body.gallery .mana-cost-pips, body.gallery .budget-alt-note, body.gallery .commander-sticker, body.gallery .flavor-name, body.compact .flavor-name {{ display: none; }}
 .flavor-name {{ margin: 0 0 3px; font-size: 0.78rem; font-style: italic; color: var(--accent); }}
 /* The flip button sits on the thumbnail's bottom-right corner: its original spot (top 45px, left 26px) was for the 48px thumbnail. */
-body:not(.compact):not(.gallery) .card-main > .flip-btn {{ top: 64px; left: 46px; z-index: 4; }}
+body:not(.compact):not(.gallery) .card-main > .flip-btn {{ top: 59px; left: 42px; z-index: 4; }}
 body.gallery .card-main > .flip-btn {{ top: auto; left: auto; right: 6px; bottom: 6px; z-index: 4; opacity: 0; transition: opacity .15s ease; }}
 body.gallery .card:hover .card-main > .flip-btn, body.gallery .card-main > .flip-btn:focus-visible {{ opacity: 1; }}
 body.gallery .card-prices {{ align-items: stretch; max-width: none; }}
@@ -4287,17 +4245,16 @@ details.combos-panel > summary {{ font-family: var(--serif); font-size: 1.08rem;
 <header>
   <div class="header-top">
     {back_html}
-    {commander_thumbs_html}
-    <div class="header-title">
-      <h1>{title}</h1>
-      <div class="source"><a href="{deck_url}" target="_blank" rel="noopener noreferrer">{deck_url}</a></div>
-    </div>
+    <div class="header-title">{header_title_html}</div>
     {header_actions_html}
   </div>
   {site_nav_html}
+</header>
+<div class="filter-bar">
   <div class="controls">
     <input id="search" type="search" placeholder="Filter cards by name...">
-    <span class="color-pips" id="color-pips" title="Click colors to show only cards of those colors; click again to clear">{color_pips_html}</span>
+    <span class="color-pips" id="color-pips" title="Click a color to allow it, click again to require it (every card shown has it), a third time to clear">{color_pips_html}</span>
+    <label class="exact-color-toggle" title="Only cards whose color identity is exactly the selected colors, not also smaller ones that fit inside them"><input type="checkbox" id="exact-colors"> Exact colors</label>
     <label class="toggle"><input type="checkbox" id="missing-only"> Show only missing</label>
     <div class="segmented" id="price-finish-toggle" title="Switches the buy links on missing cards between foil and non-foil pricing">
       <button type="button" class="seg-btn active" data-value="nonfoil">Non-foil</button>
@@ -4316,7 +4273,7 @@ details.combos-panel > summary {{ font-family: var(--serif); font-size: 1.08rem;
     {cheapest_pricing_html}
     <span class="price-note" id="cr-price-note" hidden>With a price filter on, cards you own and ones with no price are left out.</span>
   </div>
-</header>
+</div>
 <section class="hero">
   {hero_banner_html}
   <div class="stat-tiles">
@@ -4462,7 +4419,10 @@ function updateShoppingButtonLabel() {{
   btn.textContent = '\U0001f6d2 Shopping List (' + count + (count === 1 ? ' card)' : ' cards)');
 }}
 
-const activeColors = new Set();
+{color_pips_js}
+const colorState = {{ pips: {{ W: 0, U: 0, B: 0, R: 0, G: 0 }}, colorless: false }};
+const exactColors = document.getElementById('exact-colors');
+const colorGems = [...document.querySelectorAll('#color-pips .color-pip')];
 function applyFilter() {{
   const q = search.value.trim().toLowerCase();
   const onlyMissing = missingOnly.checked;
@@ -4476,7 +4436,7 @@ function applyFilter() {{
     const matchesText = !q || name.includes(q) || (card.dataset.flavor || '').includes(q);
     const matchesMissing = !onlyMissing || isMissing;
     const ci = card.dataset.ci || '';
-    const matchesColor = !activeColors.size || [...activeColors].some(c => c === 'C' ? ci === '' : ci.includes(c));
+    const matchesColor = bwColorMatch(ci.split(''), colorState, exactColors.checked);
 
     const priceStr = showFoilPrices ? card.dataset.priceFoil : card.dataset.priceNonfoil;
     const matchesPrice = priceAllows(!isMissing, priceStr ? Number(priceStr) : null, minPrice, maxPrice);
@@ -4515,15 +4475,11 @@ viewDensityBtns.forEach(btn => {{
   }});
 }});
 
-// The five colour symbols filter the cards: pick any (a card matches if it has one of them), click again to clear.
-document.querySelectorAll('#color-pips .color-pip').forEach(btn => {{
-  btn.addEventListener('click', () => {{
-    const c = btn.dataset.c;
-    if (activeColors.has(c)) activeColors.delete(c); else activeColors.add(c);
-    btn.classList.toggle('on', activeColors.has(c));
-    applyFilter();
-  }});
-}});
+// The color gems, worked as on the other pages: a click allows a color, a second requires it, a third clears it.
+colorGems.forEach(btn => btn.addEventListener('click', () => {{
+  if (bwPipClick(colorState, btn.dataset.c)) {{ bwPipShow(colorGems, exactColors, colorState); applyFilter(); }}
+}}));
+exactColors.addEventListener('change', applyFilter);
 
 const hoverPreview = document.getElementById('hover-preview');
 // Slow connections: show the thumbnail already on screen at once, request the full image only
@@ -5258,18 +5214,6 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         return bool(r.owned_is_foil if r.shortfall == 0 and r.owned_is_foil is not None else r.entry.is_foil)
     hand_surge_ids = surge_foil_ids({_display_scryfall_id(r) for r in _all_cards if _display_scryfall_id(r) and _hand_foil(r)})
     commanders = [r for cards in buckets.values() for r in cards if r.entry.section == "commander"]
-    commander_thumbs_html = "".join(
-        # No name= here on purpose -- this decorative header strip isn't
-        # inside a position:relative container the way .card-main is, so
-        # a flip button here would mis-position against the viewport
-        # instead of the thumbnail. The main card grid below is where
-        # flipping actually matters anyway.
-        '<span class="commander-pic">'
-        + _thumb_html(_display_scryfall_id(r), css_class="card-thumb commander-thumb", surge=bool(_hand_foil(r) and _display_scryfall_id(r) in hand_surge_ids))
-        + ('<span class="hand-star" title="Foil">&#10022;</span>' if _hand_foil(r) else "")
-        + "</span>"
-        for r in commanders
-    )
 
     hero_banner_html = ""
     if commanders:
@@ -5284,7 +5228,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         credit = art_credit.line(hero_sid, artist) if artist else ""
         hero_banner_html = (
             f'<style>{art_credit.CSS}</style><div class="hero-banner"{hero_style}><div class="hero-text"><div class="hero-label">Commander</div>'
-            f'<div class="hero-name">{html.escape(c0.entry.name)}</div><span class="color-icons">{hero_pips}</span></div>'
+            f'<div class="hero-name">{" &amp; ".join(html.escape(r.entry.name) for r in commanders)}</div><span class="color-icons">{hero_pips}</span></div>'
             f'<div class="hero-stripe">{hero_stripe}</div>{credit}</div>'
         )
     color_pips_html = "".join(
@@ -5819,7 +5763,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         header_actions_html = (
             '<div class="header-actions">'
             f'{kofi_html}'
-            '<button type="button" class="shutdown-btn" id="shutdown-btn" title="Stops the local server">&#9209; Shut Down</button>'
+            '<button type="button" class="btn small danger" id="shutdown-btn" title="Stops the local server">&#9209; Shut Down</button>'
             '</div>'
         )
     else:
@@ -5830,6 +5774,17 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         )
         header_actions_html = f'<div class="header-actions">{kofi_html}</div>'
         site_nav_html = back_html = ""    # a downloaded file has nowhere to go back to
+
+    deck_link = (f' <a href="{html.escape(deck_url)}" target="_blank" rel="noopener noreferrer">{html.escape(deck_url)}</a>'
+                 if re.match(r"(?i)https?://", deck_url or "") else "")
+    if overrides_endpoint:   # served by the app: the same logo and name as every page, the deck's name under it
+        said = (f"Full report for <b>{html.escape(deck_name)}</b>." if str(deck_id).startswith("brew-")
+                else f"Compare: <b>{html.escape(deck_name)}</b>, against the cards you own.")
+        header_title_html = ('<a class="wordmark" href="/" title="Back to the Brewlist home page" style="text-decoration:none;">'
+                             '<img class="logo" src="/static/logo.svg" alt=""><h1>Brewlist</h1></a>'
+                             f'<p class="subtitle">{said}{deck_link}</p>')
+    else:                    # a downloaded file has no logo to load and no home page to go to
+        header_title_html = f'<h1>{html.escape(deck_name)}</h1><p class="subtitle">{deck_link.strip()}</p>'
 
     cheapest_pricing_html = (
         '<span class="price-basis-note" title="Every price reflects the cheapest paper printing found for that card">'
@@ -5869,7 +5824,10 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         generated=datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
         shopping_button=shopping_button,
         instore_button=instore_button,
-        commander_thumbs_html=commander_thumbs_html,
+        header_title_html=header_title_html,
+        wordmark_css=WORDMARK_CSS,
+        color_pips_css=COLOR_PIPS_CSS,
+        color_pips_js=COLOR_PIPS_JS,
         hero_banner_html=hero_banner_html,
         color_pips_html=color_pips_html,
         price_range=price_range_html("cr", "Price to buy", "What a card you are missing costs at your cheapest ticked store, in the finish shown"),

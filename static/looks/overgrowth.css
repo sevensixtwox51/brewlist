@@ -20,7 +20,7 @@
     background: light-dark(#cfdaac, #24341b); color: var(--text); }
   & .site-nav a.on { background: light-dark(#3f6b2a, #7ba843); color: light-dark(#fff, #0d1a06); }
 
-  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel) { border: 2px solid var(--card-border); border-radius: 26px 6px 26px 6px;
+  & :is(.card:not([data-display-name]), .lg-panel, .fk-panel, .filter-bar) { border: 2px solid var(--card-border); border-radius: 26px 6px 26px 6px;
     box-shadow: inset 0 0 0 3px light-dark(rgba(125,147,86,.22), rgba(120,170,70,.14)), var(--shadow); }
   & :is(input[type="text"], input[type="url"], input[type="search"], input[type="number"], select) { border: 2px solid var(--card-border); border-radius: 14px 4px 14px 4px; }
   & .btn { border-radius: 18px 4px 18px 4px; font-family: var(--serif); font-size: 1.02rem; }

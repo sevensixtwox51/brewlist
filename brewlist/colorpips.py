@@ -1,7 +1,27 @@
-"""The color gems' behaviour, shared by Collection's Browse cards and Find a commander: a click allows a color, a second
+"""The color gems' look and behaviour, shared by Find a commander and the compare report (Collection has its own copy): a click allows a color, a second
 requires it, a third clears it. The Deck Builder works the same way through its own code (app.py).
 
 state = {pips: {W, U, B, R, G: 0 off, 1 allowed, 2 required}, colorless: true/false}
+"""
+
+# the gems and the Exact colors box beside them
+COLOR_PIPS_CSS = r"""
+.exact-color-toggle {
+  display:flex; align-items:center; gap:5px; font-size:0.8rem; color:var(--text-dim);
+  white-space:nowrap; cursor:pointer; user-select:none;
+}
+.exact-color-toggle input { margin:0; cursor:pointer; }
+.exact-color-toggle[hidden] { display:none; }
+.color-pips { display:inline-flex; align-items:center; gap:3px; }
+.color-pip { width:30px; height:30px; padding:0; border-radius:50%; border:2px solid transparent; background:none; cursor:pointer; opacity:0.45; transition:opacity .12s ease, transform .12s ease, border-color .12s ease; display:flex; align-items:center; justify-content:center; }
+.color-pip img { width:24px; height:24px; display:block; }
+.color-pip:hover { opacity:0.85; transform:translateY(-1px); }
+.color-pip.on { opacity:1; border-color:var(--accent); box-shadow:0 0 10px -2px var(--accent); }
+.color-pip.on:not(.must) { border-style:dashed; }
+.color-pip.must { border-style:solid; border-width:3px; box-shadow:0 0 12px 0 var(--accent); position:relative; }
+.color-pip.must::after { content:"✓"; position:absolute; top:-6px; right:-6px; width:15px; height:15px; border-radius:50%; background:var(--accent); color:var(--bg); font-size:0.62rem; font-weight:700; line-height:15px; text-align:center; }
+.color-pip.muted { opacity:0.2; cursor:not-allowed; }
+@media (prefers-reduced-motion: reduce) { .color-pip { transition:none; } }
 """
 
 COLOR_PIPS_JS = r"""
