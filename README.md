@@ -151,6 +151,13 @@ commander you own has come up.
 - Options: a **Preferred theme** (Voltron, Reanimator, Stax, ...), **Set
   Selection** to limit which sets Suggest may use, **Intended bracket** to
   avoid too many Game Changers, and **Deck mix targets**
+- **Price limit** (off until you fill it in, saved with the deck): the most for
+  one card, the most for the whole deck, or both, with a choice of whether the
+  commander counts. Suggest cards, Quick suggest, Optimize and **⇄** stay inside
+  it at today's prices, never what you paid: a card you own counts as your copy
+  (a cheaper copy of yours is used if that is what fits), one you don't as the
+  cheapest to buy. Picks still come from your collection first, so a tight limit
+  means more slot fillers
 - **⇄** on a deck card suggests owned replacements for the same role.
   **Optimize Deck** looks for owned one-card-away combos and proposes swaps
   to complete them. For a saved brew it also has a **New cards** section: it

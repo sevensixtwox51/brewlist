@@ -40,7 +40,8 @@ from flask import Flask, Response, abort, jsonify, make_response, redirect, requ
 from brewlist.art_credit import add_art_credit
 from brewlist.built_decks import BUILT_JS, front as built_front, taken as built_taken
 from brewlist.confirm import CONFIRM_JS
-from brewlist.pricerange import PRICE_RANGE_CSS
+from brewlist.price_limit import Prices, affordable, apply_card_limit, fit_total, merge_pools, parse_limit, swaps_within
+from brewlist.pricerange import PRICE_RANGE_CSS, price_max_html
 from brewlist.theme import LIGHT_CSS, add_theme
 from brewlist import looks
 from brewlist.webapp import MANIFEST, PUBLIC_PATHS, SERVICE_WORKER, add_app_head
@@ -87,6 +88,8 @@ from brewlist.brewlist_core import (
     save_store_prefs,
     sets_data_in_index,
     update_from_git,
+    prices_data_in_index,
+    scryfall_prices_in_index,
 )
 from brewlist.mana_sim import land_count_curve, simulate_mana
 from brewlist.synergy import deck_synergy_packages
@@ -2020,6 +2023,11 @@ body.compact .thumb-wrap { display:none; }
 .wz-basic-meta { margin:0 !important; flex:1; }
 .wz-basic-step { display:flex; align-items:center; gap:8px; }
 .wz-basic-step b { min-width:28px; text-align:center; font-variant-numeric:tabular-nums; }
+@media (max-width:480px) {   /* phones: the count and price get a line of their own, so the + button stays on screen */
+  .wz-basic { flex-wrap:wrap; }
+  .wz-basic-name { flex:1; }
+  .wz-basic-meta { flex:0 0 100%; order:3; }
+}
 .wz-count .filler-count { color:var(--text-dim); border-bottom:1px dashed var(--text-dim); cursor:help; }
 a.unowned-badge { cursor:pointer; }
 a.unowned-badge:hover { background:color-mix(in srgb, var(--gold) 28%, transparent); }
@@ -2204,6 +2212,12 @@ body.compact .deck-row .card-thumb { display:none; }
   width:60px; padding:6px 8px; border-radius:6px; border:1px solid var(--card-border);
   background:var(--bg); color:var(--text); font-size:0.85rem; margin:0;
 }
+.mix-targets-grid label.exact-color-toggle { flex-direction:row; align-items:center; padding-bottom:8px; }
+.pl-about { flex:0 0 100%; width:0; min-width:100%; margin:0; line-height:1.4; }
+.own-price { margin-left:6px; color:var(--text-dim); font-size:0.75rem; white-space:nowrap; }
+.wz-badge-row .own-price { margin-left:0; }
+.price-note { margin:0 0 8px; }
+.price-note.over, .wz-price.over { color:var(--missing); }
 .set-selection-field { position:relative; }
 .set-selection-popup {
   /* Select All/Clear All and Cancel/OK are pinned outside the scrolling
@@ -2696,6 +2710,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
         "edhrec_theme": brew.get("edhrec_theme") or "",
         "excluded_set_codes": brew.get("excluded_set_codes") or [],
         "excluded_card_names": brew.get("excluded_card_names") or [],
+        "price_limit": {"card": None, "total": None, "commander": True, **(brew.get("price_limit") or {})},
         "ai_summary": brew.get("ai_summary") or "",
         "further_optimizations": brew.get("further_optimizations") or [],
         "maybeboard": _recategorized(brew.get("maybeboard")),
@@ -2801,6 +2816,15 @@ def render_builder_page(deck_id: str | None = None) -> str:
             <label>Interaction <input type="number" id="mix-interaction" min="0" max="100"></label>
             <span class="hint" id="mix-synergy-readout" style="margin:0;"></span>
             <span class="hint" id="mix-auto-explain" style="margin:0; display:none;"></span>
+          </div>
+        </details>
+        <details class="mix-targets-field" id="price-limit-field">
+          <summary title="Keep Suggest cards, Quick suggest, Optimize and swaps within a budget">Price limit: <span id="pl-summary">off</span></summary>
+          <div class="mix-targets-grid">
+            {price_max_html("pl-card", "Max per card", "The most one card may cost. It never rejects the commander you picked, or basic lands.")}
+            {price_max_html("pl-total", "Max deck total", "The most the whole deck may cost. Cards already in it count, and are never removed.")}
+            <label class="exact-color-toggle" title="Whether the commander's price is part of the deck total"><input type="checkbox" id="pl-commander"> Count the commander</label>
+            <span class="hint pl-about">Today's prices (your last card database update), never what you paid. A card you own counts as your copy. Cards with no price are left out.</span>
           </div>
         </details>
         <div class="set-selection-field">
@@ -4388,7 +4412,7 @@ function openReplacePopup(btn, card) {{
     body: JSON.stringify({{ deck_id: deckId,
       card_name: card.name, category: card.category, cards: brew.cards,
       commander: brew.commander, format: brew.format, target_format: brew.target_format, edhrec_theme: brew.edhrec_theme,
-      excluded_set_codes: brew.excluded_set_codes, excluded_card_names: brew.excluded_card_names,
+      excluded_set_codes: brew.excluded_set_codes, excluded_card_names: brew.excluded_card_names, price_limit: brew.price_limit,
     }}),
   }})
     .then(r => r.json())
@@ -4396,7 +4420,7 @@ function openReplacePopup(btn, card) {{
       if (!replacePopup.classList.contains('show')) return; // closed while the request was in flight
       if (data.error) {{ replacePopup.innerHTML = `<h5>Suggested replacements</h5><div class="hint">${{data.error}}</div>`; placePopup(replacePopup, btn, 260); return; }}
       if (!data.replacements.length) {{
-        replacePopup.innerHTML = '<h5>Suggested replacements</h5><div class="hint">Nothing else owned fills this role.</div>';
+        replacePopup.innerHTML = '<h5>Suggested replacements</h5><div class="hint">Nothing else owned fills this role' + (data.limited ? ' within your price limit' : '') + '.</div>';
         placePopup(replacePopup, btn, 260);
         return;
       }}
@@ -4404,7 +4428,7 @@ function openReplacePopup(btn, card) {{
       pagedList(replacePopup, data.replacements, 6, 12, (r, i) => `
           <div class="replace-item" data-i="${{i}}" data-full="${{scryfallImg(r.scryfall_id, 'normal') || ''}}">
             ${{thumbHtml(r.scryfall_id, 'card-thumb small', layoutFor(r), r)}}
-            <div><div>${{r.name}}${{foilMarkHtml(r.scryfall_id, r)}}</div><div class="reason">${{r.reason}}</div></div>
+            <div><div>${{r.name}}${{foilMarkHtml(r.scryfall_id, r)}}${{ownPriceHtml(r)}}</div><div class="reason">${{r.reason}}</div></div>
           </div>`);
       placePopup(replacePopup, btn, 260);
       replacePopup.onclick = e => {{
@@ -4836,6 +4860,60 @@ document.getElementById('leave-save').addEventListener('click', () => {{
 }});
 document.addEventListener('keydown', (e) => {{ if (e.key === 'Escape' && leaveModal.classList.contains('show')) closeLeave(); }});
 
+// ===== Price limit =====
+// The settings are brew.price_limit, saved with the deck; the server does the limiting (brewlist/price_limit.py).
+const plCard = document.getElementById('pl-card'), plTotal = document.getElementById('pl-total'), plCommander = document.getElementById('pl-commander');
+function priceLimitOn() {{ return !!(brew.price_limit.card || brew.price_limit.total); }}
+function showPriceLimit() {{
+  const l = brew.price_limit;
+  const parts = [l.card ? money(l.card) + ' a card' : '', l.total ? money(l.total) + ' deck' : ''].filter(Boolean);
+  document.getElementById('pl-summary').textContent = parts.join(', ') || 'off';
+}}
+plCard.value = brew.price_limit.card || '';
+plTotal.value = brew.price_limit.total || '';
+plCommander.checked = brew.price_limit.commander !== false;
+showPriceLimit();
+[[plCard, 'card'], [plTotal, 'total']].forEach(([box, key]) => box.addEventListener('input', () => {{
+  brew.price_limit[key] = Number(box.value) > 0 ? Number(box.value) : null;
+  showPriceLimit();
+}}));
+plCommander.addEventListener('change', () => {{ brew.price_limit.commander = plCommander.checked; }});
+
+// The price of a card you own, beside its name while a limit is on (a card to buy already says its price).
+function ownPriceHtml(card) {{
+  return priceLimitOn() && card.owned !== false && card.price != null
+    ? '<span class="own-price" title="Today&#39;s price of your copy">' + money(card.price) + '</span>' : '';
+}}
+// What the deck comes to under the limit, from the server's note.
+function priceNoteHtml(note) {{
+  if (!note) return '';
+  const who = note.commander ? 'commander included' : 'commander not counted';
+  let text = 'Price limit: with these the deck comes to <b>' + money(note.cost) + '</b>' + (note.total ? ' of ' + money(note.total) : '') + ' (' + who + ').';
+  if (note.over) text += ' That is <b>' + money(note.over) + ' over</b>: it is the cheapest deck the picker could fill from here.';
+  if (note.card) text += ' No suggested card is over ' + money(note.card) + ', basic lands aside.';
+  if (note.unpriced) text += ' ' + note.unpriced + (note.unpriced === 1 ? ' copy has no price and isn&#39;t counted.' : ' copies have no price and aren&#39;t counted.');
+  return '<div class="hint price-note' + (note.over ? ' over' : '') + '">' + text + '</div>';
+}}
+// What n copies of a card add to the deck: the server's own figure where copies differ in price, else n times one.
+function costOfCopies(c, n) {{ return c.costs && c.costs[n] != null ? c.costs[n] : (c.price || 0) * n; }}
+// The running total in the step-by-step screen's footer: what is in the deck plus what is ticked.
+function wizardPriceHtml() {{
+  const note = wizard.meta.price;
+  if (!note) return '';
+  let sum = note.held;
+  wizard.steps.forEach(step => {{
+    wizardCards(step).forEach(c => {{ if (wizard.selected.has(wizardKey(c))) sum += costOfCopies(c, cardQty(c)); }});
+    step.basics.forEach(b => {{ sum += costOfCopies(b, wizard.basicQty[b.name] || 0); }});
+  }});
+  const over = note.total && sum > note.total + 0.005;
+  return ' &middot; <span class="wz-price' + (over ? ' over' : '') + '" title="Today&#39;s prices, ' + (note.commander ? 'commander included' : 'commander not counted') + '">about <b>'
+    + money(sum) + '</b>' + (note.total ? ' of ' + money(note.total) + (over ? ' (over)' : '') : '') + '</span>';
+}}
+// Swaps the server left out because they would break the limit.
+function priceDroppedHtml(n) {{
+  return n ? '<div class="hint price-note">' + n + (n === 1 ? ' swap was' : ' swaps were') + ' left out: ' + (n === 1 ? 'it' : 'they') + ' would break your price limit.</div>' : '';
+}}
+
 // ===== Guided Suggest ("pick your own cards") =====
 // The autopicker's choices come back pre-selected, grouped by deck role,
 // along with the next-best alternates for each role -- the user reviews one
@@ -4880,7 +4958,7 @@ function wizardBasicsHtml(step) {{
       return '<div class="wz-basic" data-basic="' + escapeHtml(b.name) + '">'
         + thumbHtml(b.scryfall_id, 'card-thumb small')
         + '<span class="wz-basic-name">' + escapeHtml(b.name) + '</span>'
-        + '<span class="hint wz-basic-meta">' + (b.pips || 0) + ' ' + escapeHtml(b.color) + ' pips &middot; ' + b.owned_quantity + ' available</span>'
+        + '<span class="hint wz-basic-meta">' + (b.pips || 0) + ' ' + escapeHtml(b.color) + ' pips &middot; ' + b.owned_quantity + ' available' + (priceLimitOn() && b.price != null && q ? ' &middot; ' + money(costOfCopies(b, q)) + ' for ' + q : '') + '</span>'
         + '<span class="wz-basic-step"><button type="button" class="btn ghost small qty-btn" data-basic-act="dec"' + (q <= 0 ? ' disabled' : '') + '>&minus;</button>'
         + '<b>' + q + '</b>'
         + '<button type="button" class="btn ghost small qty-btn" data-basic-act="inc"' + (q >= b.owned_quantity ? ' disabled' : '') + '>+</button></span>'
@@ -4902,7 +4980,7 @@ function wizardLoadPools(requestId) {{
       mix_targets: brew.mix_targets, mix_auto: mixAuto, intended_bracket: brew.intended_bracket,
       preferred_theme_tag_ids: brew.preferred_theme_tag_ids, preferred_theme_label: brew.preferred_theme_label,
       edhrec_theme: brew.edhrec_theme,
-      excluded_set_codes: brew.excluded_set_codes, excluded_card_names: brew.excluded_card_names,
+      excluded_set_codes: brew.excluded_set_codes, excluded_card_names: brew.excluded_card_names, price_limit: brew.price_limit,
     }}),
   }})
     .then(r => r.json())
@@ -4989,7 +5067,7 @@ function confirmDeckType() {{
 
 function startWizard(data) {{
   wizard.edhrecProblem = data.edhrec_problem || null;
-  wizard.meta = {{ gcCap: data.gc_cap, gcExisting: data.gc_existing || 0, libraryTarget: data.library_target, libraryCount: data.library_count, deckType: data.deck_type || null }};
+  wizard.meta = {{ gcCap: data.gc_cap, gcExisting: data.gc_existing || 0, libraryTarget: data.library_target, libraryCount: data.library_count, deckType: data.deck_type || null, price: data.price_limit || null }};
   wizard.selected = new Set();
   wizard.basicQty = {{}};
   const byRole = {{}};
@@ -5058,7 +5136,7 @@ function placePopup(el, anchor, width) {{
 let deckPoolsCache = {{ sig: null, promise: null }};
 document.addEventListener('bw-use-built', () => {{ deckPoolsCache = {{ sig: null, promise: null }}; }});   // the picks change
 function getDeckPoolsWithout(card) {{
-  const sig = card.name + '|' + brew.cards.map(x => x.name + x.quantity).join(',');
+  const sig = card.name + '|' + JSON.stringify(brew.price_limit) + '|' + brew.cards.map(x => x.name + x.quantity).join(',');
   if (deckPoolsCache.sig !== sig) {{
     deckPoolsCache = {{ sig, promise: fetch('/builder/suggest-pools', {{
       method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
@@ -5067,7 +5145,7 @@ function getDeckPoolsWithout(card) {{
         target_format: brew.target_format, mix_targets: brew.mix_targets, intended_bracket: brew.intended_bracket,
         preferred_theme_tag_ids: brew.preferred_theme_tag_ids, preferred_theme_label: brew.preferred_theme_label,
         edhrec_theme: brew.edhrec_theme,
-        excluded_set_codes: brew.excluded_set_codes, excluded_card_names: brew.excluded_card_names,
+        excluded_set_codes: brew.excluded_set_codes, excluded_card_names: brew.excluded_card_names, price_limit: brew.price_limit,
       }}),
     }}).then(r => r.json()) }};
   }}
@@ -5161,7 +5239,7 @@ function wizardTileHtml(card) {{
         : '<span class="unowned-badge">Not owned' + priceText + '</span>')
     : '';
   const gc = card.game_changer ? '<span class="wz-gc" title="On WotC&#39;s Game Changers list">GC</span>' : '';
-  const badges = badge + fillerBadgeHtml(card);
+  const badges = badge + ownPriceHtml(card) + fillerBadgeHtml(card);
   return '<div class="wz-tile' + (sel ? ' selected' : '') + (card.owned === false ? ' unowned' : '') + (isFiller(card) ? ' filler' : '') + '" data-key="' + escapeHtml(wizardKey(card)) + '" data-full="' + (scryfallImg(card.scryfall_id, 'normal') || '') + '">'
     + '<div class="wz-check" aria-hidden="true">&#10003;</div>'
     + '<button type="button" class="wz-avoid" title="Never suggest this card again for this deck" data-avoid="' + escapeHtml(wizardKey(card)) + '">&#128683;</button>'
@@ -5229,6 +5307,7 @@ function renderWizard() {{
     + gcNote
     + '<div class="hint wz-tip">Click a card to add or remove it. Cards marked <b>Not owned</b> would need to be bought; <b>Slot filler</b> means the card isn&#39;t on EDHREC&#39;s list for your commander&#39;s decks and was only picked to fill the slot.</div>';
 
+  if (wizard.meta.price && wizard.meta.price.over) html += priceNoteHtml(wizard.meta.price);
   if (step.note) html += '<div class="hint wz-tip" style="color:var(--accent);">' + escapeHtml(step.note) + '</div>';
   html += wizardBasicsHtml(step);
   if (step.role === 'Synergy') {{
@@ -5257,7 +5336,7 @@ function renderWizard() {{
   setWizardFooter({{
     back: wizard.idx > 0, next: true, accept: !last, nextLabel: last ? 'Add ' + wizardTotalSelected() + ' cards to deck' : 'Next →',
     status: '<span class="wz-deckbar' + (over ? ' over' : '') + '"><span style="width:' + Math.min(100, Math.round(total / Math.max(1, wizard.meta.libraryTarget) * 100)) + '%"></span></span>'
-      + 'Deck will have <b' + (over ? ' class="wz-over"' : '') + '>' + total + '</b> / ' + wizard.meta.libraryTarget + ' cards' + (over ? ' (over)' : ''),
+      + '<span>Deck will have <b' + (over ? ' class="wz-over"' : '') + '>' + total + '</b> / ' + wizard.meta.libraryTarget + ' cards' + (over ? ' (over)' : '') + wizardPriceHtml() + '</span>',
   }});
 }}
 
@@ -5394,7 +5473,7 @@ suggestBtn.addEventListener('click', () => {{
     mix_targets: brew.mix_targets, mix_auto: mixAuto, intended_bracket: brew.intended_bracket,
     preferred_theme_tag_ids: brew.preferred_theme_tag_ids, preferred_theme_label: brew.preferred_theme_label,
     edhrec_theme: brew.edhrec_theme,
-    excluded_set_codes: brew.excluded_set_codes, excluded_card_names: brew.excluded_card_names,
+    excluded_set_codes: brew.excluded_set_codes, excluded_card_names: brew.excluded_card_names, price_limit: brew.price_limit,
   }});
   // The "cards to buy instead" popup on a Slot filler pill needs the role pools
   // (/builder/suggest-pools, ~1 s more than a plain suggest), so it is fetched
@@ -5414,12 +5493,13 @@ suggestBtn.addEventListener('click', () => {{
       const panel = document.getElementById('suggestions-panel');
       panel.innerHTML = edhrecBannerHtml(data.edhrec_problem) + '<h4 style="font-size:0.8rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.03em;">Suggestions</h4>';
       if (!data.suggestions.length) {{
-        panel.innerHTML += '<div class="hint" style="margin:0;">No suggestions -- your deck may already be full, or nothing left fits the color/legality filters.</div>';
+        panel.innerHTML += '<div class="hint" style="margin:0;">No suggestions -- your deck may already be full, or nothing left fits the color/legality filters' + (data.price_limit ? ' or your price limit' : '') + '.</div>';
         return;
       }}
       if (data.deck_type) {{
         panel.insertAdjacentHTML('beforeend', '<div class="hint" style="margin:0 0 6px;">Using EDHREC deck type: <b>' + escapeHtml(data.deck_type.value || '') + '</b>' + (data.deck_type.auto ? ' (most common &mdash; change it in the Deck type menu)' : '') + '</div>');
       }}
+      panel.insertAdjacentHTML('beforeend', priceNoteHtml(data.price_limit));
       const fillerCount = data.suggestions.filter(isFiller).length;
       if (fillerCount) {{
         panel.insertAdjacentHTML('beforeend', '<div class="filler-note"><b>' + fillerCount + ' of ' + data.suggestions.length + '</b> picks are <b>slot fillers</b>: they aren&#39;t on EDHREC&#39;s list for your commander&#39;s decks, so they were only chosen to fill a slot.</div>');
@@ -5481,7 +5561,7 @@ suggestBtn.addEventListener('click', () => {{
                 ? `<a class="unowned-badge" href="${{s.price_url}}" target="_blank" rel="noopener" title="Buy this card${{s.price_set ? ' (' + s.price_set + ' printing)' : ''}}">Not owned${{priceText}}</a>`
                 : `<span class="unowned-badge">Not owned${{priceText}}</span>`)
             : '';
-          row.innerHTML = `<span class="row-name">${{thumbHtml(s.scryfall_id, 'card-thumb small', s.layout, s)}}<span>${{s.name}}${{foilMarkHtml(s.scryfall_id, s)}}${{adjustableCopies(s) ? ' ' + copiesStepperHtml(s, '', 'row-copies') : (s.quantity > 1 ? ' <b>&times;' + s.quantity + '</b>' : '')}} ${{colorIconsHtml(s.color_identity)}}${{priceBadge}}${{fillerBadgeHtml(s)}}<div class="reason">${{s.reason}}</div></span></span>`;
+          row.innerHTML = `<span class="row-name">${{thumbHtml(s.scryfall_id, 'card-thumb small', s.layout, s)}}<span>${{s.name}}${{foilMarkHtml(s.scryfall_id, s)}}${{adjustableCopies(s) ? ' ' + copiesStepperHtml(s, '', 'row-copies') : (s.quantity > 1 ? ' <b>&times;' + s.quantity + '</b>' : '')}} ${{colorIconsHtml(s.color_identity)}}${{priceBadge}}${{ownPriceHtml(s)}}${{fillerBadgeHtml(s)}}<div class="reason">${{s.reason}}</div></span></span>`;
           const fillerPill = row.querySelector('.filler-badge');
           if (fillerPill) {{
             fillerPill.classList.add('filler-link');
@@ -5580,7 +5660,7 @@ function renderSwapProposals(panel, data) {{
     // own Combo Reference section already uses.
     const producesText = (p.produces && p.produces.length) ? ` &rarr; ${{p.produces.join(', ')}}` : '';
     const detailsLink = p.url ? ` <a href="${{p.url}}" target="_blank" rel="noopener">(details)</a>` : '';
-    row.innerHTML = `<span class="row-name">${{thumbHtml(p.add.scryfall_id, 'card-thumb small', p.add.layout, p.add)}}<span>+ ${{p.add.name}}${{foilMarkHtml(p.add.scryfall_id, p.add)}} ${{colorIconsHtml(p.add.color_identity)}}<div class="reason">${{p.reason}}${{producesText}} &mdash; cuts ${{p.remove.name}}${{detailsLink}}</div></span></span>`;
+    row.innerHTML = `<span class="row-name">${{thumbHtml(p.add.scryfall_id, 'card-thumb small', p.add.layout, p.add)}}<span>+ ${{p.add.name}}${{foilMarkHtml(p.add.scryfall_id, p.add)}} ${{colorIconsHtml(p.add.color_identity)}}${{ownPriceHtml(p.add)}}<div class="reason">${{p.reason}}${{producesText}} &mdash; cuts ${{p.remove.name}}${{detailsLink}}</div></span></span>`;
     const applyBtn = Object.assign(document.createElement('button'), {{
       className: 'btn ghost small', textContent: 'Apply',
       onclick: () => {{
@@ -5617,7 +5697,7 @@ function checkNewCards(since, box) {{
     body: JSON.stringify({{ deck_id: deckId,
       since, cards: brew.cards, commander: brew.commander, target_format: brew.target_format,
       intended_bracket: brew.intended_bracket, edhrec_theme: brew.edhrec_theme, excluded_set_codes: brew.excluded_set_codes,
-      excluded_card_names: brew.excluded_card_names, further_optimizations: brew.further_optimizations,
+      excluded_card_names: brew.excluded_card_names, further_optimizations: brew.further_optimizations, price_limit: brew.price_limit,
     }}),
   }})
     .then(r => r.json())
@@ -5627,6 +5707,7 @@ function checkNewCards(since, box) {{
       const note = (html) => {{ const d = document.createElement('div'); d.className = 'hint'; d.style.margin = '0 0 8px'; d.innerHTML = html; box.appendChild(d); }};
       const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
       if (!data.new) {{ note('No cards were added to your collection on or after ' + escapeHtml(data.since) + '.'); return; }}
+      if (data.price_dropped) box.insertAdjacentHTML('beforeend', priceDroppedHtml(data.price_dropped));
       note(plural(data.new, 'card') + ' added since ' + escapeHtml(data.since) + '; ' + data.fit + ' could go in this deck (legal, in its colors, not already in it); ' + plural(data.proposals.length, 'swap') + ' would clearly improve it.');
       if (data.problem) {{ note(escapeHtml(data.problem)); return; }}
       renderSwapProposals(box, data);
@@ -5667,7 +5748,7 @@ optimizeBtn.addEventListener('click', () => {{
     body: JSON.stringify({{ deck_id: deckId,
       cards: brew.cards, commander: brew.commander, format: brew.format, target_format: brew.target_format,
       intended_bracket: brew.intended_bracket, edhrec_theme: brew.edhrec_theme, excluded_set_codes: brew.excluded_set_codes,
-      excluded_card_names: brew.excluded_card_names,
+      excluded_card_names: brew.excluded_card_names, price_limit: brew.price_limit,
     }}),
   }})
     .then(r => r.json())
@@ -5675,9 +5756,10 @@ optimizeBtn.addEventListener('click', () => {{
       if (data.error) {{ comboBox.innerHTML = ''; showError(data.error); return; }}
       comboBox.innerHTML = '<h4 style="font-size:0.8rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.03em;">Combo Optimizations</h4>';
       if (!data.proposals.length) {{
-        comboBox.innerHTML += '<div class="hint" style="margin:0;">No one-card-away combos found with a safe card to swap out -- your deck may already have every completable combo, or nothing left fits without bumping something already earning its slot.</div>';
+        comboBox.innerHTML += priceDroppedHtml(data.price_dropped) + '<div class="hint" style="margin:0;">No one-card-away combos found with a safe card to swap out -- your deck may already have every completable combo, or nothing left fits without bumping something already earning its slot.</div>';
         return;
       }}
+      comboBox.insertAdjacentHTML('beforeend', priceDroppedHtml(data.price_dropped));
       renderSwapProposals(comboBox, data);
     }})
     .catch(() => {{ comboBox.innerHTML = ''; showError('Could not reach the server.'); }}));
@@ -8760,6 +8842,7 @@ def builder_save():
         edhrec_theme=body.get("edhrec_theme") or "",
         excluded_set_codes=body.get("excluded_set_codes") or [],
         excluded_card_names=body.get("excluded_card_names") or [],
+        price_limit=body.get("price_limit") or {},
         ai_summary=body.get("ai_summary") or "",
         further_optimizations=body.get("further_optimizations") or [],
         maybeboard=body.get("maybeboard") or [],
@@ -8873,10 +8956,12 @@ def _run_suggest(body: dict, pools_out: dict | None = None, meta_out: dict | Non
         if role in raw_mix and isinstance(raw_mix[role], (int, float))
     } or None
     target_size = 100 if deck_format == "commander" else 60
+    excluded = _excluded_card_names(body)
+    limit, prices, view, excluded = _price_rules(body, owned, owned_view, wip_entries, excluded, gameplay)
 
-    def _build(mix, pools=pools_out, meta=meta_out):
+    def _build(mix, pools=pools_out, meta=meta_out, view=view, excluded=excluded):
         return suggest_builder_cards(
-            wip_entries, owned_view, deck_format, body.get("target_format"),
+            wip_entries, view, deck_format, body.get("target_format"),
             target_size=target_size,
             commander_color_identity=commander.get("color_identity") if deck_format == "commander" else None,
             # Request everything still needed in one go (suggest_builder_cards
@@ -8891,10 +8976,11 @@ def _run_suggest(body: dict, pools_out: dict | None = None, meta_out: dict | Non
             preferred_theme_label=body.get("preferred_theme_label") or None,
             excluded_set_codes=_excluded_set_codes(body),
             gameplay=gameplay,
-            excluded_card_names=_excluded_card_names(body),
+            excluded_card_names=excluded,
             pools_out=pools,
             edhrec_theme=body.get("edhrec_theme") or None,
             meta_out=meta,
+            cheapest_buy=limit is not None,
         )
 
     suggestions = _build(mix_targets)
@@ -8946,7 +9032,61 @@ def _run_suggest(body: dict, pools_out: dict | None = None, meta_out: dict | Non
         fix.setdefault("explain", plan_kept_standard)
         if pools_out is not None:
             pools_out["mix_correction"] = fix
+    if limit is not None:
+        suggestions = _within_price(limit, prices, view, excluded, wip_entries, gameplay, suggestions, pools_out, meta_out,
+                                    lambda v, x, pools: _build(mix_targets, pools=pools, meta=None, view=v, excluded=x))
     return suggestions, None
+
+
+def _price_rules(body: dict, owned: dict, owned_view: list, wip_entries: list, excluded: set | None, gameplay: dict):
+    """(limit, prices, your cards as the picker should see them, names it must not pick) for a request with a price limit on;
+    without one, the cards and names come back as they were and limit is None. See brewlist/price_limit.py."""
+    limit = parse_limit(body.get("price_limit"))
+    if limit is None:
+        return None, None, owned_view, excluded
+    prices = Prices(owned, scryfall_prices_in_index(), prices_data_in_index())
+    in_deck = {normalize_name(e.name) for e in wip_entries}
+    view, left_out = apply_card_limit(limit, prices, owned_view, list(gameplay), in_deck)
+    return limit, prices, view, (excluded or set()) | left_out
+
+
+def _within_price(limit, prices, view, excluded, wip_entries, gameplay, suggestions, pools_out, meta_out, build):
+    """Brings the suggestions within the total (when there is one), writes each card's price on it, and notes what the deck
+    comes to, for the page to say."""
+    fit = None
+    if limit.total and suggestions:
+        base = prices.deck_total(limit, wip_entries)[0]
+        in_deck = {normalize_name(e.name) for e in wip_entries}
+        fit = fit_total(limit, prices, view, excluded or set(), list(gameplay), in_deck, base, build,
+                        first=(suggestions, dict(pools_out or {})), want_pools=pools_out is not None)
+        suggestions = fit.picks
+        if pools_out is not None:
+            pools_out.update(merge_pools(fit))
+    cost, unpriced = prices.deck_total(limit, wip_entries, suggestions)
+    note = {"card": limit.card, "total": limit.total, "commander": limit.commander, "held": prices.deck_total(limit, wip_entries)[0],
+            "cost": cost, "over": round(max(0.0, cost - limit.total), 2) if limit.total else 0, "unpriced": unpriced}
+    if meta_out is not None:
+        meta_out["price_limit"] = note
+    shown = list(suggestions)
+    if pools_out is not None:
+        pools_out["price_limit"] = note
+        for step in pools_out.get("steps", []):
+            shown += step["picks"] + step["alternates"] + step["unowned_alternates"] + step.get("basics", [])
+    in_already = {normalize_name(e.name): e for e in wip_entries}
+    for card in shown:
+        if card.get("owned") is False:   # a card to buy was priced by the picker
+            continue
+        card["price"] = prices.deck_price(card["name"], 1, card.get("scryfall_id"))
+        if "owned_quantity" in card or card.get("quantity", 1) > 1:
+            # copies don't all cost the same (the ones past your cheapest printing are dearer ones), so the screen's running
+            # total gets what 0, 1, 2... more copies add rather than multiplying one price
+            name = normalize_name(card["name"])
+            here = in_already.get(name)
+            have, sid = (here.quantity, here.scryfall_id) if here else (0, card.get("scryfall_id"))
+            most = max(card.get("owned_quantity", 0), card.get("quantity", 1), prices.owned[name].total if name in prices.owned else 0)
+            already = prices.value(card["name"], have, sid)[0]
+            card["costs"] = [round(prices.value(card["name"], have + n, sid)[0] - already, 2) for n in range(most + 1)]
+    return suggestions
 
 
 @app.route("/builder/suggest", methods=["POST"])
@@ -8956,7 +9096,8 @@ def builder_suggest():
     suggestions, err = _run_suggest(body, meta_out=meta)
     if err:
         return jsonify(error=err[0]), err[1]
-    return jsonify(suggestions=suggestions, deck_type=meta.get("deck_type"), mix_correction=meta.get("mix_correction"), edhrec_problem=meta.get("edhrec_problem"))
+    return jsonify(suggestions=suggestions, deck_type=meta.get("deck_type"), mix_correction=meta.get("mix_correction"),
+                   edhrec_problem=meta.get("edhrec_problem"), price_limit=meta.get("price_limit"))
 
 
 @app.route("/builder/suggest-pools", methods=["POST"])
@@ -9082,15 +9223,19 @@ def builder_optimize():
     owned_view = owned_collection_gameplay_view(owned, gameplay_data_in_index())
     wip_entries = brew_to_card_entries({"commander": body.get("commander"), "cards": body.get("cards") or []})
     commander = body.get("commander") or {}
+    limit, prices, view, excluded = _price_rules(body, owned, owned_view, wip_entries, _excluded_card_names(body), {})
     proposals = optimize_builder_combos(
-        wip_entries, owned_view, deck_format, body.get("target_format"),
+        wip_entries, view, deck_format, body.get("target_format"),
         commander_color_identity=commander.get("color_identity") if deck_format == "commander" else None,
         intended_bracket=body.get("intended_bracket") or None,
         excluded_set_codes=_excluded_set_codes(body),
-        excluded_card_names=_excluded_card_names(body),
+        excluded_card_names=excluded,
         edhrec_theme=body.get("edhrec_theme") or None,
     )
-    return jsonify(proposals=proposals)
+    dropped = 0
+    if limit is not None:
+        proposals, dropped = swaps_within(limit, prices, wip_entries, proposals)
+    return jsonify(proposals=proposals, price_dropped=dropped)
 
 
 
@@ -9120,15 +9265,18 @@ def builder_new_cards():
     commander = body.get("commander") or {}
     # Combo pieces Optimize added are named in the brew's log ("+ Name (reason) -- cut Other"): never offered as cuts.
     kept = {m.group(1) for line in body.get("further_optimizations") or [] if (m := re.match(r"\+ (.+?) \(", str(line)))}
+    limit, prices, view, excluded = _price_rules(body, owned, owned_view, wip_entries, _excluded_card_names(body), {})
     result = new_card_upgrades(
-        new_names, wip_entries, owned_view, body.get("target_format"),
+        new_names, wip_entries, view, body.get("target_format"),
         commander.get("color_identity"),
         intended_bracket=body.get("intended_bracket") or None,
         excluded_set_codes=_excluded_set_codes(body),
-        excluded_card_names=_excluded_card_names(body),
+        excluded_card_names=excluded,
         edhrec_theme=body.get("edhrec_theme") or None,
         protected_names=kept,
     )
+    if limit is not None:
+        result["proposals"], result["price_dropped"] = swaps_within(limit, prices, wip_entries, result["proposals"])
     return jsonify(since=since, **result)
 
 
@@ -9178,15 +9326,23 @@ def builder_replace():
     owned_view = owned_collection_gameplay_view(owned, gameplay_data_in_index())
     wip_entries = brew_to_card_entries({"commander": body.get("commander"), "cards": body.get("cards") or []})
     commander = body.get("commander") or {}
+    limit, prices, view, excluded = _price_rules(body, owned, owned_view, wip_entries, _excluded_card_names(body), {})
     replacements = suggest_replacements(
-        card_name, body.get("category") or "", wip_entries, owned_view, deck_format, body.get("target_format"),
+        card_name, body.get("category") or "", wip_entries, view, deck_format, body.get("target_format"),
         commander_color_identity=commander.get("color_identity") if deck_format == "commander" else None,
         excluded_set_codes=_excluded_set_codes(body),
-        excluded_card_names=_excluded_card_names(body),
+        excluded_card_names=excluded,
         edhrec_theme=body.get("edhrec_theme") or None,
         limit=1000,   # the popup shows a few and loads more
     )
-    return jsonify(replacements=replacements)
+    if limit is not None:
+        room = None
+        if limit.total:   # what the total leaves once this card is out; a deck already over can still swap down
+            gone = next((e for e in wip_entries if normalize_name(e.name) == normalize_name(card_name)), None)
+            out = prices.value(card_name, gone.quantity, gone.scryfall_id)[0] if gone else 0
+            room = max(limit.total - prices.deck_total(limit, wip_entries)[0] + out, out)
+        replacements = [r for r in (affordable(prices, r, room) for r in replacements) if r]
+    return jsonify(replacements=replacements, limited=limit is not None)
 
 
 @app.route("/builder/stats", methods=["POST"])

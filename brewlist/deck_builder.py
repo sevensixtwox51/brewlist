@@ -2808,6 +2808,7 @@ def suggest_builder_cards(
     edhrec_theme: str | None = None,
     meta_out: dict | None = None,
     use_combos: bool = True,
+    cheapest_buy: bool = False,
 ) -> list[dict]:
     """Fill-the-gaps auto-suggest: proposes owned, legal, color-correct
     cards to fill the remaining slots in a work-in-progress deck. This is
@@ -2861,6 +2862,10 @@ def suggest_builder_cards(
     bracket (see WOTC_BRACKET_GAME_CHANGER_MAX), Game Changer candidates
     are excluded outright rather than suggested and then flagged later.
     None (no preference) suggests freely, same as before this existed.
+
+    `cheapest_buy` (a price limit is on, see price_limit.py): a card to buy
+    is priced and linked at its cheapest copy, as Deck value counts it, not
+    at the printing in its picture.
 
     `excluded_card_names` (normalized names), if given, are never
     suggested -- see _filter_candidates' own docstring for why this
@@ -3959,7 +3964,7 @@ def suggest_builder_cards(
         convention -- a real, user-caught gap: a bare price with no link
         to actually buy the card isn't a purchase suggestion, just a
         number."""
-        pr = (card or {}).get("print")
+        pr = None if cheapest_buy else (card or {}).get("print")
         if pr is not None:  # price and link the exact printing in the picture, not the cheapest printing of any set
             offer = pictured_offer(pr)
             return (offer[1], offer[2]) if offer else (None, None)
