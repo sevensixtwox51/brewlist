@@ -2799,6 +2799,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
       <div class="action-group builder-utility-actions">
         <button type="button" class="btn" id="save-btn">Save</button>
         <span id="save-label" class="hint" style="margin:0;display:none;"></span>
+        <a class="btn ghost small" href="/builder" id="new-deck-btn" style="text-decoration:none;" title="Start a new, empty deck">+ New deck</a>
         <button type="button" class="btn ghost small" id="report-btn">View full report</button>
         <details class="more-menu" id="more-menu">
           <summary class="btn ghost small" title="Copy, import or export this deck">More &#9662;</summary>
@@ -4937,7 +4938,8 @@ document.addEventListener('click', (e) => {{
   if ((a.target && a.target !== '_self') || a.hasAttribute('download')) return;
   let u;
   try {{ u = new URL(a.href, window.location.href); }} catch (err) {{ return; }}
-  if (u.origin !== window.location.origin || (u.pathname === window.location.pathname && u.search === window.location.search)) return;
+  // New deck asks even at the same address: a deck never saved is at /builder itself
+  if (u.origin !== window.location.origin || (u.pathname === window.location.pathname && u.search === window.location.search && a.id !== 'new-deck-btn')) return;
   if (JSON.stringify(brew) === lastSavedJson) return;
   e.preventDefault();
   leaveTo = u.href;

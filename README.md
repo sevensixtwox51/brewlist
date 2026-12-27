@@ -161,6 +161,8 @@ commander you own has come up.
   (a cheaper copy of yours is used if that is what fits), one you don't as the
   cheapest to buy. The 500 most played cards in Commander (Sign in Blood, The
   One Ring) are never counted as slot filler
+- **+ New deck**, beside Save, starts an empty one, asking first if this one
+  has unsaved changes
 - **⇄** on a deck card, or its **Slot filler** tag, opens a swap box: cards of
   yours on one side, popular cards you don't own on the other, with a price pill
   for each of your stores.
