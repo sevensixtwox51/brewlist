@@ -1,4 +1,4 @@
-"""The Deck Builder's two suggestion popups (cards to buy instead, suggested replacements) load more instead of stopping."""
+"""The Deck Builder's swap box (your cards, and cards to buy) loads more instead of stopping."""
 import json
 import os
 import re
@@ -19,11 +19,8 @@ def check(what, ok, detail=""):
 page = A.render_builder_page()
 found = re.search(r"^function pagedList\(.*?^}$", page, re.S | re.M)
 fn = found.group(0) if found else ""
-buy = page[page.index("function openBuyPopup("):page.index("document.addEventListener('click', (e) => { if (buyPopup")]
-swap = page[page.index("function openReplacePopup("):page.index("document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeReplacePopup")]
-check("the buy popup loads more, not stopping at twelve", "pagedList(body, options, 12, 12," in buy and ".slice(0, 12)" not in buy)
-check("so does the replacements popup", "pagedList(replacePopup, data.replacements, 6, 12," in swap)
-
+column = page[page.index("function swapColumn("):page.index("function openSwapBox(")]
+check("both of its lists load more, not stopping at a first screenful", "pagedList(col, cards, 6, 12," in column and ".slice(0," not in column)
 node = shutil.which("node")
 if not node:
     print("skip  node is not installed")
@@ -58,6 +55,6 @@ try:
     A.app.test_client().post("/builder/replace", json={"card_name": "Sol Ring", "cards": []})
 finally:
     A.suggest_replacements, A.load_collection, A.owned_collection_gameplay_view, A.gameplay_data_in_index, A.COLLECTION_PATH = real
-check("and the popup is sent every replacement, not only six", asked and asked[0] >= 500, asked)
+check("and the box is sent every card for both sides, not only six", len(asked) == 2 and min(asked) >= 500, asked)
 print("FAILURES:", fails if fails else "none")
 raise SystemExit(1 if fails else 0)

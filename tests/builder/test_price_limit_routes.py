@@ -69,10 +69,14 @@ capped = client.post("/builder/suggest", json=dict(body, price_limit={"card": 2}
 picks = capped["suggestions"]
 over = [(p["name"], p.get("price")) for p in picks if "Basic" not in p["type_line"] and (p.get("price") is None or p["price"] > 2)]
 check("a per-card limit: nothing suggested costs more", picks and not over, over)
-check("...the deck is still filled", count(picks) == count(plain["suggestions"]), (count(picks), count(plain["suggestions"])))
+empty = lambda reply: (reply.get("short") or {}).get("total", 0)
+used = {p["name"] for p in picks}
+spare = [c["name"] for c in red if c["name"] not in used and "Land" not in c["type_line"] and (live.deck_price(c["name"], 1, c["scryfall_id"]) or 99) <= 2]
+check("...filled from your cheaper cards: a slot is empty only when no cheap spell of yours is left (a board wipe or two aside)",
+      count(picks) + empty(capped) == 99 and len(spare) <= 2, (count(picks), capped.get("short"), spare))
 check("every suggestion says what it costs", all(isinstance(p.get("price"), float) for p in picks), [p["name"] for p in picks if p.get("price") is None])
 
-target = round(free_total * 0.35, 2)
+target = round(free_total * 0.7, 2)
 fitted = client.post("/builder/suggest", json=dict(body, price_limit={"total": target})).get_json()
 note = fitted.get("price_limit") or {}
 check("a total limit: the whole deck fits under it", total_of(fitted["suggestions"]) <= target + 0.005, (total_of(fitted["suggestions"]), target, free_total))
@@ -87,6 +91,9 @@ check("the commander can be left out of the total", apart["price_limit"]["comman
 
 low = client.post("/builder/suggest", json=dict(body, price_limit={"total": 0.5})).get_json()
 check("a total that can't be met says by how much", low["price_limit"]["over"] > 0 and low["suggestions"], low.get("price_limit"))
+
+check("the empty slots counted are those of the build that was kept", all(count(r["suggestions"]) + empty(r) == 99 for r in (fitted, apart, low)),
+      [(count(r["suggestions"]), empty(r)) for r in (fitted, apart, low)])
 
 pools = client.post("/builder/suggest-pools", json=dict(body, price_limit={"card": 3, "total": target})).get_json()
 every = [c for s in pools["steps"] for k in ("picks", "alternates", "unowned_alternates") for c in s[k]]
@@ -125,9 +132,6 @@ check("none of the 500 most played cards is called slot filler", filler_names an
 staples = [p for p in plain["suggestions"] if p["basis"] == "staple"]
 check("...those are marked staples, and say so", staples and all(rank(p["name"]) <= 500 and "staple" in p["reason"] for p in staples),
       [(p["name"], p["reason"]) for p in staples][:3])
-swaps = client.post("/builder/suggest", json=dict(body, price_limit={"card": 50})).get_json()["suggestions"]
-stood_in = [p["instead_of"] for p in swaps if p.get("instead_of")]
-check("...and none is swapped out to buy something else", stood_in and all(rank(n) > 500 for n in stood_in), [(n, rank(n)) for n in stood_in if rank(n) <= 500])
 check("the line: Sign in Blood is a staple, Tezzeret's Gambit is not", deck_builder.is_common_staple(gameplay["sign in blood"])
       and not deck_builder.is_common_staple(gameplay["tezzeret's gambit"]))
 # a deck saved before this still carries the old mark
@@ -141,34 +145,17 @@ in_page = json.loads(re.search(r"^let brew = (\{.*\});$", opened, re.M).group(1)
 state = {c["name"]: bool(c.get("filler")) for c in in_page["cards"]}
 check("opening an old deck drops the mark from a staple only", state == {"Sign in Blood": False, filler_names[0]: True}, state)
 
-# --- a cheap card that suits the commander beats filler you own ------------
-fillers = lambda reply: sum(1 for p in reply["suggestions"] if p["basis"] == "filler")
-check("with no limit, no slot filler is bought over", not any(p.get("instead_of") for p in plain["suggestions"]) and fillers(plain) > 0, fillers(plain))
+# --- a price limit never puts a card you don't own in the deck --------------
 roomy = client.post("/builder/suggest", json=dict(body, price_limit={"card": 50})).get_json()
-swapped = [p for p in roomy["suggestions"] if p.get("instead_of")]
-check("with a limit, slot fillers make way for cards to buy", swapped and fillers(roomy) < fillers(plain), (fillers(plain), fillers(roomy), len(swapped)))
-check("...only ones played with this commander, so the step-by-step screen ticks them", all(p["supported"] and not p["owned"] for p in swapped),
-      [p["name"] for p in swapped if not p["supported"]])
-check("...and cheap ones: $3 at most, whatever the per-card limit", all(p["price"] <= 3 for p in swapped), [(p["name"], p["price"]) for p in swapped if p["price"] > 3])
-check("...each saying which card of yours it stands in for", all(p["instead_of"] in p["reason"] for p in swapped), [p["reason"] for p in swapped][:5])
-check("...and that card is no longer picked", not {p["instead_of"] for p in swapped} & {p["name"] for p in roomy["suggestions"]},
-      {p["instead_of"] for p in swapped} & {p["name"] for p in roomy["suggestions"]})
-check("...the deck stays the same size", count(roomy["suggestions"]) == count(plain["suggestions"]), (count(roomy["suggestions"]), count(plain["suggestions"])))
-told = roomy["price_limit"]
-bought = [p for p in roomy["suggestions"] if not p["owned"]]
-check("the reply says how many to buy and what they come to", told["buy"] == len(bought) and abs(told["buy_cost"] - sum(p["price"] for p in bought)) < 0.02,
-      (told.get("buy"), told.get("buy_cost")))
-tight = client.post("/builder/suggest", json=dict(body, price_limit={"card": 1})).get_json()
-check("a lower per-card limit is the most a bought card costs", all(p["price"] <= 1 for p in tight["suggestions"] if not p["owned"]),
-      [(p["name"], p["price"]) for p in tight["suggestions"] if not p["owned"] and p["price"] > 1])
+check("with a limit too, only your own cards are suggested", all(p["owned"] for p in roomy["suggestions"]),
+      [p["name"] for p in roomy["suggestions"] if not p["owned"]][:5])
+check("...so nothing is said to be bought", "buy" not in roomy["price_limit"], roomy["price_limit"])
 
 # --- the page --------------------------------------------------------------
 import shutil  # noqa: E402
 import subprocess  # noqa: E402
 
 html_page = A.render_builder_page()
-check("a step-by-step tile names the card a buy stands in for, in full (a phone has no hover)", "card.instead_of" in open(os.path.join(os.path.dirname(A.__file__), "app.py"), encoding="utf-8").read()
-      and ".wz-instead {" in client.get("/builder").get_data(as_text=True))
 # the price boxes share a grid with Deck mix targets, whose boxes are narrower: that style once cut "no limit" off
 check("the mix targets' narrow box style stays on their own boxes",
       ".mix-targets-grid label input[type=number]" in html_page and ".mix-targets-grid input[type=number]" not in html_page)

@@ -1063,6 +1063,14 @@ def store_offers(offers: list | None) -> list:
     return sorted((o for o in offers or [] if o and o[0] in stores and o[1] is not None), key=lambda o: o[1])
 
 
+def buy_links(entry: dict | None) -> list[dict]:
+    """A card to buy as store pills (tokens_ui's tokenPills): one for each store picked in Settings that lists it, cheapest
+    first, each the store's cheapest listed printing. `entry` is the card's prices_data_in_index() entry."""
+    offers = store_offers((entry or {}).get("nonfoil")) or store_offers((entry or {}).get("foil"))
+    return [{"label": store, "price": price, "url": url, "exact": True, "tip": f"{store}: its cheapest listed printing"}
+            for store, price, url in offers]
+
+
 def best_offer(entry: dict | None, finish: str = "nonfoil"):
     """The cheapest [store_label, price, url] in a price-index entry's `finish` list among the stores the user picked
     (active_price_stores), or None when none of those stores lists the card."""

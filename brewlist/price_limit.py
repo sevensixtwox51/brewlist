@@ -12,7 +12,6 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from .collection_health import CHEAP_MAX
 from .brewlist_core import best_offer, normalize_name, price_for_printing, select_used_printings
 
 LADDER = (0.1, 0.25, 0.5, 1, 1.5, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 100)   # the per-card caps tried to get a deck under a total
@@ -162,12 +161,6 @@ def apply_card_limit(limit: Limit, prices: Prices, view: list, all_names, in_dec
 def _as_copy(card: dict, printing) -> dict:
     return {**card, "scryfall_id": printing.scryfall_id, "set_code": printing.set_code,
             "collector_number": printing.collector_number, "foil": bool(printing.foil or printing.etched)}
-
-
-def filler_price(limit: Limit) -> float:
-    """The most a card to buy may cost to take the place of a slot filler of yours: cheap (as the collection health score means
-    it), and never over the per-card cap."""
-    return CHEAP_MAX if limit.card is None else min(CHEAP_MAX, limit.card)
 
 
 def affordable(prices: Prices, card: dict, room: float | None) -> dict | None:

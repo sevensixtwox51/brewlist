@@ -136,12 +136,15 @@ commander you own has come up.
 
 - **Suggest cards** is a guided five-step flow: pick an EDHREC **deck type** for
   your commander, then review Synergy, Ramp, Draw, Interaction and Lands one
-  step at a time, with a reason on each pick and **Not owned** or **Slot filler**
-  tags where they apply. **Quick suggest** takes the whole list at once. Picks are ranked by combos you're one card from finishing
+  step at a time, with a reason on each pick and a **Slot filler** tag where it
+  applies. **Quick suggest** takes the whole list at once. Picks are ranked by combos you're one card from finishing
   (Commander Spellbook), then EDHREC synergy scores and Oracle Tags, then
   whatever the deck's shape (default 38 lands / 10 ramp / 10 draw / 11
   interaction / 30 synergy) still needs. No API key or per-build cost, and
   nothing is added until you approve it
+- **Only your cards go in the deck.** When you run out of cards for one job,
+  others of yours fill its slots, marked **Slot filler**. A slot nothing of
+  yours fits stays empty, and the page offers cards to buy for it
 
 ![Suggest cards: step 1 of 5, Creatures & Synergy, with the Deck type picker](screenshots/suggest.png)
 
@@ -156,11 +159,11 @@ commander you own has come up.
   commander counts. Suggest cards, Quick suggest, Optimize and **⇄** stay inside
   it at today's prices, never what you paid: a card you own counts as your copy
   (a cheaper copy of yours is used if that is what fits), one you don't as the
-  cheapest to buy. A card EDHREC lists for your commander that costs $3 or less
-  (or your per-card limit, if lower) is bought in place of a slot filler you own,
-  and says which card it stands in for. The 500 most played cards in Commander
-  (Sign in Blood, The One Ring) are never counted as slot filler
-- **⇄** on a deck card suggests owned replacements for the same role.
+  cheapest to buy. The 500 most played cards in Commander (Sign in Blood, The
+  One Ring) are never counted as slot filler
+- **⇄** on a deck card, or its **Slot filler** tag, opens a swap box: cards of
+  yours on one side, popular cards you don't own on the other, with a price pill
+  for each of your stores.
   **Optimize Deck** looks for owned one-card-away combos and proposes swaps
   to complete them. For a saved brew it also has a **New cards** section: it
   looks at what you have added to your collection since the brew was last saved

@@ -36,8 +36,7 @@ from .brewlist_core import (
     game_changers_in_index,
     gameplay_data_in_index,
     normalize_name,
-    best_offer,
-    pictured_offer,
+    buy_links,
     prices_data_in_index,
     scryfall_prices_in_index,
 )
@@ -2432,11 +2431,15 @@ def _job_tag_labels() -> frozenset[str]:
     return _ROLE_DEFINING_TAGS | BUDGET_ALT_PREFERRED_TAGS | frozenset(("tutor-to-top", "tutor-to-battlefield", "tutor-land-to-battlefield", "tutor-to-graveyard"))
 
 
+_COLOR_HATE_RE = re.compile(r"hate-(white|blue|black|red|green)$")   # an answer that only works against that color
+
+
 def _function_match(target: str, names: list[str], groups: dict, tag_labels: dict) -> tuple[dict[str, float], dict[str, str]]:
     """({card: 2 + closeness if it does the same job as `target`, 1 + closeness if it is much alike in the tags it carries, absent
     otherwise; closeness is 0 to 1}, {card: the job tags they share, in plain words}). Tags are weighted by how rare they are, job tags
     _JOB_TAG_WEIGHT times over, and closeness is how alike the two cards' tag lists are; the same job means sharing at least one job
-    tag. A broad job tag ("ramp") is shared by many cards, which is why closeness orders the cards within a tier."""
+    tag. A broad job tag ("ramp") is shared by many cards, which is why closeness orders the cards within a tier. A card that only
+    works against a color `target` isn't limited to (Pyroblast for Ugin) is never called the same job."""
     tags_by_name, size = _card_tag_index(groups)
     total = max(1, len(tags_by_name))
     jobs = _job_tag_labels()
@@ -2449,6 +2452,9 @@ def _function_match(target: str, names: list[str], groups: dict, tag_labels: dic
     if not want:
         return {}, {}
     norm_want = math.sqrt(sum(w * w for w in want.values()))
+
+    def only_against(nm: str) -> set:
+        return {t for t in tags_by_name.get(nm, ()) if _COLOR_HATE_RE.match(tag_labels.get(t, t))}
     tier: dict[str, float] = {}
     why: dict[str, str] = {}
     for nm in names:
@@ -2458,7 +2464,7 @@ def _function_match(target: str, names: list[str], groups: dict, tag_labels: dic
             continue
         sim = sum(want[t] * have[t] for t in shared) / (norm_want * math.sqrt(sum(w * w for w in have.values())))
         shared_jobs = sorted((t for t in shared if tag_labels.get(t, t) in jobs), key=lambda t: -want[t])
-        if shared_jobs:
+        if shared_jobs and not only_against(nm) - only_against(target):
             tier[nm] = 2 + sim
             why[nm] = " and ".join(plain_tag(tag_labels.get(t, t)) for t in shared_jobs[:2])
         elif sim >= _FUNCTION_MIN_SIM:
@@ -2514,6 +2520,8 @@ def suggest_replacements(
     buy: bool = False,
     match_deck_theme: bool = False,
     match_function: bool = False,
+    popular_only: bool = False,
+    role: str | None = None,
 ) -> list[dict]:
     """Owned, legal, color-correct cards that could swap in for
     target_name -- restricted to the same role it fills (see _card_role:
@@ -2533,7 +2541,9 @@ def suggest_replacements(
     and rank swaps that share Oracle Tags with the deck's own cards above ones that only rank well for the commander in general.
     `match_function`: rank by what the card does, ahead of everything else: a swap that has the same job as `target_name` (a tutor for a
     tutor, a board wipe for a board wipe, a mana rock for a mana rock) comes first, and such cards are offered even when the broad
-    role buckets would not put them together."""
+    role buckets would not put them together.
+    `popular_only`: keep only cards EDHREC lists for this commander, and Commander staples.
+    `role`: find cards for this role rather than the card's own (it is filling a slot for a job it doesn't do)."""
     pool = owned_view
     if buy:
         gameplay = gameplay_data_in_index()
@@ -2593,7 +2603,10 @@ def suggest_replacements(
         return _card_role(name, category, role_members)
 
     target_role = role_of(target_name, target_category)
-    target_tag = tag_by_name.get(normalize_name(target_name))
+    standing_in = bool(role and role != target_role)   # then what the card itself does says nothing about what to find
+    target_role = role or target_role
+    target_tag = None if standing_in else tag_by_name.get(normalize_name(target_name))
+    match_function = match_function and not standing_in
     same_role = [c for c in candidates if role_of(c["name"], c["category"]) == target_role]
     func_tier: dict[str, float] = {}
     func_why: dict[str, str] = {}
@@ -2605,7 +2618,7 @@ def suggest_replacements(
     # A swap for a dual land or a colored mana source has to keep the fixing: it must make at least the colors the card
     # makes (within the deck's own colors, so Arcane Signet in a two-color deck only needs those two).
     target_info = gameplay_data_in_index().get(normalize_name(target_name)) or {}
-    need_colors = colors_produced(target_info.get("type_line"), target_info.get("oracle_text"))
+    need_colors = set() if standing_in else colors_produced(target_info.get("type_line"), target_info.get("oracle_text"))
     if commander_color_identity:
         need_colors &= set(commander_color_identity)
     if need_colors:
@@ -2651,6 +2664,8 @@ def suggest_replacements(
         shares_tag = target_tag is not None and tag_by_name.get(nm) == target_tag
         return (-int(func_tier.get(nm, 0) * 4) / 4 if func_tier.get(nm, 0) >= 2 else 0, voltron_commander and _hits_own_board(c, nm, symmetric_wipes, one_sided_wipes), nm not in staple_names, -inclusion_by_name.get(nm, 0.0) if nm in staple_names else 0.0, -synergy_by_name.get(nm, 0.0), -fit_tier.get(nm, 0), nm not in edhrec_tracked_names, not shares_tag, nm not in game_changers, _costly_filler(c, target_role), _cantrip_filler(c, target_role), _rank_octave(c), min(_effective_cmc(c), 6), _overall_rank(c), c["name"])
 
+    if popular_only:
+        same_role = [c for c in same_role if normalize_name(c["name"]) in edhrec_tracked_names or is_common_staple(c)]
     same_role.sort(key=rank_key)
     tag_label = tag_labels.get(target_tag) if target_tag else None
     results = []
@@ -2666,7 +2681,7 @@ def suggest_replacements(
             or synergy_reason
             or fit_reason
             or (f'shares the "{plain_tag(tag_label)}" role with {target_name}' if shares_tag and tag_label else None)
-            or f'fills the same {target_role} role as {target_name}'
+            or (f'fills the {target_role} role' if standing_in else f'fills the same {target_role} role as {target_name}')
         )
         results.append({
             "name": c["name"], "scryfall_id": c["scryfall_id"], "category": c["category"],
@@ -2815,9 +2830,8 @@ def suggest_builder_cards(
     edhrec_theme: str | None = None,
     meta_out: dict | None = None,
     use_combos: bool = True,
-    cheapest_buy: bool = False,
-    buy_over_filler: float | None = None,
     price_lists: dict | None = None,
+    stand_ins: bool = False,
 ) -> list[dict]:
     """Fill-the-gaps auto-suggest: proposes owned, legal, color-correct
     cards to fill the remaining slots in a work-in-progress deck. This is
@@ -2828,17 +2842,17 @@ def suggest_builder_cards(
     suggestions use (in fact the exact same Scryfall Oracle Tags data,
     see budget_alt_data_in_index).
 
-    `gameplay` (gameplay_data_in_index()'s full MTGJSON pool), if given,
-    backs a purchase-suggestion fallback: once owned candidates are
-    exhausted, any role still short of its own target (e.g. a colorless
-    commander whose owned collection only has 24 of the ~37 lands a
-    real build wants) gets filled from the full card pool instead of
-    just coming back short, each result marked owned: False with a real
-    price (prices_data_in_index -- the same free, already-loaded local
-    data /compare's shopping list already uses, no live API call). None
-    (the default) skips this entirely and preserves the exact prior
-    behavior -- every existing caller that doesn't pass it still only
-    ever suggests owned cards.
+    Only cards you own are ever suggested. When a role runs out of them,
+    `stand_ins` fills its slots with your next-best cards of other roles
+    (lands only with lands), each marked `stands_in`, and as slot filler unless
+    it is good here in its own right (combo, synergy, theme, staple); its `role`
+    is the job it stands in
+    for. Whatever is still empty is counted in `meta_out["short"]` /
+    `pools_out["short"]`: {"total": slots left empty, "roles": {role: how many
+    short}}.
+
+    `gameplay` (gameplay_data_in_index()'s full MTGJSON pool) is what
+    `unowned_alternates` below are drawn from, and backs the card text checks.
 
     `pools_out`, if a dict is passed, is filled IN PLACE with what the
     guided "pick your own cards" flow needs (the return value is
@@ -2854,7 +2868,8 @@ def suggest_builder_cards(
     more that have real EDHREC synergy), restricted to cards EDHREC actually
     tracks for this commander -- ranking the whole 35k-card pool with no
     real-world signal would just surface alphabetical junk. Needs
-    `gameplay`, like the purchase fallback.
+    `gameplay`. They are never part of the return value: the page shows them
+    only when you ask for cards to buy, each with `links`, one per store.
 
     `preferred_theme_tag_ids`/`preferred_theme_label` (the "tag_ids"/
     "label" of one option from list_theme_options -- a curated theme's
@@ -2872,16 +2887,8 @@ def suggest_builder_cards(
     are excluded outright rather than suggested and then flagged later.
     None (no preference) suggests freely, same as before this existed.
 
-    `buy_over_filler` (also the price limit's): a card to buy that costs no
-    more than this and is played with this commander takes the place of a card
-    of yours that was only filling a slot, in the same role.
-
     `price_lists` is prices_data_in_index() when the caller has already read
     it: the file is large, and a total limit builds the deck several times.
-
-    `cheapest_buy` (a price limit is on, see price_limit.py): a card to buy
-    is priced and linked at its cheapest copy, as Deck value counts it, not
-    at the printing in its picture.
 
     `excluded_card_names` (normalized names), if given, are never
     suggested -- see _filter_candidates' own docstring for why this
@@ -3905,29 +3912,14 @@ def suggest_builder_cards(
                 ordered.remove(v)
             copy_counts[nm] = 1 + len(victims)
 
-    # Purchase-suggestion fallback: a role whose OWNED pool simply isn't
-    # big enough to reach its own target (role_slots[role] was already
-    # capped at len(role_candidates[role]) above) would otherwise just
-    # come back short -- real, confirmed case: Zhulodok, Void Gorger
-    # (colorless) has only 24 owned lands worth suggesting against a ~37
-    # target. Rather than silently returning fewer cards than asked for,
-    # fill the remainder from the full card pool when the caller passed
-    # one, clearly marked as a purchase (owned: False) rather than mixed
-    # in indistinguishably.
-    unowned_picks: list[tuple[dict, str]] = []
-    shortfall = {role: max(0, role_needed.get(role, 0) - placed_per_role.get(role, 0)) for role in role_targets}
-    has_gap = len(ordered) < max_suggestions and any(shortfall.values())
-    may_buy_over_filler = bool(buy_over_filler is not None and gameplay and deck_format == "commander" and edhrec_tracked_names)
+    # Cards you don't own, by role: only ever listed as things to buy (pools_out), never put in the deck.
     unowned_by_role: dict[str, list[dict]] = {}
-    if gameplay and (has_gap or pools_out is not None or may_buy_over_filler):
+    if gameplay and pools_out is not None:
         owned_or_used_names = {normalize_name(c["name"]) for c in owned_view} | used_names
         # An owned double-faced card also keeps its faces out of the
         # purchase pool (the index lists each face as its own card).
         owned_or_used_names |= {f for c in owned_view for f in _dfc_faces(c["name"])}
-        cards = gameplay
-        if not has_gap and pools_out is None:   # only swaps for slot fillers, and those are all cards EDHREC lists: skip the rest
-            cards = {n: gameplay[n] for n in set(edhrec_tracked_names) | set(reason_by_name) if n in gameplay}
-        full_pool = full_card_pool_gameplay_view(cards, owned_or_used_names)
+        full_pool = full_card_pool_gameplay_view(gameplay, owned_or_used_names)
         unowned_candidates = _filter_candidates(
             wip_entries, full_pool, deck_format, target_format, commander_color_identity,
             intended_bracket, excluded_set_codes, excluded_card_names,
@@ -3947,55 +3939,9 @@ def suggest_builder_cards(
                             fit_why[nm] = ", ".join(plain_tag(l) for l in (tag_labels.get(x, x) for x in shared) if not is_noise(l))
         for role, pool in unowned_by_role.items():
             pool.sort(key=rank_key)
-    if gameplay and has_gap:
-        for role, need in shortfall.items():
-            pool = unowned_by_role.get(role) or []
-            i = 0
-            taken = 0
-            while taken < need and i < len(pool) and len(ordered) + len(unowned_picks) < max_suggestions:
-                candidate = pool[i]
-                i += 1
-                is_gc = normalize_name(candidate["name"]) in game_changers
-                is_fast = _fast_mana_game_changer(candidate["name"], game_changers)
-                if gc_cap is not None and is_gc and (running_gc_count >= gc_cap or (is_fast and running_fast_count >= fast_cap)):
-                    continue
-                if pair_guard.blocked(candidate):
-                    continue
-                if wipe_cap is not None and running_wipe_count >= wipe_cap and is_own_board_wipe(candidate):
-                    continue
-                if big_cap is not None and running_big_count >= big_cap and _is_big(candidate):
-                    continue
-                pair_guard.took(candidate)
-                unowned_picks.append((candidate, role))
-                taken += 1
-                if is_gc:
-                    running_gc_count += 1
-                    running_fast_count += is_fast
-                if is_own_board_wipe(candidate):
-                    running_wipe_count += 1
-                if _is_big(candidate):
-                    running_big_count += 1
-
     prices = price_lists
     if prices is None:
-        prices = prices_data_in_index() if (unowned_picks or (unowned_by_role and (pools_out is not None or may_buy_over_filler))) else {}
-
-    def _cheapest_price(nm: str, card: dict | None = None) -> tuple[float, str] | tuple[None, None]:
-        """(price, purchase_url) for the cheapest listed nonfoil (falling
-        back to foil), cheapest-store-first per prices_data_in_index's own
-        convention -- a real, user-caught gap: a bare price with no link
-        to actually buy the card isn't a purchase suggestion, just a
-        number."""
-        pr = None if cheapest_buy else (card or {}).get("print")
-        if pr is not None:  # price and link the exact printing in the picture, not the cheapest printing of any set
-            offer = pictured_offer(pr)
-            return (offer[1], offer[2]) if offer else (None, None)
-        entry = prices.get(nm) or {}
-        for finish in ("nonfoil", "foil"):
-            offer = best_offer(entry, finish)  # cheapest among the stores picked on the Decks page
-            if offer:
-                return offer[1], offer[2]
-        return None, None
+        prices = prices_data_in_index() if unowned_by_role else {}
 
     def suggestion_basis(nm: str) -> str:
         """Why this card was picked: "combo" (completes a real combo),
@@ -4051,21 +3997,11 @@ def suggest_builder_cards(
                 fallback_reason = f"played in EDHREC decks for this commander (no distinctive synergy); fills out {role}"
             out["reason"] = reason_by_name.get(nm) or synergy_reason or theme_reason_by_name.get(nm) or fallback_reason
         else:
-            price, price_url = _cheapest_price(nm, c)
+            links = buy_links(prices.get(nm))   # one per store, the cheapest first
             out["reason"] = reason_by_name.get(nm) or synergy_reason or f"not owned -- would fill out {role}"
-            out["price"] = price
-            out["price_url"] = price_url
-            out["price_set"] = ((c.get("print") or {}).get("set") or None) if price_url else None
-            # Whether there's any real-world evidence behind this purchase
-            # (EDHREC tracks it for this commander, or it completes a combo)
-            # vs. it only being next in line when a role came up short. A
-            # guided UI shouldn't pre-select the latter -- real, user-caught
-            # smell: "Artist Alley", a Plane, got suggested purely as filler.
-            out["supported"] = nm in edhrec_tracked_names or nm in reason_by_name
-            if nm in instead_of:
-                out["instead_of"] = instead_of[nm]
-                why = reason_by_name.get(nm) or synergy_reason or "played in EDHREC decks for this commander"
-                out["reason"] = f"{why}; to buy instead of {instead_of[nm]}, a slot filler"
+            out["links"] = links
+            out["price"] = links[0]["price"] if links else None
+            out["price_url"] = links[0]["url"] if links else None
         return out
 
     # Safety net: never hand back more cards than the library has room for. If
@@ -4074,7 +4010,7 @@ def suggest_builder_cards(
     def _total_cards() -> int:
         return (
             sum(copy_counts.get(normalize_name(c["name"]), 1) for c in ordered)
-            + sum(n for _, n in basic_picks) + len(unowned_picks)
+            + sum(n for _, n in basic_picks)
         )
     protected_ids = {id(c) for c in combo_first}
     guard = 0
@@ -4085,64 +4021,15 @@ def suggest_builder_cards(
             r = role_of(c["name"], c["category"])
             placed_now[r] = placed_now.get(r, 0) + copy_counts.get(normalize_name(c["name"]), 1)
         placed_now["Lands"] = placed_now.get("Lands", 0) + sum(n for _, n in basic_picks)
-        for _c, r in unowned_picks:
-            placed_now[r] = placed_now.get(r, 0) + 1
         over_role = max(role_needed, key=lambda r: placed_now.get(r, 0) - role_needed.get(r, 0))
         if over_role == "Lands" and basic_picks:
             card, n = basic_picks[-1]
             basic_picks[-1:] = [(card, n - 1)] if n > 1 else []
             continue
-        if unowned_picks and any(r == over_role for _c, r in unowned_picks):
-            idx = max(i for i, (_c, r) in enumerate(unowned_picks) if r == over_role)
-            unowned_picks.pop(idx)
-            continue
         victims = [c for c in ordered if id(c) not in protected_ids and role_of(c["name"], c["category"]) == over_role]
         if not victims:
             break
         ordered.remove(victims[-1])
-
-    # With a price limit on, a cheap card to buy that is played with this commander beats a card of yours that is only filling
-    # a slot. Same role, so the deck keeps its shape; the weakest fillers go first and get the best buys last in line.
-    instead_of: dict[str, str] = {}
-    if may_buy_over_filler:
-        words = _deck_words([(c.get("type_line"), 1) for c in ordered] + [(e.type_line, e.quantity) for e in wip_entries])
-        taken = {normalize_name(c["name"]) for c, _role in unowned_picks}
-        for old in [c for c in ordered if suggestion_basis(normalize_name(c["name"])) == "filler" and not _is_basic_land_card(c)]:
-            role = role_of(old["name"], old["category"])
-            wipes = running_wipe_count - is_own_board_wipe(old)
-            bigs = running_big_count - _is_big(old)
-            made, tapped = _reliable_land(old, words) if role == "Lands" else (set(), False)
-            for new in unowned_by_role.get(role) or []:
-                nm = normalize_name(new["name"])
-                if nm in taken or (nm not in edhrec_tracked_names and nm not in reason_by_name):
-                    continue
-                price = _cheapest_price(nm, new)[0]
-                if price is None or price > buy_over_filler:
-                    continue
-                is_gc = nm in game_changers
-                is_fast = _fast_mana_game_changer(new["name"], game_changers)
-                if gc_cap is not None and is_gc and (running_gc_count >= gc_cap or (is_fast and running_fast_count >= fast_cap)):
-                    continue
-                if pair_guard.blocked(new):
-                    continue
-                if wipe_cap is not None and wipes >= wipe_cap and is_own_board_wipe(new):
-                    continue
-                if big_cap is not None and bigs >= big_cap and _is_big(new):
-                    continue
-                if role == "Lands":   # a land never gives up a color of the one it replaces, or starts entering tapped
-                    new_made, new_tapped = _reliable_land(new, words)
-                    if not (made & deck_colors) <= new_made or (new_tapped and not tapped):
-                        continue
-                pair_guard.took(new)
-                taken.add(nm)
-                instead_of[nm] = old["name"]
-                unowned_picks.append((new, role))
-                ordered.remove(old)
-                running_gc_count += is_gc
-                running_fast_count += bool(is_gc and is_fast)
-                running_wipe_count = wipes + is_own_board_wipe(new)
-                running_big_count = bigs + _is_big(new)
-                break
 
     suggestions = [make_suggestion(c, role_of(c["name"], c["category"]), True) for c in ordered]
     for sg in suggestions:
@@ -4163,7 +4050,69 @@ def suggest_builder_cards(
         sg = make_suggestion(c, "Lands", True)
         sg.update(quantity=n, basis="basic", owned_quantity=wastes_avail, reason=f"{n} Wastes: the basic land for a colorless commander")
         suggestions.append(sg)
-    suggestions += [make_suggestion(c, role, False) for c, role in unowned_picks]
+
+    def gaps() -> tuple[int, dict[str, int]]:
+        """(slots still empty, how many each role is short)."""
+        placed: dict[str, int] = {}
+        for sg in suggestions:
+            placed[sg["role"]] = placed.get(sg["role"], 0) + sg.get("quantity", 1)
+        empty = remaining - sum(sg.get("quantity", 1) for sg in suggestions)
+        return max(0, empty), {r: n - placed.get(r, 0) for r, n in role_needed.items() if n > placed.get(r, 0)}
+
+    empty, missing = gaps()
+    if stand_ins and deck_format == "commander" and empty:
+        # A role has no more cards of its own: your next-best cards from the other roles take its slots. Lands are only
+        # ever replaced by lands, since a spell in a land's slot leaves the deck unable to cast itself.
+        picked = {normalize_name(sg["name"]) for sg in suggestions}
+
+        def spares_from(*pools) -> list:
+            return [c for pool in pools for c in sorted(pool, key=rank_key) if normalize_name(c["name"]) not in picked]
+
+        spells = spares_from([c for r, pool in role_candidates.items() if r != "Lands" for c in pool],
+                             [c for r, pool in too_obscure.items() for c in pool])
+        lands = spares_from(list(role_candidates.get("Lands") or []) + dropped_lands)
+        jobs = [(r, n, lands if r == "Lands" else spells) for r, n in missing.items()]
+        jobs.append(("Synergy", empty, spells))   # slots no role asked for
+        for role, need, spares in jobs:
+            while need > 0 and empty > 0 and spares:
+                c = spares.pop(0)
+                nm = normalize_name(c["name"])
+                if nm in picked:
+                    continue
+                is_gc = nm in game_changers
+                is_fast = _fast_mana_game_changer(c["name"], game_changers)
+                if gc_cap is not None and is_gc and (running_gc_count >= gc_cap or (is_fast and running_fast_count >= fast_cap)):
+                    continue
+                if pair_guard.blocked(c):
+                    continue
+                if wipe_cap is not None and running_wipe_count >= wipe_cap and is_own_board_wipe(c):
+                    continue
+                if big_cap is not None and running_big_count >= big_cap and _is_big(c):
+                    continue
+                pair_guard.took(c)
+                picked.add(nm)
+                running_gc_count += is_gc
+                running_fast_count += bool(is_gc and is_fast)
+                running_wipe_count += is_own_board_wipe(c)
+                running_big_count += _is_big(c)
+                sg = make_suggestion(c, role, True)
+                if role_of(c["name"], c["category"]) != role:
+                    why = f"fills a {role} slot: you have no more {role} cards of your own"
+                    own_reason = reason_by_name.get(nm) or _synergy_reason(synergy_by_name.get(nm), (edhrec_view["deck_type"] or {}).get("value"))
+                    sg["reason"] = f"{own_reason}; {why}" if own_reason else why
+                    sg["stands_in"] = True
+                    if sg["basis"] not in ("combo", "synergy", "theme", "staple") and not is_common_staple(c):
+                        sg["basis"] = "filler"   # a card that is good here in its own right is not called filler
+                suggestions.append(sg)
+                need -= 1
+                empty -= 1
+        empty, missing = gaps()
+
+    if deck_format == "commander" and empty:   # your collection ran out: say where, so the page can offer cards to buy
+        short = {"total": empty, "roles": missing}
+        for out in (meta_out, pools_out):
+            if out is not None:
+                out["short"] = short
 
     if pools_out is not None:
         picked_names = {normalize_name(s["name"]) for s in suggestions}

@@ -77,7 +77,7 @@ BUILT_JS = r"""// ---- cards sitting in a built deck (built_decks.py) ----
     ['.hl-fc[data-id]', (el) => altOf(el), '.pic', 'over'],
     ['.builder-tile', (el) => (el.querySelector('.name-text') || {}).textContent, '.meta', 'line'],
     ['.deck-row, .suggestion-row', pictured, '.row-name > span:not(.thumb-wrap)', 'line'],
-    ['.replace-item', pictured, ':scope > div:last-child > div:first-child', 'line'],
+    ['.replace-item', pictured, ':scope > .swap-text > div:first-child', 'line'],
     ['.wz-tile', pictured, '.wz-name', 'line'],
     ['.syn-tile[data-name]', (el) => el.dataset.name, '.syn-name', 'line'],
     ['.card[data-display-name]', (el) => el.dataset.displayName, '.card-name', 'line'],

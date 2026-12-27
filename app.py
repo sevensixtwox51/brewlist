@@ -40,7 +40,7 @@ from flask import Flask, Response, abort, jsonify, make_response, redirect, requ
 from brewlist.art_credit import add_art_credit
 from brewlist.built_decks import BUILT_JS, front as built_front, taken as built_taken
 from brewlist.confirm import CONFIRM_JS
-from brewlist.price_limit import Prices, affordable, apply_card_limit, filler_price, fit_total, merge_pools, parse_limit, swaps_within
+from brewlist.price_limit import Prices, affordable, apply_card_limit, fit_total, merge_pools, parse_limit, swaps_within
 from brewlist.pricerange import PRICE_RANGE_CSS, price_max_html
 from brewlist.theme import LIGHT_CSS, add_theme
 from brewlist import looks
@@ -80,6 +80,7 @@ from brewlist.brewlist_core import (
     gameplay_data_in_index,
     load_collection,
     active_price_stores,
+    buy_links,
     load_store_prefs,
     normalize_name,
     parse_deck_ref,
@@ -1990,7 +1991,6 @@ body.compact .thumb-wrap { display:none; }
    param) -- a role whose owned pool can't reach its own target gets
    filled from the full card pool instead of coming back short. Needs to
    read as clearly distinct from an owned suggestion, not blended in. */
-#suggestions-panel .suggestion-row.unowned { background:color-mix(in srgb, var(--gold) 6%, transparent); border-radius:6px; padding-left:6px; margin-left:-6px; }
 .unowned-badge {
   display:inline-block; margin-left:6px; padding:1px 7px; border-radius:999px;
   background:color-mix(in srgb, var(--gold) 18%, transparent);
@@ -2014,15 +2014,19 @@ body.compact .thumb-wrap { display:none; }
 .import-opt { display:flex; align-items:center; gap:8px; margin-top:8px; font-size:0.85rem; cursor:pointer; }
 .filler-link { cursor:pointer; text-decoration:underline dotted; text-underline-offset:2px; }
 .filler-link:hover { filter:brightness(1.2); }
-.buy-popup { position:fixed; z-index:270; width:360px; max-height:300px; overflow-y:auto; background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:10px; box-shadow:var(--shadow); padding:8px; font-size:0.82rem; }
 .popup-more { text-align:center; }
 .popup-more .btn { font-size:0.75rem; padding:5px 12px; margin:6px 0 2px; }
-.buy-head { padding:2px 4px 6px; font-size:0.72rem; color:var(--text-dim); text-transform:uppercase; letter-spacing:0.03em; }
-.buy-item { display:flex; align-items:center; gap:8px; padding:6px 4px; border-top:1px solid var(--card-border); }
-.buy-item .buy-text { flex:1; min-width:0; display:flex; flex-direction:column; }
-.buy-item .reason { color:var(--text-dim); font-size:0.7rem; margin-top:1px; }
-.buy-item .buy-price { flex-shrink:0; font-weight:600; color:var(--gold); text-decoration:none; white-space:nowrap; }
-.buy-item a.buy-price:hover { text-decoration:underline; }
+/* The swap box: your cards on the left, cards to buy on the right. */
+.modal-box.swap-box { max-width:min(1040px, 96vw); }
+.swap-cols { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:22px; align-items:start; }
+.swap-cols.one { grid-template-columns:minmax(0, 1fr); }
+.swap-col h4 { margin:0 0 4px; font-size:0.75rem; color:var(--text-dim); text-transform:uppercase; letter-spacing:0.05em; }
+.swap-col .replace-item { display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--card-border); font-size:0.85rem; }
+.swap-col .swap-text { flex:1; min-width:0; }
+.swap-col .reason { color:var(--text-dim); font-size:0.72rem; margin-top:1px; }
+.swap-col .swap-pick { flex-shrink:0; white-space:nowrap; }
+@media (max-width:760px) { .swap-cols { grid-template-columns:minmax(0, 1fr); } }
+.short-note button { margin:6px 6px 0 0; }
 .qty-mini { width:18px; height:18px; padding:0; border-radius:50%; border:1px solid var(--card-border); background:var(--bg-elevated); color:var(--text); font-size:0.8rem; line-height:1; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }
 .qty-mini:hover:not(:disabled) { color:var(--accent); border-color:var(--accent); }
 .qty-mini:disabled { opacity:0.35; cursor:default; }
@@ -2042,8 +2046,6 @@ body.compact .thumb-wrap { display:none; }
   .wz-basic-meta { flex:0 0 100%; order:3; }
 }
 .wz-count .filler-count { color:var(--text-dim); border-bottom:1px dashed var(--text-dim); cursor:help; }
-a.unowned-badge { cursor:pointer; }
-a.unowned-badge:hover { background:color-mix(in srgb, var(--gold) 28%, transparent); }
 
 /* ---- Guided Suggest wizard (see openWizard in the builder script) ---- */
 .modal-box.wizard-box { max-width:min(1560px, 97vw); height:min(92vh, 1000px); max-height:none; }
@@ -2087,19 +2089,15 @@ a.unowned-badge:hover { background:color-mix(in srgb, var(--gold) 28%, transpare
 .wz-tile:hover .wz-name, .wz-tile:hover .wz-reason, .wz-tile.selected .wz-name, .wz-tile.selected .wz-reason { opacity:1; }
 .wz-tile:hover .wz-img { box-shadow:0 12px 24px rgba(0,0,0,0.55); }
 .wz-tile.selected { border-color:var(--owned); background:color-mix(in srgb, var(--owned) 8%, var(--bg-elevated)); box-shadow:0 0 0 1px var(--owned), 0 10px 26px -12px var(--owned); }
-.wz-tile.unowned.selected { border-color:var(--gold); background:color-mix(in srgb, var(--gold) 9%, var(--bg-elevated)); box-shadow:0 0 0 1px var(--gold), 0 10px 26px -12px var(--gold); }
 .wz-tile .wz-img { width:100%; height:auto; aspect-ratio:488 / 680; border-radius:4.75% / 3.4%; display:block; }
 .wz-check { position:absolute; top:10px; left:10px; width:22px; height:22px; border-radius:50%; background:var(--owned); color:#06210f; font-weight:700; font-size:0.8rem; display:none; align-items:center; justify-content:center; z-index:2; }
 .wz-tile.selected .wz-check { display:flex; }
-.wz-tile.unowned.selected .wz-check { background:var(--gold); color:#241f00; }
 .wz-avoid { position:absolute; top:8px; right:8px; width:22px; height:22px; border-radius:50%; border:1px solid var(--card-border); background:var(--bg-elevated); cursor:pointer; font-size:0.7rem; line-height:1; padding:0; display:none; z-index:2; }
 .wz-tile:hover .wz-avoid { display:block; }
 .wz-name { margin-top:7px; font-family:var(--serif); font-size:0.88rem; font-weight:600; line-height:1.2; }
 .wz-gc { margin-left:5px; padding:0 4px; border-radius:4px; font-size:0.6rem; background:color-mix(in srgb, var(--accent) 22%, transparent); color:var(--accent); vertical-align:1px; }
 .wz-reason { margin:2px 0 0; font-size:0.7rem; color:var(--text-dim); line-height:1.25; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
 .wz-badge-row { margin-top:4px; }
-.wz-instead { margin-top:3px; font-size:0.7rem; color:var(--text-dim); line-height:1.25; }
-.wz-badge-row .unowned-badge { margin-left:0; }
 .wz-loading { padding:30px 6px; margin:0; }
 .wz-status { margin:0 !important; display:flex; align-items:center; gap:10px; }
 .wz-deckbar { width:110px; height:6px; border-radius:3px; background:var(--card-border); overflow:hidden; flex-shrink:0; }
@@ -2544,11 +2542,11 @@ function lbThumbInfo(img) {
            ownedQty: 0, offer: null, face: img.dataset.showingBack === '1' ? 'back' : 'front' };
 }
 function lbScope(img) {     // the cards of the list this picture is in, in the order shown
-  const list = img.closest('#collection-grid, #deck-list, #suggestions-panel, #replace-popup, .buy-popup, #sample-hand-cards');
+  const list = img.closest('#collection-grid, #deck-list, #suggestions-panel, .swap-col, #sample-hand-cards');
   return list ? [...list.querySelectorAll('img.card-thumb')] : [img];
 }
 // not the guided wizard, where a click on a picture selects the card
-function lbClickable(img) { return !!img.closest('.builder-tile, .deck-row, .commander-slot, #suggestions-panel, .buy-popup, #replace-popup, #sample-hand-cards'); }
+function lbClickable(img) { return !!img.closest('.builder-tile, .deck-row, .commander-slot, #suggestions-panel, #swap-modal, #sample-hand-cards'); }
 """
 
 
@@ -3054,6 +3052,15 @@ def render_builder_page(deck_id: str | None = None) -> str:
   </div>
 </div>
 
+<div class="modal-overlay" id="swap-modal">
+  <div class="modal-box swap-box">
+    <div class="modal-header">
+      <h3 id="swap-title"></h3>
+      <button type="button" class="modal-close" id="swap-close" aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body" id="swap-body"></div>
+  </div>
+</div>
 <div class="modal-overlay" id="synergy-modal">
   <div class="modal-box syn-box">
     <div class="modal-header">
@@ -3120,7 +3127,6 @@ def render_builder_page(deck_id: str | None = None) -> str:
 </div>
 
 <div id="battle-card"></div>
-<div id="replace-popup" class="replace-popup"></div>
 <div id="avoided-popup" class="replace-popup"></div>
 <script>
 let deckId = {json.dumps(deck_id)};
@@ -3552,7 +3558,7 @@ let dragCard = null;
   document.addEventListener('dragend', () => {{ dragCard = null; clear(); document.querySelectorAll('.builder-tile.dragging').forEach(t => t.classList.remove('dragging')); }});
 }})();
 setupHoverPreview(document.getElementById('sample-hand-cards'));
-setupHoverPreview(document.getElementById('replace-popup'));
+setupHoverPreview(document.getElementById('swap-modal'));
 
 document.getElementById('draw-hand-btn').addEventListener('click', drawSampleHand);
 
@@ -4387,15 +4393,15 @@ function renderDeckList() {{
       const deckFillerBadge = c.filler
         ? `<span class="filler-badge" title="${{FILLER_TIP}}${{escapeHtml(c.fill_note ? ' ' + c.fill_note : (c.fill_role ? ' Picked to fill ' + c.fill_role + '.' : ''))}}">Slot filler</span>`
         : '';
-      row.innerHTML = `<span class="row-name">${{thumbHtml(c.scryfall_id, 'card-thumb small', layoutFor(c), c)}}<span>${{c.name}}${{foilMarkHtml(c.scryfall_id, c)}}</span>${{colorIconsHtml(c.color_identity)}}${{deckFillerBadge}}</span>`;
+      row.innerHTML = `<span class="row-name">${{thumbHtml(c.scryfall_id, 'card-thumb small', layoutFor(c), c)}}<span>${{c.name}}${{foilMarkHtml(c.scryfall_id, c)}}</span>${{colorIconsHtml(c.color_identity)}}${{notOwnedTagHtml(c)}}${{deckFillerBadge}}</span>`;
       const deckPill = row.querySelector('.filler-badge');
-      if (deckPill && c.fill_role) {{
+      if (deckPill) {{
         deckPill.classList.add('filler-link');
         deckPill.setAttribute('role', 'button');
         deckPill.tabIndex = 0;
-        deckPill.title = 'Slot filler -- click to see cards you could buy for this slot instead';
+        deckPill.title = 'Slot filler -- click to swap it: your cards on one side, cards to buy on the other';
         deckPill.textContent = 'Slot filler \u25BE';
-        const openDeckBuy = (ev) => {{ ev.stopPropagation(); openBuyPopup(deckPill, {{ role: c.fill_role }}, () => getDeckPoolsWithout(c)); }};
+        const openDeckBuy = (ev) => {{ ev.stopPropagation(); openSwapBox(c); }};
         deckPill.addEventListener('click', openDeckBuy);
         deckPill.addEventListener('keydown', (ev) => {{ if (ev.key === 'Enter' || ev.key === ' ') {{ ev.preventDefault(); openDeckBuy(ev); }} }});
       }}
@@ -4408,8 +4414,8 @@ function renderDeckList() {{
         controls.append(minus, qty, plus);
       }}
       const replaceBtn = Object.assign(document.createElement('button'), {{
-        className: 'btn ghost tile-icon-btn replace-btn', textContent: '\\u21c4', title: 'Suggest a replacement',
-        onclick: (e) => openReplacePopup(e.currentTarget, c),
+        className: 'btn ghost tile-icon-btn replace-btn', textContent: '\\u21c4', title: 'Swap this card',
+        onclick: () => openSwapBox(c),
       }});
       const avoidBtn = Object.assign(document.createElement('button'), {{
         className: 'btn ghost tile-icon-btn', textContent: '🚫', title: 'Remove and never suggest this card again for this deck',
@@ -4429,51 +4435,113 @@ function renderDeckList() {{
 // overflow-y:auto (which would otherwise clip it, same issue the
 // Analyze modal's badge tooltips had), repositioned/repopulated on each
 // swap-button click instead.
-const replacePopup = document.getElementById('replace-popup');
-function closeReplacePopup() {{ replacePopup.classList.remove('show'); }}
-function openReplacePopup(btn, card) {{
-  const rect = btn.getBoundingClientRect();
-  replacePopup.innerHTML = '<h5>Suggested replacements</h5><div class="hint">Loading&hellip;<div class="load-bar ind"><i></i></div></div>';
-  replacePopup.classList.add('show');
-  placePopup(replacePopup, btn, 260);
+// The swap box: cards of yours that could take a card's place on the left, popular cards to buy on the right. The only place
+// (with the empty-slot list) where the builder offers a card you don't own.
+const swapModal = document.getElementById('swap-modal');
+const swapBody = document.getElementById('swap-body');
+let swapAsk = 0;    // bumped on every open and close, so a slow answer for an earlier card is dropped
+function closeSwapBox() {{ swapAsk++; swapModal.classList.remove('show'); }}
+function showSwapBox(title) {{
+  document.getElementById('swap-title').textContent = title;
+  swapBody.innerHTML = '<div class="hint">Looking&hellip;<div class="load-bar ind"><i></i></div></div>';
+  swapModal.classList.add('show');
+  swapBody.scrollTop = 0;
+  return ++swapAsk;
+}}
+document.getElementById('swap-close').addEventListener('click', closeSwapBox);
+swapModal.addEventListener('click', (e) => {{ if (e.target === swapModal) closeSwapBox(); }});
+document.addEventListener('keydown', (e) => {{ if (e.key === 'Escape') closeSwapBox(); }});
+
+function swapColumn(heading, cards, emptyText, label, onPick) {{
+  const col = document.createElement('div');
+  col.className = 'swap-col';
+  col.innerHTML = '<h4>' + heading + '</h4>';
+  if (!cards.length) col.insertAdjacentHTML('beforeend', '<div class="hint">' + emptyText + '</div>');
+  else pagedList(col, cards, 6, 12, (r, i) => '<div class="replace-item" data-i="' + i + '" data-full="' + (scryfallImg(r.scryfall_id, 'normal') || '') + '">'
+    + thumbHtml(r.scryfall_id, 'card-thumb small', r.layout || layoutFor(r), r)
+    + '<div class="swap-text"><div>' + escapeHtml(r.name) + foilMarkHtml(r.scryfall_id, r) + ownPriceHtml(r) + '</div>'
+    + '<div class="reason">' + escapeHtml(r.reason || '') + '</div>' + (r.links ? tokenPills(r.links) : '') + '</div>'
+    + '<button type="button" class="btn ghost small swap-pick">' + label + '</button></div>');
+  col.addEventListener('click', (e) => {{
+    const btn = e.target.closest('.swap-pick');
+    if (!btn) return;
+    const row = btn.closest('.replace-item');
+    onPick(cards[Number(row.dataset.i)], row);
+  }});
+  return col;
+}}
+
+// `card` is in the deck, or on the Suggest list (then `onPick` says what to do, and `skip` names what is already on offer).
+function openSwapBox(card, opts = {{}}) {{
+  const role = card.basis === 'filler' ? card.role : (card.filler ? card.fill_role : '');   // the job this slot is for
+  const ask = showSwapBox('Swap out ' + card.name);
   fetch('/builder/replace', {{
     method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
     body: JSON.stringify({{ deck_id: deckId,
-      card_name: card.name, category: card.category, cards: brew.cards,
+      card_name: card.name, category: card.category, role, cards: brew.cards, skip: opts.skip || [],
       commander: brew.commander, format: brew.format, target_format: brew.target_format, edhrec_theme: brew.edhrec_theme,
+      intended_bracket: brew.intended_bracket,
       excluded_set_codes: brew.excluded_set_codes, excluded_card_names: brew.excluded_card_names, price_limit: brew.price_limit,
     }}),
   }})
     .then(r => r.json())
     .then(data => {{
-      if (!replacePopup.classList.contains('show')) return; // closed while the request was in flight
-      if (data.error) {{ replacePopup.innerHTML = `<h5>Suggested replacements</h5><div class="hint">${{data.error}}</div>`; placePopup(replacePopup, btn, 260); return; }}
-      if (!data.replacements.length) {{
-        replacePopup.innerHTML = '<h5>Suggested replacements</h5><div class="hint">Nothing else owned fills this role' + (data.limited ? ' within your price limit' : '') + '.</div>';
-        placePopup(replacePopup, btn, 260);
-        return;
-      }}
-      replacePopup.innerHTML = '<h5>Suggested replacements</h5>';
-      pagedList(replacePopup, data.replacements, 6, 12, (r, i) => `
-          <div class="replace-item" data-i="${{i}}" data-full="${{scryfallImg(r.scryfall_id, 'normal') || ''}}">
-            ${{thumbHtml(r.scryfall_id, 'card-thumb small', layoutFor(r), r)}}
-            <div><div>${{r.name}}${{foilMarkHtml(r.scryfall_id, r)}}${{ownPriceHtml(r)}}</div><div class="reason">${{r.reason}}</div></div>
-          </div>`);
-      placePopup(replacePopup, btn, 260);
-      replacePopup.onclick = e => {{
-        const item = e.target.closest('.replace-item');
-        if (!item) return;
+      if (ask !== swapAsk) return;
+      if (data.error) {{ swapBody.innerHTML = '<div class="hint">' + escapeHtml(data.error) + '</div>'; return; }}
+      const pick = chosen => {{
+        closeSwapBox();
+        if (opts.onPick) {{ opts.onPick(chosen); return; }}
         removeCard(card.name);
-        addCard(data.replacements[Number(item.dataset.i)]);
-        closeReplacePopup();
+        addCard(chosen);
       }};
+      const within = data.limited ? ' within your price limit' : '';
+      const cols = document.createElement('div');
+      cols.className = 'swap-cols';
+      cols.append(
+        swapColumn('From your collection', data.replacements, 'Nothing else you own fills this role' + within + '.', 'Swap in', pick),
+        swapColumn('Popular, to buy', data.buy, 'No popular card to buy fills this role' + within + '.', 'Swap in', pick));
+      swapBody.replaceChildren(cols);
     }})
-    .catch(() => {{ replacePopup.innerHTML = '<h5>Suggested replacements</h5><div class="hint">Could not reach the server.</div>'; }});
+    .catch(() => {{ if (ask === swapAsk) swapBody.innerHTML = '<div class="hint">Could not reach the server.</div>'; }});
+}}
+
+// Slots nothing of yours fits: Suggest leaves them empty and says so, with this list of cards to buy for each job.
+function shortNoteHtml(short) {{
+  if (!short || !short.total) return '';
+  return '<div class="filler-note short-note"><b>' + short.total + ' slot' + (short.total === 1 ? ' stays' : 's stay') + ' empty</b>: you have no more cards of your own for '
+    + (Object.keys(short.roles || {{}}).length === 1 ? 'that job.' : 'those jobs.')
+    + '<div>' + Object.entries(short.roles || {{}}).map(([role, n]) => '<button type="button" class="btn ghost small" data-short-role="' + escapeHtml(role) + '">'
+      + escapeHtml(role) + ': ' + n + ' short &middot; cards to buy</button>').join('') + '</div></div>';
+}}
+function openShortList(role) {{
+  const ask = showSwapBox(role + ': cards to buy');
+  fetch('/builder/suggest-pools', {{
+    method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
+    body: JSON.stringify({{ deck_id: deckId,
+      cards: brew.cards, commander: brew.commander, format: brew.format,
+      target_format: brew.target_format, mix_targets: brew.mix_targets, intended_bracket: brew.intended_bracket,
+      preferred_theme_tag_ids: brew.preferred_theme_tag_ids, preferred_theme_label: brew.preferred_theme_label,
+      edhrec_theme: brew.edhrec_theme,
+      excluded_set_codes: brew.excluded_set_codes, excluded_card_names: brew.excluded_card_names, price_limit: brew.price_limit,
+    }}),
+  }})
+    .then(r => r.json())
+    .then(data => {{
+      if (ask !== swapAsk) return;
+      if (data.error) {{ swapBody.innerHTML = '<div class="hint">' + escapeHtml(data.error) + '</div>'; return; }}
+      const step = (data.steps || []).find(s => s.role === role);
+      const cards = ((step && step.unowned_alternates) || []).filter(c => !findCard(c.name));
+      const cols = document.createElement('div');
+      cols.className = 'swap-cols one';
+      cols.append(swapColumn('Popular, to buy', cards, 'No popular card to buy for this job.', 'Add', (chosen, row) => {{ addCard(chosen); row.remove(); }}));
+      swapBody.replaceChildren(cols);
+    }})
+    .catch(() => {{ if (ask === swapAsk) swapBody.innerHTML = '<div class="hint">Could not reach the server.</div>'; }});
 }}
 document.addEventListener('click', (e) => {{
-  if (replacePopup.classList.contains('show') && !replacePopup.contains(e.target) && !e.target.closest('.replace-btn')) closeReplacePopup();
+  const btn = e.target.closest('[data-short-role]');
+  if (btn) openShortList(btn.dataset.shortRole);
 }});
-document.addEventListener('keydown', (e) => {{ if (e.key === 'Escape') closeReplacePopup(); }});
 
 function renderStats() {{
   // Matches WotC's own 99-library + 1-commander = 100-card rule -- the
@@ -4487,7 +4555,7 @@ function renderStats() {{
   const fillers = brew.cards.filter(c => c.filler).reduce((s, c) => s + c.quantity, 0);
   document.getElementById('deck-stats').innerHTML =
     `<span><b>${{total}}</b> / ${{targetSize()}} cards</span><span><b>${{lands}}</b> lands</span><span>avg CMC <b>${{avgCmc}}</b></span>`
-    + (fillers ? `<span title="Cards added only to fill a slot (not on EDHREC's list for this commander) -- marked in the list below">slot filler <b>${{fillers}}</b></span>` : '');
+    + (fillers ? `<span title="Cards added only to fill a slot -- marked in the list below">slot filler <b>${{fillers}}</b></span>` : '');
 }}
 
 // A little mana-pip animation for the waits (Suggest, Quick suggest, combo checks) instead of plain text.
@@ -4918,9 +4986,8 @@ function priceNoteHtml(note) {{
   if (!note) return '';
   const who = note.commander ? 'commander included' : 'commander not counted';
   let text = 'Price limit: with these the deck comes to <b>' + money(note.cost) + '</b>' + (note.total ? ' of ' + money(note.total) : '') + ' (' + who + ').';
-  if (note.over) text += ' That is <b>' + money(note.over) + ' over</b>: it is the cheapest deck the picker could fill from here.';
+  if (note.over) text += ' That is <b>' + money(note.over) + ' over</b>: it is the cheapest deck the picker could fill from your cards.';
   if (note.card) text += ' No suggested card is over ' + money(note.card) + ', basic lands aside.';
-  if (note.buy) text += ' ' + note.buy + (note.buy === 1 ? ' card is' : ' cards are') + ' to buy, ' + money(note.buy_cost) + ' of that total.';
   if (note.unpriced) text += ' ' + note.unpriced + (note.unpriced === 1 ? ' copy has no price and isn&#39;t counted.' : ' copies have no price and aren&#39;t counted.');
   return '<div class="hint price-note' + (note.over ? ' over' : '') + '">' + text + '</div>';
 }}
@@ -4974,7 +5041,7 @@ function wizardInfo(role) {{
   if (role === 'Synergy' && brew.format !== 'commander') return Object.assign({{}}, info, {{ title: 'Spells & Threats', short: 'Spells', blurb: 'The heart of the deck: creatures, win-conditions and the spells that make it work.' }});
   return info;
 }}
-function wizardCards(step) {{ return step.picks.concat(step.alternates, step.unowned, step.weak); }}
+function wizardCards(step) {{ return step.picks.concat(step.alternates); }}
 function wizardKey(card) {{ return normalizeName(card.name); }}
 function wizardBasicCount(step) {{
   return (step.basics || []).reduce((n, b) => n + (wizard.basicQty[b.name] || 0), 0);
@@ -5097,36 +5164,28 @@ function confirmDeckType() {{
 
 function startWizard(data) {{
   wizard.edhrecProblem = data.edhrec_problem || null;
-  wizard.meta = {{ gcCap: data.gc_cap, gcExisting: data.gc_existing || 0, libraryTarget: data.library_target, libraryCount: data.library_count, deckType: data.deck_type || null, price: data.price_limit || null }};
+  wizard.meta = {{ gcCap: data.gc_cap, gcExisting: data.gc_existing || 0, libraryTarget: data.library_target, libraryCount: data.library_count, deckType: data.deck_type || null, price: data.price_limit || null, short: data.short || null }};
   wizard.selected = new Set();
   wizard.basicQty = {{}};
   const byRole = {{}};
   (data.steps || []).forEach(s => {{ byRole[s.role] = s; }});
   wizard.steps = WIZARD_ORDER.filter(role => byRole[role]).map(role => {{
     const s = byRole[role];
-    // A purchase pick with no real-world evidence behind it (not tracked by
-    // EDHREC for this commander, completes no combo) is only there because
-    // the role came up short. Pre-selecting those would nudge the user
-    // toward buying cards nobody has any evidence for, so they're listed
-    // but start unselected, under their own heading.
-    const isWeak = c => c.owned === false && !c.supported;
     const step = {{
       role: role, needed: s.needed, target: s.target,
-      picks: s.picks.filter(c => !isWeak(c)).map(c => Object.assign({{}}, c, {{ suggested: true }})),
+      picks: s.picks.map(c => Object.assign({{}}, c, {{ suggested: true }})),
       alternates: s.alternates.map(c => Object.assign({{}}, c, {{ suggested: false }})),
-      unowned: s.unowned_alternates.map(c => Object.assign({{}}, c, {{ suggested: false }})),
-      weak: s.picks.filter(isWeak).map(c => Object.assign({{}}, c, {{ suggested: false }})),
       basics: s.basics || [],
       note: s.note || '',
     }};
     step.basics.forEach(b => {{ wizard.basicQty[b.name] = b.quantity || 0; }});
     step.picks.forEach(c => wizard.selected.add(wizardKey(c)));
     return step;
-  }}).filter(step => step.picks.length > 0 || step.basics.some(b => b.quantity > 0) || (step.needed > 0 && step.alternates.length + step.unowned.length > 0));
+  }}).filter(step => step.picks.length > 0 || step.basics.some(b => b.quantity > 0) || (step.needed > 0 && step.alternates.length > 0));
   wizard.idx = 0;
   if (!wizard.steps.length) {{
     document.getElementById('wizard-steps').innerHTML = '';
-    wizardBody.innerHTML = '<div class="hint wz-loading">Nothing to suggest -- your deck may already be full, or nothing left fits the color/legality filters.</div>';
+    wizardBody.innerHTML = '<div class="hint wz-loading">Nothing to suggest -- your deck may already be full, or nothing left fits the color/legality filters.</div>' + shortNoteHtml(wizard.meta.short);
     setWizardFooter({{ back: false, next: false, accept: false, status: '' }});
     return;
   }}
@@ -5141,7 +5200,7 @@ function setWizardFooter(opts) {{
   if (opts.nextLabel) document.getElementById('wizard-next').textContent = opts.nextLabel;
 }}
 
-const FILLER_TIP = 'This card is not on EDHREC&#39;s list for this commander&#39;s decks (and has no combo or theme link here) -- it was picked only to fill a slot, ranked by overall popularity. The 500 most played cards in Commander are never counted as slot filler.';
+const FILLER_TIP = 'Only here to fill a slot: it is not on EDHREC&#39;s list for this commander&#39;s decks, or you had no more cards of your own for this job. The 500 most played cards in Commander are never counted as slot filler.';
 function isFiller(card) {{ return card.basis === 'filler'; }}
 // Keeps a fixed-position popup fully on screen: below its anchor if it fits, else above,
 // else pinned to the bottom edge, and capped in height so it scrolls instead of running
@@ -5159,32 +5218,6 @@ function placePopup(el, anchor, width) {{
   el.style.left = Math.max(margin, Math.min(r.left, window.innerWidth - width - margin)) + 'px';
 }}
 
-// Role pools for a card that is already IN the deck: a full deck has no open slots,
-// so the server would return nothing -- ask with that card taken out (one open
-// slot), which still gives the best cards you don't own for its role. Cached until
-// the deck changes.
-let deckPoolsCache = {{ sig: null, promise: null }};
-document.addEventListener('bw-use-built', () => {{ deckPoolsCache = {{ sig: null, promise: null }}; }});   // the picks change
-function getDeckPoolsWithout(card) {{
-  const sig = card.name + '|' + JSON.stringify(brew.price_limit) + '|' + brew.cards.map(x => x.name + x.quantity).join(',');
-  if (deckPoolsCache.sig !== sig) {{
-    deckPoolsCache = {{ sig, promise: fetch('/builder/suggest-pools', {{
-      method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
-      body: JSON.stringify({{ deck_id: deckId,
-        cards: brew.cards.filter(x => x.name !== card.name), commander: brew.commander, format: brew.format,
-        target_format: brew.target_format, mix_targets: brew.mix_targets, intended_bracket: brew.intended_bracket,
-        preferred_theme_tag_ids: brew.preferred_theme_tag_ids, preferred_theme_label: brew.preferred_theme_label,
-        edhrec_theme: brew.edhrec_theme,
-        excluded_set_codes: brew.excluded_set_codes, excluded_card_names: brew.excluded_card_names, price_limit: brew.price_limit,
-      }}),
-    }}).then(r => r.json()) }};
-  }}
-  return deckPoolsCache.promise;
-}}
-
-// "Cards to buy instead" popup for a Slot filler pill in the Quick suggest list:
-// the best cards you don't own for the same role, from the same role pools the
-// guided wizard uses.
 // A popup's list, a screenful at a time: `first` rows, then `step` more for each press of the button under them.
 function pagedList(box, items, first, step, html) {{
   const list = document.createElement('div'), more = document.createElement('div');
@@ -5201,44 +5234,9 @@ function pagedList(box, items, first, step, html) {{
   more.addEventListener('click', e => {{ e.stopPropagation(); if (e.target.closest('button')) draw(step); }});
   draw(first);
 }}
-let buyPopup = null;
-function closeBuyPopup() {{ if (buyPopup) {{ buyPopup.remove(); buyPopup = null; }} }}
-function openBuyPopup(anchor, suggestion, getPools) {{
-  closeBuyPopup();
-  const pop = document.createElement('div');
-  pop.className = 'buy-popup';
-  pop.innerHTML = '<div class="buy-head">Cards to buy instead &middot; ' + escapeHtml(suggestion.role) + '</div><div class="buy-body hint" style="margin:0;">Looking up cards to buy&hellip;</div>';
-  document.body.appendChild(pop);
-  setupHoverPreview(pop);  // the popup lives on <body>, outside every container that already has hover previews
-  buyPopup = pop;
-  placePopup(pop, anchor, 360);
-  getPools().then(pools => {{
-    if (buyPopup !== pop) return;
-    const step = (pools.steps || []).find(s => s.role === suggestion.role);
-    const options = ((step && step.unowned_alternates) || []).filter(c => !findCard(c.name));
-    const body = pop.querySelector('.buy-body');
-    body.classList.remove('hint');
-    if (!options.length) {{ body.innerHTML = '<div class="hint" style="margin:0;">No purchase suggestions for this role.</div>'; placePopup(pop, anchor, 360); return; }}
-    body.innerHTML = '';
-    pagedList(body, options, 12, 12, c => {{
-      const price = c.price != null ? '$' + c.price.toFixed(2) : '';
-      const buy = c.price_url
-        ? '<a class="buy-price" href="' + escapeHtml(c.price_url) + '" target="_blank" rel="noopener" title="Buy this card' + (c.price_set ? ' (' + c.price_set + ' printing)' : '') + '">' + price + ' &rarr;</a>'
-        : '<span class="buy-price">' + price + '</span>';
-      return '<div class="buy-item" data-full="' + (scryfallImg(c.scryfall_id, 'normal') || '') + '">'
-        + thumbHtml(c.scryfall_id, 'card-thumb small', c.layout, c)
-        + '<span class="buy-text"><b>' + escapeHtml(c.name) + '</b><span class="reason">' + escapeHtml(c.reason || '') + '</span></span>'
-        + buy + '</div>';
-    }});
-    placePopup(pop, anchor, 360);
-  }}).catch(() => {{
-    if (buyPopup === pop) pop.querySelector('.buy-body').textContent = 'Could not look up cards to buy.';
-  }});
+function notOwnedTagHtml(card) {{
+  return collection.length && !collectionIndex[normalizeName(card.name)] ? '<span class="unowned-badge" title="Not in your collection">Not owned</span>' : '';
 }}
-document.addEventListener('click', (e) => {{ if (buyPopup && !e.target.closest('.buy-popup')) closeBuyPopup(); }});
-document.addEventListener('keydown', (e) => {{ if (e.key === 'Escape') closeBuyPopup(); }});
-window.addEventListener('resize', closeBuyPopup);
-
 function fillerBadgeHtml(card) {{
   return isFiller(card) ? '<span class="filler-badge" title="' + FILLER_TIP + '">Slot filler</span>' : '';
 }}
@@ -5262,22 +5260,15 @@ function copiesStepperHtml(c, extraAttrs, cls) {{
 
 function wizardTileHtml(card) {{
   const sel = wizard.selected.has(wizardKey(card));
-  const priceText = card.price != null ? ' &middot; $' + card.price.toFixed(2) : '';
-  const badge = card.owned === false
-    ? (card.price_url
-        ? '<a class="unowned-badge" href="' + escapeHtml(card.price_url) + '" target="_blank" rel="noopener" title="Buy this card' + (card.price_set ? ' (' + card.price_set + ' printing)' : '') + '">Not owned' + priceText + '</a>'
-        : '<span class="unowned-badge">Not owned' + priceText + '</span>')
-    : '';
   const gc = card.game_changer ? '<span class="wz-gc" title="On WotC&#39;s Game Changers list">GC</span>' : '';
-  const badges = badge + ownPriceHtml(card) + fillerBadgeHtml(card);
-  return '<div class="wz-tile' + (sel ? ' selected' : '') + (card.owned === false ? ' unowned' : '') + (isFiller(card) ? ' filler' : '') + '" data-key="' + escapeHtml(wizardKey(card)) + '" data-full="' + (scryfallImg(card.scryfall_id, 'normal') || '') + '">'
+  const badges = ownPriceHtml(card) + fillerBadgeHtml(card);
+  return '<div class="wz-tile' + (sel ? ' selected' : '') + (isFiller(card) ? ' filler' : '') + '" data-key="' + escapeHtml(wizardKey(card)) + '" data-full="' + (scryfallImg(card.scryfall_id, 'normal') || '') + '">'
     + '<div class="wz-check" aria-hidden="true">&#10003;</div>'
     + '<button type="button" class="wz-avoid" title="Never suggest this card again for this deck" data-avoid="' + escapeHtml(wizardKey(card)) + '">&#128683;</button>'
     + thumbHtml(card.scryfall_id, 'card-thumb wz-img', card.layout)
     + '<div class="wz-name">' + escapeHtml(card.name) + (adjustableCopies(card) ? ' ' + copiesStepperHtml(card, 'data-copies-key="' + escapeHtml(wizardKey(card)) + '"', 'wz-copies') : (card.quantity > 1 ? ' <span class="wz-qty" title="This card allows several copies; all of them are suggested">&times;' + card.quantity + '</span>' : '')) + gc + '</div>'
     + '<div class="wz-reason" title="' + escapeHtml(card.reason) + '">' + escapeHtml(card.reason) + '</div>'
     + (badges ? '<div class="wz-badge-row">' + badges + '</div>' : '')
-    + (card.instead_of ? '<div class="wz-instead">instead of ' + escapeHtml(card.instead_of) + '</div>' : '')
     + '</div>';
 }}
 
@@ -5336,7 +5327,7 @@ function renderWizard() {{
     + '<button type="button" class="btn ghost small" data-wz="none">Select none</button>'
     + '<button type="button" class="btn ghost small" data-wz="reset">Reset to suggested</button></span></div>'
     + gcNote
-    + '<div class="hint wz-tip">Click a card to add or remove it. Cards marked <b>Not owned</b> would need to be bought; <b>Slot filler</b> means the card isn&#39;t on EDHREC&#39;s list for your commander&#39;s decks and was only picked to fill the slot.</div>';
+    + '<div class="hint wz-tip">Click a card to add or remove it. These are all your own cards; <b>Slot filler</b> means the card is only there to fill a slot: it isn&#39;t on EDHREC&#39;s list for your commander&#39;s decks, or you have no more cards for that job.</div>';
 
   if (wizard.meta.price && wizard.meta.price.over) html += priceNoteHtml(wizard.meta.price);
   if (step.note) html += '<div class="hint wz-tip" style="color:var(--accent);">' + escapeHtml(step.note) + '</div>';
@@ -5347,16 +5338,6 @@ function renderWizard() {{
     html += wizardGroupHtml('Everything else', step.picks.filter(c => !isCreature(c)), step.alternates.filter(c => !isCreature(c)));
   }} else {{
     html += wizardGroupHtml(null, step.picks, step.alternates);
-  }}
-  if (step.unowned.length) {{
-    html += '<h4 class="wz-group-title">Not owned &mdash; strong options you could buy</h4>'
-      + '<div class="hint wz-tip">These are cards real decks with your commander play that aren&#39;t in your collection yet.</div>'
-      + wizardGridHtml(step.unowned);
-  }}
-  if (step.weak.length) {{
-    html += '<h4 class="wz-group-title">Other purchase ideas</h4>'
-      + '<div class="hint wz-tip">These aren&#39;t on EDHREC&#39;s list for your commander&#39;s decks, so they start unselected &mdash; they are only here because this role came up short.</div>'
-      + wizardGridHtml(step.weak);
   }}
   const scrollTop = wizardBody.scrollTop;
   wizardBody.innerHTML = html;
@@ -5409,7 +5390,7 @@ wizardBody.addEventListener('click', (e) => {{
     if (card) {{
       avoidCard(card.name);
       wizard.selected.delete(key);
-      ['picks', 'alternates', 'unowned', 'weak'].forEach(k => {{ step[k] = step[k].filter(c => wizardKey(c) !== key); }});
+      ['picks', 'alternates'].forEach(k => {{ step[k] = step[k].filter(c => wizardKey(c) !== key); }});
       wizardRefresh();
     }}
     return;
@@ -5471,19 +5452,12 @@ function finishWizard() {{
   }});
   closeWizard();
   const panel = document.getElementById('suggestions-panel');
-  const unowned = toAdd.filter(c => c.owned === false);
   const addedTotal = toAdd.reduce((n, c) => n + cardQty(c), 0) + basicsAdded;
   let html = '<div class="hint" style="margin:0 0 6px;">Added ' + addedTotal + ' card' + (addedTotal === 1 ? '' : 's') + (basicsAdded ? ' (including ' + basicsAdded + ' basic lands)' : '') + ' from your guided picks. Use Optimize, Analyze or the swap button on any card to keep refining.</div>';
-  if (unowned.length) {{
-    const total = unowned.reduce((sum, c) => sum + (c.price || 0), 0);
-    html += '<div class="hint" style="margin:0 0 4px;font-weight:600;">Cards to pick up (' + unowned.length + ', about $' + total.toFixed(2) + '):</div>'
-      + unowned.map(c => '<div class="hint" style="margin:0;">' + (c.price_url
-          ? '<a href="' + escapeHtml(c.price_url) + '" target="_blank" rel="noopener">' + escapeHtml(c.name) + '</a>'
-          : escapeHtml(c.name)) + (c.price != null ? ' &middot; $' + c.price.toFixed(2) : '') + '</div>').join('');
-  }}
+  html += shortNoteHtml(wizard.meta.short);
   const fillers = toAdd.filter(isFiller);
   if (fillers.length) {{
-    html += '<div class="filler-note" style="margin-top:8px;"><b>' + fillers.length + ' slot filler' + (fillers.length === 1 ? '' : 's') + ' added</b> (not on EDHREC&#39;s list for your commander&#39;s decks; worth a look): '
+    html += '<div class="filler-note" style="margin-top:8px;"><b>' + fillers.length + ' slot filler' + (fillers.length === 1 ? '' : 's') + ' added</b> (only there to fill a slot; worth a look): '
       + fillers.map(c => escapeHtml(c.name)).join(', ') + '.</div>';
   }}
   panel.innerHTML = html;
@@ -5506,13 +5480,6 @@ suggestBtn.addEventListener('click', () => {{
     edhrec_theme: brew.edhrec_theme,
     excluded_set_codes: brew.excluded_set_codes, excluded_card_names: brew.excluded_card_names, price_limit: brew.price_limit,
   }});
-  // The "cards to buy instead" popup on a Slot filler pill needs the role pools
-  // (/builder/suggest-pools, ~1 s more than a plain suggest), so it is fetched
-  // the first time a pill is clicked, for this batch only.
-  let batchPools = null;
-  const getBatchPools = () => batchPools || (batchPools = fetch('/builder/suggest-pools', {{
-    method: 'POST', headers: {{ 'Content-Type': 'application/json' }}, body: batchBody,
-  }}).then(r => r.json()));
   fetch('/builder/suggest', {{
     method: 'POST', headers: {{ 'Content-Type': 'application/json' }},
     body: batchBody,
@@ -5524,16 +5491,16 @@ suggestBtn.addEventListener('click', () => {{
       const panel = document.getElementById('suggestions-panel');
       panel.innerHTML = edhrecBannerHtml(data.edhrec_problem) + '<h4 style="font-size:0.8rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.03em;">Suggestions</h4>';
       if (!data.suggestions.length) {{
-        panel.innerHTML += '<div class="hint" style="margin:0;">No suggestions -- your deck may already be full, or nothing left fits the color/legality filters' + (data.price_limit ? ' or your price limit' : '') + '.</div>';
+        panel.innerHTML += '<div class="hint" style="margin:0;">No suggestions -- your deck may already be full, or nothing left fits the color/legality filters' + (data.price_limit ? ' or your price limit' : '') + '.</div>' + shortNoteHtml(data.short);
         return;
       }}
       if (data.deck_type) {{
         panel.insertAdjacentHTML('beforeend', '<div class="hint" style="margin:0 0 6px;">Using EDHREC deck type: <b>' + escapeHtml(data.deck_type.value || '') + '</b>' + (data.deck_type.auto ? ' (most common &mdash; change it in the Deck type menu)' : '') + '</div>');
       }}
-      panel.insertAdjacentHTML('beforeend', priceNoteHtml(data.price_limit));
+      panel.insertAdjacentHTML('beforeend', priceNoteHtml(data.price_limit) + shortNoteHtml(data.short));
       const fillerCount = data.suggestions.filter(isFiller).length;
       if (fillerCount) {{
-        panel.insertAdjacentHTML('beforeend', '<div class="filler-note"><b>' + fillerCount + ' of ' + data.suggestions.length + '</b> picks are <b>slot fillers</b>: they aren&#39;t on EDHREC&#39;s list for your commander&#39;s decks, so they were only chosen to fill a slot.</div>');
+        panel.insertAdjacentHTML('beforeend', '<div class="filler-note"><b>' + fillerCount + ' of ' + data.suggestions.length + '</b> picks are <b>slot fillers</b>, only there to fill a slot: not on EDHREC&#39;s list for your commander&#39;s decks, or filling a job you have no more cards for.</div>');
       }}
       // Tracks which suggestions haven't been individually added yet, so
       // "+ Add All" reflects reality instead of a stale snapshot -- without
@@ -5584,23 +5551,20 @@ suggestBtn.addEventListener('click', () => {{
         panel.appendChild(header);
         byCategory[cat].forEach(s => {{
           const row = document.createElement('div');
-          row.className = 'suggestion-row' + (s.owned === false ? ' unowned' : '');
+          row.className = 'suggestion-row';
           row.dataset.full = scryfallImg(s.scryfall_id, 'normal') || '';
-          const priceText = s.price != null ? ` &middot; $${{s.price.toFixed(2)}}` : '';
-          const priceBadge = s.owned === false
-            ? (s.price_url
-                ? `<a class="unowned-badge" href="${{s.price_url}}" target="_blank" rel="noopener" title="Buy this card${{s.price_set ? ' (' + s.price_set + ' printing)' : ''}}">Not owned${{priceText}}</a>`
-                : `<span class="unowned-badge">Not owned${{priceText}}</span>`)
-            : '';
-          row.innerHTML = `<span class="row-name">${{thumbHtml(s.scryfall_id, 'card-thumb small', s.layout, s)}}<span>${{s.name}}${{foilMarkHtml(s.scryfall_id, s)}}${{adjustableCopies(s) ? ' ' + copiesStepperHtml(s, '', 'row-copies') : (s.quantity > 1 ? ' <b>&times;' + s.quantity + '</b>' : '')}} ${{colorIconsHtml(s.color_identity)}}${{priceBadge}}${{ownPriceHtml(s)}}${{fillerBadgeHtml(s)}}<div class="reason">${{s.reason}}</div></span></span>`;
+          row.innerHTML = `<span class="row-name">${{thumbHtml(s.scryfall_id, 'card-thumb small', s.layout, s)}}<span>${{s.name}}${{foilMarkHtml(s.scryfall_id, s)}}${{adjustableCopies(s) ? ' ' + copiesStepperHtml(s, '', 'row-copies') : (s.quantity > 1 ? ' <b>&times;' + s.quantity + '</b>' : '')}} ${{colorIconsHtml(s.color_identity)}}${{ownPriceHtml(s)}}${{fillerBadgeHtml(s)}}<div class="reason">${{s.reason}}</div></span></span>`;
           const fillerPill = row.querySelector('.filler-badge');
           if (fillerPill) {{
             fillerPill.classList.add('filler-link');
             fillerPill.setAttribute('role', 'button');
             fillerPill.tabIndex = 0;
-            fillerPill.title = 'Slot filler -- click to see cards you could buy for this slot instead';
+            fillerPill.title = 'Slot filler -- click to swap it: your cards on one side, cards to buy on the other';
             fillerPill.textContent = 'Slot filler \u25BE';
-            const open = (ev) => {{ ev.stopPropagation(); openBuyPopup(fillerPill, s, getBatchPools); }};
+            const open = (ev) => {{
+              ev.stopPropagation();
+              openSwapBox(s, {{ skip: remaining.map(x => x.name), onPick: chosen => {{ addCard(chosen); dropRow(); }} }});
+            }};
             fillerPill.addEventListener('click', open);
             fillerPill.addEventListener('keydown', (ev) => {{ if (ev.key === 'Enter' || ev.key === ' ') {{ ev.preventDefault(); open(ev); }} }});
           }}
@@ -5625,7 +5589,7 @@ suggestBtn.addEventListener('click', () => {{
           }};
           const addBtn = Object.assign(document.createElement('button'), {{
             className: 'btn ghost tile-icon-btn', textContent: '+',
-            title: s.owned === false ? "Add to deck (not owned -- you'll need to pick this up)" : 'Add to deck',
+            title: 'Add to deck',
             onclick: () => {{ addCard(s, cardQty(s)); dropRow(); }},
           }});
           const avoidBtn = Object.assign(document.createElement('button'), {{
@@ -9011,9 +8975,8 @@ def _run_suggest(body: dict, pools_out: dict | None = None, meta_out: dict | Non
             pools_out=pools,
             edhrec_theme=body.get("edhrec_theme") or None,
             meta_out=meta,
-            cheapest_buy=limit is not None,
-            buy_over_filler=None if limit is None else filler_price(limit),
             price_lists=None if limit is None else prices.by_name,
+            stand_ins=True,
         )
 
     suggestions = _build(mix_targets)
@@ -9067,7 +9030,7 @@ def _run_suggest(body: dict, pools_out: dict | None = None, meta_out: dict | Non
             pools_out["mix_correction"] = fix
     if limit is not None:
         suggestions = _within_price(limit, prices, view, excluded, wip_entries, gameplay, suggestions, pools_out, meta_out,
-                                    lambda v, x, pools: _build(mix_targets, pools=pools, meta=None, view=v, excluded=x))
+                                    lambda v, x, pools, seen: _build(mix_targets, pools=pools, meta=seen, view=v, excluded=x))
     return suggestions, None
 
 
@@ -9090,17 +9053,28 @@ def _within_price(limit, prices, view, excluded, wip_entries, gameplay, suggesti
     if limit.total and suggestions:
         base = prices.deck_total(limit, wip_entries)[0]
         in_deck = {normalize_name(e.name) for e in wip_entries}
-        fit = fit_total(limit, prices, view, excluded or set(), list(gameplay), in_deck, base, build,
+        shorts = {id(suggestions): (meta_out or pools_out or {}).get("short")}   # each trial's empty slots, by its picks
+
+        def trial(v, x, pools):
+            seen: dict = {}
+            picks = build(v, x, pools, seen)
+            shorts[id(picks)] = seen.get("short")
+            return picks
+
+        fit = fit_total(limit, prices, view, excluded or set(), list(gameplay), in_deck, base, trial,
                         first=(suggestions, dict(pools_out or {})), want_pools=pools_out is not None)
         suggestions = fit.picks
         if pools_out is not None:
+            pools_out.pop("short", None)
             pools_out.update(merge_pools(fit))
+        for out in (meta_out, pools_out):   # the empty slots of the build that was kept, not of the first one tried
+            if out is not None:
+                out.pop("short", None)
+                if shorts.get(id(suggestions)):
+                    out["short"] = shorts[id(suggestions)]
     cost, unpriced = prices.deck_total(limit, wip_entries, suggestions)
     note = {"card": limit.card, "total": limit.total, "commander": limit.commander, "held": prices.deck_total(limit, wip_entries)[0],
             "cost": cost, "over": round(max(0.0, cost - limit.total), 2) if limit.total else 0, "unpriced": unpriced}
-    to_buy = [s for s in suggestions if s.get("owned") is False]
-    note["buy"] = sum(s.get("quantity", 1) for s in to_buy)
-    note["buy_cost"] = round(sum((s.get("price") or 0) * s.get("quantity", 1) for s in to_buy), 2)
     if meta_out is not None:
         meta_out["price_limit"] = note
     shown = list(suggestions)
@@ -9133,7 +9107,8 @@ def builder_suggest():
     if err:
         return jsonify(error=err[0]), err[1]
     return jsonify(suggestions=suggestions, deck_type=meta.get("deck_type"), mix_correction=meta.get("mix_correction"),
-                   edhrec_problem=meta.get("edhrec_problem"), price_limit=meta.get("price_limit"))
+                   edhrec_problem=meta.get("edhrec_problem"), price_limit=meta.get("price_limit"),
+                   short=meta.get("short"))
 
 
 @app.route("/builder/suggest-pools", methods=["POST"])
@@ -9344,10 +9319,9 @@ def builder_themes():
 
 @app.route("/builder/replace", methods=["POST"])
 def builder_replace():
-    """Suggested swap-ins for one specific card already in the deck (see
-    suggest_replacements) -- same role, ranked by shared Oracle Tag then
-    Game Changers, no live Commander Spellbook call since this backs a
-    quick per-card popup, not a full re-suggest."""
+    """Swap-ins for one card of the deck (or one Suggest offered), see suggest_replacements: `replacements` are cards you own,
+    `buy` are popular cards you don't, each with a pill per store. `skip` names cards already on offer. No live Commander
+    Spellbook call, since this backs a box opened on one card, not a full re-suggest."""
     body = request.get_json(silent=True) or {}
     deck_format = "commander"
     card_name = body.get("card_name")
@@ -9363,22 +9337,39 @@ def builder_replace():
     wip_entries = brew_to_card_entries({"commander": body.get("commander"), "cards": body.get("cards") or []})
     commander = body.get("commander") or {}
     limit, prices, view, excluded = _price_rules(body, owned, owned_view, wip_entries, _excluded_card_names(body), {})
-    replacements = suggest_replacements(
-        card_name, body.get("category") or "", wip_entries, view, deck_format, body.get("target_format"),
-        commander_color_identity=commander.get("color_identity") if deck_format == "commander" else None,
-        excluded_set_codes=_excluded_set_codes(body),
-        excluded_card_names=excluded,
-        edhrec_theme=body.get("edhrec_theme") or None,
-        limit=1000,   # the popup shows a few and loads more
-    )
+    skip = {normalize_name(n) for n in [card_name, *(body.get("skip") or [])]}
+
+    def swaps(**more):
+        return suggest_replacements(
+            card_name, body.get("category") or "", wip_entries, view, deck_format, body.get("target_format"),
+            commander_color_identity=commander.get("color_identity") if deck_format == "commander" else None,
+            excluded_set_codes=_excluded_set_codes(body),
+            excluded_card_names=(excluded or set()) | skip,
+            edhrec_theme=body.get("edhrec_theme") or None,
+            intended_bracket=body.get("intended_bracket") or None,
+            match_deck_theme=True, match_function=True,
+            role=body.get("role") or None,   # a stand-in is swapped for the job it is filling
+            limit=1000,   # the box shows a few and loads more
+            **more,
+        )
+
+    replacements, found = swaps(), swaps(buy=True, popular_only=True)
+    room = None
+    if limit is not None and limit.total:   # what the total leaves once this card is out; a deck already over can still swap down
+        gone = next((e for e in wip_entries if normalize_name(e.name) == normalize_name(card_name)), None)
+        out = prices.value(card_name, gone.quantity, gone.scryfall_id)[0] if gone else 0
+        room = max(limit.total - prices.deck_total(limit, wip_entries)[0] + out, out)
     if limit is not None:
-        room = None
-        if limit.total:   # what the total leaves once this card is out; a deck already over can still swap down
-            gone = next((e for e in wip_entries if normalize_name(e.name) == normalize_name(card_name)), None)
-            out = prices.value(card_name, gone.quantity, gone.scryfall_id)[0] if gone else 0
-            room = max(limit.total - prices.deck_total(limit, wip_entries)[0] + out, out)
         replacements = [r for r in (affordable(prices, r, room) for r in replacements) if r]
-    return jsonify(replacements=replacements, limited=limit is not None)
+    most = min((x for x in (limit and limit.card, room) if x is not None), default=None)
+    offers, gameplay, buy = prices_data_in_index() if found else {}, gameplay_data_in_index(), []
+    for c in found:
+        links = buy_links(offers.get(normalize_name(c["name"])))
+        if not links or (most is not None and links[0]["price"] > most + 0.005):
+            continue
+        buy.append({**c, "owned": False, "links": links, "price": links[0]["price"], "price_url": links[0]["url"],
+                    "layout": (gameplay.get(normalize_name(c["name"])) or {}).get("layout") or ""})
+    return jsonify(replacements=replacements, buy=buy, limited=limit is not None)
 
 
 @app.route("/builder/stats", methods=["POST"])
