@@ -40,7 +40,7 @@ from flask import Flask, Response, abort, jsonify, make_response, redirect, requ
 from brewlist.art_credit import add_art_credit
 from brewlist.built_decks import BUILT_JS, front as built_front, taken as built_taken
 from brewlist.confirm import CONFIRM_JS
-from brewlist.price_limit import Prices, affordable, apply_card_limit, fit_total, merge_pools, parse_limit, swaps_within
+from brewlist.price_limit import Prices, affordable, apply_card_limit, filler_price, fit_total, merge_pools, parse_limit, swaps_within
 from brewlist.pricerange import PRICE_RANGE_CSS, price_max_html
 from brewlist.theme import LIGHT_CSS, add_theme
 from brewlist import looks
@@ -2085,6 +2085,7 @@ a.unowned-badge:hover { background:color-mix(in srgb, var(--gold) 28%, transpare
 .wz-gc { margin-left:5px; padding:0 4px; border-radius:4px; font-size:0.6rem; background:color-mix(in srgb, var(--accent) 22%, transparent); color:var(--accent); vertical-align:1px; }
 .wz-reason { margin:2px 0 0; font-size:0.7rem; color:var(--text-dim); line-height:1.25; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
 .wz-badge-row { margin-top:4px; }
+.wz-instead { margin-top:3px; font-size:0.7rem; color:var(--text-dim); line-height:1.25; }
 .wz-badge-row .unowned-badge { margin-left:0; }
 .wz-loading { padding:30px 6px; margin:0; }
 .wz-status { margin:0 !important; display:flex; align-items:center; gap:10px; }
@@ -4891,6 +4892,7 @@ function priceNoteHtml(note) {{
   let text = 'Price limit: with these the deck comes to <b>' + money(note.cost) + '</b>' + (note.total ? ' of ' + money(note.total) : '') + ' (' + who + ').';
   if (note.over) text += ' That is <b>' + money(note.over) + ' over</b>: it is the cheapest deck the picker could fill from here.';
   if (note.card) text += ' No suggested card is over ' + money(note.card) + ', basic lands aside.';
+  if (note.buy) text += ' ' + note.buy + (note.buy === 1 ? ' card is' : ' cards are') + ' to buy, ' + money(note.buy_cost) + ' of that total.';
   if (note.unpriced) text += ' ' + note.unpriced + (note.unpriced === 1 ? ' copy has no price and isn&#39;t counted.' : ' copies have no price and aren&#39;t counted.');
   return '<div class="hint price-note' + (note.over ? ' over' : '') + '">' + text + '</div>';
 }}
@@ -5247,6 +5249,7 @@ function wizardTileHtml(card) {{
     + '<div class="wz-name">' + escapeHtml(card.name) + (adjustableCopies(card) ? ' ' + copiesStepperHtml(card, 'data-copies-key="' + escapeHtml(wizardKey(card)) + '"', 'wz-copies') : (card.quantity > 1 ? ' <span class="wz-qty" title="This card allows several copies; all of them are suggested">&times;' + card.quantity + '</span>' : '')) + gc + '</div>'
     + '<div class="wz-reason" title="' + escapeHtml(card.reason) + '">' + escapeHtml(card.reason) + '</div>'
     + (badges ? '<div class="wz-badge-row">' + badges + '</div>' : '')
+    + (card.instead_of ? '<div class="wz-instead">instead of ' + escapeHtml(card.instead_of) + '</div>' : '')
     + '</div>';
 }}
 
@@ -8981,6 +8984,8 @@ def _run_suggest(body: dict, pools_out: dict | None = None, meta_out: dict | Non
             edhrec_theme=body.get("edhrec_theme") or None,
             meta_out=meta,
             cheapest_buy=limit is not None,
+            buy_over_filler=None if limit is None else filler_price(limit),
+            price_lists=None if limit is None else prices.by_name,
         )
 
     suggestions = _build(mix_targets)
@@ -9065,6 +9070,9 @@ def _within_price(limit, prices, view, excluded, wip_entries, gameplay, suggesti
     cost, unpriced = prices.deck_total(limit, wip_entries, suggestions)
     note = {"card": limit.card, "total": limit.total, "commander": limit.commander, "held": prices.deck_total(limit, wip_entries)[0],
             "cost": cost, "over": round(max(0.0, cost - limit.total), 2) if limit.total else 0, "unpriced": unpriced}
+    to_buy = [s for s in suggestions if s.get("owned") is False]
+    note["buy"] = sum(s.get("quantity", 1) for s in to_buy)
+    note["buy_cost"] = round(sum((s.get("price") or 0) * s.get("quantity", 1) for s in to_buy), 2)
     if meta_out is not None:
         meta_out["price_limit"] = note
     shown = list(suggestions)

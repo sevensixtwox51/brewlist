@@ -2809,6 +2809,8 @@ def suggest_builder_cards(
     meta_out: dict | None = None,
     use_combos: bool = True,
     cheapest_buy: bool = False,
+    buy_over_filler: float | None = None,
+    price_lists: dict | None = None,
 ) -> list[dict]:
     """Fill-the-gaps auto-suggest: proposes owned, legal, color-correct
     cards to fill the remaining slots in a work-in-progress deck. This is
@@ -2862,6 +2864,13 @@ def suggest_builder_cards(
     bracket (see WOTC_BRACKET_GAME_CHANGER_MAX), Game Changer candidates
     are excluded outright rather than suggested and then flagged later.
     None (no preference) suggests freely, same as before this existed.
+
+    `buy_over_filler` (also the price limit's): a card to buy that costs no
+    more than this and is played with this commander takes the place of a card
+    of yours that was only filling a slot, in the same role.
+
+    `price_lists` is prices_data_in_index() when the caller has already read
+    it: the file is large, and a total limit builds the deck several times.
 
     `cheapest_buy` (a price limit is on, see price_limit.py): a card to buy
     is priced and linked at its cheapest copy, as Deck value counts it, not
@@ -3901,13 +3910,17 @@ def suggest_builder_cards(
     unowned_picks: list[tuple[dict, str]] = []
     shortfall = {role: max(0, role_needed.get(role, 0) - placed_per_role.get(role, 0)) for role in role_targets}
     has_gap = len(ordered) < max_suggestions and any(shortfall.values())
+    may_buy_over_filler = bool(buy_over_filler is not None and gameplay and deck_format == "commander" and edhrec_tracked_names)
     unowned_by_role: dict[str, list[dict]] = {}
-    if gameplay and (has_gap or pools_out is not None):
+    if gameplay and (has_gap or pools_out is not None or may_buy_over_filler):
         owned_or_used_names = {normalize_name(c["name"]) for c in owned_view} | used_names
         # An owned double-faced card also keeps its faces out of the
         # purchase pool (the index lists each face as its own card).
         owned_or_used_names |= {f for c in owned_view for f in _dfc_faces(c["name"])}
-        full_pool = full_card_pool_gameplay_view(gameplay, owned_or_used_names)
+        cards = gameplay
+        if not has_gap and pools_out is None:   # only swaps for slot fillers, and those are all cards EDHREC lists: skip the rest
+            cards = {n: gameplay[n] for n in set(edhrec_tracked_names) | set(reason_by_name) if n in gameplay}
+        full_pool = full_card_pool_gameplay_view(cards, owned_or_used_names)
         unowned_candidates = _filter_candidates(
             wip_entries, full_pool, deck_format, target_format, commander_color_identity,
             intended_bracket, excluded_set_codes, excluded_card_names,
@@ -3956,7 +3969,9 @@ def suggest_builder_cards(
                 if _is_big(candidate):
                     running_big_count += 1
 
-    prices = prices_data_in_index() if (unowned_picks or (pools_out is not None and unowned_by_role)) else {}
+    prices = price_lists
+    if prices is None:
+        prices = prices_data_in_index() if (unowned_picks or (unowned_by_role and (pools_out is not None or may_buy_over_filler))) else {}
 
     def _cheapest_price(nm: str, card: dict | None = None) -> tuple[float, str] | tuple[None, None]:
         """(price, purchase_url) for the cheapest listed nonfoil (falling
@@ -4035,6 +4050,10 @@ def suggest_builder_cards(
             # guided UI shouldn't pre-select the latter -- real, user-caught
             # smell: "Artist Alley", a Plane, got suggested purely as filler.
             out["supported"] = nm in edhrec_tracked_names or nm in reason_by_name
+            if nm in instead_of:
+                out["instead_of"] = instead_of[nm]
+                why = reason_by_name.get(nm) or synergy_reason or "played in EDHREC decks for this commander"
+                out["reason"] = f"{why}; to buy instead of {instead_of[nm]}, a slot filler"
         return out
 
     # Safety net: never hand back more cards than the library has room for. If
@@ -4069,6 +4088,49 @@ def suggest_builder_cards(
         if not victims:
             break
         ordered.remove(victims[-1])
+
+    # With a price limit on, a cheap card to buy that is played with this commander beats a card of yours that is only filling
+    # a slot. Same role, so the deck keeps its shape; the weakest fillers go first and get the best buys last in line.
+    instead_of: dict[str, str] = {}
+    if may_buy_over_filler:
+        words = _deck_words([(c.get("type_line"), 1) for c in ordered] + [(e.type_line, e.quantity) for e in wip_entries])
+        taken = {normalize_name(c["name"]) for c, _role in unowned_picks}
+        for old in [c for c in ordered if suggestion_basis(normalize_name(c["name"])) == "filler" and not _is_basic_land_card(c)]:
+            role = role_of(old["name"], old["category"])
+            wipes = running_wipe_count - is_own_board_wipe(old)
+            bigs = running_big_count - _is_big(old)
+            made, tapped = _reliable_land(old, words) if role == "Lands" else (set(), False)
+            for new in unowned_by_role.get(role) or []:
+                nm = normalize_name(new["name"])
+                if nm in taken or (nm not in edhrec_tracked_names and nm not in reason_by_name):
+                    continue
+                price = _cheapest_price(nm, new)[0]
+                if price is None or price > buy_over_filler:
+                    continue
+                is_gc = nm in game_changers
+                is_fast = _fast_mana_game_changer(new["name"], game_changers)
+                if gc_cap is not None and is_gc and (running_gc_count >= gc_cap or (is_fast and running_fast_count >= fast_cap)):
+                    continue
+                if pair_guard.blocked(new):
+                    continue
+                if wipe_cap is not None and wipes >= wipe_cap and is_own_board_wipe(new):
+                    continue
+                if big_cap is not None and bigs >= big_cap and _is_big(new):
+                    continue
+                if role == "Lands":   # a land never gives up a color of the one it replaces, or starts entering tapped
+                    new_made, new_tapped = _reliable_land(new, words)
+                    if not (made & deck_colors) <= new_made or (new_tapped and not tapped):
+                        continue
+                pair_guard.took(new)
+                taken.add(nm)
+                instead_of[nm] = old["name"]
+                unowned_picks.append((new, role))
+                ordered.remove(old)
+                running_gc_count += is_gc
+                running_fast_count += bool(is_gc and is_fast)
+                running_wipe_count = wipes + is_own_board_wipe(new)
+                running_big_count = bigs + _is_big(new)
+                break
 
     suggestions = [make_suggestion(c, role_of(c["name"], c["category"]), True) for c in ordered]
     for sg in suggestions:

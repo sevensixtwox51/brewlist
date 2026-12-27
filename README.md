@@ -156,8 +156,9 @@ commander you own has come up.
   commander counts. Suggest cards, Quick suggest, Optimize and **⇄** stay inside
   it at today's prices, never what you paid: a card you own counts as your copy
   (a cheaper copy of yours is used if that is what fits), one you don't as the
-  cheapest to buy. Picks still come from your collection first, so a tight limit
-  means more slot fillers
+  cheapest to buy. A card EDHREC lists for your commander that costs $3 or less
+  (or your per-card limit, if lower) is bought in place of a slot filler you own,
+  and says which card it stands in for
 - **⇄** on a deck card suggests owned replacements for the same role.
   **Optimize Deck** looks for owned one-card-away combos and proposes swaps
   to complete them. For a saved brew it also has a **New cards** section: it

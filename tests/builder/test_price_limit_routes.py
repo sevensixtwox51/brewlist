@@ -113,12 +113,35 @@ page = A.render_builder_page(saved["deck_id"])
 check("the limit is saved with the deck", '"price_limit": {"card": 2, "total": 90, "commander": false}' in page)
 check("a new deck starts with the limit off", '"price_limit": {"card": null, "total": null, "commander": true}' in A.render_builder_page())
 
+# --- a cheap card that suits the commander beats filler you own ------------
+fillers = lambda reply: sum(1 for p in reply["suggestions"] if p["basis"] == "filler")
+check("with no limit, no slot filler is bought over", not any(p.get("instead_of") for p in plain["suggestions"]) and fillers(plain) > 0, fillers(plain))
+roomy = client.post("/builder/suggest", json=dict(body, price_limit={"card": 50})).get_json()
+swapped = [p for p in roomy["suggestions"] if p.get("instead_of")]
+check("with a limit, slot fillers make way for cards to buy", swapped and fillers(roomy) < fillers(plain), (fillers(plain), fillers(roomy), len(swapped)))
+check("...only ones played with this commander, so the step-by-step screen ticks them", all(p["supported"] and not p["owned"] for p in swapped),
+      [p["name"] for p in swapped if not p["supported"]])
+check("...and cheap ones: $3 at most, whatever the per-card limit", all(p["price"] <= 3 for p in swapped), [(p["name"], p["price"]) for p in swapped if p["price"] > 3])
+check("...each saying which card of yours it stands in for", all(p["instead_of"] in p["reason"] for p in swapped), [p["reason"] for p in swapped][:5])
+check("...and that card is no longer picked", not {p["instead_of"] for p in swapped} & {p["name"] for p in roomy["suggestions"]},
+      {p["instead_of"] for p in swapped} & {p["name"] for p in roomy["suggestions"]})
+check("...the deck stays the same size", count(roomy["suggestions"]) == count(plain["suggestions"]), (count(roomy["suggestions"]), count(plain["suggestions"])))
+told = roomy["price_limit"]
+bought = [p for p in roomy["suggestions"] if not p["owned"]]
+check("the reply says how many to buy and what they come to", told["buy"] == len(bought) and abs(told["buy_cost"] - sum(p["price"] for p in bought)) < 0.02,
+      (told.get("buy"), told.get("buy_cost")))
+tight = client.post("/builder/suggest", json=dict(body, price_limit={"card": 1})).get_json()
+check("a lower per-card limit is the most a bought card costs", all(p["price"] <= 1 for p in tight["suggestions"] if not p["owned"]),
+      [(p["name"], p["price"]) for p in tight["suggestions"] if not p["owned"] and p["price"] > 1])
+
 # --- the page --------------------------------------------------------------
 import re  # noqa: E402
 import shutil  # noqa: E402
 import subprocess  # noqa: E402
 
 html_page = A.render_builder_page()
+check("a step-by-step tile names the card a buy stands in for, in full (a phone has no hover)", "card.instead_of" in open(os.path.join(os.path.dirname(A.__file__), "app.py"), encoding="utf-8").read()
+      and ".wz-instead {" in client.get("/builder").get_data(as_text=True))
 check("the builder has the Price limit box, off to start", 'id="price-limit-field"' in html_page and 'id="pl-card"' in html_page and 'id="pl-total"' in html_page)
 check("every request that suggests cards sends the limit", html_page.count("price_limit: brew.price_limit") == 6, html_page.count("price_limit: brew.price_limit"))
 node = shutil.which("node")
