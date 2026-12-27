@@ -2210,7 +2210,8 @@ body.compact .deck-row .card-thumb { display:none; }
 .kv { border-bottom:1px dotted var(--text-dim); cursor:help; }
 .mix-targets-grid label { display:flex; flex-direction:column; gap:3px; font-size:0.78rem; color:var(--text-dim); }
 .mix-targets-grid select { padding:6px 8px; border-radius:6px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-size:0.85rem; margin:0; }
-.mix-targets-grid input[type=number] {
+/* "label": their own boxes only. The Price limit's boxes use this grid too, and keep the shared price box's width. */
+.mix-targets-grid label input[type=number] {
   width:60px; padding:6px 8px; border-radius:6px; border:1px solid var(--card-border);
   background:var(--bg); color:var(--text); font-size:0.85rem; margin:0;
 }

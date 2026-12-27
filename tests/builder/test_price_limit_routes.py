@@ -169,6 +169,12 @@ import subprocess  # noqa: E402
 html_page = A.render_builder_page()
 check("a step-by-step tile names the card a buy stands in for, in full (a phone has no hover)", "card.instead_of" in open(os.path.join(os.path.dirname(A.__file__), "app.py"), encoding="utf-8").read()
       and ".wz-instead {" in client.get("/builder").get_data(as_text=True))
+# the price boxes share a grid with Deck mix targets, whose boxes are narrower: that style once cut "no limit" off
+check("the mix targets' narrow box style stays on their own boxes",
+      ".mix-targets-grid label input[type=number]" in html_page and ".mix-targets-grid input[type=number]" not in html_page)
+# wide enough for "no limit" and $1,234.56 beside the arrows a desktop browser keeps room for, in every theme
+widths = [int(w) for w in re.findall(r"\.price-range input\[type=number\] \{ width:(\d+)px", html_page)]
+check("the shared price box is wide enough to read", widths and widths[0] >= 104 and min(widths) >= 96, widths)
 check("the builder has the Price limit box, off to start", 'id="price-limit-field"' in html_page and 'id="pl-card"' in html_page and 'id="pl-total"' in html_page)
 check("every request that suggests cards sends the limit", html_page.count("price_limit: brew.price_limit") == 6, html_page.count("price_limit: brew.price_limit"))
 node = shutil.which("node")
