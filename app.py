@@ -105,6 +105,7 @@ from brewlist.formatjs import loader_img
 from brewlist.sitenav import DATA_CREDITS, LEGAL_WORDS, site_nav
 from brewlist import duel
 from brewlist.deck_builder import (
+    is_common_staple,
     deck_pitch_draft,
     edhrec_commander_view,
     KARSTEN_BASE,
@@ -2686,6 +2687,18 @@ new MutationObserver(() => {
 """
 
 
+def _unmark_staples(cards: list) -> list:
+    """A deck saved before staples stopped counting as slot filler may still mark one (The One Ring)."""
+    gameplay = gameplay_data_in_index()
+    out = []
+    for c in cards:
+        if c.get("filler") and is_common_staple(gameplay.get(normalize_name(c.get("name") or ""))):
+            c = {k: v for k, v in c.items() if k not in ("filler", "fill_role", "fill_note")}
+            c["not_filler"] = True
+        out.append(c)
+    return out
+
+
 def render_builder_page(deck_id: str | None = None) -> str:
     brew = load_project(deck_id) if deck_id else {}
     if deck_id and brew.get("type") != "brew":
@@ -2703,7 +2716,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
         "format": "commander",
         "target_format": brew.get("target_format") or "standard",
         "commander": brew.get("commander"),
-        "cards": _recategorized(brew.get("cards")),
+        "cards": _unmark_staples(_recategorized(brew.get("cards"))),
         "mix_targets": {role: saved_mix.get(role, default_mix[role]) for role in default_mix},
         "intended_bracket": brew.get("intended_bracket") or "",
         "preferred_theme_tag_ids": brew.get("preferred_theme_tag_ids") or [],
@@ -5113,7 +5126,7 @@ function setWizardFooter(opts) {{
   if (opts.nextLabel) document.getElementById('wizard-next').textContent = opts.nextLabel;
 }}
 
-const FILLER_TIP = 'This card is not on EDHREC&#39;s list for this commander&#39;s decks (and has no combo or theme link here) -- it was picked only to fill a slot, ranked by overall popularity. It can still be a popular card elsewhere.';
+const FILLER_TIP = 'This card is not on EDHREC&#39;s list for this commander&#39;s decks (and has no combo or theme link here) -- it was picked only to fill a slot, ranked by overall popularity. The 500 most played cards in Commander are never counted as slot filler.';
 function isFiller(card) {{ return card.basis === 'filler'; }}
 // Keeps a fixed-position popup fully on screen: below its anchor if it fits, else above,
 // else pinned to the bottom edge, and capped in height so it scrolls instead of running

@@ -1,7 +1,9 @@
 """The price limit through the builder's own routes: suggest, the step-by-step lists, swaps and saving, with a made-up
 collection of real red cards."""
 import csv
+import json
 import os
+import re
 import sys
 import tempfile
 
@@ -9,6 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, ROOT)
 import app as A  # noqa: E402
 from brewlist import brewlist_core as core  # noqa: E402
+from brewlist import deck_builder  # noqa: E402
 from brewlist import price_limit as pl  # noqa: E402
 from brewlist.deck_builder import brew_to_card_entries  # noqa: E402
 
@@ -25,7 +28,8 @@ gameplay = core.gameplay_data_in_index()
 prices = core.scryfall_prices_in_index()
 red = sorted((c for c in gameplay.values() if set(c.get("color_identity") or []) <= {"R"} and c.get("scryfall_id") in prices
               and c.get("edhrec_rank") and "Basic" not in (c.get("type_line") or "") and (c.get("legalities") or {}).get("commander") == "Legal"),
-             key=lambda c: c["edhrec_rank"])[:220]
+             key=lambda c: c["edhrec_rank"])
+red = red[:150] + [c for c in red if c["edhrec_rank"] > 1500][:70]
 tmp = tempfile.mkdtemp()
 collection = os.path.join(tmp, "collection.csv")
 with open(collection, "w", newline="", encoding="utf-8") as f:
@@ -113,6 +117,30 @@ page = A.render_builder_page(saved["deck_id"])
 check("the limit is saved with the deck", '"price_limit": {"card": 2, "total": 90, "commander": false}' in page)
 check("a new deck starts with the limit off", '"price_limit": {"card": null, "total": null, "commander": true}' in A.render_builder_page())
 
+# --- a widely played staple is never slot filler -------------------------
+rank = lambda name: (gameplay.get(core.normalize_name(name)) or {}).get("edhrec_rank") or 10**9
+filler_names = [p["name"] for p in plain["suggestions"] if p["basis"] == "filler"]
+check("none of the 500 most played cards is called slot filler", filler_names and all(rank(n) > 500 for n in filler_names),
+      [(n, rank(n)) for n in filler_names if rank(n) <= 500])
+staples = [p for p in plain["suggestions"] if p["basis"] == "staple"]
+check("...those are marked staples, and say so", staples and all(rank(p["name"]) <= 500 and "staple" in p["reason"] for p in staples),
+      [(p["name"], p["reason"]) for p in staples][:3])
+swaps = client.post("/builder/suggest", json=dict(body, price_limit={"card": 50})).get_json()["suggestions"]
+stood_in = [p["instead_of"] for p in swaps if p.get("instead_of")]
+check("...and none is swapped out to buy something else", stood_in and all(rank(n) > 500 for n in stood_in), [(n, rank(n)) for n in stood_in if rank(n) <= 500])
+check("the line: Sign in Blood is a staple, Tezzeret's Gambit is not", deck_builder.is_common_staple(gameplay["sign in blood"])
+      and not deck_builder.is_common_staple(gameplay["tezzeret's gambit"]))
+# a deck saved before this still carries the old mark
+os.makedirs(A.PROJECTS_DIR, exist_ok=True)
+old = [{"name": n, "quantity": 1, "type_line": gameplay[core.normalize_name(n)]["type_line"], "filler": True, "fill_role": "Draw", "fill_note": "picked to fill Draw"}
+       for n in ("Sign in Blood", filler_names[0])]
+with open(os.path.join(A.PROJECTS_DIR, "brew-oldmarks.json"), "w", encoding="utf-8") as f:
+    json.dump({"deck_id": "brew-oldmarks", "type": "brew", "deck_name": "Old marks", "source_url": "builder", "format": "commander", "commander": commander, "cards": old}, f)
+opened = client.get("/builder?id=brew-oldmarks").get_data(as_text=True)
+in_page = json.loads(re.search(r"^let brew = (\{.*\});$", opened, re.M).group(1))
+state = {c["name"]: bool(c.get("filler")) for c in in_page["cards"]}
+check("opening an old deck drops the mark from a staple only", state == {"Sign in Blood": False, filler_names[0]: True}, state)
+
 # --- a cheap card that suits the commander beats filler you own ------------
 fillers = lambda reply: sum(1 for p in reply["suggestions"] if p["basis"] == "filler")
 check("with no limit, no slot filler is bought over", not any(p.get("instead_of") for p in plain["suggestions"]) and fillers(plain) > 0, fillers(plain))
@@ -135,7 +163,6 @@ check("a lower per-card limit is the most a bought card costs", all(p["price"] <
       [(p["name"], p["price"]) for p in tight["suggestions"] if not p["owned"] and p["price"] > 1])
 
 # --- the page --------------------------------------------------------------
-import re  # noqa: E402
 import shutil  # noqa: E402
 import subprocess  # noqa: E402
 

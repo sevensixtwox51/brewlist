@@ -606,6 +606,13 @@ _MEANINGFUL_SYNERGY = 0.08
 # the autobuild left Sol Ring and Arcane Signet out of a Sauron deck whose
 # owner runs both. Staples rank first, most-played first.
 _STAPLE_INCLUSION = 0.6
+# A card among this many most played in Commander (EDHREC's overall rank) is a staple everywhere: never slot filler, whatever
+# EDHREC's list for the commander says (The One Ring, Sign in Blood, Night's Whisper).
+_COMMON_STAPLE_RANK = 500
+
+
+def is_common_staple(card: dict | None) -> bool:
+    return ((card or {}).get("edhrec_rank") or 10**9) <= _COMMON_STAPLE_RANK
 # A card with no real backing for this commander (not on EDHREC's list for the
 # deck type, no combo/theme link) and an overall popularity worse than this is
 # too obscure to count as one of a deck's Draw/Interaction/Ramp cards. Without
@@ -3994,7 +4001,8 @@ def suggest_builder_cards(
         """Why this card was picked: "combo" (completes a real combo),
         "synergy" (meaningful EDHREC synergy with this commander), "theme"
         (fits the commander's/deck's theme), "edhrec" (EDHREC lists it with
-        this commander but with no distinctive synergy), "filler" (none of
+        this commander but with no distinctive synergy), "staple" (among the
+        most played cards in Commander), "filler" (none of
         the above -- chosen purely to fill a slot, ranked by overall
         popularity), or "other" when EDHREC has no data for the commander at
         all, in which case nothing can fairly be called filler."""
@@ -4006,7 +4014,9 @@ def suggest_builder_cards(
             return "theme"
         if nm in edhrec_tracked_names:
             return "edhrec"
-        return "filler" if (deck_format == "commander" and edhrec_tracked_names) else "other"
+        if not (deck_format == "commander" and edhrec_tracked_names):
+            return "other"
+        return "staple" if is_common_staple((gameplay or {}).get(nm) or owned_by_name.get(nm)) else "filler"
 
     def make_suggestion(c: dict, role: str, owned: bool) -> dict:
         nm = normalize_name(c["name"])
@@ -4035,6 +4045,8 @@ def suggest_builder_cards(
                 fallback_reason = f"not on EDHREC's list for your commander's decks; picked to fill {role}" + (f" (overall popularity #{rank})" if rank else "")
                 if fit_why.get(nm):
                     fallback_reason += f"; shares {fit_why[nm]} with your picks"
+            elif basis == "staple":
+                fallback_reason = f"a Commander staple (#{rank} most played); fills out {role}"
             elif basis == "edhrec":
                 fallback_reason = f"played in EDHREC decks for this commander (no distinctive synergy); fills out {role}"
             out["reason"] = reason_by_name.get(nm) or synergy_reason or theme_reason_by_name.get(nm) or fallback_reason

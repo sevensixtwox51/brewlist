@@ -158,7 +158,8 @@ commander you own has come up.
   (a cheaper copy of yours is used if that is what fits), one you don't as the
   cheapest to buy. A card EDHREC lists for your commander that costs $3 or less
   (or your per-card limit, if lower) is bought in place of a slot filler you own,
-  and says which card it stands in for
+  and says which card it stands in for. The 500 most played cards in Commander
+  (Sign in Blood, The One Ring) are never counted as slot filler
 - **⇄** on a deck card suggests owned replacements for the same role.
   **Optimize Deck** looks for owned one-card-away combos and proposes swaps
   to complete them. For a saved brew it also has a **New cards** section: it
