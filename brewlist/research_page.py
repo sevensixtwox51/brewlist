@@ -62,7 +62,6 @@ RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + CARDBOX_CSS
 .rs-cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(128px, 1fr)); gap:12px; }
 .rs-card { position:relative; min-width:0; }
 .rs-card .cp-pic img { box-shadow:0 2px 8px rgba(0,0,0,0.5); }
-.rs-card.miss .cp-pic img { opacity:0.8; }
 .rs-card .nm { font-size:0.74rem; font-weight:600; margin-top:5px; line-height:1.2; }
 .rs-card .sub { font-size:0.68rem; color:var(--text-dim); }
 .rs-card .cp-star { position:absolute; right:6px; top:6px; margin:0; padding:0 6px; border-radius:999px; background:rgba(0,0,0,0.8); z-index:3; }
