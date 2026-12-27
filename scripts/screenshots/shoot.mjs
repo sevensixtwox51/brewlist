@@ -11,7 +11,7 @@ const B = 'http://127.0.0.1:5053';
 const KUTZIL = B + '/builder?id=brew-3c7a404d94d0';   // a saved sample brew (scripts/screenshots/sample/projects)
 const only = process.argv.slice(2);
 // a sticky header lies over whatever is cut from further down a page, so let it stay at the top for those pictures
-const UNSTICK = `document.querySelectorAll('.sticky-top').forEach((e) => { e.style.position = 'static'; }); window.scrollTo(0, 0); 1`;
+const UNSTICK = `document.querySelectorAll('.sticky-top, .filter-bar').forEach((e) => { e.style.position = 'static'; }); window.scrollTo(0, 0); 1`;
 const port = Number(process.env.SHOOT_PORT || 9341);   // give a second run its own to take pictures side by side
 const log = (ok, name, e) => console.log(ok ? 'ok  ' : 'FAIL', name, e ? String(e).slice(0, 300) : '');
 
@@ -123,6 +123,19 @@ const shots = {
       return { x: x + scrollX - 6, y: card.getBoundingClientRect().top + scrollY - 6, width: right - x + 12, height: h + 12 };
     })()`);
     await sleep(2000); await narrow.shot(out + 'budget-alternatives.png', box);
+  },
+  async combos() {   // the combos a public high-powered list holds, opened on its report
+    const url = await report(6541122);
+    await narrow.resize(1100, 900);
+    await narrow.goto(url, 3500);
+    await narrow.ev(UNSTICK);
+    const box = await narrow.ev(`(() => {
+      const d = [...document.querySelectorAll('details')].find((x) => /Combos/.test(x.querySelector('summary').textContent));
+      d.open = true;
+      const r = d.getBoundingClientRect();
+      return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: Math.min(r.height, 580) };
+    })()`);
+    await sleep(1000); await narrow.shot(out + 'combos.png', box);
   },
   async 'collection-browse'() {   // green creatures worth $1 or more, dearest first
     await narrow.resize(1000, 800);

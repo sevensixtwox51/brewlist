@@ -4017,6 +4017,7 @@ body.compact .grid .card {{ break-inside: avoid; margin-bottom: 6px; }}
   font-size: 0.8rem;
   margin: 3px 0 6px;
 }}
+.qty span {{ white-space: nowrap; }}   /* store pills leave it little room: break at the dot, not inside a phrase */
 .card.owned .qty-missing {{ display: none; }}
 .card.missing .qty-owned {{ display: none; }}
 .card.owned .card-prices {{ display: none; }}
@@ -5684,7 +5685,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         </div>
         {flavor_html}
         <div class="qty qty-owned">need {e.quantity} &middot; have {r.have}{reserved_note}</div>
-        <div class="qty qty-missing">need {e.quantity} more &middot; marked as used in another deck</div>
+        <div class="qty qty-missing"><span>need {e.quantity} more</span> &middot; <span>marked as used in another deck</span></div>
       </div>
       <div class="card-prices">
         {prices_nonfoil_html}
@@ -5694,13 +5695,13 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
   </div>
 </div>""")
             else:
-                have_str = f" &middot; have {r.have}" if r.have else ""
+                have_str = f" &middot; <span>have {r.have}</span>" if r.have else ""
                 # A card you own but reserved for another deck (a saved override) is "missing" here, and has to stay
                 # un-reservable: the same toggle as on an owned tile, ticked, with what the owned copy is worth.
                 if r.reserved > 0:
                     reserved_attrs = f' data-owned-value="{r.reserved_value:.2f}" data-reserved-qty="1" data-reserved-count="{min(r.reserved, r.shortfall)}"'
                     reserved_toggle = '<label class="override-toggle"><input type="checkbox" class="need-override" checked> Need another copy (used elsewhere)</label>'
-                    have_str += f" &middot; {r.reserved} reserved for another deck"
+                    have_str += f" &middot; <span>{r.reserved} reserved for another deck</span>"
                 else:
                     reserved_attrs, reserved_toggle = "", ""
                 card_tiles.append(f"""
@@ -5713,7 +5714,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
       <div class="card-info">
         <div class="card-name">{name_esc}{color_icons_html}{mana_cost_pips_html}{badges}</div>
         {flavor_html}
-        <div class="qty">need {r.shortfall} more &middot; deck wants {e.quantity}{have_str}</div>
+        <div class="qty"><span>need {r.shortfall} more</span> &middot; <span>deck wants {e.quantity}</span>{have_str}</div>
       </div>
       <div class="card-prices">
         {prices_nonfoil_html}

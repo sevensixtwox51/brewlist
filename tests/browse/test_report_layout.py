@@ -62,6 +62,12 @@ saved_head = saved[saved.index("<header>"):saved.index("</header>")]
 check("a downloaded file keeps the deck's name as its title, with no logo or link it cannot load",
       "<h1>My &lt;deck&gt;</h1>" in saved_head and "/static/logo.svg" not in saved_head and 'href="/"' not in saved_head, saved_head)
 
+# with three store pills beside it the line has little room: it breaks at the dot, never leaving a lone number behind
+short = re.findall(r'<div class="qty">.*?</div>', report())
+check("what you still need breaks between its phrases, not inside one",
+      short and all(re.fullmatch(r'<div class="qty">(<span>[^<]*</span>)( &middot; <span>[^<]*</span>)+</div>', q) for q in short)
+      and rule(report(), ".qty span") and "white-space: nowrap" in rule(report(), ".qty span"), short[:2])
+
 looks = [p for p in glob.glob(os.path.join(ROOT, "static", "looks", "*.css")) if ".lg-panel" in open(p).read()]
 missing = [os.path.basename(p) for p in looks for line in open(p).read().splitlines() if ".lg-panel" in line and ".filter-bar" not in line]
 check("themes dress the filter panel like their other panels", looks and not missing, missing)
