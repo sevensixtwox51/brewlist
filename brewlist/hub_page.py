@@ -193,7 +193,7 @@ def tiles_for(facts: dict) -> list[dict]:
     return [
         {"key": "decks", "href": "/decks", "title": "Decks", "color": "#e9c46a", "wide": True, "dim": False,
          "blurb": "Brew a new deck from the cards you own, or compare any Moxfield or Archidekt list against your collection with live prices.",
-         "stat": f"{_plural(decks, 'deck')} saved" + (f" · {brews:,} brewed here" if brews else "") if decks else "Start your first deck"},
+         "stat": f"{_plural(decks, 'deck')} saved" + (f" · {brews:,} brewed" if brews else "") if decks else "Start your first deck"},
         {"key": "collection", "href": "/collection", "title": "Collection", "color": "#4fd1c5", "wide": False, "dim": not ready,
          "blurb": "Where your collection is deep, where it is thin, and how many decks it can really support.",
          "stat": "Health score and gaps" if ready else "Upload your collection first"},

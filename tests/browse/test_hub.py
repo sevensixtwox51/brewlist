@@ -38,7 +38,7 @@ check("the hub script has no syntax error", done.returncode == 0, done.stderr[:3
 # the tiles say the right thing with and without a collection
 base = {"has_collection": True, "decks": 0, "brews": 0, "list_need": 0}
 ready = hub_page.render_hub_page("", "", "", "", {**base, "decks": 61, "brews": 47, "list_need": 3, "collection_line": "Collection: x.csv", "prices_line": "Prices updated 2026-12-16"})
-check("a saved-deck count shows", "61 decks saved" in ready and "47 brewed here" in ready)
+check("a saved-deck count shows", "61 decks saved" in ready and "47 brewed<" in ready)
 check("the list count shows", "3 cards on your list" in ready)
 check("a ready collection has no setup tile", "first-run" not in ready.split("</style>", 2)[-1])
 bare = hub_page.render_hub_page("", "", "", "", {**base, "has_collection": False})
