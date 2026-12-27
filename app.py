@@ -1951,6 +1951,18 @@ body.compact .thumb-wrap { display:none; }
 .replace-popup .hint { margin:4px; }
 #deck-list { max-height:38vh; overflow-y:auto; padding-right:4px; }
 #suggestions-panel { margin-top:10px; max-height:38vh; overflow-y:auto; padding-right:4px; }
+/* On a wide screen the deck panel is as tall as the card list beside it, and its two lists share whatever room the things above
+   them leave (they stopped at 38vh each, which left the panel short of the cards). A very short window keeps the caps. */
+@media (min-width: 901px) and (min-height: 640px) {
+  .deck-panel { display:flex; flex-direction:column; height:calc(100vh - 48px); margin-bottom:0; }   /* a card's own margin would lift it */
+  .deck-panel > * { flex:0 0 auto; }
+  .deck-panel > .btn { align-self:flex-start; }   /* Clear All Cards keeps its own width */
+  #suggestions-panel, #deck-list { max-height:none; }
+  .deck-panel > #suggestions-panel, .deck-panel > #deck-list { flex:0 1 auto; min-height:0; }
+  .deck-panel > #suggestions-panel:has(.suggestion-row), .deck-panel > #deck-list:not(:empty) { min-height:160px; }
+  /* with suggestions showing, a short deck list is shown whole and a long one takes no more than 40% */
+  .deck-panel > #suggestions-panel:has(.suggestion-row) ~ #deck-list { flex-shrink:0; max-height:40%; }
+}
 /* space-between, matching .deck-row's own replace/remove buttons -- a
    real, direct user correction of an earlier attempt here: flex-start
    left the icons trailing right after the reason text, so their
@@ -2907,8 +2919,10 @@ def render_builder_page(deck_id: str | None = None) -> str:
     </div>
     <div class="card deck-panel">
       <div class="deck-stats" id="deck-stats"></div>
-      <button type="button" class="btn ghost small" id="analyze-btn" style="margin-bottom:10px;">&#128269; Analyze Deck</button>
-      <button type="button" class="btn ghost small" id="optimize-btn" style="margin-bottom:10px;" title="Proposes swaps for a deck that is already built: real, owned combos you are exactly one card away from completing, and (for a saved brew) cards added to your collection since it was last saved that clearly beat a card in the deck">&#9889; Optimize Deck</button>
+      <div class="deck-actions">
+        <button type="button" class="btn ghost small" id="analyze-btn" style="margin-bottom:10px;">&#128269; Analyze Deck</button>
+        <button type="button" class="btn ghost small" id="optimize-btn" style="margin-bottom:10px;" title="Proposes swaps for a deck that is already built: real, owned combos you are exactly one card away from completing, and (for a saved brew) cards added to your collection since it was last saved that clearly beat a card in the deck">&#9889; Optimize Deck</button>
+      </div>
       <div id="commander-slot-wrap"></div>
       <div id="suggestions-panel"></div>
       <button type="button" class="btn danger small" id="clear-cards-btn" style="display:none;margin-top:14px;margin-bottom:6px;">Clear All Cards</button>

@@ -29,4 +29,11 @@ check("the phone layout's column can shrink (minmax(0, 1fr)), so a wide child ca
 check("the card grid's minimum column width yields to a narrow screen", "minmax(min(260px, 100%), 1fr)" in html and "minmax(min(340px, 100%), 1fr)" in html)
 check("the message after Copy floats, so it can't push Save and the buttons beside it onto another line",
       "#save-label { position:absolute;" in html and ".builder-utility-actions { align-self:flex-start; position:relative; }" in html)
+# the deck panel is as tall as the card list beside it: its lists once stopped at 38% of the screen, leaving a dead strip under it
+tall = re.search(r"@media \(min-width: 901px\) and \(min-height: 640px\) \{(.*?)\n\}", html, re.S)
+rules = tall.group(1) if tall else ""
+check("on a wide screen the deck panel is the card list's height", ".collection-grid { max-height: calc(100vh - 48px); }" in html
+      and re.search(r"\.deck-panel \{[^}]*\bheight:calc\(100vh - 48px\)", rules), rules)
+check("...and its lists share the room left, with no cap of their own", "#suggestions-panel, #deck-list { max-height:none;" in rules, rules)
+check("...the short caps come first, so this overrides them", tall is not None and html.index("#suggestions-panel { margin-top:10px; max-height:38vh;") < tall.start())
 print("FAILURES:", fails if fails else "none")
