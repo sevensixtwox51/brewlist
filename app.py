@@ -2947,7 +2947,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
         <label for="rule0-pitch" class="hint" style="margin:0 0 4px;display:block;">Your pitch &mdash; what you'd say at the table. Saved with the deck; shown on the battle card and in the report.</label>
         <textarea id="rule0-pitch" rows="6" placeholder="e.g. &ldquo;Today I'm bringing a midrange abilities-matter deck with an artifacts sub-theme...&rdquo;" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid var(--card-border);background:var(--bg);color:var(--text);font:inherit;font-size:0.85rem;line-height:1.45;resize:vertical;"></textarea>
         <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap;">
-          <button type="button" class="btn ghost small" id="rule0-pitch-draft-btn" title="Writes a first draft from this deck's curve, creature count, EDHREC deck type, win routes, interaction and bracket facts -- then edit it into your own words.">&#9998; Write a draft</button>
+          <button type="button" class="btn ghost small" id="rule0-pitch-draft-btn" style="display:none;" title="Puts back the draft written from this deck's simulations in place of what you wrote. It then keeps up with the deck again.">&#9998; Use the generated draft</button>
           <span class="hint" id="rule0-pitch-note" style="margin:0;"></span>
         </div>
       
@@ -6301,7 +6301,7 @@ function rule0Items(data) {{
 }}
 
 // The player's own Rule 0 pitch (saved with the deck as brew.pitch). While they haven't written one, the box shows a draft
-// written from the simulations (deck_pitch_draft); it is saved only once they change it or take it with the button.
+// written from the simulations (deck_pitch_draft); it is saved only once they change it. The button goes back to that draft.
 let lastPitchDraft = '';
 const pitchBox = document.getElementById('rule0-pitch');
 const pitchNote = document.getElementById('rule0-pitch-note');
@@ -6310,17 +6310,20 @@ function fitPitchBox() {{
   pitchBox.style.height = 'auto';
   if (pitchBox.scrollHeight) pitchBox.style.height = (pitchBox.scrollHeight + 2) + 'px';
 }}
-pitchBox.addEventListener('input', () => {{ brew.pitch = pitchBox.value; fitPitchBox(); }});
+// the button is only for going back from your own words, so it shows only while the box holds something else than the draft
+const draftBtn = document.getElementById('rule0-pitch-draft-btn');
+const isDraft = () => !!lastPitchDraft && pitchBox.value.trim() === lastPitchDraft.trim();
+function showDraftButton() {{ draftBtn.style.display = lastPitchDraft && !isDraft() ? '' : 'none'; }}
+pitchBox.addEventListener('input', () => {{ brew.pitch = isDraft() ? '' : pitchBox.value; fitPitchBox(); showDraftButton(); }});
 const houseRulesBox = document.getElementById('rule0-house-rules');
 houseRulesBox.addEventListener('input', () => {{ brew.house_rules = houseRulesBox.value; }});
-document.getElementById('rule0-pitch-draft-btn').addEventListener('click', async () => {{
-  if (!lastPitchDraft) {{ pitchNote.textContent = 'The draft is written once the simulations below finish.'; return; }}
-  const current = pitchBox.value.trim();
-  if (current && current !== lastPitchDraft.trim() && !await bwConfirm({{ title: 'Replace your pitch?', text: 'A new draft takes its place, and what you wrote is lost.', ok: 'Replace' }})) return;
+draftBtn.addEventListener('click', async () => {{
+  if (pitchBox.value.trim() && !await bwConfirm({{ title: 'Replace your pitch?', text: 'The generated draft takes its place, and what you wrote is lost.', ok: 'Replace' }})) return;
+  brew.pitch = '';   // no longer yours, so it keeps up with the deck again
   pitchBox.value = lastPitchDraft;
-  brew.pitch = lastPitchDraft;
   fitPitchBox();
-  pitchNote.textContent = 'Draft written \u2014 edit it into your own words.';
+  showDraftButton();
+  pitchNote.textContent = 'Written from the simulations. Change it and yours is saved with the deck.';
 }});
 function showPitchFor(data) {{
   document.getElementById('pitch-block').style.display = data && data.is_commander_format === false ? 'none' : 'block';
@@ -6340,9 +6343,10 @@ function writePitch(requestSeq, clock, fight) {{
     .then(res => {{
       if (requestSeq !== analyzeRequestSeq || !res.text) return;
       lastPitchDraft = res.text;
-      if (brew.pitch) {{ pitchNote.textContent = ''; return; }}
+      if (brew.pitch) {{ pitchNote.textContent = ''; showDraftButton(); return; }}
       pitchBox.value = res.text;
       fitPitchBox();
+      showDraftButton();
       pitchNote.textContent = 'Written from the simulations. Change it and yours is saved with the deck.';
     }})
     .catch(() => {{}});
@@ -6435,6 +6439,7 @@ analyzeBtn.addEventListener('click', () => {{
   if (!unchanged) {{ lastAnalyzeData = null; lastPitchDraft = ''; }}
   pitchBox.value = brew.pitch || lastPitchDraft;
   fitPitchBox();
+  showDraftButton();
   houseRulesBox.value = brew.house_rules || '';
   analyzeModal.classList.add('show');
   document.getElementById('analyze-modal-title').textContent = brew.deck_name || document.getElementById('deck-name').value || 'Analyze Deck';
