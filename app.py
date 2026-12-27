@@ -1931,6 +1931,9 @@ body.compact .thumb-wrap { display:none; }
 .replace-popup .hint { margin:4px; }
 #deck-list { max-height:38vh; overflow-y:auto; padding-right:4px; }
 #suggestions-panel { margin-top:10px; max-height:38vh; overflow-y:auto; padding-right:4px; }
+#suggestions-close { display:none; }
+#suggestions-close:has(+ #suggestions-panel:not(:empty)) { display:block; }
+.deck-panel > #suggestions-close { align-self:flex-end; margin-top:10px; }
 /* On a wide screen the deck panel is as tall as the card list beside it, and its two lists share whatever room the things above
    them leave (they stopped at 38vh each, which left the panel short of the cards). A very short window keeps the caps. */
 @media (min-width: 901px) and (min-height: 640px) {
@@ -1939,9 +1942,9 @@ body.compact .thumb-wrap { display:none; }
   .deck-panel > .btn { align-self:flex-start; }   /* Clear All Cards keeps its own width */
   #suggestions-panel, #deck-list { max-height:none; }
   .deck-panel > #suggestions-panel, .deck-panel > #deck-list { flex:0 1 auto; min-height:0; }
-  .deck-panel > #suggestions-panel:has(.suggestion-row), .deck-panel > #deck-list:not(:empty) { min-height:160px; }
-  /* with suggestions showing, a short deck list is shown whole and a long one takes no more than 40% */
-  .deck-panel > #suggestions-panel:has(.suggestion-row) ~ #deck-list { flex-shrink:0; max-height:40%; }
+  .deck-panel > #deck-list:not(:empty) { min-height:160px; }
+  /* results open to their full height and the deck list makes room, down to a few rows */
+  .deck-panel > #suggestions-panel:not(:empty) ~ #deck-list { flex:1 1 0; min-height:110px; }
 }
 /* space-between, matching .deck-row's own replace/remove buttons -- a
    real, direct user correction of an earlier attempt here: flex-start
@@ -2902,6 +2905,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
         <button type="button" class="btn ghost small" id="optimize-btn" style="margin-bottom:10px;" title="Proposes swaps for a deck that is already built: real, owned combos you are exactly one card away from completing, and (for a saved brew) cards added to your collection since it was last saved that clearly beat a card in the deck">&#9889; Optimize Deck</button>
       </div>
       <div id="commander-slot-wrap"></div>
+      <button type="button" class="btn ghost small" id="suggestions-close">&times; Close</button>
       <div id="suggestions-panel"></div>
       <button type="button" class="btn danger small" id="clear-cards-btn" style="display:none;margin-top:14px;margin-bottom:6px;">Clear All Cards</button>
       <div id="deck-list"></div>
@@ -3507,6 +3511,23 @@ setupHoverPreview(document.getElementById('collection-grid'));
 setupHoverPreview(document.getElementById('commander-slot-wrap'));
 setupHoverPreview(document.getElementById('deck-list'));
 setupHoverPreview(document.getElementById('suggestions-panel'));
+
+// Results slide open in the deck panel as they arrive, and the page moves up just enough to show them.
+let suggestionsHeight = 0;
+function openResults() {{
+  const panel = document.getElementById('suggestions-panel');
+  panel.getAnimations().forEach(a => a.cancel());
+  const before = suggestionsHeight, box = panel.getBoundingClientRect();
+  suggestionsHeight = box.height;
+  if (box.height <= before + 8) return;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!still) panel.animate([{{ maxHeight: before + 'px' }}, {{ maxHeight: box.height + 'px' }}], {{ duration: 350, easing: 'ease-out' }});
+  if (!matchMedia('(min-width: 901px)').matches && box.top >= window.innerHeight) return;   // a panel far below stays put
+  const hidden = Math.min(box.top - 24, box.top + box.height + 16 - window.innerHeight);
+  if (hidden > 0) window.scrollBy({{ top: hidden, behavior: still ? 'auto' : 'smooth' }});
+}}
+new MutationObserver(openResults).observe(document.getElementById('suggestions-panel'), {{ childList: true, subtree: true }});
+document.getElementById('suggestions-close').addEventListener('click', () => {{ document.getElementById('suggestions-panel').innerHTML = ''; }});
 
 // Drag a card tile into the deck panel to add it; drop an eligible commander on the commander banner to set it.
 let dragCard = null;
