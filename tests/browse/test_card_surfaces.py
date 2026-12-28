@@ -43,6 +43,11 @@ flip = re.search(r"\.br-lb-art \.flip \{[^}]*\}", cardbox.CARDBOX_CSS).group(0)
 check("the lightbox's flip button glows like the other buttons that want a click", "animation: br-flip-pulse" in flip and "@keyframes br-flip-pulse" in cardbox.CARDBOX_CSS, flip)
 check("and it is solid gold with a dark arrow, so it stands out from a dark card corner in light and dark alike", "background: var(--gold)" in flip and "color: #241f00" in flip, flip)
 check("and it sits on the art, below the title bar, so a solid button hides no mana cost on a small card", "top: 12.5%; right: 8%;" in flip, flip)
+from brewlist import collection_page  # noqa: E402
+small = {"card tiles": re.search(r"\.cp-flip \{[^}]*\}", cardpic.CARDPIC_CSS).group(0),
+         "Collection": re.search(r"\.ins-card \.flip, \.hl-fc \.flip \{[^}]*\}", open(collection_page.__file__, encoding="utf-8").read()).group(0)}
+check("the small flip buttons have a white arrow too: their circle is dark in light mode as well",
+      all(re.search(r"color: ?#fff", css) for css in small.values()), small)
 check("the shared pieces carry no str.format braces problems", "{{" not in cardpic.CARDPIC_JS and "{{" not in formatjs.FORMAT_JS)
 
 # -- /collection/finishes: the printings you own as a foil, and which are surge foils

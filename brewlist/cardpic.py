@@ -19,7 +19,7 @@ CARDPIC_CSS = """
 .cp { position:relative; display:block; }
 .cp-pic { position:relative; display:block; cursor:zoom-in; --mx:50%; --my:50%; }
 .cp-pic img { display:block; width:100%; aspect-ratio:5/7; border-radius:6.5%; background:var(--bg); }
-.cp-flip { position:absolute; top:7%; right:7%; z-index:3; width:24px; height:24px; border-radius:999px; border:1px solid var(--card-border); background:rgba(0,0,0,0.78); color:var(--text); cursor:pointer; padding:0; font-size:0.8rem; line-height:1; }
+.cp-flip { position:absolute; top:7%; right:7%; z-index:3; width:24px; height:24px; border-radius:999px; border:1px solid var(--card-border); background:rgba(0,0,0,0.78); color:#fff; cursor:pointer; padding:0; font-size:0.8rem; line-height:1; }
 .cp-flip:hover { color:var(--accent); border-color:var(--accent); }
 .cp .br-surge { opacity:1; z-index:1; }
 .cp.foil .cp-pic::before { content:""; position:absolute; inset:0; z-index:2; pointer-events:none; border-radius:6.5%; opacity:0; transition:opacity 0.5s ease; mix-blend-mode:soft-light;
