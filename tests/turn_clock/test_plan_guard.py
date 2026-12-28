@@ -86,6 +86,11 @@ check('both builds are played in one go, 600 games each, to turn 8', asked == [(
 check('a plan that does as well is kept', used == mix and note is None, (used, note))
 (cards, used, note), asked, solo = guard([20.0, 40.0])
 check('a plan that kills less often is dropped for the standard shape', used['Interaction'] == 14 and note and '20%' in note, (used, note))
+# 600 games swing a couple of points by luck, so only a clear gap drops the plan
+(cards, used, note), asked, solo = guard([20.0, 24.0])
+check('4 points behind is still a close call: the plan is kept', used == mix and note is None, (used, note))
+(cards, used, note), asked, solo = guard([20.0, 24.5])
+check('more than 4 points behind drops it', used['Interaction'] == 14 and bool(note), (used, note))
 (cards, used, note), asked, solo = guard(None, clock=[20.0, 40.0])
 check('without the other processes the games are played here, as before', len(solo) == 2 and used['Interaction'] == 14, (solo, used))
 

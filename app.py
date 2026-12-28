@@ -8941,7 +8941,9 @@ def _clock_entries(wip_entries, suggestions, gameplay):
     return built
 
 
-PLAN_CLOCK_TOLERANCE = 2.0  # points of "kills by turn 8" an engine plan may cost before the standard shape is kept
+# Points of "kills by turn 8" an engine plan may cost before the standard shape is kept. Over 600 games luck alone moves the
+# gap a couple of points, so anything smaller is a tie, and a tie goes to the plan.
+PLAN_CLOCK_TOLERANCE = 4.0
 
 
 def _plan_guard(body, commander, wip_entries, gameplay, mix_targets, suggestions, build, pools_out, meta_out):
