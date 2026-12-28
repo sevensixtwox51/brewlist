@@ -193,6 +193,8 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | What is read | Fields | Example cards | Tests |
 |---|---|---|---|
 | Whenever you cast a spell; X as the spell's mana value (counters, a Shark token, an Army, +X/+0, a card at four), a floor on the spell's mana value, Opus (five mana makes a bigger result or no discard), "untap ~" for another ping | `on_cast` | Guttersnipe; Edgar Markov; Shark Typhoon; Saruman, the White Hand; Tackle Artist; Thermo-Alchemist | basics, damage_routes, counters |
+| "Mana spent" wordings (Opus, Muse Seeker, "at least N mana was spent", "X is the amount of mana spent"): the mana the payment took, so nothing for a free cast, less with a cost reducer, more with {X} | `on_cast`, `cast_crews` | Sahagin; Manaform Hellkite; The Prima Vista | spent_mana |
+| Opus, on top of the everyday effect, when five or more mana was spent: a full token copy of the creature (doubled by token doublers), double strike until end of turn, the top card of the library exiled and playable through your next turn (not a draw), or {R} equal to its power for the spells cast after it | `on_cast` | Colorstorm Stallion; Expressive Firedancer; Elemental Mascot; Molten-Core Maestro | opus_bonus |
 | Cast triggers on the second spell each turn, on a spell with mana value N or greater, or on a noncreature spell that took N mana (a `min_mv`); a team pump "creatures you control get +1/+0 until end of turn" | `on_cast` | Illvoi Operative; Lurking Lizards; Sahagin; Winter, Team Player | basics, damage_routes, counters |
 | A creature that does something when it connects (a Treasure, a clue, a counter on itself or another creature, life and a card) | `hit_effects` | Stromkirk Noble; Undercover Crocodelf; Snooping Page | basics, damage_routes, counters |
 | "Whenever you draw a card" / "your second card each turn" payoffs (a counter, a drain, tokens): fire at the start of combat for the cards drawn since it came in, the second-card kind once | `draw_trigger` | Clinquant Skymage; Psychosis Crawler; Knights of Dol Amroth | profile |
@@ -291,7 +293,7 @@ Examples are separated by `;`. "Tests" names the files in `tests/turn_clock/` (w
 | Pay and sacrifice a Food: damage each opponent | `food_burn` | Ragost, Deft Gastronaut | triggers |
 | Untaps at the end step after life gain | `food_untap` | Ragost, Deft Gastronaut | triggers |
 | Nonartifact creatures get -1/-1 | `flesh_weak` | The Flesh Is Weak | triggers |
-| A collective of artifact creatures: shared keywords, charge counters, quests, replicate, undaunted | `hive` | Ambulatory Reactor; Hugh, First of Many; Maturation Chamber; Door of Destinies | triggers |
+| A collective of artifact creatures: shared keywords, charge counters, quests, replicate (a copy arrives as the artifact does: mana, land search, body, enters and death abilities), undaunted | `hive` | Ambulatory Reactor; Hugh, First of Many; Maturation Chamber; Door of Destinies | triggers |
 | Pay to copy each nontoken artifact that enters | `art_copy` | Ultron, Artificial Malevolence | triggers |
 | Spells from hand cost nothing | `free_spells` | Omniscience | triggers |
 | Any mana casts creature spells | `any_creature_mana` | Vizier of the Menagerie | triggers |

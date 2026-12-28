@@ -112,7 +112,7 @@ def total_hits(line, note, deck, lead, seeds=120, turns=12):
 ur = [('Island', 14), ('Mountain', 14), ('Forest', 12)]
 once = total_hits('                add_counters(body, spare)', 'PEEK["hit"] = PEEK.get("hit", 0) + 1', [*ur, ('Grizzly Bears', 20)], 'Stature, Size Shifter', turns=14)
 check('Stature: the power-up is used, and only once', max(once) == 1, (max(once), sum(once)))
-got = total_hits('            castable.extend(h for h in table.hand if h.get("until") == turn and h.get("profile") and not any(h is x for x in castable))', 'PEEK["hit"] = PEEK.get("hit", 0) + int(bool(c.get("glimpsed")))', [*ur, ('Glimpse the Impossible', 14), ('Grizzly Bears', 25)], 'Kenrith, the Returned King')
+got = total_hits('            castable.extend(h for h in table.hand if (h.get("until") == turn or h.get("exiled_now") == turn) and h.get("profile") and not any(h is x for x in castable))', 'PEEK["hit"] = PEEK.get("hit", 0) + int(bool(c.get("glimpsed")))', [*ur, ('Glimpse the Impossible', 14), ('Grizzly Bears', 25)], 'Kenrith, the Returned King')
 check('Glimpse the Impossible: the exiled cards are cast that turn', sum(got) > 0, sum(got))
 check('Teach by Example: a spell is copied', runs('            teach_turn[0] = None', [*ur, ('Teach by Example', 15), ("Night's Whisper", 20), ('Shock', 10), ('Swamp', 12)], 'Kenrith, the Returned King') > 0, '')
 t.BLOCKS = True

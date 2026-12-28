@@ -665,7 +665,7 @@ def _classify(entry: CardEntry, info: dict) -> dict:
     extra = (_land_ramp(text, not re.search(r"Instant|Sorcery", front), (short, short.split(",")[0]))
              if mv <= 4 and "Land" not in entry.type_line else None)
     if extra is not None:
-        return {**base, "kind": "landramp", "mv": mv + extra, "amount": 1, "ramp_lands": _ramp_lands(text), "extra_land_to_hand": bool(_LANDS_IN_HAND_RE.search(text)),
+        return {**base, "kind": "landramp", "mv": mv + extra, "activation": extra, "amount": 1, "ramp_lands": _ramp_lands(text), "extra_land_to_hand": bool(_LANDS_IN_HAND_RE.search(text)),
                 "sac_land": bool(re.search(r"^(?:sacrifice a land\.|as an additional cost to cast this spell, sacrifice a land\.)", text, re.I | re.M)),
                 "rebound": bool(re.search(r"^rebound\b", text, re.I | re.M))}
     return base
@@ -1213,9 +1213,13 @@ class Table:
 
     def put_ramp(self, c: dict, turn: int) -> int:
         """A mana card or ramp spell, paid for, takes effect. Returns the mana it can tap for right away."""
-        hand, battlefield, deck_colors = self.hand, self.battlefield, self.deck_colors
         self.cast_log.append(c)
         self._mark_played(c)
+        return self.ramp_arrives(c, turn)
+
+    def ramp_arrives(self, c: dict, turn: int) -> int:
+        """What a mana card does once it is there; a token copy of one arrives this way too, without being cast."""
+        hand, battlefield, deck_colors = self.hand, self.battlefield, self.deck_colors
         if c["kind"] == "landramp":
             if c.get("sac_land"):  # Roiling Regrowth, Harrow: one of your lands pays for them
                 gone = next((e for e in reversed(battlefield) if e["land"] and e.get("basic")), None) or next((e for e in reversed(battlefield) if e["land"]), None)
