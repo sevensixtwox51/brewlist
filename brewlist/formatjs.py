@@ -15,6 +15,11 @@ def loader_img(size: int = 96, margin: str = "0 auto 10px") -> str:
     return f'<img src="{LOADER_SRC}" alt="" width="{size}" height="{size}" style="display:block;margin:{margin}">'
 
 
+def money_text(n) -> str:
+    """`money` for what Python writes out."""
+    return f"${n:,.2f}"
+
+
 FORMAT_JS = r"""// ---- formatting helpers shared by the pages (formatjs.py) ----
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Number(n || 0).toLocaleString();

@@ -27,6 +27,8 @@
   & .btn { font-family: var(--serif); font-weight: 400; border-radius: 0; font-size: .9rem; }
   & .btn:not(.ghost):not(.danger) { background: var(--accent); color: light-dark(#fff, #1b1b3a); box-shadow: inset -4px -4px 0 rgba(0,0,0,.28), inset 4px 4px 0 rgba(255,255,255,.28); }
   & .btn:is(.ghost, .danger) { border-width: 3px; }
+  /* wider letters than the other themes, so a figure is set smaller to stay in its tile */
+  & .stat-value { font-size: clamp(1rem, 12.5cqi, 1.8rem); }
 
   & .deck-tile { border-radius: 0; }
   & .deck-tile:not(.new-deck) { border: 4px solid var(--card-border); }

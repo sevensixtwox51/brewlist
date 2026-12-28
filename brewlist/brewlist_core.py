@@ -33,6 +33,7 @@ from . import art_credit, spellbook, symbols
 from .colorpips import COLOR_PIPS_CSS, COLOR_PIPS_JS
 from .sitenav import DATA_CREDITS, LEGAL_WORDS, WORDMARK_CSS, site_nav
 from .confirm import CONFIRM_JS
+from .formatjs import money_text
 from .pricerange import PRICE_RANGE_CSS, price_range_html
 from .theme import LIGHT_CSS
 
@@ -4169,8 +4170,11 @@ footer {{
 .hero-stripe {{ position: absolute; left: 0; right: 0; bottom: 0; height: 4px; display: flex; }}
 .hero-stripe span {{ flex: 1; }}
 .stat-tiles {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }}
-.stat-tile {{ background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 12px; padding: 12px 14px 13px; box-shadow: var(--shadow); min-width: 0; }}
-.stat-tile .stat-value {{ font-family: var(--serif); font-size: 2.1rem; font-weight: 600; line-height: 1.05; font-variant-numeric: tabular-nums; }}
+@media (max-width: 560px) {{ .stat-tile.cost, .stat-tile.value {{ grid-column: 1 / -1; }} }}
+.filter-bar .btn:not([hidden]), .filter-bar .price-range input[type=number] {{ height: 38px; box-sizing: border-box; }}
+.filter-bar .btn:not([hidden]) {{ padding-top: 0; padding-bottom: 0; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }}
+.stat-tile {{ background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 12px; padding: 12px 14px 13px; box-shadow: var(--shadow); min-width: 0; container-type: inline-size; }}
+.stat-tile .stat-value {{ font-family: var(--serif); font-size: clamp(1.3rem, 17cqi, 2.1rem); white-space: nowrap; font-weight: 600; line-height: 1.05; font-variant-numeric: tabular-nums; }}
 .stat-tile.owned .stat-value {{ color: var(--owned); }}
 .stat-tile.missing .stat-value {{ color: var(--missing); }}
 .stat-tile.cost .stat-value {{ color: var(--gold); }}
@@ -4280,8 +4284,8 @@ details.combos-panel > summary {{ font-family: var(--serif); font-size: 1.08rem;
   <div class="stat-tiles">
     <div class="stat-tile owned"><div class="stat-value" id="stat-owned">{owned}</div><div class="stat-label">Owned</div></div>
     <div class="stat-tile missing"><div class="stat-value" id="stat-missing">{missing}</div><div class="stat-label">Missing</div></div>
-    <div class="stat-tile cost"><div class="stat-value" id="stat-cost-nonfoil">${cost_nonfoil:.2f}</div><div class="stat-label">To complete</div><div class="stat-sub">non-foil &middot; <span id="stat-cost-foil">${cost_foil:.2f}</span> foil</div>{swap_line_html}</div>
-    <div class="stat-tile value" id="deck-value-stat" title="Click for a per-card breakdown"><div class="stat-value" id="stat-deck-value">${deck_value:.2f}</div><div class="stat-label">Deck value</div><div class="stat-sub">today&#39;s market &middot; owned <span id="stat-owned-value">${owned_value:.2f}</span></div></div>
+    <div class="stat-tile cost"><div class="stat-value" id="stat-cost-nonfoil">${cost_nonfoil:,.2f}</div><div class="stat-label">To complete</div><div class="stat-sub">non-foil &middot; <span id="stat-cost-foil">${cost_foil:,.2f}</span> foil</div>{swap_line_html}</div>
+    <div class="stat-tile value" id="deck-value-stat" title="Click for a per-card breakdown"><div class="stat-value" id="stat-deck-value">${deck_value:,.2f}</div><div class="stat-label">Deck value</div><div class="stat-sub">today&#39;s market &middot; owned <span id="stat-owned-value">${owned_value:,.2f}</span></div></div>
     <div class="stat-tile completion" title="Share of this deck you already own"><div class="stat-value" id="progress-pct">{pct:.0f}%</div><div class="stat-label">Complete</div><div class="progress"><div id="progress-bar" style="width:{pct:.1f}%"></div></div></div>
   </div>
   <div class="hero-badges">
@@ -4390,13 +4394,13 @@ function updateOverrideCounts() {{
 
   document.getElementById('stat-owned').textContent = owned;
   document.getElementById('stat-missing').textContent = missing;
-  document.getElementById('stat-cost-nonfoil').textContent = '$' + costNonfoil.toFixed(2);
-  document.getElementById('stat-cost-foil').textContent = '$' + costFoil.toFixed(2);
+  document.getElementById('stat-cost-nonfoil').textContent = money(costNonfoil);
+  document.getElementById('stat-cost-foil').textContent = money(costFoil);
   const swapNonfoil = document.getElementById('stat-swap-nonfoil'), swapFoil = document.getElementById('stat-swap-foil');
-  if (swapNonfoil) swapNonfoil.textContent = '$' + Math.max(0, costNonfoil - SWAP_SAVE_NONFOIL).toFixed(2);
-  if (swapFoil) swapFoil.textContent = '$' + Math.max(0, costFoil - SWAP_SAVE_FOIL).toFixed(2);
-  document.getElementById('stat-deck-value').textContent = '$' + deckValue.toFixed(2);
-  document.getElementById('stat-owned-value').textContent = '$' + ownedValue.toFixed(2);
+  if (swapNonfoil) swapNonfoil.textContent = money(Math.max(0, costNonfoil - SWAP_SAVE_NONFOIL));
+  if (swapFoil) swapFoil.textContent = money(Math.max(0, costFoil - SWAP_SAVE_FOIL));
+  document.getElementById('stat-deck-value').textContent = money(deckValue);
+  document.getElementById('stat-owned-value').textContent = money(ownedValue);
   const total = owned + missing;
   const pct = total ? (owned / total * 100) : 100;
   document.getElementById('progress-bar').style.width = pct.toFixed(1) + '%';
@@ -4702,11 +4706,11 @@ if (valueStat && valuePieModalOverlay) {{
       const color = s.owned ? ownedColor : missingColor;
       let tipText;
       if (s.members) {{
-        const shown = s.members.slice(0, 15).map(m => `${{m.name}}: $${{m.value.toFixed(2)}}`);
+        const shown = s.members.slice(0, 15).map(m => `${{m.name}}: ${{money(m.value)}}`);
         if (s.members.length > 15) shown.push(`+${{s.members.length - 15}} more`);
-        tipText = `${{s.name}} ($${{s.value.toFixed(2)}} total)\\n` + shown.join('\\n');
+        tipText = `${{s.name}} (${{money(s.value)}} total)\\n` + shown.join('\\n');
       }} else {{
-        tipText = `${{s.name}}: $${{s.value.toFixed(2)}}`;
+        tipText = `${{s.name}}: ${{money(s.value)}}`;
       }}
       const tipIdx = valuePieTooltips.push(tipText) - 1;
       const tipAttr = `data-tip-idx="${{tipIdx}}"`;
@@ -4723,8 +4727,8 @@ if (valueStat && valuePieModalOverlay) {{
     const missingTotal = total - ownedTotal;
     return `<svg viewBox="0 0 140 140" width="380" height="380" style="display:block;margin:0 auto;">${{paths}}</svg>
       <div class="pie-legend">
-        <span><span class="pie-swatch" style="background:${{ownedColor}};"></span>Owned $${{ownedTotal.toFixed(2)}}</span>
-        <span><span class="pie-swatch" style="background:${{missingColor}};"></span>Missing $${{missingTotal.toFixed(2)}}</span>
+        <span><span class="pie-swatch" style="background:${{ownedColor}};"></span>Owned ${{money(ownedTotal)}}</span>
+        <span><span class="pie-swatch" style="background:${{missingColor}};"></span>Missing ${{money(missingTotal)}}</span>
       </div>`;
   }}
   function openValuePieModal() {{
@@ -5362,12 +5366,12 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         swap_more = f"<li>and {len(swap_pairs) - 10} more</li>" if len(swap_pairs) > 10 else ""
         swap_line_html = (
             '<div class="stat-sub swap-line" id="swap-line">With your own cards: '
-            f'<b id="stat-swap-nonfoil">${max(0.0, totals["cost_nonfoil"] - swap_save_nonfoil):.2f}</b>'
+            f'<b id="stat-swap-nonfoil">{money_text(max(0.0, totals["cost_nonfoil"] - swap_save_nonfoil))}</b>'
             '<span class="info-bubble" tabindex="0" aria-label="How this is worked out"><i class="info-i">i</i><span class="info-pop">'
             'What finishing the deck would cost if you used cards you already own in place of the missing ones that show a '
             '&ldquo;You already own&rdquo; suggestion. Each owned card is used for one missing card at most, and the priciest '
-            f'cards choose first.<br><br>Foil: <b id="stat-swap-foil">${max(0.0, totals["cost_foil"] - swap_save_foil):.2f}</b><br>'
-            f'Saves <b>${swap_save_nonfoil:.2f}</b> across {len(swap_pairs)} card{"s" if len(swap_pairs) != 1 else ""}'
+            f'cards choose first.<br><br>Foil: <b id="stat-swap-foil">{money_text(max(0.0, totals["cost_foil"] - swap_save_foil))}</b><br>'
+            f'Saves <b>{money_text(swap_save_nonfoil)}</b> across {len(swap_pairs)} card{"s" if len(swap_pairs) != 1 else ""}'
             f'<ul class="swap-list">{swap_items}{swap_more}</ul></span></span></div>'
         )
     else:
@@ -5469,7 +5473,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         pills_html = "".join(
             f'<a class="price-pill{" best" if i == 0 else ""}" '
             f'href="{html.escape(url)}" target="_blank" rel="noopener noreferrer">'
-            f'{html.escape(label)} ${price:.2f}{_trend_span(label, trend)}</a>'
+            f'{html.escape(label)} {money_text(price)}{_trend_span(label, trend)}</a>'
             for i, (label, price, url) in enumerate(price_list)
         )
         if cardmarket:
@@ -5618,7 +5622,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
                 cheap_row_html = ""
                 if e.cheaper_alternatives:
                     cheap_links = " &middot; ".join(
-                        _alt_link(name, scryfall_id, f'{html.escape(name)} (${price:.2f})')
+                        _alt_link(name, scryfall_id, f'{html.escape(name)} ({money_text(price)})')
                         for name, price, scryfall_id in e.cheaper_alternatives
                     )
                     cheap_row_html = (

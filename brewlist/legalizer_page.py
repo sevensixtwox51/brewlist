@@ -139,6 +139,10 @@ details.lg-list > summary small { font-family:inherit; font-weight:400; font-siz
 .lg-list-bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0; }
 .lg-list-bar select { padding:7px 9px; border-radius:8px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); max-width:100%; min-width:0; text-overflow:ellipsis; }
 .lg-list-bar .sep { flex:1 1 auto; }
+.lg-list-bar select, .lg-list-bar .btn { height:36px; box-sizing:border-box; }
+.lg-list-bar .btn { padding-top:0; padding-bottom:0; }
+.lg-load input[type=text], .lg-load .btn { height:40px; box-sizing:border-box; }
+.lg-load .btn { padding-top:0; padding-bottom:0; }
 .lg-list-deck { margin:14px 0 4px; font-size:0.95rem; font-weight:600; }
 .lg-list-deck a { color:var(--accent); }
 .lg-li { display:grid; grid-template-columns:44px minmax(0, 1fr) auto auto; gap:10px; align-items:center; padding:6px 0; border-top:1px solid var(--card-border); font-size:0.9rem; }

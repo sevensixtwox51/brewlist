@@ -630,11 +630,11 @@ input[type="text"], input[type="url"], input[type="file"] {
 .deck-tile.compare-deck .deck-art { filter: brightness(0.78); }
 .deck-tile.compare-deck .deck-name { color: var(--series-a); }
 .deck-search { flex: 0 1 290px; min-width: 180px; margin-left: 10px; }
-.deck-search input[type="text"] { margin: 0; padding-top: 6px; padding-bottom: 6px; font-size: 0.85rem; border-radius: 999px; }
+.deck-search input[type="text"] { margin: 0; height: 32px; box-sizing: border-box; padding-top: 0; padding-bottom: 0; font-size: 0.85rem; border-radius: 999px; }
 .deck-search .clr-wrap { display: block; }
 @media (max-width: 640px) { .deck-search { flex: 1 0 100%; margin-left: 0; } .section-head .kind-filter { margin-left: 0; } }
 .no-deck-match { margin: -12px 0 28px; }
-.kind-filter { display: inline-flex; border: 1px solid var(--card-border); border-radius: 999px; overflow: hidden; margin-left: auto; margin-right: 14px; }
+.kind-filter { height: 32px; box-sizing: border-box; display: inline-flex; border: 1px solid var(--card-border); border-radius: 999px; overflow: hidden; margin-left: auto; margin-right: 14px; }
 .kf-btn { border: none; background: transparent; color: var(--text-dim); padding: 5px 14px; font: inherit; font-size: 0.8rem; cursor: pointer; }
 .kf-btn span { opacity: 0.65; margin-left: 3px; font-variant-numeric: tabular-nums; }
 .kf-btn:hover { color: var(--text); }
@@ -1728,7 +1728,9 @@ body::after {
 .builder-top { display:flex; flex-direction:column; gap:14px; }
 .builder-top-row { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; }
 .builder-top-row.builder-settings { justify-content:space-between; }
-.builder-top-row.builder-actions { align-items:center; }
+.builder-top-row.builder-actions { align-items:flex-start; }
+.builder-actions .action-group { align-items:flex-start; }
+.builder-actions .exact-color-toggle:not([hidden]) { display:flex; align-items:center; min-height:38px; }
 .builder-utility-actions { align-self:flex-start; position:relative; }
 /* The random commander is the card lightbox with two buttons under the card (which is that much smaller, to keep them on screen). */
 .rc-col { display:contents; }
@@ -1776,7 +1778,7 @@ body::after {
 /* One control height in the top panel, as in the filter rows below, so no button sits taller than its neighbour (a button, a
    link and a summary each work out their own height otherwise). The More menu's own items keep theirs. */
 .builder-top .action-group > .btn:not([hidden]), .builder-top .more-menu > summary, .builder-top .set-selection-field > .btn { height:38px; box-sizing:border-box; padding-top:0; padding-bottom:0; display:inline-flex; align-items:center; justify-content:center; }
-.builder-top input[type=text], .builder-top select { height:38px; box-sizing:border-box; }
+.builder-top input[type=text], .builder-top select, .builder-top input[type=number] { height:38px; box-sizing:border-box; }
 .builder-layout { display:grid; grid-template-columns: minmax(0, 1fr) clamp(440px, 27vw, 560px); gap:20px; align-items:start; margin-top:20px; }
 .builder-filters { display:flex; flex-direction:column; gap:10px; margin-bottom:24px; }
 .filter-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
@@ -1921,7 +1923,9 @@ body.compact .thumb-wrap { display:none; }
 .deck-row .row-name { display:flex; align-items:center; gap:8px; min-width:0; }
 .deck-row .row-name span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .deck-row .qty-controls { display:flex; align-items:center; gap:6px; flex-shrink:0; }
-.deck-row .qty-controls .qty-btn { width:22px; height:22px; padding:0; line-height:1; }
+.deck-row .qty-controls .qty-btn { width:26px; padding:0; line-height:1; }
+.deck-row .qty-controls .btn { height:26px; box-sizing:border-box; padding-top:0; padding-bottom:0; display:inline-flex; align-items:center; justify-content:center; }
+.deck-row .qty-controls .tile-icon-btn { width:26px; }
 .replace-popup {
   display:none; position:fixed; z-index:260; width:260px; max-height:320px; overflow-y:auto;
   background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:10px;
@@ -2223,7 +2227,7 @@ body.compact .deck-row .card-thumb { display:none; }
      list (flex column, only .set-selection-list scrolls) so they're
      always reachable without scrolling through however many sets are in
      the list first -- OK/Cancel especially shouldn't require hunting for. */
-  display:none; position:absolute; top:100%; left:0; margin-top:4px; width:280px; max-height:340px;
+  display:none; position:absolute; top:100%; left:0; margin-top:4px; width:300px; max-height:340px;
   background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:8px;
   box-shadow:var(--shadow); z-index:30; padding:8px; flex-direction:column;
 }
@@ -2234,6 +2238,7 @@ body.compact .deck-row .card-thumb { display:none; }
 .set-selection-list input { margin:0; cursor:pointer; }
 .set-selection-quick { display:flex; gap:8px; flex-shrink:0; }
 .set-selection-quick .btn { flex:1; }
+.set-selection-quick .btn, .set-selection-actions .btn { white-space:nowrap; padding-left:8px; padding-right:8px; }
 .set-selection-actions { display:flex; gap:8px; padding-top:6px; border-top:1px solid var(--card-border); flex-shrink:0; }
 .set-selection-actions .btn { flex:1; }
 .bv-badge {
@@ -2374,6 +2379,9 @@ body.gallery .builder-tile.in-deck::after { content:"\2713"; position:absolute; 
 .an-panel { background:var(--card-bg); border:1px solid var(--card-border); border-radius:12px; padding:14px 16px 16px; margin-bottom:16px; }
 .an-panel:has(> h4[style*="none"]) { display:none; }
 .duel-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.duel-controls select, .duel-controls input, .duel-controls .btn { height:36px; box-sizing:border-box; }
+.duel-controls .btn { padding-top:0; padding-bottom:0; }
+.deck-actions .btn { height:38px; box-sizing:border-box; padding-top:0; padding-bottom:0; display:inline-flex; align-items:center; justify-content:center; }
 #duel-result { margin-top:10px; }
 #duel-result > .hint:first-child { margin-top:0; }
 #duel-progress-label { margin:8px 0 0; }
@@ -2391,8 +2399,9 @@ body.gallery .builder-tile.in-deck::after { content:"\2713"; position:absolute; 
 #analyze-modal #rule0-list li { break-inside:avoid; }
 @media (max-width: 900px) { .an-grid { columns:1; } #analyze-modal #pitch-block { display:block !important; } }
 .stat-tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(132px, 1fr)); gap:10px; margin:0 0 14px; }
-.stat-tile { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:10px; padding:10px 12px 11px; min-width:0; }
-.stat-value { font-family:var(--serif); font-size:1.9rem; font-weight:600; line-height:1.05; color:var(--accent); font-variant-numeric:tabular-nums; }
+.stat-tile { background:var(--bg-elevated); border:1px solid var(--card-border); border-radius:10px; padding:10px 12px 11px; min-width:0; container-type:inline-size; }
+/* sized from its tile, as on Collection, so a figure never runs out of the box */
+.stat-value { font-family:var(--serif); font-size:clamp(1.2rem, 17cqi, 1.9rem); white-space:nowrap; font-weight:600; line-height:1.05; color:var(--accent); font-variant-numeric:tabular-nums; }
 .stat-tile.good .stat-value, .stat-colors b.good { color:var(--owned); }
 .stat-tile.ok .stat-value, .stat-colors b.ok { color:var(--gold); }
 .stat-tile.bad .stat-value, .stat-colors b.bad { color:var(--missing); }
@@ -4033,6 +4042,14 @@ function loadSetOptions() {{
 // Returns {{refreshLabel}}. `opts`: label (button text prefix), getExcluded/
 // setExcluded (read/write the excluded-codes list this instance owns),
 // onApply (called after OK commits a new selection).
+// A popup opens under its button, lined up with its left edge: near the right of a narrow screen that runs it off the side,
+// so it is pulled back by as much as it overhangs.
+function keepOnScreen(popup) {{
+  popup.style.left = '0px';
+  const over = popup.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
+  if (over > 0) popup.style.left = (-over) + 'px';
+}}
+
 function setupSetFilterPopup(btn, popup, opts) {{
   function refreshLabel() {{
     const excluded = new Set(opts.getExcluded());
@@ -4080,6 +4097,7 @@ function setupSetFilterPopup(btn, popup, opts) {{
     if (popup.classList.contains('show')) {{ popup.classList.remove('show'); return; }}
     render();
     popup.classList.add('show');
+    keepOnScreen(popup);
   }});
   document.addEventListener('click', (e) => {{
     if (popup.classList.contains('show') && !popup.contains(e.target) && e.target !== btn) {{
@@ -6242,7 +6260,7 @@ function colorIdentityLabel(identity) {{
 
 function statBadges(data) {{
   const badges = [
-    {{ cls: 'highlight', label: `&#128176; $${{data.deck_value.toFixed(2)}}`, tip: "Total deck value at today's market price" }},
+    {{ cls: 'highlight', label: `&#128176; ${{money(data.deck_value)}}`, tip: "Total deck value at today's market price" }},
   ];
   if (data.is_commander_format) {{
     const gcTip = data.game_changers_names.length
@@ -6300,7 +6318,7 @@ function rule0Items(data) {{
       items.push(`<b>Combos:</b> ${{data.combos_included}} already assembled, ${{data.combos_almost}} one card away`);
     }}
   }}
-  items.push(`<b>Deck value:</b> $${{data.deck_value.toFixed(2)}} (today's market)`);
+  items.push(`<b>Deck value:</b> ${{money(data.deck_value)}} (today's market)`);
   return items;
 }}
 
@@ -7117,7 +7135,7 @@ function buildBattleCardHtml(data) {{
   badges.push(colorIdentityLabel(deckColorIdentity()));
   if (data.is_commander_format && data.wotc_bracket) badges.push(`Bracket ${{data.wotc_bracket[0]}} (${{data.wotc_bracket[1]}})`);
   if (data.bracket_tag) badges.push(BRACKET_TAG_LABELS[data.bracket_tag] || data.bracket_tag);
-  badges.push(`$${{data.deck_value.toFixed(2)}}`);
+  badges.push(`${{money(data.deck_value)}}`);
   const included = data.combos_included_list || [];
   const almost = data.combos_almost_list || [];
   const comboLine = c => `${{c.uses.concat(c.requires || []).join(' + ')}} \\u2192 ${{c.produces.join(', ')}}`;

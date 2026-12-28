@@ -28,6 +28,7 @@ THEME_HEAD = r"""<style>
 .theme-btn { flex:none; width:34px; height:34px; display:inline-grid; place-items:center; padding:0; border-radius:8px; cursor:pointer;
   font:inherit; font-size:1.05rem; line-height:1; background:transparent; color:var(--text); border:1px solid var(--card-border); }
 .theme-btn:hover { border-color:var(--accent); color:var(--accent); }
+.header-actions > .theme-btn, .header-actions > .btn { align-self:stretch; height:auto; min-height:34px; }
 @media print { .theme-btn { display:none; } }
 </style>
 <script>

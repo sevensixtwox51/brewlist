@@ -195,6 +195,8 @@ table.ins-grid { border-collapse: separate; border-spacing: 4px; width: 100%; mi
 .br-setwrap { position: relative; }
 .br-setpop { display: none; position: absolute; z-index: 60; top: calc(100% + 6px); left: 0; width: 330px; max-width: calc(100vw - 24px); max-height: 380px; background: var(--bg-elevated); border: 1px solid var(--card-border); border-radius: 10px; box-shadow: var(--shadow); padding: 10px; }
 .br-setpop.show { display: block; }
+#br-sort, #br-dir, #br-viewmode { height:34px; box-sizing:border-box; }
+#br-dir { padding-top:0; padding-bottom:0; }
 .br-setpop input[type=text] { width: 100%; margin: 0 0 8px; box-sizing: border-box; }
 .br-setlist { overflow-y: auto; max-height: 280px; }
 .br-setlist label { display: flex; align-items: center; gap: 8px; padding: 3px 2px; font-size: 0.84rem; cursor: pointer; }
@@ -863,8 +865,9 @@ brEl('br-pips').addEventListener('click', (e) => {
 brEl('br-setbtn').addEventListener('click', (e) => {
   e.stopPropagation(); const pop = brEl('br-setpop'); pop.classList.toggle('show');
   if (pop.classList.contains('show')) {
-    pop.style.left = '0'; pop.style.right = 'auto';   // open to the left of the button instead when it would run off the right edge of the window
-    if (pop.getBoundingClientRect().right > window.innerWidth - 8) { pop.style.left = 'auto'; pop.style.right = '0'; }
+    pop.style.left = '0px';   // pulled back by as much as it would overhang the right edge, which never pushes it off the left
+    const over = pop.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
+    if (over > 0) pop.style.left = (-over) + 'px';
     brEl('br-setq').focus();
   }
 });

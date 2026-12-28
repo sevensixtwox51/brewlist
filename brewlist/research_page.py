@@ -32,6 +32,7 @@ RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + CARDBOX_CSS
 .rs-controls input[type=text] { flex:1 1 280px; min-width:0; margin:0; padding:9px 12px; border-radius:9px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); font-size:0.95rem; }
 .rs-controls select { padding:9px 10px; border-radius:9px; border:1px solid var(--card-border); background:var(--bg); color:var(--text); }
 .rs-filters { margin-top:-4px; }
+.rs-filters select, .rs-filters input[type=number] { height:38px; box-sizing:border-box; }
 .rs-filters .color-pips { flex-wrap:wrap; }
 .rs-tile .price-none { font-size:0.68rem; color:var(--text-dim); margin-top:3px; }
 .rs-results { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:14px; }
