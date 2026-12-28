@@ -63,8 +63,9 @@ CARDBOX_CSS = """.br-lb { display: none; position: fixed; inset: 0; z-index: 350
 .br-tilt .br-surge > i { animation: none; }  /* the lightbox's bands are moved from script */
 .br-tilt.surge.holo .br-glare::after { opacity: 0; }  /* a surge foil has its own colors instead of the rainbow band */
 @media (prefers-reduced-motion: reduce) { .br-surge > i { animation: none; } }
-.br-lb-art .flip { position: absolute; top: 12.5%; right: 8%; z-index: 2; width: 36px; height: 36px; padding: 0; border-radius: 999px; border: 2px solid #241f00; background: var(--gold); color: #241f00; cursor: pointer; font-size: 1.35rem; font-weight: 700; line-height: 1; animation: br-flip-pulse 1.5s ease-in-out infinite; }
+.br-lb-art .flip { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); z-index: 2; width: 36px; height: 36px; padding: 0; border-radius: 999px; border: 2px solid #241f00; background: var(--gold); color: #241f00; cursor: pointer; font-size: 1.35rem; font-weight: 700; line-height: 1; animation: br-flip-pulse 1.5s ease-in-out infinite; }
 .br-lb-art .flip:hover { filter: brightness(1.12); }
+@media (max-width: 760px) { .br-lb-art .flip { width: 30px; height: 30px; bottom: 4px; font-size: 1.15rem; } }   /* a small card: keep off its rules text */
 /* the same gold pulse as the Compare button: on a busy or dark picture the circle alone is easy to miss */
 @keyframes br-flip-pulse {
   0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--gold) 65%, transparent), 0 0 10px -2px var(--gold); }
