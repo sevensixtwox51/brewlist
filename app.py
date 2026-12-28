@@ -95,7 +95,7 @@ from brewlist.brewlist_core import (
 from brewlist.mana_sim import land_count_curve, simulate_mana
 from brewlist.synergy import deck_synergy_packages
 from brewlist.turn_clock import hold_early_combos, simulate_fight_clock, simulate_resilience, simulate_turn_clock
-from brewlist import fastest, pasted_list
+from brewlist import fastest, pasted_list, sim_pool
 from brewlist.pasted_list import PASTE_CSS, PASTE_HTML, PASTE_JS
 from brewlist.fastest_page import render_fastest_page
 from brewlist.legalizer import check_deck, measure_bracket, replacement_options
@@ -8961,10 +8961,11 @@ def _plan_guard(body, commander, wip_entries, gameplay, mix_targets, suggestions
         alt = build(plain_mix, pools=None, meta={})
         if not alt:
             return suggestions, mix_targets, None
-        shifted_clock = simulate_turn_clock(_clock_entries(wip_entries, suggestions, gameplay), games=600)
-        plain_clock = simulate_turn_clock(_clock_entries(wip_entries, alt, gameplay), games=600)
-        shifted_t8 = (shifted_clock or {}).get("by_turn", {}).get(8)
-        plain_t8 = (plain_clock or {}).get("by_turn", {}).get(8)
+        decks = [_clock_entries(wip_entries, picks, gameplay) for picks in (suggestions, alt)]
+        shares = sim_pool.killed_by(decks, 8, games=600)   # both at once, on several cores: one after another took a minute
+        if shares is None:
+            shares = [(simulate_turn_clock(deck, games=600) or {}).get("by_turn", {}).get(8) for deck in decks]
+        shifted_t8, plain_t8 = shares
     except Exception:  # noqa: BLE001 -- a guardrail, never a reason to fail a build
         return suggestions, mix_targets, None
     if shifted_t8 is None or plain_t8 is None or shifted_t8 + PLAN_CLOCK_TOLERANCE >= plain_t8:
