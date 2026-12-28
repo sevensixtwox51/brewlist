@@ -75,7 +75,7 @@ a.fk-pop:hover { color:var(--accent); }
 .fk-cards { flex:1 1 100%; display:grid; grid-template-columns:repeat(auto-fill, minmax(118px, 1fr)); gap:10px; }
 .fk-card { position:relative; min-width:0; }
 .fk-card img { width:100%; aspect-ratio:5/7; display:block; border-radius:6.5%; background:var(--bg); }
-.fk-card .qty { position:absolute; left:6px; bottom:6px; background:rgba(0,0,0,0.8); font-size:0.72rem; font-weight:700; padding:1px 7px; border-radius:999px; }
+.fk-card .qty { position:absolute; left:6px; bottom:6px; color:#fff; background:rgba(0,0,0,0.8); font-size:0.72rem; font-weight:700; padding:1px 7px; border-radius:999px; }
 .fk-card .cp-star, .fk-art .cp-star { position:absolute; left:6px; top:6px; margin:0; padding:0 6px; border-radius:999px; background:rgba(0,0,0,0.8); z-index:3; }
 @media (max-width: 560px) { .fk-art { margin:0 auto; } }
 /* budget on the left, unrestricted on the right; one under the other when there isn't room for both */

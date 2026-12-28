@@ -171,7 +171,7 @@ table.ins-grid { border-collapse: separate; border-spacing: 4px; width: 100%; mi
 .ins-card a.img { display: block; }
 .ins-card .flip, .hl-fc .flip { position: absolute; top: 6px; right: 6px; z-index: 2; width: 26px; height: 26px; border-radius: 999px; border: 1px solid var(--card-border); background: rgba(0,0,0,0.78); color: #fff; font-size: 0.95rem; line-height: 1; cursor: pointer; padding: 0; }
 .ins-card .flip:hover, .hl-fc .flip:hover { color: var(--accent); border-color: var(--accent); }
-.ins-card .rank { position: absolute; bottom: 6px; left: 6px; background: rgba(0,0,0,0.78); color: var(--text); font-weight: 600; font-size: 0.7rem; padding: 1px 7px; border-radius: 999px; }
+.ins-card .rank { position: absolute; bottom: 6px; left: 6px; background: rgba(0,0,0,0.78); color: #fff; font-weight: 600; font-size: 0.7rem; padding: 1px 7px; border-radius: 999px; }
 .ins-card .price { display: inline-block; white-space: nowrap; margin-top: 4px; font-size: 0.74rem; font-weight: 600; color: var(--owned); text-decoration: none; border: 1px solid color-mix(in srgb, var(--owned) 50%, var(--card-border)); border-radius: 999px; padding: 1px 8px; }
 .ins-card .price:hover { background: color-mix(in srgb, var(--owned) 16%, transparent); }
 .ins-view-tabs { display: inline-flex; margin: 0 0 16px 12px; vertical-align: middle; }

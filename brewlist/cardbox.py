@@ -126,7 +126,7 @@ CARDBOX_CSS = """.br-lb { display: none; position: fixed; inset: 0; z-index: 350
 .ph .ph-addpt { fill: var(--owned); stroke: var(--bg-elevated); stroke-width: 2; }
 .ph-lots { margin: 8px 0 0; padding: 0; list-style: none; font-size: 0.8rem; color: var(--text-dim); }
 .ph-lots li { padding: 1px 0; } .ph-lots b { color: var(--text); font-weight: 600; }
-.ph-tip { position: absolute; top: 0; pointer-events: none; background: rgba(0,0,0,0.85); border: 1px solid var(--card-border); border-radius: 8px; padding: 3px 8px; font-size: 0.78rem; white-space: nowrap; display: none; z-index: 2; }
+.ph-tip { position: absolute; top: 0; pointer-events: none; color: #fff; background: rgba(0,0,0,0.85); border: 1px solid var(--card-border); border-radius: 8px; padding: 3px 8px; font-size: 0.78rem; white-space: nowrap; display: none; z-index: 2; }
 .ph-tip b { color: var(--accent); font-variant-numeric: tabular-nums; }
 .chg { font-variant-numeric: tabular-nums; font-weight: 600; }
 .chg.up { color: var(--owned); } .chg.dn { color: #ff8a7a; } .chg.flat { color: var(--text-dim); }
@@ -144,7 +144,7 @@ CARDBOX_CSS = """.br-lb { display: none; position: fixed; inset: 0; z-index: 350
 .ph-progress i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
 .br-hist { margin-top: 16px; }
 @media (max-width: 700px) { .ph-movers { grid-template-columns: 1fr; } }
-.br-lb-nav { position: fixed; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border-radius: 12px; border: 1px solid var(--card-border); background: rgba(0,0,0,0.55); color: var(--text); font-size: 1.8rem; cursor: pointer; z-index: 351; }
+.br-lb-nav { position: fixed; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border-radius: 12px; border: 1px solid var(--card-border); background: rgba(0,0,0,0.55); color: #fff; font-size: 1.8rem; cursor: pointer; z-index: 351; }
 .br-lb-nav:hover { color: var(--accent); border-color: var(--accent); }
 .br-lb-nav.prev { left: 14px; } .br-lb-nav.next { right: 14px; }
 """

@@ -48,6 +48,12 @@ small = {"card tiles": re.search(r"\.cp-flip \{[^}]*\}", cardpic.CARDPIC_CSS).gr
          "Collection": re.search(r"\.ins-card \.flip, \.hl-fc \.flip \{[^}]*\}", open(collection_page.__file__, encoding="utf-8").read()).group(0)}
 check("the small flip buttons have a white arrow too: their circle is dark in light mode as well",
       all(re.search(r"color: ?#fff", css) for css in small.values()), small)
+from brewlist import fastest_page, research_page  # noqa: E402
+dark = {}
+for module, selector in ((cardbox, ".br-lb-nav"), (cardbox, ".ph-tip"), (collection_page, ".ins-card .rank"), (research_page, ".rs-card .pill"), (fastest_page, ".fk-card .qty")):
+    dark[selector] = re.search("^" + re.escape(selector) + r" \{[^}]*\}", open(module.__file__, encoding="utf-8").read(), re.M).group(0)
+pale = [name for name, css in dark.items() if not re.search(r"(?<![-a-z])color: ?#fff", css)]
+check("other words on a dark patch are white, so light mode can't print them near-black", not pale, pale)
 check("the shared pieces carry no str.format braces problems", "{{" not in cardpic.CARDPIC_JS and "{{" not in formatjs.FORMAT_JS)
 
 # -- /collection/finishes: the printings you own as a foil, and which are surge foils
