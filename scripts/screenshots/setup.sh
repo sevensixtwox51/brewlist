@@ -17,7 +17,7 @@ for f in price_index.json edhrec_cache.json printing_info.json spellbook_combos.
 done
 cp "$HERE/cdp.mjs" "$HERE/shoot.mjs" "$HERE/fastest_sample.py" "$BOX/"; mkdir -p "$BOX/out"
 if ! lsof -ti tcp:5053 >/dev/null 2>&1; then
-  cd "$BOX"; PORT=5053 nohup python3 app.py > out/app.out 2>&1 < /dev/null &
+  cd "$BOX"; NO_BROWSER=1 PORT=5053 nohup python3 app.py > out/app.out 2>&1 < /dev/null &
   disown; cd "$REPO"
 fi
 for i in $(seq 1 40); do curl -s -o /dev/null http://127.0.0.1:5053/decks && break; sleep 1; done
