@@ -38,6 +38,11 @@ faded = re.findall(r"[^{}\n]*(?:cp-pic|card-thumb)[^{}\n]*\{[^}]*(?<![\w-])opaci
 check("no card picture on Commander research is see-through: a theme's drawings would show through it and tint the art", not faded, faded)
 b = client.get("/builder").get_data(as_text=True)
 check("the builder's sample hand puts the foil star on foils (its surge bands come from thumbHtml)", 'class="hand-card"' in b and 'class="hand-star"' in b and "isFoilCard(c.scryfall_id, c)" in b)
+from brewlist import cardbox  # noqa: E402
+flip = re.search(r"\.br-lb-art \.flip \{[^}]*\}", cardbox.CARDBOX_CSS).group(0)
+check("the lightbox's flip button glows like the other buttons that want a click", "animation: br-flip-pulse" in flip and "@keyframes br-flip-pulse" in cardbox.CARDBOX_CSS, flip)
+check("and it is solid gold with a dark arrow, so it stands out from a dark card corner in light and dark alike", "background: var(--gold)" in flip and "color: #241f00" in flip, flip)
+check("and it sits on the art, below the title bar, so a solid button hides no mana cost on a small card", "top: 12.5%; right: 8%;" in flip, flip)
 check("the shared pieces carry no str.format braces problems", "{{" not in cardpic.CARDPIC_JS and "{{" not in formatjs.FORMAT_JS)
 
 # -- /collection/finishes: the printings you own as a foil, and which are surge foils

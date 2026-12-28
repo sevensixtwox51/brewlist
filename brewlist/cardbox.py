@@ -63,7 +63,14 @@ CARDBOX_CSS = """.br-lb { display: none; position: fixed; inset: 0; z-index: 350
 .br-tilt .br-surge > i { animation: none; }  /* the lightbox's bands are moved from script */
 .br-tilt.surge.holo .br-glare::after { opacity: 0; }  /* a surge foil has its own colors instead of the rainbow band */
 @media (prefers-reduced-motion: reduce) { .br-surge > i { animation: none; } }
-.br-lb-art .flip { position: absolute; top: 10px; right: 10px; z-index: 2; width: 32px; height: 32px; border-radius: 999px; border: 1px solid var(--card-border); background: rgba(0,0,0,0.7); color: var(--text); cursor: pointer; font-size: 1rem; }
+.br-lb-art .flip { position: absolute; top: 12.5%; right: 8%; z-index: 2; width: 36px; height: 36px; padding: 0; border-radius: 999px; border: 2px solid #241f00; background: var(--gold); color: #241f00; cursor: pointer; font-size: 1.35rem; font-weight: 700; line-height: 1; animation: br-flip-pulse 1.5s ease-in-out infinite; }
+.br-lb-art .flip:hover { filter: brightness(1.12); }
+/* the same gold pulse as the Compare button: on a busy or dark picture the circle alone is easy to miss */
+@keyframes br-flip-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--gold) 65%, transparent), 0 0 10px -2px var(--gold); }
+  50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--gold) 0%, transparent), 0 0 28px 2px var(--gold); }
+}
+@media (prefers-reduced-motion: reduce) { .br-lb-art .flip { animation: none; box-shadow: 0 0 0 3px var(--gold), 0 0 18px -2px var(--gold); } }
 .br-lb-art .flip:hover { color: var(--accent); border-color: var(--accent); }
 .br-lb-info { flex: 1 1 300px; min-width: 260px; }
 .br-lb-info h3 { font-family: var(--serif); font-weight: 600; font-size: 1.6rem; color: var(--accent); margin: 0 0 2px; }
