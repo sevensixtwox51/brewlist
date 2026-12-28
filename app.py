@@ -5702,8 +5702,9 @@ function checkNewCards(since, box) {{
   head.className = 'hint';
   head.style.cssText = 'margin:0 0 8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;';
   const dateIn = Object.assign(document.createElement('input'), {{ type: 'date', value: since || '' }});
-  dateIn.style.cssText = 'padding:3px 6px;font-size:0.8rem;';
+  dateIn.style.cssText = 'height:32px;box-sizing:border-box;padding:0 6px;font-size:0.8rem;';
   const go = Object.assign(document.createElement('button'), {{ className: 'btn ghost small', textContent: 'Check', onclick: () => checkNewCards(dateIn.value, box) }});
+  go.style.cssText = 'height:32px;box-sizing:border-box;padding-top:0;padding-bottom:0;';
   head.append('Cards added to your collection since', dateIn, go);
   box.appendChild(head);
   if (!brew.cards.length) {{ head.append(' -- the deck has no cards to compare them with.'); return Promise.resolve(); }}

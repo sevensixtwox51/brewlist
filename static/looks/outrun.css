@@ -5,13 +5,20 @@
   --accent: light-dark(#c01468, #ff9f43); --gold: light-dark(#ff8a3d, #ffb347); --series-a: light-dark(#0e7fa8, #35d7ff);
   --missing: light-dark(#c8234f, #ff5c8a); --owned: light-dark(#127a52, #6dffc0); --shadow: 0 12px 30px light-dark(rgba(110,30,110,.2), rgba(10,0,30,.65));
   --serif: "Avenir Next Condensed", "Futura", "Arial Narrow", sans-serif;
-  /* the striped sun behind the header, on the sky */
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='200'%3E%3Cdefs%3E%3ClinearGradient id='s' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffe566'/%3E%3Cstop offset='.55' stop-color='%23ff8a3d'/%3E%3Cstop offset='1' stop-color='%23ff2e88'/%3E%3C/linearGradient%3E%3Cmask id='m'%3E%3Crect width='300' height='200' fill='white'/%3E%3Cg fill='black'%3E%3Crect y='92' width='300' height='3'/%3E%3Crect y='110' width='300' height='5'/%3E%3Crect y='129' width='300' height='7'/%3E%3Crect y='150' width='300' height='9'/%3E%3Crect y='173' width='300' height='12'/%3E%3C/g%3E%3C/mask%3E%3C/defs%3E%3Ccircle cx='150' cy='140' r='125' fill='url(%23s)' mask='url(%23m)'/%3E%3C/svg%3E") no-repeat var(--sun-x, 68%) -18px / var(--sun, 250px) auto,
+  /* the striped sun, setting on the horizon to the right of the tabs */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='200'%3E%3Cdefs%3E%3ClinearGradient id='s' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffe566'/%3E%3Cstop offset='.55' stop-color='%23ff8a3d'/%3E%3Cstop offset='1' stop-color='%23ff2e88'/%3E%3C/linearGradient%3E%3Cmask id='m'%3E%3Crect width='300' height='200' fill='white'/%3E%3Cg fill='black'%3E%3Crect y='92' width='300' height='3'/%3E%3Crect y='110' width='300' height='5'/%3E%3Crect y='129' width='300' height='7'/%3E%3Crect y='150' width='300' height='9'/%3E%3Crect y='173' width='300' height='12'/%3E%3C/g%3E%3C/mask%3E%3C/defs%3E%3Ccircle cx='150' cy='140' r='125' fill='url(%23s)' mask='url(%23m)'/%3E%3C/svg%3E") no-repeat var(--sun-x, 84%) var(--sun-y, 71px) / var(--sun, 188px) auto,
     linear-gradient(180deg, light-dark(#ffe9d6, #12062e) 0, light-dark(#ffd0d4, #3a0f5c) 90px, light-dark(#ff9ec4, #a81f72) 165px,
       light-dark(#ffb27a, #ff7a45) 196px, light-dark(#f6dbea, #2a0f4a) 199px, var(--bg) 520px) no-repeat,
     var(--bg);
-  /* narrower windows: a smaller sun at the right edge, clear of the words */
-  @media (max-width: 1100px) { --sun: 160px; --sun-x: 98%; }
+  /* narrower windows have no room beside the tabs: a small sun at the top, between the title and the buttons; on phones,
+     where the buttons drop below, to the right of the title */
+  @media (max-width: 1200px) { --sun: 110px; --sun-y: -4px; --sun-x: 58%; }
+  @media (max-width: 860px) { --sun: 90px; --sun-y: -34px; --sun-x: 50%; }    /* too tight for all of it: it peeks in from the top */
+  @media (max-width: 700px) { --sun: 110px; --sun-y: -16px; --sun-x: 98%; }
+  @media (max-width: 360px) { --sun-y: -40px; }
+  @media (min-width: 521px) and (max-width: 700px) { &:has(.hub-tile) { --sun-y: -40px; } }    /* its buttons stay up beside the title */
+  /* the launch screen has no tabs and its panels start higher: the sun sits up between the title and the buttons */
+  @media (min-width: 1101px) { &:has(.hub-tile) { --sun-x: 55%; --sun-y: 6px; } }
   & .header-actions :is(.btn, .theme-btn) { background-color: var(--bg-elevated); }
   /* the road, running to the horizon behind everything */
   &::after { content: ""; position: fixed; left: 0; right: 0; bottom: 0; height: 46vh; z-index: -3; pointer-events: none; opacity: light-dark(.3, .55);
@@ -29,6 +36,8 @@
   & .site-nav a { font-family: var(--serif); font-style: italic; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; font-size: 1rem;
     border: 0; border-radius: 0; transform: skewX(-14deg); background: light-dark(rgba(255,250,246,.92), rgba(30,15,63,.9)); color: var(--text); }
   & .site-nav a.on { background: linear-gradient(90deg, #ff2e88, #ff9f43); color: #1b0730; }
+  /* narrower windows: tighter tabs, so the longest row (the Deck Builder's) still ends with the whole gear */
+  @media (min-width: 701px) and (max-width: 1000px) { & .site-nav a { font-size: .9rem; letter-spacing: .04em; padding-left: 11px; padding-right: 11px; } }
 
   & :is(.card:not([data-display-name]), .lg-panel, .fk-panel, .filter-bar) { border: 0; border-top: 3px solid #ff2e88; border-bottom: 3px solid var(--series-a); border-radius: 4px; }
   & :is(input[type="text"], input[type="url"], input[type="search"], input[type="number"], select) { border-radius: 0; border-left: 3px solid var(--series-a); }
@@ -40,4 +49,11 @@
   & .deck-commander { font-style: italic; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; }
   & .kind-badge { border-radius: 0; font-style: italic; }
   & .hub-tile { border-radius: 6px; border-bottom: 3px solid #ff2e88; }
+
+  /* the road runs behind everything, so words that would sit straight on it get a panel */
+  & :is(.builder-filters, .section-head, .legal-note, .hero-badges, .rs-banner > .info, #rs-deck > .rs-section, .ins-note) { background: var(--bg-elevated); border: 1px solid var(--card-border); border-radius: 4px; padding: 10px 14px; }
+  & :is(.grid-more, details.bucket > summary, footer) { background: var(--bg-elevated); border: 1px solid var(--card-border); border-radius: 4px; padding: 6px 12px; width: fit-content; margin-left: auto; margin-right: auto; }
+  & details.bucket > summary { margin-left: 0; }
+  & :is(.ins-back .btn, .deck-tile.new-deck) { background: var(--bg-elevated); }
+  & .section-head h2 { margin: 0; }
 }

@@ -63,4 +63,21 @@ for what, text in (("the report", page), ("the builder", builder)):
 with open(os.path.join(A.PROJECT_DIR if hasattr(A, "PROJECT_DIR") else ".", "static", "looks", "pixel.css"), encoding="utf-8") as fh:
     check("the pixel theme's wider letters get a smaller size", re.search(r"& \.stat-value[^{]*\{[^}]*cqi", fh.read()))
 
+with open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "static", "looks", "outrun.css"), encoding="utf-8") as fh:
+    outrun = fh.read()
+backed = " ".join(head for head, body in re.findall(r"(?m)^\s*& ([^{}\n]+)\{([^{}]*)\}", outrun) if "background: var(--bg-elevated)" in body)
+for words in (".builder-filters", ".grid-more", ".section-head", ".legal-note", ".hero-badges", "details.bucket > summary", "footer",
+              ".rs-banner > .info", "#rs-deck > .rs-section", ".ins-note", ".ins-back .btn", ".deck-tile.new-deck"):
+    check(f"Outrun gives {words} a backing, so its grid does not run through the words", words in backed, backed)
+check("Outrun's sun is placed by width, clear of the title and buttons", all(v in outrun for v in ("--sun-y", "max-width: 700px", "max-width: 1200px", ":has(.hub-tile)")))
+check("the new-cards date box is as tall as its button", re.search(r"dateIn\.style\.cssText = '[^']*height:(\d+)px", builder)
+      and re.search(r"go\.style\.cssText = '[^']*height:(\d+)px", builder))
+
+note = re.search(r"<p [^>]*>Brewlist is unofficial", page)
+check("the report's footer note can be given a backing like every page's", note and 'class="legal-note"' in note.group(0) and "opacity" not in note.group(0),
+      note and note.group(0))
+
+check("Outrun's tabs tighten on narrower windows, so the settings gear is not cut off",
+      re.search(r"(?s)@media \(min-width: 701px\) and \(max-width: 1000px\) \{[^}]*\.site-nav a \{[^}]*letter-spacing", outrun))
+
 print("FAILURES:", fails if fails else "none")

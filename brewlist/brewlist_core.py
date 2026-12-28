@@ -4299,7 +4299,7 @@ details.combos-panel > summary {{ font-family: var(--serif); font-size: 1.08rem;
 {combos_html}
 {deck_analysis_html}
 {buckets_html}
-<p style="max-width:760px;margin:28px auto 0;text-align:center;font-size:0.7rem;line-height:1.5;opacity:0.65;">{legal_words}<br>{data_credits}</p>
+<p class="legal-note" style="max-width:760px;margin:28px auto 0;text-align:center;font-size:0.7rem;line-height:1.5;color:var(--text-dim);">{legal_words}<br>{data_credits}</p>
 </main>
 <footer>Generated {generated} &middot; {deck_name}</footer>
 
