@@ -68,7 +68,7 @@ r = client.post("/fastest/run-all", json={"blocks": True, "swap": True, "pairs":
 check("it starts", r.get_json() == {"started": True}, r.get_json())
 check("one search at a time", len(searches()) == 1)
 check("a second run is refused while it goes", client.post("/fastest/run-all", json={}).status_code == 409)
-check("shut down says more brackets are waiting", "3 more bracket(s)" in " ".join(app._running_work()))
+check("shut down says more brackets are waiting", "3 more search(es)" in " ".join(app._running_work()))
 finish_all()
 got = [(a[3], "--full" in a, "--no-pairs" in a) for a in searches()]
 check("every bracket in turn, swapping, each with its own combo choice",
@@ -96,12 +96,55 @@ client.post("/fastest/start", json={"bracket": "4"})
 finish_all()
 check("a single search afterwards is just that one", [a[3] for a in searches()] == ["4"] and app._FAST_JOB["queue_total"] == 0)
 
-from brewlist.fastest_page import FASTEST_STYLE
+# any price and a budget: one search after the other
+launched.clear()
+client.post("/fastest/start", json={"bracket": "3", "budgets": [100, None]})
+finish_all()
+got = [(a[3], [x for x in a if x.startswith("--budget=")]) for a in searches()]
+check("one press searches the budget, then any price", got == [("3", ["--budget=100"]), ("3", [])], got)
+check("each keeps its own note of what the collection was like", {"3", "3-under100"} <= set(app._fast_keys()), app._fast_keys())
+launched.clear()
+client.post("/fastest/run-all", json={"budget": 75})
+finish_all()
+got = [(a[3], [x for x in a if x.startswith("--budget=")]) for a in searches()]
+check("run all brackets does both in every one", got == [(b, extra) for b in ("1-2", "3", "4", "4+") for extra in (["--budget=75"], [])], got)
+launched.clear()
+for bad in ([0], [-5], ["lots"], [], "100"):
+    r = client.post("/fastest/start", json={"bracket": "3", "budgets": bad})
+    check(f"budgets {bad!r} is refused", r.status_code == 400 and not searches(), (r.status_code, searches()))
+
+from brewlist.fastest_page import FASTEST_BODY, FASTEST_STYLE
 import brewlist.fastest_page
 with open(brewlist.fastest_page.__file__, encoding="utf-8") as f:
     PAGE_SOURCE = f.read()
 check("another search shrinks to a line, so these results stay in view", ".fk-progress.elsewhere #fk-decks" in FASTEST_STYLE)
 check("a bracket with nothing saved says so", "Nothing saved yet for bracket " in PAGE_SOURCE)
+check("the results have two sides, budget on the left with its price box",
+      all(t in FASTEST_BODY for t in ('id="fk-budget"', 'id="fk-any"', 'id="fk-max"'))
+      and FASTEST_BODY.index('id="fk-budget"') < FASTEST_BODY.index('id="fk-max"') < FASTEST_BODY.index('id="fk-any"'))
+
+# saving a budget deck keeps the limit on it, so the builder's swaps stay inside it
+saved = {}
+app.save_project = lambda deck_id, **fields: saved.update(fields)
+app.auto_deck_mix = lambda *a: {"mix": {}}
+app.gameplay_data_in_index = lambda: {}
+asked = []
+app._fast_result = lambda bracket, blocks=True, two_card=True, budget=None: (asked.append(budget), {"results": [{"key": "k", "commander": {"name": "Boss"}, "cards": []}]})[1]
+client.post("/fastest/save", json={"bracket": "3", "key": "k", "budget": 100})
+check("a budget deck is read from the budget results and saved with the limit on",
+      asked == [100.0] and saved.get("price_limit") == {"card": None, "total": 100.0, "commander": True}, (asked, saved.get("price_limit")))
+saved.clear()
+client.post("/fastest/save", json={"bracket": "3", "key": "k"})
+check("an unrestricted one has no limit", asked[-1] is None and not saved.get("price_limit", {}).get("total"), saved.get("price_limit"))
+
+# a result saved before decks carried a price gets today's added as it is shown
+app.load_collection = lambda path: {}
+app.scryfall_prices_in_index = lambda: {}
+app.prices_data_in_index = lambda: {}
+app.Prices = lambda *a: type("PriceList", (), {"deck_cost": lambda self, entries: (12.5, 0)})()
+old = [{"commander": {"name": "Boss"}, "cards": []}, {"commander": {"name": "Boss"}, "cards": [], "price": 3.0}]
+app._fast_add_prices(old)
+check("an older result says what it costs today, and one that has a price keeps it", [r.get("price") for r in old] == [12.5, 3.0], old)
 
 print("FAILURES:", fails or "none")
 raise SystemExit(1 if fails else 0)

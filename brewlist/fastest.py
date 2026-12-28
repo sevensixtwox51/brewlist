@@ -24,6 +24,9 @@ It is a search, not a proof: "strongest" here means fastest against opponents wh
 decks the search tried. Interaction and card draw that don't speed up a kill are fair game for cutting, which is why each
 result also says how it holds up against a board wipe and removal.
 
+A search can be held to a budget (--budget=100): every deck is then made from the cheapest copy you own of each card and costs
+no more than that at today's prices, commander included (brewlist/price_limit.py). Its results have a file of their own.
+
 Runs in a process of its own (it keeps several cores busy for minutes):  python3 -m brewlist.fastest <bracket> <data dir> [--open] [--how]
 (--open: the older search, where opponents never block; its results are kept in their own file. --how: fill in how each saved deck wins, no search)
 Progress goes to stdout, one JSON object per line; results are saved to <data dir>/fastest_<bracket>.json as they arrive.
@@ -46,18 +49,28 @@ from .brewlist_core import (
     CardEntry, commander_eligible, estimate_deck_bracket, estimate_wotc_bracket, find_deck_combos, game_changers_in_index,
     gameplay_data_in_index, load_collection, normalize_name, EXTRA_TURN_LOW_QUANTITY_MAX, PERMANENT_FAST_MANA, WOTC_BRACKET_GAME_CHANGER_MAX,
     WOTC_BRACKET_FAST_MANA_MAX,
-    creates_loop_lock_or_win,
+    creates_loop_lock_or_win, prices_data_in_index, scryfall_prices_in_index,
 )
 from .deck_builder import (
     _filter_candidates, auto_deck_mix, brew_to_card_entries, card_copy_limit, owned_collection_gameplay_view, suggest_builder_cards,
 )
 from . import deck_builder as builder
 from . import turn_clock as clock
+from .price_limit import Limit, Prices, apply_card_limit, fit_total, parse_limit
 
 BRACKETS = ("1-2", "3", "4", "4+")
 _RANK = {"1-2": 0, "3": 1, "4": 2, "5": 3, "4+": 3}    # "4+" is the search with no limits: Bracket 5
 _LIMITED = {"1-2": 2, "3": 3, "4": 4}      # the brackets that cap Game Changers, by their number in WotC's limits
 PAIRS = os.environ.get("BREWLIST_PAIRS") != "0"    # False: no deck with a two-card combo (main's --no-pairs)
+
+
+def budget_amount(value) -> float | None:
+    """A budget in dollars, or None when `value` isn't a usable one."""
+    limit = parse_limit({"total": value})
+    return limit.total if limit else None
+
+
+BUDGET = budget_amount(os.environ.get("BREWLIST_BUDGET"))    # the most a deck may cost today (main's --budget=); None: no limit
 SCREEN_GAMES = 300
 SECOND_LOOK = 40
 SECOND_GAMES = 600
@@ -92,9 +105,9 @@ def pairs_allowed(bracket: str) -> bool:
     return PAIRS and bracket not in ("1-2", "3")
 
 
-def results_path(data_dir: str, bracket: str, blocks: bool = True, pairs: bool = True) -> str:
+def results_path(data_dir: str, bracket: str, blocks: bool = True, pairs: bool = True, budget: float | None = None) -> str:
     """Where a bracket's results are kept: the search with opponents who block, and the older one where nothing does, each have a file."""
-    return os.path.join(data_dir, f"fastest_{bracket.replace('+', 'plus').replace('-', '')}{'' if blocks else '_open'}{'' if bracket == '1-2' or (pairs and bracket != '3') else '_nopairs'}.json")
+    return os.path.join(data_dir, f"fastest_{bracket.replace('+', 'plus').replace('-', '')}{'' if blocks else '_open'}{'' if bracket == '1-2' or (pairs and bracket != '3') else '_nopairs'}{'' if budget is None else f'_under{budget:g}'}.json")
 
 
 def workers() -> int:
@@ -139,11 +152,34 @@ def _load(data_dir: str, spellbook: tuple | None = None, reports=None) -> None:
         core.SPELLBOOK_GATE = partial(_spellbook_turn, *spellbook)
         core.SPELLBOOK_RETRY_WAITS = SPELLBOOK_RETRIES
     gameplay = gameplay_data_in_index()
-    view = owned_collection_gameplay_view(load_collection(os.path.join(data_dir, "collection.csv")), gameplay)
+    owned = load_collection(os.path.join(data_dir, "collection.csv"))
+    view = owned_collection_gameplay_view(owned, gameplay)
+    _STATE.pop("prices", None)
+    _STATE.update(owned=owned, left_out=set())
+    if BUDGET is not None:    # every card as the cheapest copy you own; one with no price is left out
+        view, _STATE["left_out"] = apply_card_limit(Limit(total=BUDGET), _price_list(), view,
+                                                    [normalize_name(r["name"]) for r in view], set(), cheapest=True)
     rows = {normalize_name(r["name"]): r for r in view}
     commanders = {k: r for k, r in rows.items() if commander_eligible(r["type_line"], r.get("oracle_text"))
                   and (r.get("legalities") or {}).get("commander") in (None, "Legal")}
     _STATE.update(gameplay=gameplay, view=view, rows=rows, commanders=commanders, game_changers=game_changers_in_index())
+
+
+def _price_list() -> Prices | None:
+    """Today's prices, read the first time they are wanted (None before the collection is read)."""
+    if "prices" not in _STATE and "owned" in _STATE:
+        _STATE["prices"] = Prices(_STATE["owned"], scryfall_prices_in_index(), prices_data_in_index())
+    return _STATE.get("prices")
+
+
+def _price(entries: list[CardEntry]) -> float | None:
+    """What a deck costs today, commander included; None when there are no prices to go by."""
+    prices = _price_list()
+    return None if prices is None else round(prices.deck_cost(entries)[0], 2) or None
+
+
+def _cost(commander: dict, cards: list[dict]) -> float:
+    return round(_price_list().deck_cost(brew_to_card_entries({"commander": commander, "cards": cards}))[0], 2)
 
 
 def _card_dict(row: dict, quantity: int = 1) -> dict:
@@ -166,11 +202,27 @@ def _build(key: str, bracket: str, banned: set[str], combos: bool) -> tuple[dict
     commander = _card_dict(row)
     wip = brew_to_card_entries({"commander": commander, "cards": []})
     mix = auto_deck_mix(row["name"], _STATE["gameplay"].get(key), None)["mix"]
-    suggestions = suggest_builder_cards(
-        wip, _STATE["view"], "commander", None, target_size=100, commander_color_identity=row.get("color_identity"),
-        max_suggestions=100, mix_targets=mix, gameplay=_STATE["gameplay"], intended_bracket=bracket,
-        excluded_card_names=banned or None, use_combos=combos,
-    )
+
+    def pick(view: list, excluded: set) -> list[dict]:
+        return suggest_builder_cards(
+            wip, view, "commander", None, target_size=100, commander_color_identity=row.get("color_identity"),
+            max_suggestions=100, mix_targets=mix, gameplay=_STATE["gameplay"], intended_bracket=bracket,
+            excluded_card_names=excluded or None, use_combos=combos,
+            stand_ins=BUDGET is not None,    # on a budget a job runs out of cards sooner: fill it with another of yours
+        )
+
+    if BUDGET is None:
+        suggestions = pick(_STATE["view"], banned)
+    else:
+        limit, prices, excluded = Limit(total=BUDGET), _price_list(), banned | _STATE["left_out"]
+        held = prices.deck_total(limit, wip)[0]
+        if held > BUDGET:
+            return None     # the commander alone is over
+        fit = fit_total(limit, prices, _STATE["view"], excluded, list(_STATE["rows"]), {normalize_name(row["name"])}, held,
+                        lambda view, left_out, pools: pick(view, left_out), first=(pick(_STATE["view"], excluded), {}), want_pools=False)
+        if fit.over:
+            return None
+        suggestions = fit.picks
     cards = []
     for s in suggestions:
         if not s.get("owned", True):
@@ -178,7 +230,7 @@ def _build(key: str, bracket: str, banned: set[str], combos: bool) -> tuple[dict
         known = _STATE["rows"].get(normalize_name(s["name"])) or {}
         cards.append({**{k: s.get(k, known.get(k)) for k in _CARD_FIELDS}, "quantity": s.get("quantity", 1)})
     cards = _within_game_changers(key, cards, bracket)
-    if sum(c["quantity"] for c in cards) != 99:
+    if sum(c["quantity"] for c in cards) != 99 or (BUDGET is not None and _cost(commander, cards) > BUDGET + 0.005):
         return None
     return commander, cards
 
@@ -339,7 +391,8 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
     entries = _entries(commander_card, cards)
     pool_rows = _filter_candidates(brew_to_card_entries({"commander": commander_card, "cards": []}), _STATE["view"], "commander", None,
                                    commander_card.get("color_identity"), bracket, None, banned or None)
-    pool_rows = [r for r in pool_rows if "Land" not in (r.get("type_line") or "").split("//")[0]]
+    pool_rows = [r for r in pool_rows if "Land" not in (r.get("type_line") or "").split("//")[0]
+                 and normalize_name(r["name"]) not in _STATE.get("left_out", ())]
     pool_entries = _entries(commander_card, [_card_dict(r) for r in pool_rows])
 
     # every card read once, then swaps are just list surgery
@@ -366,12 +419,30 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
 
     guard = builder._PairGuard(entries, bracket)   # nothing that pairs into a combo this deck may not hold
 
+    prices_paid: dict[tuple, float] = {}
+
+    def paid(name: str, copies: int) -> float:
+        if (name, copies) not in prices_paid:    # asked for every card of every deck tried
+            row = rows.get(normalize_name(name)) or {}
+            prices_paid[name, copies] = _price_list().value(name, copies, row.get("scryfall_id"))[0]
+        return prices_paid[name, copies]
+
+    def cost(of: list[dict]) -> float:
+        held = Counter(c["name"] for c in of)
+        held[commander_card.get("name") or commander["name"]] += 1
+        return sum(paid(name, n) for name, n in held.items())
+
+    # a deck whose prices have gone up past the budget since it was built still takes swaps that cost no more
+    most = None if BUDGET is None else max(BUDGET, cost(deck))
+
     def allowed(card: dict, at: int) -> bool:
         name = card["name"]
         if role_of(card) != role_of(deck[at]):
             return False
         guard.taken = {guard._key(c["name"]) for i, c in enumerate(deck) if i != at}
         if guard.blocked(card):
+            return False
+        if most is not None and cost(with_card(at, card)) > most + 0.005:
             return False
         if name in basics:
             return deck[at]["name"] != name
@@ -439,8 +510,17 @@ def _tune_cards(commander_card: dict, cards: list[dict], bracket: str, banned: s
         first_of_role: dict[str, int] = {}
         for i in weak:
             first_of_role.setdefault(role_of(deck[i]), i)
-        tried = [(card, first_of_role[role_of(card)]) for card in shortlist
-                 if (full or card["name"] in standing) and role_of(card) in first_of_role and allowed(card, first_of_role[role_of(card)])]
+        def place(card: dict) -> int | None:
+            """The slot a card is first tried in: the least missed of its role. On a budget a card too dear for that one may
+            still fit in place of a dearer card further down."""
+            role = role_of(card)
+            if role not in first_of_role:
+                return None
+            if most is None:
+                return first_of_role[role] if allowed(card, first_of_role[role]) else None
+            return next((i for i in weak if role_of(deck[i]) == role and allowed(card, i)), None)
+
+        tried = [(card, at) for card in shortlist if full or card["name"] in standing for at in [place(card)] if at is not None]
         if len(tried) > SHORTLIST:      # a short look at every card picks the ones worth a longer one
             tried = [t for _, _, t in sorted(((-fit(with_card(at, card), _TRAIN_SEEDS[0], LOOK), n, (card, at)) for n, (card, at) in enumerate(tried)),
                                              key=lambda x: x[:2])[:SHORTLIST]]
@@ -613,7 +693,7 @@ class _Straight:
 
 def improve(bracket: str, data_dir: str, key: str, emit) -> dict:
     """One round of card swapping for one deck of a saved search, with every core playing its games."""
-    path = results_path(data_dir, bracket, clock.BLOCKS, PAIRS)
+    path = results_path(data_dir, bracket, clock.BLOCKS, PAIRS, BUDGET)
     with open(path, encoding="utf-8") as f:
         saved = json.load(f)
     old = next((r for r in saved["results"] if r["key"] == key), None)
@@ -704,6 +784,7 @@ def _result(key: str, begun: dict, best: dict, base: dict, final: dict) -> dict:
         "interaction": {"baseline": tough["baseline"], "both": tough["both"]} if tough else None,
         "bracket": estimate, "combos": [c.get("uses") for c in (combos or [])][:6], "combos_checked": combos is not None,
         "game_changers": sorted(c["name"] for c in [commander, *cards] if normalize_name(c["name"]) in _STATE["game_changers"]),
+        "price": _price(_listed(best)),
     }
 
 
@@ -845,7 +926,7 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None, 
         keys = [k for k in keys if k not in _STATE["game_changers"]]
     keys = sorted(keys)[:commanders_limit]
     out = {"bracket": bracket, "started": datetime.now(timezone.utc).isoformat(), "commanders": len(keys), "finished": False, "results": [],
-           "blocks": clock.BLOCKS, "two_card": PAIRS}
+           "blocks": clock.BLOCKS, "two_card": PAIRS, "budget": BUDGET}
 
     # card powers and loyalties not in the app's cache yet are fetched once here, not by every process at once
     wanted = [r["name"] for r in _STATE["view"] if any(t in r["type_line"] for t in ("Creature", "Planeswalker", "Vehicle", "Spacecraft"))]
@@ -901,7 +982,7 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None, 
         def show(result: dict) -> None:
             out["results"] = [r for r in out["results"] if r["key"] != result["key"]] + [result]
             out["results"].sort(key=lambda r: -r["score"])
-            _save(results_path(data_dir, bracket, clock.BLOCKS, PAIRS), out)
+            _save(results_path(data_dir, bracket, clock.BLOCKS, PAIRS, BUDGET), out)
 
         tuned: list[tuple[dict, dict]] = []
 
@@ -924,7 +1005,7 @@ def run(bracket: str, data_dir: str, emit, commanders_limit: int | None = None, 
                      "Looking harder for swaps in the fastest decks", show)
 
     out.update(finished=True, seconds=round(time.time() - started), when=datetime.now(timezone.utc).isoformat())
-    _save(results_path(data_dir, bracket, clock.BLOCKS, PAIRS), out)
+    _save(results_path(data_dir, bracket, clock.BLOCKS, PAIRS, BUDGET), out)
     return out
 
 
@@ -933,7 +1014,7 @@ def add_how_won(bracket: str, data_dir: str) -> int:
     again (a result saved by an older simulator keeps its decks but gets new numbers; "before swapping" stays as it was).
     Returns how many decks it measured."""
     _load(data_dir)
-    path = results_path(data_dir, bracket, clock.BLOCKS, PAIRS)
+    path = results_path(data_dir, bracket, clock.BLOCKS, PAIRS, BUDGET)
     with open(path, encoding="utf-8") as f:
         saved = json.load(f)
     done = 0
@@ -953,7 +1034,7 @@ def add_how_won(bracket: str, data_dir: str) -> int:
 
 
 def main() -> int:
-    global PAIRS
+    global PAIRS, BUDGET
     bracket, data_dir = sys.argv[1], sys.argv[2]
     if "--no-pairs" in sys.argv[3:]:    # the pool's processes read the variable
         os.environ["BREWLIST_PAIRS"] = "0"
@@ -961,8 +1042,15 @@ def main() -> int:
     if "--open" in sys.argv[3:]:    # the older search, where every attacker gets through; the pool's processes read the variable
         os.environ["BREWLIST_BLOCKS"] = "0"
         clock.BLOCKS = False
-    if bracket not in BRACKETS:
-        print(json.dumps({"error": "Unknown bracket."}), flush=True)
+    asked = next((a.split("=", 1)[1] for a in sys.argv[3:] if a.startswith("--budget=")), None)
+    if asked is not None:    # the pool's processes read the variable
+        BUDGET = budget_amount(asked)
+        os.environ["BREWLIST_BUDGET"] = asked
+    else:
+        os.environ.pop("BREWLIST_BUDGET", None)
+        BUDGET = None
+    if bracket not in BRACKETS or (asked is not None and BUDGET is None):
+        print(json.dumps({"error": "Unknown bracket." if bracket not in BRACKETS else "The budget must be a number above 0."}), flush=True)
         return 1
     if "--how" in sys.argv[3:]:    # fill in how each saved deck wins, without searching again
         print(add_how_won(bracket, data_dir), "decks filled in")

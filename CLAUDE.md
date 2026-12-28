@@ -48,4 +48,6 @@ Change these only when asked.
 
 ## Before saying a visual change is done
 
-Look at it wide, at about 900px and at phone width, and read the screenshot. Check two-faced cards, owned and not owned.
+Look at it wide, at about 900px and at phone width, **in every theme, light and dark**, and read the screenshot. Check
+two-faced cards, owned and not owned. Words that sit straight on the page (a heading outside a panel) end up on a theme's
+drawings: give them a panel.

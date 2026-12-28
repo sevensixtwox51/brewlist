@@ -7,6 +7,7 @@ from .cardbox import CARDBOX_CSS, CARDBOX_HTML
 from .cardpic import CARDPIC_CSS, CARDPIC_HTML, CARDPIC_JS
 from .formatjs import loader_img
 from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
+from .pricerange import price_max_html
 from .thumb_lightbox import THUMB_LIGHTBOX_JS
 
 FASTEST_STYLE = LANDSCAPE_CSS + CARDBOX_CSS + CARDPIC_CSS + """
@@ -75,14 +76,30 @@ a.fk-pop:hover { color:var(--accent); }
 .fk-card { position:relative; min-width:0; }
 .fk-card img { width:100%; aspect-ratio:5/7; display:block; border-radius:6.5%; background:var(--bg); }
 .fk-card .qty { position:absolute; left:6px; bottom:6px; background:rgba(0,0,0,0.8); font-size:0.72rem; font-weight:700; padding:1px 7px; border-radius:999px; }
-.fk-card .cp-star { position:absolute; left:6px; top:6px; margin:0; padding:0 6px; border-radius:999px; background:rgba(0,0,0,0.8); z-index:3; }
+.fk-card .cp-star, .fk-art .cp-star { position:absolute; left:6px; top:6px; margin:0; padding:0 6px; border-radius:999px; background:rgba(0,0,0,0.8); z-index:3; }
 @media (max-width: 560px) { .fk-art { margin:0 auto; } }
+/* budget on the left, unrestricted on the right; one under the other when there isn't room for both */
+/* each side is a heading panel over its decks; the two panels share a row, so both lists start level */
+.fk-sides { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); column-gap:18px; }
+.fk-side { display:grid; grid-template-rows:subgrid; grid-row:span 2; grid-template-columns:minmax(0, 1fr); min-width:0; }
+.fk-results { container-type:inline-size; align-self:start; min-width:0; }
+.fk-side .fk-panel .fk-sub:last-child, .fk-said:empty + .fk-sub { margin-bottom:0; }
+/* themes draw along the foot of a panel: these are short, so their words are kept clear of it */
+:root[data-look] .fk-side > .fk-panel { padding-bottom:44px; }
+.fk-side-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; min-height:38px; margin:0 0 4px; }
+.fk-side-head h2 { margin:0; }
+.fk-jump { display:none; margin-left:auto; font-size:0.8rem; color:var(--text-dim); }
+.fk-jump:hover { color:var(--accent); }
+@media (max-width:1100px) { .fk-sides { grid-template-columns:minmax(0, 1fr); } .fk-jump { display:inline; } }
+@container (max-width:760px) { .fk-stats { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+@container (max-width:600px) { .fk-art { width:130px; flex-basis:130px; } .fk-body { flex-basis:230px; } }
+@container (max-width:410px) { .fk-art { width:170px; flex-basis:170px; margin:0 auto; } }
 """
 
 FASTEST_BODY = """
   <div class="fk-panel">
     <h2>Fastest table kill</h2>
-    <p class="fk-sub">Which deck you can build from your own cards finishes all three opponents soonest. It tries every commander you own, takes a second look at the best ones with your combos, then ranks the top ten as Suggest builds them. That takes minutes. To tune one, press <b>Make this one faster</b> on it: that swaps in other cards you own and takes longer. You can leave the page and come back.</p>
+    <p class="fk-sub">Which deck you can build from your own cards finishes all three opponents soonest. It tries every commander you own, takes a second look at the best ones with your combos, then ranks the top ten as Suggest builds them. It does that twice: held to a budget (on the left), then with any card you own (on the right). With several hundred commanders on an 8-core Mac, the budget side takes about half an hour and the other about twenty minutes. To tune one, press <b>Make this one faster</b> on it: that swaps in other cards you own and takes longer. You can leave the page and come back.</p>
     <p class="fk-sub">Pick a bracket:</p>
     <div class="fk-brackets" id="fk-brackets">
       <button type="button" data-b="1-2">Bracket 1-2<small>No Game Changers, no two-card combos that loop, lock or win, at most one extra turn</small></button>
@@ -101,7 +118,7 @@ FASTEST_BODY = """
     <div class="fk-all">
       <button type="button" class="btn ghost small" id="fk-all">Run all brackets</button>
       <label><input type="checkbox" id="fk-swap" checked> Also swap cards to make all ten decks faster</label>
-      <small>Searches 1-2, 3, 4 and 5 one after another, with the choices above. About an hour and a half as it stands; with the swapping, one bracket took just under three hours on an 8-core Mac, so all four can take half a day. The swapping is time-limited: press “Make this one faster” on a deck to take it further. You can close this page, but leave the app running. A Mac is kept awake while it searches (leave a laptop open and plugged in).</small>
+      <small>Searches 1-2, 3, 4 and 5 one after another, budget and unrestricted, with the choices above. Three to four hours as it stands; with the swapping, one of those eight searches took just under three hours on an 8-core Mac, so all of them can take a day. The swapping is time-limited: press “Make this one faster” on a deck to take it further. You can close this page, but leave the app running. A Mac is kept awake while it searches (leave a laptop open and plugged in).</small>
     </div>
     <div class="fk-progress" id="fk-progress" hidden>
       """ + loader_img(96) + """
@@ -117,7 +134,24 @@ FASTEST_BODY = """
       <p class="fk-sub">__COMBO_SOURCE__</p>
     </details>
   </div>
-  <div id="fk-results"></div>
+  <div class="fk-sides" id="fk-sides">
+    <section class="fk-side" id="fk-budget">
+      <div class="fk-panel">
+        <div class="fk-side-head"><h2>Budget</h2>""" + price_max_html("fk-max", "Max deck total", "The most each deck on this side may cost, commander included.") + """<a class="fk-jump" href="#fk-any">Unrestricted decks &darr;</a></div>
+        <p class="fk-sub">Built from your cheapest copy of each card, at today&rsquo;s prices, commander included.</p>
+        <div class="fk-said"></div>
+      </div>
+      <div class="fk-results"></div>
+    </section>
+    <section class="fk-side" id="fk-any">
+      <div class="fk-panel">
+        <div class="fk-side-head"><h2>Unrestricted</h2></div>
+        <p class="fk-sub">Any card you own, whatever it costs.</p>
+        <div class="fk-said"></div>
+      </div>
+      <div class="fk-results"></div>
+    </section>
+  </div>
 """ + CARDBOX_HTML + CARDPIC_HTML
 
 FASTEST_SCRIPT = LANDSCAPE_JS + CARDPIC_JS + THUMB_LIGHTBOX_JS + r"""
@@ -129,7 +163,11 @@ const pairsKey = () => 'brewlist-fastest-pairs-' + bracket;    // each bracket r
 const pairsOn = () => { const said = localStorage.getItem(pairsKey()); return said === null ? !noPairs() : said === '1'; };
 const noPairs = () => bracket === '1-2' || bracket === '3';    // brackets 1 to 3 bar two-card combos that loop, lock or win
 const twoCard = () => noPairs() || pairsOn();    // what the server files the search under
-let data = null, timer = null, shownKey = '';
+const SIDES = ['budget', 'any'];    // left and right
+let amount = Number(localStorage.getItem('brewlist-fastest-budget')) || 100;    // the left side's budget
+if (!(amount > 0)) amount = 100;
+const budgetOf = (side) => side === 'budget' ? amount : null;
+let data = null, timer = null, shownKey = '';    // data: what the server says, for each side
 const open = new Set();    // decks whose card list is expanded
 
 // A card picture is cardPic (cardpic.py): hover to enlarge, click for the Browse lightbox (it steps through the deck), a Flip button when
@@ -143,13 +181,14 @@ function chips(names, cards) {
 const turn = (t) => t == null ? 'after 12' : 'turn ' + t;
 function stat(value, label) { return '<div class="fk-stat"><b>' + esc(value) + '</b><span>' + esc(label) + '</span></div>'; }
 
-function deckHtml(r, i) {
+function deckHtml(r, i, side, busy) {
   const c = r.clock, b = r.base, lookup = r.lookup;
   const tags = ['<span class="fk-tag">' + (r.bracket ? 'Estimated bracket ' + esc(r.bracket) : 'Bracket not checked (Commander Spellbook unreachable)') + '</span>'];
   const pop = r.popularity, ranks = pop ? pop.rank || {} : {}, rank = ranks['2years'] || ranks.month || ranks.week;
   const under = rank
     ? '<a class="fk-pop" target="_blank" rel="noopener" href="' + esc(pop.url || '#') + '" title="' + esc('EDHREC commander ranking, over two years' + (ranks.month ? '; #' + ranks.month + ' this month' : '') + (ranks.week ? ', #' + ranks.week + ' this week' : '') + (pop.num_decks ? '; ' + pop.num_decks.toLocaleString() + ' decks. Click to open it on EDHREC.' : '. Click to open it on EDHREC.')) + '">EDHREC commander #' + rank.toLocaleString() + '</a>'
     : '<span class="fk-pop" title="Not in the EDHREC commander rankings, or the rankings have not been downloaded yet.">No EDHREC commander ranking</span>';
+  if (r.price != null) tags.push('<span class="fk-tag" title="What all 100 cards cost at today’s prices">' + money(r.price) + ' today</span>');
   if (r.game_changers.length) tags.push('<span class="fk-tag" title="' + esc(r.game_changers.join(', ')) + '">' + r.game_changers.length + ' Game Changer' + (r.game_changers.length > 1 ? 's' : '') + '</span>');
   if (!r.combos_checked) tags.push('<span class="fk-tag">Combos not checked</span>');
   else if (r.combos.length) tags.push('<span class="fk-tag" title="' + esc(r.combos.map((u) => u.join(' + ')).join('\n')) + '">' + r.combos.length + ' combo' + (r.combos.length > 1 ? 's' : '') + ' in the deck</span>');
@@ -163,9 +202,9 @@ function deckHtml(r, i) {
     ? '<p class="fk-line"><span class="lbl">Swapped in:</span>' + chips(r.added, lookup) + '</p><p class="fk-line"><span class="lbl">Swapped out:</span>' + chips(r.removed, lookup) + '</p>'
       + '<p class="fk-line"><span class="lbl">Before swapping:</span>table dead by turn 10 in ' + b.table_by_10 + '% of games (now ' + c.table_by_10 + '%).</p>'
     : '<p class="fk-line"><span class="lbl">' + (r.swapped || r.swapped === undefined ? 'No swap made it faster:' : 'Not swapped yet:') + '</span>this is the deck Suggest builds.</p>';
-  const faster = r.stuck ? '' : '<button type="button" class="btn small" data-act="faster"' + (data.job.running ? ' disabled title="Wait for the one running"' : '') + '>' + (r.swapped ? 'Try for more swaps' : 'Make this one faster') + '</button>';
+  const faster = r.stuck ? '' : '<button type="button" class="btn small" data-act="faster"' + (busy ? ' disabled title="Wait for the one running"' : '') + '>' + (r.swapped ? 'Try for more swaps' : 'Make this one faster') + '</button>';
   const done = r.stuck && r.added.length ? '<p class="fk-line fk-sub">The last round found no faster swap.</p>' : '';
-  const isOpen = open.has(r.key);
+  const isOpen = open.has(side + ':' + r.key);
   const list = isOpen ? '<div class="fk-cards">' + r.cards.map((card) => pic(card, 'fk-card', card.quantity > 1 ? '<span class="qty">&times;' + card.quantity + '</span>' : '')).join('') + '</div>' : '';
   return '<div class="fk-deck" data-lbgroup="1" data-key="' + esc(r.key) + '">' + pic(r.commander, 'fk-art', under)
     + '<div class="fk-body"><h3><span class="fk-rank">#' + (i + 1) + '</span>' + esc(r.commander.name) + '</h3><div class="fk-tags">' + tags.join('') + '</div>'
@@ -176,20 +215,33 @@ function deckHtml(r, i) {
     + '<button type="button" class="btn ghost small" data-act="cards">' + (isOpen ? 'Hide the cards' : 'Show all 99 cards') + '</button></div></div>' + list + '</div>';
 }
 
-function renderResults() {
-  const box = $('fk-results'), res = data && data.result;
+// does the search the server is running have these brackets and choices (whichever its budget)?
+const sameChoices = (job) => job.running && job.bracket === bracket && job.blocks === blocks && job.two_card === twoCard();
+// a side that is searched and still up to date
+const current = (side) => !!(data[side].result && data[side].result.finished && !data[side].stale);
+// what the button searches: the sides that need it, or both when both are up to date
+const toSearch = () => { const behind = SIDES.filter((s) => !current(s)); return behind.length ? behind : SIDES; };
+const what = (budget) => budget == null ? 'unrestricted' : money(budget) + ' budget';
+
+function renderSide(side) {
+  const box = $('fk-' + side).querySelector('.fk-results'), said = $('fk-' + side).querySelector('.fk-said'), d = data[side], res = d.result, job = data.any.job, budget = budgetOf(side);
+  const running = sameChoices(job) && job.budget === budget;
+  const queued = job.running && job.blocks === blocks && (job.queue || []).some((q) => q[0] === bracket && q[1] === twoCard() && q[3] === budget);
   if (!res) {
-    const j = data.job, here = j.running && j.bracket === bracket && j.blocks === blocks && j.two_card === twoCard();
-    box.innerHTML = here ? '' : '<div class="fk-panel"><p class="fk-sub">Nothing saved yet for bracket ' + esc(bracketName(bracket)) + ' with these choices. ' + (j.running ? 'It can be searched when the running search is done.' : 'Search it to see its decks here.') + '</p></div>';
+    const next = running ? 'The first decks appear here as they finish.' : queued ? 'Searched next: the decks appear here as they finish.'
+      : 'Nothing saved yet for bracket ' + esc(bracketName(bracket)) + ' with these choices. ' + (job.running ? 'It can be searched when the running search is done.' : 'Search it to see its decks here.');
+    said.innerHTML = '<p class="fk-note">' + next + '</p>';
+    box.innerHTML = '';
     return;
   }
-  const running = data.job.running && data.job.bracket === bracket && data.job.blocks === blocks && data.job.two_card === twoCard();
   let notes = '';
-  if (data.stale && !running) notes += '<p class="fk-note">Your collection or the card database has changed since this was worked out. Search again for an up-to-date answer.</p>';
+  if (d.stale && !running && !queued) notes += '<p class="fk-note">Your collection or the card database has changed since this was worked out. Search again for an up-to-date answer.</p>';
   if (res.unchecked) notes += '<p class="fk-note">Commander Spellbook could not be asked about the combos in ' + res.unchecked + ' of the decks, so a combo deck may be ranked too low. Search again later for a complete answer.</p>';
   if (!res.finished && !running) notes += '<p class="fk-note">This search was stopped before it finished.</p>';
-  const when = res.finished && res.when ? '<p class="fk-sub">Bracket ' + esc(bracketName(res.bracket)) + (res.blocks === false ? ', opponents never block' : ', opponents block') + (res.two_card === false ? ', no two-card combos' : '') + ', worked out ' + new Date(res.when).toLocaleString() + ': ' + res.buildable + ' of your ' + res.commanders + ' commanders could be built to 100 cards.</p>' : '';
-  box.innerHTML = notes + when + (res.results.length ? res.results.map(deckHtml).join('') : '<div class="fk-panel"><p class="fk-sub">' + (running ? 'The first decks appear here as they finish.' : 'No deck made it through. Your collection may not fill 100 cards for any commander in this bracket.') + '</p></div>');
+  const when = res.finished && res.when ? '<p class="fk-sub">Worked out ' + new Date(res.when).toLocaleString() + ': ' + res.buildable + ' of your ' + res.commanders + ' commanders could be built to 100 cards' + (budget == null ? '' : ' for ' + money(budget) + ' or less') + '.</p>' : '';
+  const none = running ? 'The first decks appear here as they finish.' : 'No deck made it through. Your collection may not fill 100 cards for any commander in this bracket' + (budget == null ? '' : ' at this budget') + '.';
+  said.innerHTML = notes + when + (res.results.length ? '' : '<p class="fk-note">' + none + '</p>');
+  box.innerHTML = res.results.map((r, i) => deckHtml(r, i, side, job.running)).join('');
 }
 
 function render() {
@@ -198,36 +250,47 @@ function render() {
   $('fk-pairs').checked = !noPairs() && pairsOn();
   $('fk-pairs').closest('label').hidden = noPairs();
   if (!data) return;
-  const job = data.job, mine = job.running && job.bracket === bracket && job.blocks === blocks && job.two_card === twoCard(), other = job.running && !mine;
-  $('fk-go').disabled = job.running || !data.has_collection;
-  $('fk-go').textContent = !data.has_collection ? 'Upload your collection first' : mine ? (job.improving ? 'Swapping one deck…' : 'Searching…') : other ? 'Searching bracket ' + bracketName(job.bracket) + (job.blocks ? '' : ' (open board)') + (job.two_card ? '' : ' (no combos)') + '…' : data.result ? 'Search again' : 'Find my fastest deck';
+  const job = data.any.job, has = data.any.has_collection;
+  const mine = sameChoices(job) && (job.budget == null || job.budget === amount), other = job.running && !mine;
+  const behind = SIDES.filter((s) => !current(s)), any = SIDES.some((s) => data[s].result);
+  $('fk-go').disabled = job.running || !has;
+  $('fk-go').textContent = !has ? 'Upload your collection first' : mine ? (job.improving ? 'Swapping one deck…' : 'Searching…') : other ? 'Searching bracket ' + bracketName(job.bracket) + (job.blocks ? '' : ' (open board)') + (job.two_card ? '' : ' (no combos)') + '…'
+    : behind.length === 1 ? (behind[0] === 'budget' ? 'Search the budget side' : 'Search the unrestricted side') : any ? 'Search both again' : 'Find my fastest decks';
   $('fk-stop').hidden = !job.running;
   $('fk-stop').textContent = job.queue_total ? 'Stop all' : 'Stop';
-  $('fk-all').disabled = job.running || !data.has_collection;
+  $('fk-all').disabled = job.running || !has;
   $('fk-progress').hidden = !job.running && !job.error;
   $('fk-progress').classList.toggle('elsewhere', other);
   // while the last decks are being worked on, the bar follows how far along each one is, not just how many are done
   const decks = job.running ? job.decks || [] : [];
   const done = decks.length ? decks.reduce((sum, d) => sum + d.share, 0) : job.done;
   $('fk-fill').style.width = job.total ? (100 * done / job.total).toFixed(1) + '%' : '0%';
-  const place = job.queue_total ? ' (' + (job.queue_total - job.queue.length) + ' of ' + job.queue_total + ')' : '';
-  const which = other ? 'Still searching bracket ' + bracketName(job.bracket) + (job.blocks ? '' : ', open board') + (job.two_card ? '' : ', no combos') + place + ': ' : job.queue_total ? 'Bracket ' + bracketName(job.bracket) + place + ': ' : '';
-  $('fk-stage').textContent = job.running ? which + job.stage + (job.total > 1 ? ' (' + job.done + ' of ' + job.total + (decks.length ? ' finished' : '') + ')' : '') : job.error ? 'The search failed: ' + job.error : '';
+  const place = job.queue_total ? ' (search ' + (job.queue_total - job.queue.length) + ' of ' + job.queue_total + ')' : '';
+  const which = !job.running ? '' : (other ? 'Still searching ' : '') + 'bracket ' + bracketName(job.bracket) + (job.blocks ? '' : ', open board') + (job.two_card ? '' : ', no combos') + ', ' + what(job.budget) + place + ': ';
+  $('fk-stage').textContent = job.running ? which.charAt(0).toUpperCase() + which.slice(1) + job.stage + (job.total > 1 ? ' (' + job.done + ' of ' + job.total + (decks.length ? ' finished' : '') + ')' : '') : job.error ? 'The search failed: ' + job.error : '';
   $('fk-decks').innerHTML = decks.map((d) => '<li><span>' + esc(d.name) + '</span><span class="step">' + (d.share > 0 && d.share < 1 ? '<span class="dot"></span>' : '') + esc(d.step) + '</span><span class="progress-track' + (d.share > 0 && d.share < 1 ? ' live' : '') + '"><span class="progress-fill" style="display:block;width:' + (100 * d.share).toFixed(0) + '%"></span></span></li>').join('');
   $('fk-elapsed').textContent = job.running ? 'Running for ' + (job.elapsed >= 60 ? Math.floor(job.elapsed / 60) + ' min ' : '') + (job.elapsed % 60) + ' s' : '';
-  const key = JSON.stringify([bracket, blocks, twoCard(), data.stale, job.running, mine, data.result && data.result.results.map((r) => r.key + r.score), data.result && data.result.when]);
-  if (key !== shownKey) { shownKey = key; renderResults(); }
+  const key = JSON.stringify([bracket, blocks, twoCard(), amount, job.running, job.budget, (job.queue || []).length, SIDES.map((s) => [data[s].stale, data[s].result && data[s].result.results.map((r) => r.key + r.score), data[s].result && data[s].result.when])]);
+  if (key !== shownKey) { shownKey = key; SIDES.forEach(renderSide); }
 }
 
 async function refresh() {
   clearTimeout(timer);
-  const asked = bracket, askedBlocks = blocks, askedPairs = twoCard();
+  const asked = bracket, askedBlocks = blocks, askedPairs = twoCard(), askedAmount = amount;
   try {
-    const d = await (await fetch('/fastest/data?bracket=' + encodeURIComponent(asked) + '&blocks=' + (askedBlocks ? 1 : 0) + '&two_card=' + (askedPairs ? 1 : 0))).json();
-    if (asked !== bracket || askedBlocks !== blocks || askedPairs !== twoCard()) return;
-    data = d; render();
-    if (d.job.running) timer = setTimeout(refresh, 1500);
+    const url = '/fastest/data?bracket=' + encodeURIComponent(asked) + '&blocks=' + (askedBlocks ? 1 : 0) + '&two_card=' + (askedPairs ? 1 : 0);
+    const [held, free] = await Promise.all([url + '&budget=' + askedAmount, url].map(async (u) => (await fetch(u)).json()));
+    if (asked !== bracket || askedBlocks !== blocks || askedPairs !== twoCard() || askedAmount !== amount) return;
+    data = { budget: held, any: free }; render();
+    if (free.job.running) timer = setTimeout(refresh, 1500);
   } catch (e) { timer = setTimeout(refresh, 4000); }
+}
+
+// other choices: forget what is shown and ask again
+function again() {
+  data = null; shownKey = ''; open.clear();
+  document.querySelectorAll('.fk-results, .fk-said').forEach((box) => { box.innerHTML = ''; });
+  render(); refresh();
 }
 
 async function post(url, body) {
@@ -240,46 +303,53 @@ async function post(url, body) {
 $('fk-brackets').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  bracket = b.dataset.b; localStorage.setItem('brewlist-fastest-bracket', bracket); data = null; shownKey = ''; open.clear();
-  $('fk-results').innerHTML = ''; render(); refresh();
+  bracket = b.dataset.b; localStorage.setItem('brewlist-fastest-bracket', bracket); again();
 });
 $('fk-blocks').checked = blocks;
 $('fk-blocks').addEventListener('change', () => {
-  blocks = $('fk-blocks').checked; localStorage.setItem('brewlist-fastest-blocks', blocks ? '1' : '0'); data = null; shownKey = ''; open.clear();
-  $('fk-results').innerHTML = ''; render(); refresh();
+  blocks = $('fk-blocks').checked; localStorage.setItem('brewlist-fastest-blocks', blocks ? '1' : '0'); again();
 });
 $('fk-pairs').addEventListener('change', () => {
-  localStorage.setItem(pairsKey(), $('fk-pairs').checked ? '1' : '0'); data = null; shownKey = ''; open.clear();
-  $('fk-results').innerHTML = ''; render(); refresh();
+  localStorage.setItem(pairsKey(), $('fk-pairs').checked ? '1' : '0'); again();
+});
+$('fk-max').value = amount;
+$('fk-max').addEventListener('change', () => {
+  const typed = Number($('fk-max').value);
+  if (!(typed > 0)) { $('fk-max').value = amount; return; }    // the left side always has a budget
+  amount = typed; localStorage.setItem('brewlist-fastest-budget', String(amount)); again();
 });
 $('fk-go').addEventListener('click', async () => {
+  if (!data) return;
+  const sides = toSearch();
+  const swapped = sides.reduce((n, s) => n + ((data[s].result || {}).results || []).filter((r) => r.added.length).length, 0);
+  if (swapped && !await bwConfirm({ title: 'Replace the swapped decks?', text: (swapped === 1 ? '1 saved deck here has' : swapped + ' saved decks here have') + ' cards swapped to make ' + (swapped === 1 ? 'it' : 'them') + ' faster. Searching again lists decks as Suggest builds them, without those swaps.', ok: 'Search again' })) return;
   $('fk-go').disabled = true;
-  try { await post('/fastest/start', { bracket, blocks, two_card: twoCard() }); } catch (e) { bwAlert({ title: 'Could not start the search', text: e.message }); }
+  try { await post('/fastest/start', { bracket, blocks, two_card: twoCard(), budgets: sides.map(budgetOf) }); } catch (e) { bwAlert({ title: 'Could not start the search', text: e.message }); }
   shownKey = ''; refresh();
 });
 $('fk-all').addEventListener('click', async () => {
   const swap = $('fk-swap').checked;
-  if (!await bwConfirm({ title: 'Search all four brackets?', text: 'One after another' + (swap ? ', swapping cards in every deck. This runs for many hours.' : '.') + '\n\nThe new results replace the saved ones for these settings.', ok: 'Search all four', safe: true })) return;
+  if (!await bwConfirm({ title: 'Search all four brackets?', text: 'Each one twice, ' + what(amount) + ' and unrestricted, one search after another' + (swap ? ', swapping cards in every deck. This runs for many hours.' : '.') + '\n\nThe new results replace the saved ones for these settings.', ok: 'Search all four', safe: true })) return;
   const pairs = {};     // brackets 4 and 5 each remember their own two-card combo tick
   ['4', '4+'].forEach((b) => { pairs[b] = localStorage.getItem('brewlist-fastest-pairs-' + b) !== '0'; });
   $('fk-all').disabled = true;
-  try { await post('/fastest/run-all', { blocks, swap, pairs }); } catch (e) { bwAlert({ title: 'Could not start the search', text: e.message }); }
+  try { await post('/fastest/run-all', { blocks, swap, pairs, budget: amount }); } catch (e) { bwAlert({ title: 'Could not start the search', text: e.message }); }
   shownKey = ''; refresh();
 });
 $('fk-stop').addEventListener('click', async () => { try { await post('/fastest/stop'); } catch (e) { bwAlert({ title: 'Could not stop the search', text: e.message }); } shownKey = ''; refresh(); });
 
-$('fk-results').addEventListener('click', async (e) => {
+$('fk-sides').addEventListener('click', async (e) => {
   const btn = e.target.closest('[data-act]');
   if (!btn) return;
-  const key = btn.closest('.fk-deck').dataset.key;
-  if (btn.dataset.act === 'cards') { open.has(key) ? open.delete(key) : open.add(key); renderResults(); return; }
+  const key = btn.closest('.fk-deck').dataset.key, side = btn.closest('.fk-side').id.slice(3), budget = budgetOf(side);
+  if (btn.dataset.act === 'cards') { const id = side + ':' + key; open.has(id) ? open.delete(id) : open.add(id); renderSide(side); return; }
   if (btn.dataset.act === 'faster') {
     btn.disabled = true;
-    try { await post('/fastest/improve', { bracket, key, blocks, two_card: twoCard() }); } catch (err) { bwAlert({ title: 'Could not start the search', text: err.message }); }
+    try { await post('/fastest/improve', { bracket, key, blocks, two_card: twoCard(), budget }); } catch (err) { bwAlert({ title: 'Could not start the search', text: err.message }); }
     shownKey = ''; refresh(); window.scrollTo({ top: 0, behavior: 'smooth' }); return;
   }
   btn.disabled = true;
-  try { location.href = '/builder?id=' + encodeURIComponent((await post('/fastest/save', { bracket, key, blocks, two_card: twoCard() })).deck_id); }
+  try { location.href = '/builder?id=' + encodeURIComponent((await post('/fastest/save', { bracket, key, blocks, two_card: twoCard(), budget })).deck_id); }
   catch (err) { bwAlert({ title: 'Could not save the deck', text: err.message }); btn.disabled = false; }
 });
 

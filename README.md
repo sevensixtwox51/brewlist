@@ -491,7 +491,16 @@ so only the first look at one that isn't saved yet needs the internet.
 On the **Fastest Table Kill** tab, pick a bracket (1-2, 3, 4, or 5 with no
 limits) and it searches for the deck you can
 build from your own cards that finishes all three opponents soonest on the
-Turn Clock:
+Turn Clock. It searches twice, and shows the two side by side:
+
+- **Budget**, on the left: every deck costs at most $100 (type another amount
+  in the box above that side), counting your cheapest copy of each card at
+  today's prices, commander included. A card with no price is left out. Each
+  amount keeps its own results, and a deck saved from this side has the
+  builder's price limit already on.
+- **Unrestricted**, on the right: any card you own.
+
+Each result says what its 100 cards cost today. For each side:
 
 1. every commander you own gets the deck Suggest would build, and a short
    goldfish;
@@ -502,7 +511,7 @@ Turn Clock:
 **Make this one faster** on a deck then swaps cards in that one deck, using
 every core; press **Try for more swaps** for another round. (From a terminal,
 `python3 -m brewlist.fastest 3 data --full` still swaps all ten, which takes
-hours.) In that full search:
+hours; add `--budget=100` for the budget side.) In that full search:
 
 3. in the best ten, cards are swapped for others you own for as long as the
    kill keeps coming sooner (a card only takes the place of one with the same
@@ -523,8 +532,8 @@ cards, and whichever route ends up faster is the one shown. Swapping only finds
 the best deck near where it starts, and without this a deck could come out
 slower than the same commander's bracket 3 deck, which is also allowed.
 
-**Run all brackets** searches 1-2, 3, 4 and 5 one after another, for leaving
-overnight, and can swap cards in all ten decks of each while it's at it. The
+**Run all brackets** searches 1-2, 3, 4 and 5 one after another, budget and
+unrestricted, for leaving overnight, and can swap cards in all ten decks of each while it's at it. The
 queue runs on the server, so the page can be closed. One bracket failing
 doesn't stop the rest, **Stop all** ends the whole run, and on a Mac the
 computer is kept from idle sleep while a search is running.
@@ -555,10 +564,10 @@ interaction, and again against removal), the typical turn, what was swapped and 
 it holds up against a board wipe and removal. **Save as a deck and open it**
 puts it in your saved decks. Each card also says how the deck wins: by a
 combo, by attacking, by damage and life loss without attacking, by commander
-damage, or by poison, as a share of games. With several hundred commanders on an 8-core Mac a search takes about
-20 minutes per bracket, and swapping all ten decks as well takes hours. Expect
-longer on battery or in a low power mode. A search uses up to four processor cores by default (`BREWLIST_WORKERS`
-sets the number) and a few GB of memory; results are kept per bracket until you search again, with a note when
+damage, or by poison, as a share of games. With several hundred commanders on an 8-core Mac the budget side of one
+bracket takes about 30 minutes and the unrestricted side about 20, and swapping all ten decks as well takes hours.
+Expect longer on battery or in a low power mode. A search uses all but one processor core, up to eight (four with less
+than 16 GB of memory; `BREWLIST_WORKERS` sets the number), and a few GB of memory; results are kept per bracket until you search again, with a note when
 your collection has changed since. Searching again with the same collection and
 card data should give the same answer.
 Each of the ten decks shows its own progress while it is being worked on. You

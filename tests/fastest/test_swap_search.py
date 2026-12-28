@@ -107,4 +107,24 @@ check("a budget stops the search near it", played < whole // 2 + 2 * fastest.LON
 check("what was found before it ran out is kept, and the rest is left", 1 <= len(set(few) - set(SPELLS)) < len(set(unlimited) - set(SPELLS)), (few, unlimited))
 check("and a search with no budget plays on to the end", len(set(unlimited) - set(SPELLS)) >= 3, unlimited)
 
+# on a budget, a swap that would take the deck over it is never made
+COST = {n: 1.0 for n in [*POWER, TRAP]}
+COST["better2"] = 50.0      # the best card there is, and far too dear
+
+
+class PriceList:
+    def value(self, name, quantity=1, scryfall_id=None):
+        return COST.get(name, 0.0) * quantity, 0
+
+
+fastest.BUDGET = 20.0
+fastest._STATE["prices"] = PriceList()
+tight = tune()
+check("on a budget the dear card stays out, though it is the best", "better2" not in tight, tight)
+check("and the cards that fit still go in", {"better0", "better1"} <= set(tight), tight)
+fastest.BUDGET = 5.0        # the deck it starts with already costs more than that
+over = tune()
+check("a deck already over takes a swap that costs no more, and no dearer one", "better2" not in over and "better1" in over, over)
+fastest.BUDGET = None
+
 print("FAILURES:", failures or "none")

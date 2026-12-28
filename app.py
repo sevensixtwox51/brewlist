@@ -7278,7 +7278,7 @@ def commander_research_page():
 # --------------------------------------------------------------------------
 
 _FAST_LOCK = threading.Lock()
-_FAST_JOB: dict = {"running": False, "bracket": None, "blocks": True, "two_card": True, "improving": None, "done": 0, "total": 0, "stage": "", "error": None, "decks": [], "started": 0,
+_FAST_JOB: dict = {"running": False, "bracket": None, "blocks": True, "two_card": True, "budget": None, "improving": None, "done": 0, "total": 0, "stage": "", "error": None, "decks": [], "started": 0,
                    "queue": [], "queue_total": 0, "failed": []}    # the last three are "Run all brackets": what is still to come
 _FAST_PROC: subprocess.Popen | None = None
 
@@ -7295,14 +7295,43 @@ def _fast_keys() -> dict:
         return {}
 
 
-def _fast_mode(bracket: str, blocks: bool, two_card: bool = True) -> str:
+def _fast_mode(bracket: str, blocks: bool, two_card: bool = True, budget: float | None = None) -> str:
     """What the saved search key and the running job are filed under: each pair of settings keeps its own results."""
-    return bracket + ("" if blocks else "-open") + ("" if two_card else "-nopairs")
+    return bracket + ("" if blocks else "-open") + ("" if two_card else "-nopairs") + ("" if budget is None else f"-under{budget:g}")
 
 
-def _fast_result(bracket: str, blocks: bool = True, two_card: bool = True) -> dict | None:
+_FAST_PRICES: tuple = (None, None)    # (what they were read from, today's prices)
+
+
+def _fast_add_prices(results: list[dict]) -> None:
+    """What each deck costs today, for results saved before the search wrote that down."""
+    global _FAST_PRICES
+    missing = [r for r in results if r.get("price") is None]
+    if not missing or not os.path.isfile(COLLECTION_PATH):
+        return
+    key, prices = _packing_key(), _FAST_PRICES[1]
+    if _FAST_PRICES[0] != key:
+        prices = Prices(load_collection(COLLECTION_PATH), scryfall_prices_in_index(), prices_data_in_index())
+        _FAST_PRICES = (key, prices)
+    for r in missing:
+        total = prices.deck_cost(brew_to_card_entries({"commander": r["commander"], "cards": r["cards"]}))[0]
+        if total:    # nothing priced (no price data yet) is no price to show
+            r["price"] = round(total, 2)
+
+
+def _fast_budget(value) -> float | None:
+    """The budget a request names (None: unrestricted); a 400 for anything that isn't a price."""
+    if value is None or value == "":
+        return None
+    budget = fastest.budget_amount(value)
+    if budget is None:
+        abort(400)
+    return budget
+
+
+def _fast_result(bracket: str, blocks: bool = True, two_card: bool = True, budget: float | None = None) -> dict | None:
     try:
-        with open(fastest.results_path(DATA_DIR, bracket, blocks, two_card), encoding="utf-8") as f:
+        with open(fastest.results_path(DATA_DIR, bracket, blocks, two_card, budget), encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return None
@@ -7334,11 +7363,12 @@ def _fast_watch(proc: subprocess.Popen) -> None:
         else:
             log.info("FASTEST done, bracket %s", _FAST_JOB["bracket"])
         if _FAST_JOB["queue_total"] and failed:     # one bracket failing doesn't end the night: note it and go on
-            _FAST_JOB["failed"].append(f"Bracket {'5' if _FAST_JOB['bracket'] == '4+' else _FAST_JOB['bracket']}: {failed}")
+            side = "" if _FAST_JOB["budget"] is None else f" (${_FAST_JOB['budget']:g} budget)"
+            _FAST_JOB["failed"].append(f"Bracket {'5' if _FAST_JOB['bracket'] == '4+' else _FAST_JOB['bracket']}{side}: {failed}")
         while _FAST_JOB["queue"]:
-            bracket, two_card, swap = _FAST_JOB["queue"].pop(0)
+            bracket, two_card, swap, budget = _FAST_JOB["queue"].pop(0)
             try:
-                _fast_search(bracket, _FAST_JOB["blocks"], two_card, swap, started=_FAST_JOB["started"])
+                _fast_search(bracket, _FAST_JOB["blocks"], two_card, swap, started=_FAST_JOB["started"], budget=budget)
                 return
             except Exception as e:  # noqa: BLE001 -- the same: note it and try the next
                 log.error("FASTEST could not start bracket %s", bracket, exc_info=True)
@@ -7645,6 +7675,7 @@ def fastest_page():
 
 @app.route("/fastest/data", methods=["GET"])
 def fastest_data():
+    budget = _fast_budget(request.args.get("budget"))
     bracket = request.args.get("bracket", "3")
     blocks = request.args.get("blocks", "1") != "0"
     two_card = request.args.get("two_card", "1") != "0" or bracket in ("1-2", "3")
@@ -7653,8 +7684,9 @@ def fastest_data():
     with _FAST_LOCK:
         job = dict(_FAST_JOB)
     job["elapsed"] = round(time.time() - job["started"]) if job["running"] else 0
-    result = _fast_result(bracket, blocks, two_card)
+    result = _fast_result(bracket, blocks, two_card, budget)
     if result:
+        _fast_add_prices(result["results"])
         gameplay = gameplay_data_in_index()
 
         def with_layout(card: dict) -> dict:
@@ -7673,7 +7705,7 @@ def fastest_data():
             for name in r["removed"]:     # cut cards aren't in the list any more
                 info = gameplay.get(normalize_name(name)) or {}
                 r["lookup"][name] = {"name": name, "scryfall_id": info.get("scryfall_id")}
-    stale = bool(result) and _fast_keys().get(_fast_mode(bracket, blocks, two_card)) != _packing_key()
+    stale = bool(result) and _fast_keys().get(_fast_mode(bracket, blocks, two_card, budget)) != _packing_key()
     return jsonify(job=job, result=result, stale=stale, has_collection=os.path.isfile(COLLECTION_PATH))
 
 
@@ -7687,26 +7719,29 @@ def _keep_awake(pid: int) -> None:
             pass
 
 
-def _fast_search(bracket: str, blocks: bool, two_card: bool, swap: bool = False, started: float | None = None) -> None:
+def _fast_search(bracket: str, blocks: bool, two_card: bool, swap: bool = False, started: float | None = None, budget: float | None = None) -> None:
     """Notes what the collection was like (so the page can say when results are out of date) and starts a search.
     Call with _FAST_LOCK held."""
-    keys = {**_fast_keys(), _fast_mode(bracket, blocks, two_card): _packing_key()}
+    keys = {**_fast_keys(), _fast_mode(bracket, blocks, two_card, budget): _packing_key()}
     with open(_fast_key_path(), "w", encoding="utf-8") as f:
         json.dump(keys, f)
-    _fast_launch(bracket, blocks, two_card, swap=swap, started=started)
-    logging.getLogger("brewlist").info("FASTEST started, bracket %s, opponents %s%s%s", bracket, "block" if blocks else "never block",
-                                       "" if two_card else ", no two-card combos", ", swapping all ten" if swap else "")
+    _fast_launch(bracket, blocks, two_card, swap=swap, started=started, budget=budget)
+    logging.getLogger("brewlist").info("FASTEST started, bracket %s, opponents %s%s%s%s", bracket, "block" if blocks else "never block",
+                                       "" if two_card else ", no two-card combos", ", swapping all ten" if swap else "",
+                                       "" if budget is None else f", ${budget:g} budget")
 
 
-def _fast_launch(bracket: str, blocks: bool, two_card: bool, improving: str | None = None, swap: bool = False, started: float | None = None) -> None:
+def _fast_launch(bracket: str, blocks: bool, two_card: bool, improving: str | None = None, swap: bool = False, started: float | None = None,
+                 budget: float | None = None) -> None:
     """Starts the search, or with `improving` the swapping of one of its decks. Call with _FAST_LOCK held."""
     global _FAST_PROC
-    args = [sys.executable, "-m", "brewlist.fastest", bracket, DATA_DIR] + ([] if blocks else ["--open"]) + ([] if two_card else ["--no-pairs"])
+    args = ([sys.executable, "-m", "brewlist.fastest", bracket, DATA_DIR] + ([] if blocks else ["--open"]) + ([] if two_card else ["--no-pairs"])
+            + ([] if budget is None else [f"--budget={budget:g}"]))
     _FAST_PROC = subprocess.Popen(
         args + ([f"--improve={improving}"] if improving else []) + (["--full"] if swap else []), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, encoding="utf-8", errors="replace", cwd=APP_DIR,
     )
-    _FAST_JOB.update(running=True, bracket=bracket, blocks=blocks, two_card=two_card, improving=improving, done=0, total=0, stage="Starting",
+    _FAST_JOB.update(running=True, bracket=bracket, blocks=blocks, two_card=two_card, budget=budget, improving=improving, done=0, total=0, stage="Starting",
                      error=None, decks=[], started=started or time.time())
     _keep_awake(_FAST_PROC.pid)
     threading.Thread(target=_fast_watch, args=(_FAST_PROC,), daemon=True).start()
@@ -7717,15 +7752,16 @@ def fastest_improve():
     body = request.get_json(silent=True) or {}
     bracket, key, blocks = body.get("bracket"), body.get("key"), body.get("blocks", True) is not False
     two_card = body.get("two_card", True) is not False or bracket in ("1-2", "3")
+    budget = _fast_budget(body.get("budget"))
     if bracket not in fastest.BRACKETS:
         abort(400)
-    if not any(r["key"] == key for r in (_fast_result(bracket, blocks, two_card) or {}).get("results", [])):
+    if not any(r["key"] == key for r in (_fast_result(bracket, blocks, two_card, budget) or {}).get("results", [])):
         return jsonify(error="That deck isn't in the results any more. Reload the page."), 404
     with _FAST_LOCK:
         if _FAST_JOB["running"]:
             return jsonify(error="Wait for the search that is running, or stop it first."), 409
         _FAST_JOB.update(queue=[], queue_total=0, failed=[])
-        _fast_launch(bracket, blocks, two_card, improving=key)
+        _fast_launch(bracket, blocks, two_card, improving=key, budget=budget)
     logging.getLogger("brewlist").info("FASTEST swapping one deck, bracket %s", bracket)
     return jsonify(started=True)
 
@@ -7735,8 +7771,10 @@ def fastest_start():
     body = request.get_json(silent=True) or {}
     bracket, blocks = body.get("bracket"), body.get("blocks", True) is not False
     two_card = body.get("two_card", True) is not False or bracket in ("1-2", "3")
-    if bracket not in fastest.BRACKETS:
+    asked = body.get("budgets", [None])    # which to search, one after another: a budget, or None for unrestricted
+    if bracket not in fastest.BRACKETS or not isinstance(asked, list) or not asked:
         abort(400)
+    budgets = [_fast_budget(b) for b in asked]
     if not os.path.isfile(COLLECTION_PATH):
         return jsonify(error="No ManaBox collection on file yet."), 400
     if not game_changers_in_index():
@@ -7744,29 +7782,33 @@ def fastest_start():
     with _FAST_LOCK:
         if _FAST_JOB["running"]:
             return jsonify(started=False)
-        _FAST_JOB.update(queue=[], queue_total=0, failed=[])
-        _fast_search(bracket, blocks, two_card)
+        queue = [(bracket, two_card, False, budget) for budget in budgets[1:]]
+        _FAST_JOB.update(queue=queue, queue_total=len(budgets) if queue else 0, failed=[])
+        _fast_search(bracket, blocks, two_card, budget=budgets[0])
     return jsonify(started=True)
 
 
 @app.route("/fastest/run-all", methods=["POST"])
 def fastest_run_all():
     """Every bracket, one after another, for leaving overnight. `swap` also swaps cards in all ten decks of each (hours);
-    `pairs` says, per bracket that has the choice, whether two-card combos are allowed."""
+    `pairs` says, per bracket that has the choice, whether two-card combos are allowed; with `budget`, each bracket is searched
+    held to it and then unrestricted."""
     body = request.get_json(silent=True) or {}
     blocks, swap = body.get("blocks", True) is not False, body.get("swap") is True
     pairs = body.get("pairs") or {}
+    budget = _fast_budget(body.get("budget"))
     if not os.path.isfile(COLLECTION_PATH):
         return jsonify(error="No ManaBox collection on file yet."), 400
     if not game_changers_in_index():
         return jsonify(error="The card database isn't built yet. Open Collection & Settings first."), 400
-    queue = [(b, b in ("1-2", "3") or pairs.get(b, True) is not False, swap) for b in fastest.BRACKETS]
+    queue = [(b, b in ("1-2", "3") or pairs.get(b, True) is not False, swap, held)
+             for b in fastest.BRACKETS for held in ([None] if budget is None else [budget, None])]
     with _FAST_LOCK:
         if _FAST_JOB["running"]:
             return jsonify(error="Wait for the search that is running, or stop it first."), 409
-        bracket, two_card, _ = queue[0]
+        bracket, two_card, _, held = queue[0]
         _FAST_JOB.update(queue=queue[1:], queue_total=len(queue), failed=[])
-        _fast_search(bracket, blocks, two_card, swap)
+        _fast_search(bracket, blocks, two_card, swap, budget=held)
     return jsonify(started=True)
 
 
@@ -7782,9 +7824,10 @@ def fastest_save():
     body = request.get_json(silent=True) or {}
     bracket, key, blocks = body.get("bracket"), body.get("key"), body.get("blocks", True) is not False
     two_card = body.get("two_card", True) is not False or bracket in ("1-2", "3")
+    budget = _fast_budget(body.get("budget"))
     if bracket not in fastest.BRACKETS:
         abort(400)
-    found = next((r for r in (_fast_result(bracket, blocks, two_card) or {}).get("results", []) if r["key"] == key), None)
+    found = next((r for r in (_fast_result(bracket, blocks, two_card, budget) or {}).get("results", []) if r["key"] == key), None)
     if not found:
         return jsonify(error="That deck isn't in the results any more. Reload the page."), 404
     deck_id = f"brew-{uuid.uuid4().hex[:12]}"
@@ -7795,6 +7838,8 @@ def fastest_save():
         format="commander", target_format="standard", commander=found["commander"], cards=found["cards"], mix_targets=mix,
         intended_bracket=bracket, preferred_theme_tag_ids=[], preferred_theme_label="", edhrec_theme="", excluded_set_codes=[],
         excluded_card_names=[], ai_summary="", further_optimizations=[], maybeboard=[], pitch="", house_rules="",
+        # a budget deck keeps its limit, so the builder's suggestions and swaps stay inside it
+        **({} if budget is None else {"price_limit": {"card": None, "total": budget, "commander": True}}),
     )
     return jsonify(deck_id=deck_id)
 
@@ -10423,7 +10468,7 @@ def _running_work() -> list[str]:
         job = dict(_FAST_JOB)
     if job["running"]:
         kept = "decks it has finished are kept." if job["decks"] and job["done"] else "it will have to start over."
-        more = f" {len(job['queue'])} more bracket(s) are waiting and won't run." if job["queue"] else ""
+        more = f" {len(job['queue'])} more search(es) are waiting and won't run." if job["queue"] else ""
         work.append(f"Fastest table kill search (bracket {job['bracket']}): {kept}{more}")
     with _SCORES_LOCK:
         job = dict(_SCORES_JOB)
