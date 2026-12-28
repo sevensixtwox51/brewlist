@@ -65,4 +65,20 @@ check("the price written on it is that cost",
 fastest.BUDGET = round((prices[krenko["scryfall_id"]] and float(prices[krenko["scryfall_id"]]["usd"])) / 2, 2)
 fastest._load(tmp)
 check("a commander that costs more than the budget gets no deck", fastest._build(KEY, "3", set(), combos=False) is None)
+
+# Mostly creatures and Mountains: ramp, card draw and removal run short. Suggest fills those slots with other cards of yours,
+# and both sides have to do the same, or the unrestricted one drops commanders the budget one can build.
+creatures = [c for c in red if "Creature" in c["type_line"]][-150:]
+thin = tempfile.mkdtemp()
+with open(os.path.join(thin, "collection.csv"), "w", newline="", encoding="utf-8") as f:
+    w = csv.writer(f)
+    w.writerow(["Name", "Set code", "Collector number", "Foil", "Quantity", "Scryfall ID", "Purchase price"])
+    for c in [krenko, *creatures]:
+        w.writerow([c["name"], "tst", "1", "normal", 1, c["scryfall_id"], "1"])
+    w.writerow(["Mountain", "tst", "1", "normal", 60, gameplay["mountain"]["scryfall_id"], "1"])
+fastest.BUDGET = None
+fastest._load(thin)
+short = fastest._build(KEY, "3", set(), combos=False)
+check("unrestricted, a job you run out of cards for is filled with others of yours",
+      short is not None and sum(c["quantity"] for c in short[1]) == 99, short and sum(c["quantity"] for c in short[1]))
 print("FAILURES:", failures or "none")

@@ -208,7 +208,7 @@ def _build(key: str, bracket: str, banned: set[str], combos: bool) -> tuple[dict
             wip, view, "commander", None, target_size=100, commander_color_identity=row.get("color_identity"),
             max_suggestions=100, mix_targets=mix, gameplay=_STATE["gameplay"], intended_bracket=bracket,
             excluded_card_names=excluded or None, use_combos=combos,
-            stand_ins=BUDGET is not None,    # on a budget a job runs out of cards sooner: fill it with another of yours
+            stand_ins=True,     # as the app's Suggest does: a job you run out of cards for is filled with another of yours
         )
 
     if BUDGET is None:
