@@ -80,7 +80,9 @@ const shots = {
   async 'collection-insights'() {
     await insights.goto(B + '/collection#insights', 3000);
     await insights.wait(`document.body.innerText.includes('Roles by color')`, 120000); await sleep(3000);
-    await insights.shot(out + 'collection-insights.png', { x: 0, y: 0, width: 800, height: 1456 });   // the top of the page: tiles, value chart, health
+    // the top of the page: tiles, value chart, health. A taller window, not a clip past its edge: the pinned header lands in the wrong place in one
+    await insights.resize(800, 1456); await sleep(800);
+    await insights.shot(out + 'collection-insights.png');
   },
   async 'commander-ratings'() {
     await wide.goto(B + '/builder', 4000);
