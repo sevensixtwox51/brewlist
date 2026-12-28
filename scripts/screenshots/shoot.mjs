@@ -43,13 +43,14 @@ const shots = {
     const h = await narrow.ev('document.body.scrollHeight');
     await narrow.shot(out + 'home.png', { x: 0, y: 0, width: 1000, height: h });
   },
-  async fastest() {   // needs a saved result in the sandbox: setup.sh makes one (fastest_sample.py)
-    await narrow.resize(1000, 900);
-    await narrow.goto(B + '/fastest', 1500);
-    await narrow.ev(`localStorage.setItem('brewlist-fastest-bracket', '3'); 1`);
-    await narrow.goto(B + '/fastest', 1500);
-    await narrow.wait(`document.querySelectorAll('#fk-results .fk-deck').length > 0`, 60000); await sleep(2500);
-    await narrow.shot(out + 'fastest.png', { x: 0, y: 0, width: 1000, height: 1100 });
+  async fastest() {   // needs saved results in the sandbox: setup.sh makes them (fastest_sample.py)
+    await wide.goto(B + '/fastest', 1500);                              // over 1100px wide, so the two sides sit side by side
+    await wide.ev(`localStorage.setItem('brewlist-fastest-bracket', '3'); localStorage.setItem('brewlist-fastest-budget', '100'); 1`);
+    await wide.goto(B + '/fastest', 1500);
+    await wide.wait(`['fk-budget', 'fk-any'].every((id) => document.querySelector('#' + id + ' .fk-deck'))`, 60000); await sleep(3000);
+    // down to the end of the first deck on each side
+    const h = await wide.ev(`Math.ceil(Math.max(...['fk-budget', 'fk-any'].map((id) => document.querySelector('#' + id + ' .fk-deck').getBoundingClientRect().bottom + scrollY)) + 16)`);
+    await wide.shot(out + 'fastest.png', { x: 0, y: 0, width: 1280, height: h });
   },
   async legalizer() {   // a public high-powered list against bracket 3, so there is something to fix
     await wide.goto(B + '/legalizer', 2500);
