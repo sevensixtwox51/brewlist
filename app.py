@@ -1773,6 +1773,10 @@ body::after {
   background:var(--bg); color:var(--text); font-size:0.9rem; margin:0; min-width:160px;
 }
 .action-group { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+/* One control height in the top panel, as in the filter rows below, so no button sits taller than its neighbour (a button, a
+   link and a summary each work out their own height otherwise). The More menu's own items keep theirs. */
+.builder-top .action-group > .btn:not([hidden]), .builder-top .more-menu > summary, .builder-top .set-selection-field > .btn { height:38px; box-sizing:border-box; padding-top:0; padding-bottom:0; display:inline-flex; align-items:center; justify-content:center; }
+.builder-top input[type=text], .builder-top select { height:38px; box-sizing:border-box; }
 .builder-layout { display:grid; grid-template-columns: minmax(0, 1fr) clamp(440px, 27vw, 560px); gap:20px; align-items:start; margin-top:20px; }
 .builder-filters { display:flex; flex-direction:column; gap:10px; margin-bottom:24px; }
 .filter-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
@@ -2779,7 +2783,7 @@ def render_builder_page(deck_id: str | None = None) -> str:
         </div>
       </div>
       <div class="action-group builder-utility-actions">
-        <button type="button" class="btn" id="save-btn">Save</button>
+        <button type="button" class="btn small" id="save-btn">Save</button>
         <span id="save-label" class="hint" style="margin:0;display:none;"></span>
         <a class="btn ghost small" href="/builder" id="new-deck-btn" style="text-decoration:none;" title="Start a new, empty deck">+ New deck</a>
         <button type="button" class="btn ghost small" id="report-btn">View full report</button>
@@ -2795,8 +2799,8 @@ def render_builder_page(deck_id: str | None = None) -> str:
     </div>
     <div class="builder-top-row builder-actions">
       <div class="action-group">
-        <button type="button" class="btn ghost" data-random-commander title="Roll the dice: a random commander from your cards">&#127922; Random commander</button>
-        <button type="button" class="btn ghost" id="guided-suggest-btn" title="Review the autopicker's choices one deck role at a time, and swap any you disagree with">Suggest cards</button>
+        <button type="button" class="btn ghost small" data-random-commander title="Roll the dice: a random commander from your cards">&#127922; Random commander</button>
+        <button type="button" class="btn ghost small" id="guided-suggest-btn" title="Review the autopicker's choices one deck role at a time, and swap any you disagree with">Suggest cards</button>
         <button type="button" class="btn ghost small" id="suggest-btn" title="One click: drop the autopicker's suggestions into a list below, no review step">Quick suggest</button>
         <label class="exact-color-toggle" hidden title="Off: Suggest, Optimize and Replace leave out cards your built decks are holding"><input type="checkbox" id="bw-use-built"> Use cards from built decks</label>
         <select id="deck-type-select" style="display:none;" title="Which way of building this commander EDHREC's synergy data comes from (its tags on EDHREC). Each has its own card synergies, so this changes which cards are suggested. Separate from Preferred theme, which boosts cards you own that carry a theme's tags."></select>
