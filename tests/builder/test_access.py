@@ -92,6 +92,23 @@ with tempfile.TemporaryDirectory() as tmp:
         if old is not None:
             os.environ["BREWLIST_PASSWORD"] = old
 
+# --- the launcher's wait for the server: "sign in first" is an answer too, so the browser still opens
+import io
+import urllib.error
+opened, real_open, real_urlopen = [], A.webbrowser.open, A.urllib.request.urlopen
+
+
+def refused(url, timeout=None):
+    raise urllib.error.HTTPError(url, 401, "Sign in required", {}, io.BytesIO())
+
+
+A.webbrowser.open, A.urllib.request.urlopen = opened.append, refused
+try:
+    A._open_browser_when_ready("http://127.0.0.1:5050", timeout=1.0)
+finally:
+    A.webbrowser.open, A.urllib.request.urlopen = real_open, real_urlopen
+check("with a password on, the browser still opens", opened == ["http://127.0.0.1:5050"], opened)
+
 # --- the debug console
 src = open(os.path.join(os.path.dirname(A.__file__), "app.py"), encoding="utf-8").read()
 check("the debugger follows the host: on only for loopback", "debug=access.is_loopback(host)" in src and "debug=True, use_reloader" not in src)

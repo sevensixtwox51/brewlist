@@ -10565,10 +10565,13 @@ def _open_browser_when_ready(url: str, timeout: float = 15.0) -> None:
     while time.time() < deadline:
         try:
             urllib.request.urlopen(url, timeout=0.5)
-            webbrowser.open(url)
-            return
+        except urllib.error.HTTPError:
+            pass    # it answered: with a password set, that answer is "sign in first"
         except (urllib.error.URLError, OSError):
             time.sleep(0.3)
+            continue
+        webbrowser.open(url)
+        return
     # Gave up without ever opening anything -- previously silent, so a
     # real failure (e.g. a denied macOS Local Network permission blocking
     # urlopen()'s own hostname resolution, even for 127.0.0.1 in some
