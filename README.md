@@ -300,7 +300,8 @@ it out: type it in the **Commander** box.
 
 ## Collection insights
 
-The **Collection insights** link on the Decks page opens `/collection`, a
+The **Collection** tab opens on **Browse cards** (described below). Beside it,
+**Insights** (`/collection#insights`) is a
 read-only look at what you own that stays out of the builder and the compare
 flow. Everything is worked out on your computer from your collection, the local
 card database and Scryfall's Oracle Tags.
@@ -394,7 +395,7 @@ card database and Scryfall's Oracle Tags.
   `t:elf` (type or creature type), `o:"draw a card"` (rules text), `mv<=2` (mana value), `c:rg` (colors),
   `id:wub` (color identity), `s:mh3` (set), `is:commander`, `-t:land` (not) and `t:elf or t:goblin` all work and
   combine. The **?** in the box lists examples and types one in when you click it
-- **Browse cards:** a second tab on the page lists every card you own (lands
+- **Browse cards:** the view the Collection tab opens on lists every card you own (lands
   included) and lets you filter it by name or type, card type, color (click a
   color to allow it, again to require it, with an exact-colors toggle like the
   builder's), sets, price of a copy (judged by the priciest copy you own of a

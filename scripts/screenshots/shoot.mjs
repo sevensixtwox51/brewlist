@@ -78,7 +78,7 @@ const shots = {
     await narrow.shot(out + 'commander-research.png');
   },
   async 'collection-insights'() {
-    await insights.goto(B + '/collection', 3000);
+    await insights.goto(B + '/collection#insights', 3000);
     await insights.wait(`document.body.innerText.includes('Roles by color')`, 120000); await sleep(3000);
     await insights.shot(out + 'collection-insights.png', { x: 0, y: 0, width: 800, height: 1456 });   // the top of the page: tiles, value chart, health
   },
@@ -155,7 +155,7 @@ const shots = {
   },
   async 'collection-health'() {   // needs the sample commanders rated (the button on that card, a few minutes)
     await narrow.resize(900, 900);
-    await narrow.goto(B + '/collection', 3000);
+    await narrow.goto(B + '/collection#insights', 3000);
     await narrow.wait(`/Commanders you can build/.test(document.body.innerText)`, 120000); await sleep(2000);
     if (await narrow.ev(`!!document.getElementById('hl-pack-go')`)) {
       await narrow.ev(`document.getElementById('hl-pack-go').click(); 1`);
@@ -171,7 +171,7 @@ const shots = {
   },
   async 'collection-commander-ideas'() {   // Green clicked in the color grid: your commanders, then the most played (needs the sample ratings)
     await narrow.resize(1280, 1300);
-    await narrow.goto(B + '/collection', 3000);
+    await narrow.goto(B + '/collection#insights', 3000);
     await narrow.wait(`!!document.querySelector('.hl-cell[data-ci="G"]')`, 120000); await sleep(1000);
     await narrow.ev(`document.querySelector('.hl-cell[data-ci="G"]').click(); 1`);
     await narrow.wait(`document.querySelectorAll('#hl-modal .rd').length > 8 && [...document.querySelectorAll('#hl-modal .rd')].every((e) => e.textContent && !e.textContent.includes('…'))`, 180000);

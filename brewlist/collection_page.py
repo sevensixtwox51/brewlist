@@ -296,9 +296,9 @@ table.br-list { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
 """
 
 COLLECTION_BODY = """
-  <div class="ins-view-tabs" id="ins-view-tabs" role="tablist"><button type="button" data-view="insights" class="on">Insights</button><button type="button" data-view="browse" title="See, filter and add up the cards you own">Browse cards</button></div>
-  <div id="insights"><div class="ins-loading">""" + loader_img(120) + """<div id="ins-prog-label">Reading your collection&hellip;</div><div class="ph-progress" style="max-width:340px;margin:12px auto 0;"><i id="ins-prog-bar" style="width:4%"></i></div></div></div>
-  <div id="browse" hidden>
+  <div class="ins-view-tabs" id="ins-view-tabs" role="tablist"><button type="button" data-view="browse" class="on" title="See, filter and add up the cards you own">Browse cards</button><button type="button" data-view="insights">Insights</button></div>
+  <div id="insights" hidden><div class="ins-loading">""" + loader_img(120) + """<div id="ins-prog-label">Reading your collection&hellip;</div><div class="ph-progress" style="max-width:340px;margin:12px auto 0;"><i id="ins-prog-bar" style="width:4%"></i></div></div></div>
+  <div id="browse">
     <div class="card ins-section">
       <h2>Browse your cards</h2>
       <p class="ins-sub">Every card you own. Filter it any way you like and the totals follow.</p>
@@ -824,14 +824,14 @@ function brLoad() {
   watchProgress('br-prog-label', 'br-prog-bar', () => BR.loading);
   fetch('/collection/browse').then((r) => r.json()).then((d) => {
     BR.loading = false;
-    if (d.error) { brEl('br-results').innerHTML = '<div class="ins-empty">' + esc(d.error) + '</div>'; return; }
+    if (d.error) { brEl('br-results').innerHTML = '<div class="ins-empty">' + esc(d.error) + '<p><a class="btn small" href="/setup">Go to Setup</a></p></div>'; return; }
     brInit(d);
   }).catch(() => { BR.loading = false; brEl('br-results').innerHTML = '<div class="ins-empty">Could not reach the server.</div>'; });
 }
 function setView(v) {
   document.querySelectorAll('#ins-view-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
   brEl('insights').hidden = v !== 'insights'; brEl('browse').hidden = v !== 'browse';
-  try { history.replaceState(null, '', v === 'browse' ? '#browse' : location.pathname); } catch (e) {}
+  try { history.replaceState(null, '', v === 'insights' ? '#insights' : location.pathname); } catch (e) {}
   if (v === 'browse') brLoad();
 }
 brEl('ins-view-tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setView(b.dataset.view); });
@@ -896,7 +896,7 @@ brEl('br-results').addEventListener('click', (e) => {
   if (e.target.closest('.flip') || e.target.closest('#br-more')) return;
   const t = e.target.closest('[data-i]'); if (t) lbOpen(Number(t.dataset.i));
 });
-""" + CARDBOX_LIGHTBOX_END_JS + r"""if (location.hash === '#browse') setView('browse');
+""" + CARDBOX_LIGHTBOX_END_JS + r"""setView(location.hash === '#insights' ? 'insights' : 'browse');
 
 // Open a card's lightbox (its price history is in there) right where you are on Insights: Browse's own view and filters are not touched.
 // The arrows step through the same list of movers (risers or fallers) the card was clicked in.
@@ -966,7 +966,7 @@ function loadHistPanel() {
         openList('added:' + from + '..' + (end ? '9999-12-31' : h.dates[i]), 'Added ' + (end ? 'since ' + said(from) : (from === h.dates[i] ? said(from) : said(from) + ' to ' + said(h.dates[i]))) );
       } };
       // drawn narrower and taller on a phone, where the wide shape shrinks its two axes to nothing
-      const tot = document.getElementById('ph-total'), narrow = tot.clientWidth < 500, W = narrow ? 400 : 640, H = narrow ? 240 : 180;
+      const tot = document.getElementById('ph-total'), narrow = (tot.clientWidth || brEl('insights').parentElement.clientWidth) < 500, W = narrow ? 400 : 640, H = narrow ? 240 : 180;
       tot.innerHTML = phChart(h.dates, h.values, W, H, marks); phWire(tot, h.dates, h.values, W, H, marks);
       document.getElementById('ph-update').addEventListener('click', (e) => { e.preventDefault(); histStart(); });
       attachZoom(el.querySelector('.ph-movers'));
