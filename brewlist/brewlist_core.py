@@ -2031,6 +2031,20 @@ def check_image_versions(printings: list[tuple[str, str]], path: str = IMAGE_VER
     return {"checked": len(ids) - len(left), "changed": changed, "offline": bool(left)}
 
 
+def learn_image_versions(printings: list[tuple[str, str]], path: str = IMAGE_VERSIONS_PATH) -> None:
+    """Looks up, and waits for, the image version of every recently released printing not looked up yet, so a download of
+    all the pictures saves each one under the name the pages will ask for."""
+    recent = _recent_printing_ids(printings)
+    try:
+        with open(path, encoding="utf-8") as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        cache = {}
+    missing = [sid for sid in recent if sid not in cache]
+    if missing:
+        _fetch_image_versions(missing, path)
+
+
 def scryfall_image_versions(printings: list[tuple[str, str]], path: str = IMAGE_VERSIONS_PATH) -> dict[str, str]:
     """{scryfall_id: version} for the given (scryfall_id, set_code) printings
     that belong to sets released within IMAGE_VERSION_RECENT_DAYS. Never raises

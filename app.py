@@ -51,6 +51,7 @@ from brewlist.brewlist_core import (
     PRICE_INDEX_PATH,
     commander_eligible,
     scryfall_image_versions,
+    learn_image_versions,
     check_image_versions,
     cached_image_version,
     artists_for,
@@ -102,7 +103,9 @@ from brewlist.legalizer import check_deck, measure_bracket, replacement_options
 from brewlist.legalizer_page import render_legalizer_page
 from brewlist.hub_page import art_names as hub_art_names, random_art as random_hub_art, render_hub_page
 from brewlist import access, card_list, legalizer_work, printings
-from brewlist.formatjs import loader_img
+from brewlist.formatjs import FORMAT_JS, loader_img
+from brewlist import picture_store
+from brewlist.cardbox import JOB_PROGRESS_CSS
 from brewlist.sitenav import DATA_CREDITS, LEGAL_WORDS, site_nav, WORDMARK_CSS
 from brewlist.colorpips import COLOR_PIPS_CSS
 from brewlist import duel
@@ -388,6 +391,7 @@ def _run_compare_job(job_id, entries, owned, break_out_basics, reserved,
         )
         save_project(deck_id, deck_name=deck_name, deck_url=deck_url, options=options, reserved=reserved,
                      commander=_commander_summary(entries) or load_project(deck_id).get("commander"), **(keep or {}))
+        PICTURES.top_up()
         if load_project(deck_id).get("built"):      # a built deck's card list follows what was just compared
             save_project(deck_id, _touch=False, built_cards=_card_list_of(entries))
         # The tile's bracket is for the deck itself, so a run that counted the side or maybe board doesn't set it.
@@ -962,7 +966,7 @@ def render_setup_page(error: str | None = None) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
 <title>Brewlist -- Setup</title>
-<style>{PAGE_STYLE}{looks.PICKER_CSS}</style>
+<style>{PAGE_STYLE}{looks.PICKER_CSS}{JOB_PROGRESS_CSS}</style>
 </head>
 <body>
 <main class="setup">
@@ -1006,6 +1010,7 @@ def render_setup_page(error: str | None = None) -> str:
         <button type="button" class="btn ghost small" id="pictures-check-btn">&#128444; Check for new card pictures</button>
       </div>
       <div id="pictures-check-label" class="hint" style="display:none;margin-top:8px;"></div>
+      {picture_store.SAVE_PANEL_HTML}
     </div>
   </div>
   <div class="card" id="continue-card" style="text-align:center;">
@@ -1180,6 +1185,9 @@ if (resumeCombos) {{
 // the Back button can bring this page back as it was left, its progress frozen: load it afresh
 window.addEventListener('pageshow', (e) => {{ if (e.persisted) location.reload(); }});
 
+{FORMAT_JS}
+{JOB_PROGRESS_JS}
+{picture_store.SAVE_PANEL_JS}
 const picturesBtn = document.getElementById('pictures-check-btn');
 const picturesLabel = document.getElementById('pictures-check-label');
 picturesBtn.addEventListener('click', () => {{
@@ -7864,6 +7872,7 @@ def fastest_save():
         # a budget deck keeps its limit, so the builder's suggestions and swaps stay inside it
         **({} if budget is None else {"price_limit": {"card": None, "total": budget, "commander": True}}),
     )
+    PICTURES.top_up()
     return jsonify(deck_id=deck_id)
 
 
@@ -8324,6 +8333,7 @@ def collection_upload():
     }
     with open(COLLECTION_META_PATH, "w", encoding="utf-8") as f:
         json.dump(meta, f)
+    PICTURES.top_up()
     return jsonify(ok=True, **meta)
 
 
@@ -8919,6 +8929,7 @@ def builder_save():
         pitch=body.get("pitch") or "",
         house_rules=body.get("house_rules") or "",
     )
+    PICTURES.top_up()
     return jsonify(deck_id=deck_id)
 
 
@@ -10111,6 +10122,52 @@ def _fetch_card_image(url: str) -> tuple[bytes, str, int | None]:
     return b"", "", 502
 
 
+def _picture_url(size: str, face: str, sid: str, version: str) -> str:
+    return f"{SCRYFALL_IMG_HOST}{size}/{face}/{sid[0]}/{sid[1]}/{sid}.jpg" + (f"?{version}" if version else "")
+
+
+# ---- saving pictures ahead of time (Settings; picture_store.py) ----
+PICTURE_SAVE_PATH = os.path.join(DATA_DIR, "picture_save.json")
+
+
+def _pictures_wanted() -> tuple[dict[str, bool], list[tuple[str, str]]]:
+    """What the bulk download saves: ({printing id: has a back}, [(id, set code)]) of your cards and your saved decks'."""
+    owned, printings = [], []
+    if os.path.isfile(COLLECTION_PATH):
+        for name, card in load_collection(COLLECTION_PATH).items():
+            for p in card.printings:
+                owned.append((name, p.scryfall_id))
+                printings.append((p.scryfall_id, p.set_code))
+    projects = list_projects()
+    printings += [(c["scryfall_id"], c.get("set_code") or "") for p in projects for c in picture_store.deck_cards(p)]
+    gameplay = gameplay_data_in_index()
+    cards = picture_store.wanted(owned, projects, lambda name: (gameplay.get(normalize_name(name)) or {}).get("layout", ""))
+    return cards, printings
+
+
+PICTURES = picture_store.PictureSaver(
+    cache_dir=lambda: IMAGE_CACHE_DIR, state_path=lambda: PICTURE_SAVE_PATH, gather=_pictures_wanted,
+    fetch=lambda size, face, sid, version: _fetch_card_image(_picture_url(size, face, sid, version)),
+    version_of=lambda sid: cached_image_version(sid), learn_versions=lambda printings: learn_image_versions(printings))
+
+
+@app.route("/pictures/save", methods=["POST"])
+def pictures_save():
+    PICTURES.start()
+    return jsonify(PICTURES.status())
+
+
+@app.route("/pictures/stop", methods=["POST"])
+def pictures_stop():
+    PICTURES.stop()
+    return jsonify(PICTURES.status())
+
+
+@app.route("/pictures/status", methods=["GET"])
+def pictures_status():
+    return jsonify(PICTURES.status())
+
+
 @app.route("/img/<size>/<face>/<a>/<b>/<sid>.jpg", methods=["GET"])
 def card_image(size, face, a, b, sid):
     # The version Scryfall reports for a recently changed picture arrives as "?1796805556" (the pages append it to the
@@ -10127,23 +10184,18 @@ def card_image(size, face, a, b, sid):
     if not version:
         version = cached_image_version(sid)
         implicit = bool(version)
-    base = os.path.join(IMAGE_CACHE_DIR, size, face, sid)
-    path = f"{base}_{version}.jpg" if version else f"{base}.jpg"
+    plain = picture_store.path_for(IMAGE_CACHE_DIR, size, face, sid)
+    path = picture_store.path_for(IMAGE_CACHE_DIR, size, face, sid, version)
     if not os.path.isfile(path):
-        url = f"{SCRYFALL_IMG_HOST}{size}/{face}/{a}/{b}/{sid}.jpg" + (f"?{version}" if version else "")
-        data, ctype, failure = _fetch_card_image(url)
+        data, ctype, failure = _fetch_card_image(_picture_url(size, face, sid, version))
         if failure:
-            if implicit and os.path.isfile(f"{base}.jpg"):
-                path = f"{base}.jpg"  # the picture before the version was known beats no picture
+            if implicit and os.path.isfile(plain):
+                path = plain  # the picture before the version was known beats no picture
             else:
                 return Response(status=failure, headers={"Cache-Control": "no-store"})
         else:
             try:
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                tmp = f"{path}.{uuid.uuid4().hex}.tmp"
-                with open(tmp, "wb") as f:
-                    f.write(data)
-                os.replace(tmp, path)
+                picture_store.write(path, data)
             except OSError:
                 return Response(data, mimetype=ctype.split(";")[0], headers={"Cache-Control": "no-store"})
     if request.args.get("r") == "1" and face == "front" and size in _IMG_DIMS and _printing_is_sideways(sid):
@@ -10504,6 +10556,10 @@ def _running_work() -> list[str]:
         kept = ("all but the last few ratings are saved, and running it again does the rest." if job["done"] >= 10
                 else "it will have to start over.")
         work.append(f"Rating your commanders{count}: {kept}")
+    pictures = PICTURES.status()
+    if pictures["running"]:
+        count = f" ({pictures['done']} of {pictures['total']})" if pictures["total"] else ""
+        work.append(f"Saving card pictures{count}: the ones already saved are kept.")
     with _PACK_LOCK:
         if _PACK_JOB["running"]:
             work.append("Working out how many decks you could build at once: it will have to start over.")

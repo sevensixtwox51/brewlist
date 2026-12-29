@@ -8,6 +8,13 @@ money, FLIPS, cardImg(id, face), smallImg(id), PRICE_INFO, hideZoom(), lbStart()
 lines under the card's name (the Legalizer says what a card to buy costs there).
 """
 
+# A long job's bar and the line above it (JOB_PROGRESS_JS in collection_page.py writes them).
+JOB_PROGRESS_CSS = """
+.ph-note { color: var(--text-dim); font-size: 0.8rem; margin: 10px 0 0; }
+.ph-progress { height: 6px; background: var(--card-border); border-radius: 999px; overflow: hidden; margin: 10px 0 4px; }
+.ph-progress i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+"""
+
 CARDBOX_CSS = """.br-lb { display: none; position: fixed; inset: 0; z-index: 350; background: rgba(8, 6, 4, 0.86); align-items: center; justify-content: center; padding: 3vh 16px; padding: 3dvh 16px; }
 .br-lb.show { display: flex; }
 .br-lb-panel { position: relative; display: flex; flex-wrap: nowrap; gap: 32px; align-items: flex-start; width: min(1240px, 100%); max-height: 94vh; max-height: 94dvh; overflow: auto; background: var(--bg-elevated); border: 1px solid var(--card-border); border-radius: 16px; padding: 28px 36px; box-shadow: var(--shadow); }
@@ -140,10 +147,7 @@ CARDBOX_CSS = """.br-lb { display: none; position: fixed; inset: 0; z-index: 350
 .ph-movers h3 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-dim); margin: 0 0 6px; font-weight: 600; }
 .ph-movers a { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 0.88rem; color: var(--text); text-decoration: none; cursor: pointer; }
 .ph-movers a:hover span:first-child { color: var(--accent); }
-.ph-note { color: var(--text-dim); font-size: 0.8rem; margin: 10px 0 0; }
-.ph-progress { height: 6px; background: var(--card-border); border-radius: 999px; overflow: hidden; margin: 10px 0 4px; }
-.ph-progress i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
-.br-hist { margin-top: 16px; }
+""" + JOB_PROGRESS_CSS + """.br-hist { margin-top: 16px; }
 @media (max-width: 700px) { .ph-movers { grid-template-columns: 1fr; } }
 .br-lb-nav { position: fixed; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border-radius: 12px; border: 1px solid var(--card-border); background: rgba(0,0,0,0.55); color: #fff; font-size: 1.8rem; cursor: pointer; z-index: 351; }
 .br-lb-nav:hover { color: var(--accent); border-color: var(--accent); }

@@ -867,7 +867,8 @@ Optimize, Analyze, the goldfish sims and Collection insights all run
 locally, using the card database, prices and EDHREC data from the last
 time you were online. Card images are saved under `data/image_cache/` the
 first time you see them, so cards you've already looked at still show;
-ones you haven't are blank until you're back online. Things that need the
+ones you haven't are blank until you're back online (or save them all ahead of
+time, below). Things that need the
 internet say so instead of failing quietly: pasting a Moxfield or Archidekt
 link, Check for Updates, and refreshing the card database. The tokens list needs
 the internet the first time it sees a card (offline it says which cards it
@@ -877,6 +878,13 @@ Analyze shows "combo lookup unavailable" rather than "0 combos" when Commander
 Spellbook can't be reached. The image cache grows as you browse (roughly
 15 KB per small card image, 100 KB per full-size one); delete the
 `data/image_cache/` folder any time to clear it.
+
+**Save all my card pictures** on the Setup page downloads the pictures ahead of
+time, for every card you own and every card in your saved decks (roughly 1 GB
+for every 4,500 different cards). It shows how far it has got and can be
+stopped and picked up later. After one full download, new cards are saved on
+their own when you import your collection or save a deck; Stop turns that off
+until you press the button again.
 
 Scryfall sometimes replaces a new card's picture (a photo of a foil Secret Lair
 card swapped for a cleaner scan). Brewlist looks for that once a day on its own
@@ -1010,6 +1018,7 @@ The two entry points (`app.py`, `brewlist_cli.py`), the launchers, `static/` and
 | `brewlist/applog.py` | The local log (`data/app.log`): server errors, request timings, and errors the browser reports. |
 | `brewlist/focal.py` | Frames commander art in banners and deck tiles: a quarter of the way down, sideways on the part that stands out, or wherever you clicked with Adjust art. |
 | `brewlist/tokens.py`, `brewlist/tokens_ui.py` | The Tokens You May Need panel: which tokens a deck's cards make (Scryfall, saved per card) and the panel shared by Analyze and the report. |
+| `brewlist/picture_store.py` | **Save all my card pictures** on Setup: downloads into `data/image_cache/` the pictures of your cards and your saved decks' cards, and tops them up after an import or a saved deck. |
 | `brewlist/matchups_ui.py` | The Matchups panel's look and HTML, shared by Analyze and Commander research. |
 | `app.py` | Flask web app, including the Deck Builder (`/builder`). The `static/` folder next to it holds the logo and the cost and color symbols. |
 | `brewlist_cli.py` | Terminal CLI (interactive menu or scriptable flags). |
