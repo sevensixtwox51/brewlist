@@ -7,7 +7,7 @@ scripts) so this module doesn't import it; the page fetches /collection/data onc
 from .landscape import LANDSCAPE_CSS, LANDSCAPE_JS
 from .cardbox import CARDBOX_CHART_JS, CARDBOX_CSS, CARDBOX_HTML, CARDBOX_LIGHTBOX_END_JS, CARDBOX_LIGHTBOX_JS
 from .clearable import CLEARABLE_CSS, CLEARABLE_JS
-from .colorpips import COLOR_PIPS_JS
+from .colorpips import COLOR_PIPS_JS, PIP_CLEAR_HTML
 from .formatjs import FORMAT_JS, loader_img
 from .pricerange import price_range_html
 from .searchsyntax import SEARCH_SYNTAX_CSS, SEARCH_SYNTAX_JS
@@ -307,7 +307,7 @@ COLLECTION_BODY = """
       <div class="br-filters">
         <input type="text" id="br-q" placeholder="Search name or artist, t:elf, o:&quot;draw a card&quot;&hellip;" autocomplete="off">
         <select id="br-cat"><option value="">All types</option></select>
-        <span class="br-pips" id="br-pips" title="Click a color to allow it, click again to require it (every card shown has it), a third time to clear"></span>
+        <span class="br-pips" id="br-pips" title="Click a color to allow it, click again to require it (every card shown has it), a third time to clear">""" + PIP_CLEAR_HTML + """</span>
         <label class="br-check" title="Only cards whose color identity is exactly the selected colors, not also smaller ones that fit inside them"><input type="checkbox" id="br-exact" checked> Exact colors</label>
         <div class="br-setwrap"><button type="button" class="btn ghost small" id="br-setbtn">Sets</button>
           <div class="br-setpop" id="br-setpop"><input type="text" id="br-setq" placeholder="Find a set&hellip;" autocomplete="off"><div class="br-setlist" id="br-setlist"></div>
@@ -817,7 +817,7 @@ function brInit(d) {
   brEl('br-role').innerHTML += d.roles.map((r, i) => '<option value="' + i + '">' + esc(r) + '</option>').join('');
   brEl('br-theme').innerHTML += d.themes.map((t, i) => '<option value="' + i + '">' + esc(t) + '</option>').join('');
   const names = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green', C: 'Colorless' };
-  brEl('br-pips').innerHTML = 'WUBRGC'.split('').map((c) => '<button type="button" class="br-pip" data-c="' + c + '" aria-label="' + names[c] + '"><img src="/static/mana/' + c + '.svg" alt=""></button>').join('');
+  brEl('br-pips').insertAdjacentHTML('afterbegin', 'WUBRGC'.split('').map((c) => '<button type="button" class="br-pip" data-c="' + c + '" aria-label="' + names[c] + '"><img src="/static/mana/' + c + '.svg" alt=""></button>').join(''));
   brSyncPips(); brRenderSets(); brRender();
 }
 function brLoad() {
@@ -858,8 +858,9 @@ brEl('br-viewmode').addEventListener('click', (e) => {
   BR.view = b.dataset.v; brEl('br-viewmode').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); brChanged();
 });
 brEl('br-pips').addEventListener('click', (e) => {
-  const b = e.target.closest('.br-pip'); if (!b) return;
-  if (!bwPipClick(BR, b.dataset.c)) return;
+  const b = e.target.closest('.br-pip');
+  if (e.target.closest('.pip-clear')) bwPipClear(BR);
+  else if (!b || !bwPipClick(BR, b.dataset.c)) return;
   brSyncPips(); brChanged();
 });
 brEl('br-setbtn').addEventListener('click', (e) => {

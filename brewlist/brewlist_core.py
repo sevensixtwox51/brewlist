@@ -30,7 +30,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from . import art_credit, spellbook, symbols
-from .colorpips import COLOR_PIPS_CSS, COLOR_PIPS_JS
+from .colorpips import COLOR_PIPS_CSS, COLOR_PIPS_JS, PIP_CLEAR_HTML
 from .sitenav import DATA_CREDITS, LEGAL_WORDS, WORDMARK_CSS, site_nav
 from .confirm import CONFIRM_JS
 from .formatjs import money_text
@@ -4272,7 +4272,7 @@ details.combos-panel > summary {{ font-family: var(--serif); font-size: 1.08rem;
 <div class="filter-bar">
   <div class="controls">
     <input id="search" type="search" placeholder="Filter cards by name...">
-    <span class="color-pips" id="color-pips" title="Click a color to allow it, click again to require it (every card shown has it), a third time to clear">{color_pips_html}</span>
+    <span class="color-pips" id="color-pips" title="Click a color to allow it, click again to require it (every card shown has it), a third time to clear">{color_pips_html}{pip_clear_html}</span>
     <label class="exact-color-toggle" title="Only cards whose color identity is exactly the selected colors, not also smaller ones that fit inside them"><input type="checkbox" id="exact-colors"> Exact colors</label>
     <label class="toggle"><input type="checkbox" id="missing-only"> Show only missing</label>
     <div class="segmented" id="price-finish-toggle" title="Switches the buy links on missing cards between foil and non-foil pricing">
@@ -4498,6 +4498,7 @@ viewDensityBtns.forEach(btn => {{
 colorGems.forEach(btn => btn.addEventListener('click', () => {{
   if (bwPipClick(colorState, btn.dataset.c)) {{ bwPipShow(colorGems, exactColors, colorState); applyFilter(); }}
 }}));
+document.querySelector('#color-pips .pip-clear').addEventListener('click', () => {{ bwPipClear(colorState); bwPipShow(colorGems, exactColors, colorState); applyFilter(); }});
 exactColors.addEventListener('change', applyFilter);
 
 const hoverPreview = document.getElementById('hover-preview');
@@ -5849,6 +5850,7 @@ def render_html(deck_name: str, deck_url: str, deck_id: str, bucket_names: list[
         color_pips_js=COLOR_PIPS_JS,
         hero_banner_html=hero_banner_html,
         color_pips_html=color_pips_html,
+        pip_clear_html=PIP_CLEAR_HTML,
         price_range=price_range_html("cr", "Price to buy", "What a card you are missing costs at your cheapest ticked store, in the finish shown"),
         price_range_css=PRICE_RANGE_CSS,
         body_attrs=body_attrs,

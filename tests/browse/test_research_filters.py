@@ -63,7 +63,7 @@ for what, mark in (("the six color gems", 'id="rs-colors"'), ("the Exact colors 
                    ("the can-build choice", 'id="rs-build"')):
     check("the page has " + what, mark in page)
 check("the gems are styled as the builder's are", all(m in page for m in (".color-pip.on {", ".color-pip img {", ".color-pip.must {", ".color-pip.muted {")))
-check("the Deck Builder still gets the gem styles", ".color-pip.on {" in A.PAGE_STYLE and ".color-pip.must {" in A.PAGE_STYLE and ".pip-clear {" in A.BUILDER_STYLE)
+check("the Deck Builder still gets the gem styles", ".color-pip.on {" in A.PAGE_STYLE and ".color-pip.must {" in A.PAGE_STYLE and ".pip-clear {" in A.PAGE_STYLE)
 collection = A.app.test_client().get("/collection").get_data(as_text=True)
 check("Collection and Find a commander run the same color rule", all("function bwColorMatch(" in t and "function bwPipClick(" in t for t in (page, collection)))
 

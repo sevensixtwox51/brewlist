@@ -1,10 +1,13 @@
 """The color gems' look and behaviour, shared by Find a commander and the compare report (Collection has its own copy): a click allows a color, a second
-requires it, a third clears it. The Deck Builder works the same way through its own code (app.py).
+requires it, a third clears it, and the × after the gems clears them all. The Deck Builder works the same way through its own code (app.py).
 
 state = {pips: {W, U, B, R, G: 0 off, 1 allowed, 2 required}, colorless: true/false}
 """
 
-# the gems and the Exact colors box beside them
+# the × that goes after the gems; bwPipShow shows it while a color is lit
+PIP_CLEAR_HTML = '<button type="button" class="pip-clear" title="Clear all colors" aria-label="Clear all colors" style="display:none;">&times;</button>'
+
+# the gems, their × and the Exact colors box beside them
 COLOR_PIPS_CSS = r"""
 .exact-color-toggle {
   display:flex; align-items:center; gap:5px; font-size:0.8rem; color:var(--text-dim);
@@ -21,6 +24,8 @@ COLOR_PIPS_CSS = r"""
 .color-pip.must { border-style:solid; border-width:3px; box-shadow:0 0 12px 0 var(--accent); position:relative; }
 .color-pip.must::after { content:"✓"; position:absolute; top:-6px; right:-6px; width:15px; height:15px; border-radius:50%; background:var(--accent); color:var(--bg); font-size:0.62rem; font-weight:700; line-height:15px; text-align:center; }
 .color-pip.muted { opacity:0.2; cursor:not-allowed; }
+.pip-clear { width:26px; height:26px; margin-left:4px; padding:0; border-radius:50%; border:1px solid var(--card-border); background:transparent; color:var(--text-dim); font-size:1rem; line-height:1; cursor:pointer; flex:none; }
+.pip-clear:hover { color:var(--accent); border-color:var(--accent); }
 @media (prefers-reduced-motion: reduce) { .color-pip { transition:none; } }
 """
 
@@ -57,5 +62,12 @@ function bwPipShow(gems, exactBox, state) {
   const required = 'WUBRG'.split('').some((c) => state.pips[c] === 2);
   exactBox.disabled = required;
   exactBox.closest('label').style.opacity = required ? '0.45' : '';
+  const clear = gems.length && gems[0].parentElement.querySelector('.pip-clear');
+  if (clear) clear.style.display = state.colorless || Object.values(state.pips).some(Boolean) ? '' : 'none';
+}
+// The ×: every color off.
+function bwPipClear(state) {
+  Object.keys(state.pips).forEach((c) => { state.pips[c] = 0; });
+  state.colorless = false;
 }
 """

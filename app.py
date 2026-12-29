@@ -2490,8 +2490,6 @@ body.gallery .builder-tile > .ci-stripe { display:none; }
 .view-opt.active { color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); font-weight:600; }
 .sort-field { display:inline-flex; align-items:center; gap:6px; }
 .sort-dir { width:38px; padding:0; justify-content:center; font-size:1.05rem; }
-.pip-clear { width:26px; height:26px; margin-left:4px; padding:0; border-radius:50%; border:1px solid var(--card-border); background:transparent; color:var(--text-dim); font-size:1rem; line-height:1; cursor:pointer; }
-.pip-clear:hover { color:var(--accent); border-color:var(--accent); }
 .art-by { margin:0 0 2px; font-size:0.74rem; color:var(--text-dim); }
 body.compact .art-by, body.gallery .art-by { display:none; }
 .flavor-name { margin:0 0 2px; font-size:0.74rem; font-style:italic; color:var(--accent); }

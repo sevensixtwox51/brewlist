@@ -6,7 +6,7 @@ the routes the page calls; the Matchups panel is drawn with the code shared with
 """
 from .cardbox import CARDBOX_CSS, CARDBOX_HTML
 from .cardpic import CARDPIC_CSS, CARDPIC_HTML, CARDPIC_JS
-from .colorpips import COLOR_PIPS_JS
+from .colorpips import COLOR_PIPS_JS, PIP_CLEAR_HTML
 from .formatjs import FORMAT_JS
 from .matchups_ui import MATCHUPS_CSS, MATCHUPS_JS
 from .thumb_lightbox import THUMB_LIGHTBOX_JS
@@ -97,7 +97,7 @@ RESEARCH_BODY = """
       </select>
     </div>
     <div class="rs-controls rs-filters">
-      <span class="color-pips" id="rs-colors" title="Click a color to allow it, click again to require it (every commander shown has it), a third time to clear">""" + _COLOR_PIPS + """</span>
+      <span class="color-pips" id="rs-colors" title="Click a color to allow it, click again to require it (every commander shown has it), a third time to clear">""" + _COLOR_PIPS + PIP_CLEAR_HTML + """</span>
       <label class="exact-color-toggle" title="Only commanders whose color identity is exactly the selected colors, not also smaller ones that fit inside them"><input type="checkbox" id="rs-exact" checked> Exact colors</label>
       """ + price_range_html("rs", "Price to buy", "What a commander you don't own costs at your cheapest ticked store") + """
       <select id="rs-build" aria-label="Can build" title="How much of its EDHREC deck your collection can fill, as scored by the Deck Builder's Score completeness button. Only commanders you own are scored.">
@@ -273,6 +273,7 @@ searchEl.addEventListener('input', () => { clearTimeout(searchTimer); searchTime
 scopeEl.addEventListener('change', runSearch);
 windowEl.addEventListener('change', runSearch);
 colorEls.forEach((b) => b.addEventListener('click', () => { if (bwPipClick(gems, b.dataset.c)) { bwPipShow(colorEls, exactEl, gems); runSearch(); } }));
+colorsEl.querySelector('.pip-clear').addEventListener('click', () => { bwPipClear(gems); bwPipShow(colorEls, exactEl, gems); runSearch(); });
 exactEl.addEventListener('change', () => { if (colorsOn()) runSearch(); });
 [pminEl, pmaxEl].forEach((el) => el.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 200); }));
 buildEl.addEventListener('change', runSearch);
