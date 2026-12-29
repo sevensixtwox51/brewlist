@@ -28,4 +28,7 @@
   & .deck-commander { font-family: var(--serif); font-size: 1.08rem; letter-spacing: .03em; }
   & .kind-badge { border-radius: 2px; }
   & .hub-tile { border-radius: 4px; border: 4px double var(--card-border); }
+
+  /* on phones the palace is drawn smaller, so it stands above and beside the title instead of behind it */
+  @media (max-width: 480px) { background-size: 600px 112px, 960px 156px, auto; background-position: right -214px top, center bottom; }
 }

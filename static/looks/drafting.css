@@ -4,6 +4,7 @@
   --card-border: light-dark(#5c7fa8, #7fb0de); --text: light-dark(#102a4a, #eef6ff); --text-dim: light-dark(#476383, #b4d2ee);
   --accent: light-dark(#b3341f, #ffe08a); --gold: light-dark(#d2691e, #ffe08a); --series-a: light-dark(#1766a6, #8fd6ff);
   --missing: light-dark(#b3341f, #ffab9b); --owned: light-dark(#1d6b45, #a5f0bd); --shadow: none;
+  --panel-radius: 0;
   --serif: "DIN Condensed", "DIN Alternate", "Bahnschrift", "Arial Narrow", sans-serif;
   --fine: light-dark(rgba(40,100,170,.14), rgba(255,255,255,.08)); --heavy: light-dark(rgba(40,100,170,.3), rgba(255,255,255,.18));
   background: linear-gradient(var(--heavy) 1px, transparent 1px) 0 0 / 100% 90px, linear-gradient(90deg, var(--heavy) 1px, transparent 1px) 0 0 / 90px 100%,

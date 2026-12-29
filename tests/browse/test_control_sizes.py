@@ -65,10 +65,13 @@ with open(os.path.join(A.PROJECT_DIR if hasattr(A, "PROJECT_DIR") else ".", "sta
 
 with open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "static", "looks", "outrun.css"), encoding="utf-8") as fh:
     outrun = fh.read()
-backed = " ".join(head for head, body in re.findall(r"(?m)^\s*& ([^{}\n]+)\{([^{}]*)\}", outrun) if "background: var(--bg-elevated)" in body)
+with open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "static", "looks", "common.css"), encoding="utf-8") as fh:
+    shared = fh.read().split("/* The five color themes")[0]
+backed = " ".join(head for head, body in re.findall(r"(?m)^\s*& ([^{}\n]+)\{([^{}]*)\}", shared) if "background: var(--bg-elevated)" in body)
 for words in (".builder-filters", ".grid-more", ".section-head", ".legal-note", ".hero-badges", "details.bucket > summary", "footer",
-              ".rs-banner > .info", "#rs-deck > .rs-section", ".ins-note", ".ins-back .btn", ".deck-tile.new-deck"):
-    check(f"Outrun gives {words} a backing, so its grid does not run through the words", words in backed, backed)
+              ".rs-banner > .info", "#rs-deck > .rs-section", ".ins-note", ".hub-strip", ".ins-back .btn", ".deck-tile.new-deck", ".header-actions"):
+    check(f"every theme gives {words} a backing, so its drawings do not run through the words", words in backed, backed)
+check("every theme backs the line under the title", re.search(r"(?m)^\s*& p\.subtitle \{[^}]*background:", shared))
 check("Outrun's sun is placed by width, clear of the title and buttons", all(v in outrun for v in ("--sun-y", "max-width: 700px", "max-width: 1200px", ":has(.hub-tile)")))
 check("the new-cards date box is as tall as its button", re.search(r"dateIn\.style\.cssText = '[^']*height:(\d+)px", builder)
       and re.search(r"go\.style\.cssText = '[^']*height:(\d+)px", builder))
@@ -79,5 +82,14 @@ check("the report's footer note can be given a backing like every page's", note 
 
 check("Outrun's tabs tighten on narrower windows, so the settings gear is not cut off",
       re.search(r"(?s)@media \(min-width: 701px\) and \(max-width: 1000px\) \{[^}]*\.site-nav a \{[^}]*letter-spacing", outrun))
+
+with open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "static", "looks", "common.css"), encoding="utf-8") as fh:
+    colors = fh.read().split("/* The five color themes")[1]
+check("no corner drawing sits on the report's packed filter bar", re.search(r"(?m)^\s*& \.filter-bar\.filter-bar \{[^}]*background-image: none", colors))
+check("Fastest's jump link stands clear of the corner drawing", re.search(r"(?m)^\s*& \.fk-jump \{[^}]*margin-right", colors))
+
+with open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "static", "looks", "citadel.css"), encoding="utf-8") as fh:
+    citadel = fh.read()
+check("Citadel's palace is drawn smaller on phones, clear of the title", re.search(r"@media \(max-width: 480px\) \{[^}]*background-size: 600px 112px", citadel))
 
 print("FAILURES:", fails if fails else "none")

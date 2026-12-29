@@ -31,7 +31,8 @@
     -webkit-background-clip: text; background-clip: text; color: transparent; }
   & .wordmark h1 { font-size: clamp(2.2rem, 8vw, 3rem); }
   & h2, & h3 { font-family: var(--serif); font-style: italic; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; }
-  & p.subtitle { font-style: italic; color: var(--text); text-shadow: 0 0 6px var(--bg), 0 0 6px var(--bg); }
+  --panel-radius: 4px;
+  & p.subtitle { font-style: italic; color: var(--text); text-shadow: 0 0 6px var(--bg), 0 0 6px var(--bg); background: none; }    /* the sun is placed clear of it */
   & .site-nav { box-shadow: none; gap: 6px; padding: 6px 10px; border-bottom: 3px solid #ff2e88; }
   & .site-nav a { font-family: var(--serif); font-style: italic; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; font-size: 1rem;
     border: 0; border-radius: 0; transform: skewX(-14deg); background: light-dark(rgba(255,250,246,.92), rgba(30,15,63,.9)); color: var(--text); }
@@ -49,11 +50,4 @@
   & .deck-commander { font-style: italic; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; }
   & .kind-badge { border-radius: 0; font-style: italic; }
   & .hub-tile { border-radius: 6px; border-bottom: 3px solid #ff2e88; }
-
-  /* the road runs behind everything, so words that would sit straight on it get a panel */
-  & :is(.builder-filters, .section-head, .legal-note, .hero-badges, .rs-banner > .info, #rs-deck > .rs-section, .ins-note) { background: var(--bg-elevated); border: 1px solid var(--card-border); border-radius: 4px; padding: 10px 14px; }
-  & :is(.grid-more, details.bucket > summary, footer) { background: var(--bg-elevated); border: 1px solid var(--card-border); border-radius: 4px; padding: 6px 12px; width: fit-content; margin-left: auto; margin-right: auto; }
-  & details.bucket > summary { margin-left: 0; }
-  & :is(.ins-back .btn, .deck-tile.new-deck) { background: var(--bg-elevated); }
-  & .section-head h2 { margin: 0; }
 }

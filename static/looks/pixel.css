@@ -8,6 +8,7 @@
   --missing: light-dark(#a8261a, #ff7b7b); --owned: light-dark(#1f6b2c, #7dffa0); --shadow: none;
   --serif: BrewPixel, "Menlo", "Consolas", monospace;
   --frame: 0 -4px 0 0 var(--card-border), 0 4px 0 0 var(--card-border), -4px 0 0 0 var(--card-border), 4px 0 0 0 var(--card-border);
+  --panel-border: 0; --panel-shadow: var(--frame); --panel-radius: 0;
   /* a sky of single pixels */
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' shape-rendering='crispEdges'%3E%3Cg fill='%238888bb' fill-opacity='.4'%3E%3Crect x='8' y='12' width='4' height='4'/%3E%3Crect x='56' y='28' width='4' height='4'/%3E%3Crect x='28' y='68' width='4' height='4'/%3E%3Crect x='80' y='80' width='4' height='4'/%3E%3C/g%3E%3C/svg%3E"), var(--bg);
 

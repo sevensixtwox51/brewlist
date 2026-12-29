@@ -18,6 +18,15 @@
   & .commander-banner::before { background: linear-gradient(90deg, rgba(0, 0, 0, .82) 30%, rgba(0, 0, 0, .2)); }
   & .commander-banner .btn { background: rgba(0, 0, 0, .7); color: #fff; }
 
+  /* whatever would otherwise sit straight on a theme's drawings gets a panel of its own. A theme restyles the panel with
+     --panel-border, --panel-shadow and --panel-radius. */
+  & :is(.builder-filters, .section-head, .legal-note, .hero-badges, .rs-banner > .info, #rs-deck > .rs-section, .ins-note) { background: var(--bg-elevated); border: var(--panel-border, 1px solid var(--card-border)); border-radius: var(--panel-radius, 8px); box-shadow: var(--panel-shadow, none); padding: 10px 14px; }
+  & :is(.grid-more, details.bucket > summary, footer) { background: var(--bg-elevated); border: var(--panel-border, 1px solid var(--card-border)); border-radius: var(--panel-radius, 8px); box-shadow: var(--panel-shadow, none); padding: 6px 12px; width: fit-content; margin-left: auto; margin-right: auto; }
+  & details.bucket > summary { margin-left: 0; }
+  & :is(.hub-strip, .ins-back .btn, .deck-tile.new-deck, .header-actions .btn, .header-actions .theme-btn) { background: var(--bg-elevated); }
+  & .section-head h2 { margin: 0; }
+  & p.subtitle { display: table; background: color-mix(in srgb, var(--bg) 82%, transparent); border-radius: 6px; padding: 1px 8px; margin-left: -8px; }
+
   /* no commander art behind the builder or the report: it fights the theme's own background (Classic keeps it) */
   & body::before, & body::after { display: none; }
 
@@ -42,13 +51,12 @@
   & :is(.card:not([data-display-name]), .lg-panel, .fk-panel, .filter-bar) { background-image: var(--art-corner), var(--art-foot);
     background-position: right top, left bottom; background-size: 150px 150px, 170px 90px; background-repeat: no-repeat; }
 
+  & .filter-bar.filter-bar { background-image: none; }    /* packed to its edges: no margin for a corner drawing */
+  & .fk-jump { margin-right: 34px; }    /* clear of the corner drawing */
+
   /* whatever would otherwise sit straight on the drawings gets a backing of its own */
   & h1 { -webkit-text-stroke: 5px var(--bg); paint-order: stroke fill; }
   & p.subtitle { color: var(--text); text-shadow: 0 0 4px var(--bg), 0 0 4px var(--bg), 0 0 10px var(--bg); }
-  & :is(.section-head, .legal-note) { background: var(--bg-elevated); border: 1px solid var(--card-border); border-radius: 8px; padding: 8px 14px; }
-  & .section-head h2 { margin: 0; }
-  & .deck-tile.new-deck { background: var(--card-bg); }
-  & .header-actions :is(.btn, .theme-btn) { background: var(--bg-elevated); }
 
   @media (max-width: 1120px) { & .site-nav { background: none; } }    /* no room beside the tabs */
   /* narrower windows: the scene behind the title moves over to the right, out from under the words */
