@@ -1,5 +1,6 @@
 """Find a commander hands out its matches a page at a time and says how many there are, so the page can load more."""
 import os
+import re
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -38,12 +39,18 @@ try:
     check("the last page is what is left", len(names) == 4 and total == 100, (len(names), total))
     names, total = get("&scope=owned&offset=24")
     check("the count and the pages follow the owned filter", total == 50 and names[:1] == ["Commander 048"], (total, names[:2]))
-    names, total = get("ortiz&by=artist&offset=60")
-    check("an artist's commanders page too, 60 at a time", total == 90 and len(names) == 30, (total, len(names)))
+    names, total = get("ortiz&by=artist&offset=48")
+    check("an artist's commanders page too, 48 at a time", total == 90 and len(names) == 42, (total, len(names)))
     names, total = get("&offset=nonsense")
     check("an offset that is not a number starts from the top", names[:1] == ["Commander 000"], names[:1])
     page = client.get("/research").get_data(as_text=True)
     check("the page offers to show more", "not shown" in page)
+    # Eight across on a wide window, and fewer only in counts that 24 and 48 fill exactly, so a page of results ends on a full row.
+    across = [int(n) for n in re.findall(r"\.rs-results \{[^}]*?repeat\((\d+), minmax\(0, ?1fr\)\)", page)]
+    check("the commanders are 8 across", across[:1] == [8], across)
+    check("and narrower windows keep rows full", len(across) == 5 and all(24 % n == 0 for n in across) and across == sorted(across, reverse=True), across)
+    step = re.search(r"const SHOWN = (\d+);", page)
+    check("a filtered list loads whole rows too", step and int(step.group(1)) % 24 == 0, step and step.group(0))
 finally:
     A.search_commanders, A.printings.commanders_by_artist, A.painted_commanders, A._owned_print_ids = real
 

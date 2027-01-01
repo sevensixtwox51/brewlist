@@ -7896,7 +7896,7 @@ def commander_research_search():
         results = [r for r in results if r["owned"]]
     elif scope == "unowned":
         results = [r for r in results if not r["owned"]]
-    page = 60 if by_artist else 24
+    page = 48 if by_artist else 24   # whole rows of the page's grid (8, 6, 4, 3 or 2 across)
     return jsonify(results=results[offset:offset + page], total=len(results), has_collection=bool(owned_ids), artist=len(query.strip()) >= 3)
 
 

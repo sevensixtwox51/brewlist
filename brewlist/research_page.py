@@ -35,7 +35,12 @@ RESEARCH_STYLE = LANDSCAPE_CSS + CLEARABLE_CSS + SEARCH_SYNTAX_CSS + CARDBOX_CSS
 .rs-filters select, .rs-filters input[type=number] { height:38px; box-sizing:border-box; }
 .rs-filters .color-pips { flex-wrap:wrap; }
 .rs-tile .price-none { font-size:0.68rem; color:var(--text-dim); margin-top:3px; }
-.rs-results { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:14px; }
+/* Eight across, and in narrower windows only counts that 24 fills exactly, so a page of results always ends on a full row. */
+.rs-results { display:grid; grid-template-columns:repeat(8, minmax(0, 1fr)); gap:12px; }
+@media (max-width: 1399px) { .rs-results { grid-template-columns:repeat(6, minmax(0, 1fr)); } }
+@media (max-width: 999px) { .rs-results { grid-template-columns:repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 699px) { .rs-results { grid-template-columns:repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 479px) { .rs-results { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
 .rs-tile { cursor:pointer; position:relative; min-width:0; border:2px solid transparent; border-radius:12px; padding:5px 5px 7px; }
 .rs-tile:hover { border-color:var(--accent); }
 .rs-tile .cp-pic img { box-shadow:0 2px 10px rgba(0,0,0,0.5); }
@@ -165,7 +170,7 @@ function addMore(shown, total, step, more) {
   });
 }
 // A search with codes (t: o: c: mv: s: a: -word, or) is matched here, with the same code as the builder's search box.
-const SHOWN = 60;
+const SHOWN = 48;
 const plainText = (t) => String(t).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const asked = {};                                  // address -> its answer, so each is fetched once
 function getOnce(url) {
@@ -261,7 +266,7 @@ function runSearch() {
     return lookup(url + '&by=artist', mine).catch((e) => ({ error: e.message })).then((a) => {
       if (mine !== searchSeq) return;
       const painted = (a.results || []).filter((x) => !named.some((n) => n.name === x.name));
-      const rest = () => addMore((a.results || []).length, a.total, 60, (from) => next(url + '&by=artist', from));
+      const rest = () => addMore((a.results || []).length, a.total, 48, (from) => next(url + '&by=artist', from));
       if (named.length) { if (painted.length) { resultsEl.insertAdjacentHTML('beforeend', '<div class="rs-by">Painted by a matching artist</div>' + painted.map(tileHtml).join('')); rest(); } return; }
       resultsEl.innerHTML = painted.length ? painted.map(tileHtml).join('') : noteHtml(a.error || 'No commanders match.');
       if (painted.length) rest();
