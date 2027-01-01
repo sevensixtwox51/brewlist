@@ -138,7 +138,7 @@ CARDBOX_CSS = """.br-lb { display: none; position: fixed; inset: 0; z-index: 350
 .ph-tip b { color: var(--accent); font-variant-numeric: tabular-nums; }
 .chg { font-variant-numeric: tabular-nums; font-weight: 600; }
 .chg.up { color: var(--owned); } .chg.dn { color: #ff8a7a; } .chg.flat { color: var(--text-dim); }
-.ph-info { cursor: help; color: var(--text-dim); font-size: 0.85em; margin-left: 4px; font-family: var(--sans, inherit); font-weight: 400; }
+.ph-info { cursor: help; color: var(--text-dim); font-size: 0.85em; margin-left: 4px; font-family: var(--sans, inherit); font-weight: 400; font-style: normal; text-transform: none; }
 .ph-info:hover { color: var(--accent); }
 .ph-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
 .ph-chip { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 10px; padding: 6px 12px; font-size: 0.85rem; }

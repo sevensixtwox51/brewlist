@@ -4,7 +4,7 @@
   --card-border: light-dark(#b34a28, #a8432a); --text: light-dark(#2c120a, #ffeadd); --text-dim: light-dark(#76402d, #daa892);
   --accent: light-dark(#a8210b, #ffb04a); --gold: light-dark(#a86c06, #ffc23c); --series-a: light-dark(#1f5fa0, #8cc4ff);
   --missing: light-dark(#a3140c, #ff8070); --owned: light-dark(#2f7030, #9fe07a); --shadow: 0 12px 28px light-dark(rgba(120,40,10,.25), rgba(0,0,0,.65));
-  --serif: "Impact", "Haettenschweiler", "Arial Narrow Bold", sans-serif;
+  --serif: "bw-upright", "Impact", "Haettenschweiler", "Arial Narrow Bold", sans-serif;
   --sky: linear-gradient(light-dark(#f2b183, #2b0c07), light-dark(#f6dfcd, #1c0c0b) 460px);
   --art-top: url(/static/looks/art/wildfire-top.svg?v=edf2451a); --art-perch: url(/static/looks/art/wildfire-perch.svg?v=b40c38d2);
   --art-floor: url(/static/looks/art/wildfire-floor.svg?v=d4df7e60); --art-corner: url(/static/looks/art/wildfire-corner.svg?v=3803973c);

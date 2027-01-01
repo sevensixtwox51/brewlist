@@ -72,5 +72,5 @@ def site_nav(active: str | None, inside: str | None = None) -> str:
 
     tabs = "".join(tab(*t) for t in TABS)
     gear = (f'<a class="site-gear{" on" if active == "setup" else ""}" href="/setup" title="Collection &amp; settings" aria-label="Collection and settings"'
-            f'{" aria-current=\"page\"" if active == "setup" else ""}>&#9881;</a>')
+            f'{" aria-current=\"page\"" if active == "setup" else ""}><span>&#9881;</span></a>')
     return f'<style>{NAV_CSS}</style><nav class="site-nav" aria-label="Brewlist sections">{tabs}{gear}</nav>'

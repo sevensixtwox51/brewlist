@@ -1,6 +1,14 @@
 /* What every theme shares. The main job: card art is never tinted by a theme. The washes the app draws over pictures use
    the page's own colour, which a theme changes, so here they become plain black dimming or go. Theme backgrounds are set
    on the root, behind everything, so nothing decorative can end up in front of a card. */
+/* Themes that slant their headings, buttons and tabs name "bw-upright" first, so the gear, arrows and icons stand upright
+   while the words lean. It is the computer's own symbol fonts, offered as if they were already italic: nothing is slanted. */
+@font-face { font-family: "bw-upright"; font-style: italic; font-weight: 100 900; unicode-range: U+00D7, U+2139, U+2190-2BFF;
+  src: local("Apple Symbols"), local("AppleSymbols"), local("Segoe UI Symbol"), local("DejaVu Sans"); }
+@font-face { font-family: "bw-upright"; font-style: italic; font-weight: 100 900;    /* the ones that are colour pictures by default */
+  unicode-range: U+23E9-23EC, U+23F0, U+23F3, U+25FD-25FE, U+2614-2615, U+2648-2653, U+267F, U+2693, U+26A1, U+26AA-26AB, U+26BD-26BE, U+26C4-26C5, U+26CE, U+26D4, U+26EA, U+26F2-26F3, U+26F5, U+26FA, U+26FD, U+2705, U+270A-270B, U+2728, U+274C, U+274E, U+2753-2755, U+2757, U+2795-2797, U+27B0, U+27BF, U+2B1B-2B1C, U+2B50, U+2B55, U+1F000-1FAFF;
+  src: local("Apple Color Emoji"), local("AppleColorEmoji"), local("Segoe UI Emoji"), local("Noto Color Emoji"); }
+
 :root[data-look][data-look] {
   background-color: var(--bg);
   & body { background: none; }
