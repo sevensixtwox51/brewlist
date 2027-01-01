@@ -197,6 +197,82 @@ console.log(JSON.stringify([healthHtml({ health, running: true, done: 40, total:
     check("and no running result", "fit so far" not in done.stdout, done.stdout)
 
 
+def update_now_checks(A):
+    """"Update now" under Value over time refreshes the whole card database, not just the chart's history: it used to leave
+    every price elsewhere (and Settings' date) as it was. The chart panel shows how far the refresh is, and picks it up again."""
+    from brewlist.collection_page import COLLECTION_SCRIPT, JOB_PROGRESS_JS
+    body = COLLECTION_SCRIPT[COLLECTION_SCRIPT.index("let histPoll = null;"):COLLECTION_SCRIPT.index("// ---- Collection health:")]
+    script = r"""const fmt = (n) => n.toLocaleString('en-US'); const esc = (s) => String(s); const money = (n) => '$' + n;
+const calls = [], seen = {}, clicks = {}; let reloads = 0, timers = [];
+let replies = {};
+const el = { innerHTML: '', clientWidth: 640, querySelector: () => ({ }), querySelectorAll: () => [] };
+const one = (id) => ({ addEventListener: (t, f) => { clicks[id] = f; }, set innerHTML(v) {}, clientWidth: 640 });
+const document = { getElementById: (id) => id === 'ins-hist' ? el : one(id) };
+const location = { reload: () => { reloads++; } };
+const setInterval = (f) => { timers.push(f); return timers.length; }; const clearInterval = (i) => { if (i) timers[i - 1] = null; };
+const fetch = (url, opt) => { calls.push((opt && opt.method || 'GET') + ' ' + url); const r = replies[url]; return Promise.resolve({ ok: !!r, status: r ? 200 : 404, json: () => Promise.resolve(r || { status: 'not_found' }) }); };
+const HIST_INFO = '', chgHtml = () => '', openList = () => {}, phChart = () => '', phWire = () => {}, attachZoom = () => {}, brEl = () => el;
+""" + JOB_PROGRESS_JS + body + r"""
+const settle = () => new Promise((r) => setTimeout(r, 5));
+const beat = async () => { timers.filter(Boolean).forEach((f) => f()); await settle(); };
+(async () => {
+  replies = { '/collection/history/status': { has_history: true, printings: 3, updated: '2027-01-01', job: { running: false }, database: null },
+    '/collection/history/total': { has_history: true, dates: ['2027-01-01'], values: [10], changes: {}, risers: [], fallers: [], covered: 1, total_copies: 1, counts: [1], added: [0] } };
+  loadHistPanel(); await settle();
+  seen.note = el.innerHTML;
+  calls.length = 0;
+  replies['/price-index/refresh'] = { job_id: 'j1' };
+  replies['/compare/progress/j1'] = { status: 'running', done: 104857600, total: 524288000, stage: null };
+  clicks['ph-update']({ preventDefault() {} }); await settle();
+  seen.started = calls.slice();
+  seen.downloading = el.innerHTML;
+  replies['/compare/progress/j1'] = { status: 'running', done: 4000, total: 100000, stage: 'processing' }; await beat();
+  seen.processing = el.innerHTML;
+  replies['/compare/progress/j1'] = { status: 'running', done: 2097152, total: 8388608, stage: 'tags' }; await beat();
+  seen.tagBytes = el.innerHTML;
+  replies['/compare/progress/j1'] = { status: 'done' }; await beat();
+  seen.reloads = reloads; seen.left = timers.filter(Boolean).length;
+  replies['/compare/progress/j1'] = { status: 'error', error: 'MTGJSON is down' };
+  clicks['ph-update']({ preventDefault() {} }); await settle(); await beat();
+  seen.failed = el.innerHTML; seen.again = !!clicks['ph-get'];
+  calls.length = 0; timers = [];
+  replies['/collection/history/status'].database = 'j2';
+  replies['/compare/progress/j2'] = { status: 'running', done: 1, total: 2, stage: 'tags' };
+  loadHistPanel(); await settle();
+  seen.resumed = calls.slice(); seen.tags = el.innerHTML;
+  console.log(JSON.stringify(seen));
+})();
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "update.js")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(script)
+        done = subprocess.run(["node", path], capture_output=True, text=True, timeout=30)
+    out = json.loads(done.stdout) if done.returncode == 0 and done.stdout else {}
+    check("the value-over-time script runs", bool(out), done.stderr[-500:])
+    started = out.get("started", [])
+    check("Update now refreshes the card database", "POST /price-index/refresh" in started, started)
+    check("and not only the chart's history", out and "POST /collection/history/build" not in started, started)
+    check("the note says what it updates", "everywhere" in out.get("note", ""), out.get("note", "")[-400:])
+    check("the download shows its count and time", "100 of 500 MB" in out.get("downloading", "") and "left" in out.get("downloading", ""), out.get("downloading"))
+    check("the reading shows its cards", "4,000 of 100,000 cards" in out.get("processing", ""), out.get("processing"))
+    check("a stage measured in bytes is given in MB", "2 of 8 MB" in out.get("tagBytes", ""), out.get("tagBytes"))
+    check("no chart or figures while it runs", out and "ph-chips" not in out.get("processing", "ph-chips"), out.get("processing"))
+    check("the page reloads once it is done", out.get("reloads") == 1 and out.get("left") == 0, (out.get("reloads"), out.get("left")))
+    check("a failed refresh says why and offers another go", "MTGJSON is down" in out.get("failed", "") and out.get("again"), out.get("failed"))
+    check("a refresh already running is picked up again", "GET /compare/progress/j2" in out.get("resumed", []) and "1 of 2" in out.get("tags", ""), (out.get("resumed"), out.get("tags")))
+
+    client = A.app.test_client()
+    with A._JOBS_LOCK:
+        A.JOBS["t-db"] = {"status": "running", "done": 0, "total": 0, "stage": None, "html": None, "error": None, "kind": "database"}
+    try:
+        check("the server names the refresh that is running", client.get("/collection/history/status").get_json().get("database") == "t-db")
+    finally:
+        with A._JOBS_LOCK:
+            del A.JOBS["t-db"]
+    check("and none when there is none", client.get("/collection/history/status").get_json().get("database", "missing") is None)
+
+
 def ready_checks():
     """A popular commander's numbers say which one is short, so a higher percentage that isn't viable is not a puzzle."""
     from brewlist.collection_page import COLLECTION_SCRIPT
@@ -226,4 +302,5 @@ if __name__ == "__main__":   # the audit's own processes import this file again
     key_checks()
     health_run_checks()
     ready_checks()
+    update_now_checks(A)
     print("FAILURES:", failures or "none")

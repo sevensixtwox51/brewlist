@@ -944,9 +944,43 @@ function histWatch() {
   });
   tick(); histPoll = setInterval(tick, 2000);
 }
+// "Update now" refreshes the whole card database (today's prices everywhere, and this chart with them): the same job Settings starts.
+const DB_STAGES = { processing: ['Reading card data', 'cards'], tags: ['Finding budget alternatives', 'done'] };
+function dbShow(body) { const el = histPanelEl(); if (el) el.innerHTML = '<div class="card ins-section"><h2>Value over time</h2>' + body + '</div>'; }
+function dbFailed(why) {
+  dbShow('<p class="ins-sub">The price update failed. ' + esc(why || 'something went wrong.') + '</p><button type="button" class="btn small" id="ph-get">Try again</button>');
+  const again = document.getElementById('ph-get'); if (again) again.addEventListener('click', dbStart);
+}
+function dbStart() {
+  dbShow(jobBar('database', 'Starting the update', 0, 0, ''));
+  fetch('/price-index/refresh', { method: 'POST' }).then((r) => r.json()).then((d) => { if (d.error) dbFailed(d.error); else dbWatch(d.job_id); })
+    .catch(() => dbFailed('could not reach the server.'));
+}
+function dbWatch(id) {
+  clearInterval(histPoll);
+  let over = false, lost = 0;
+  const end = () => { over = true; clearInterval(histPoll); histPoll = null; };
+  const tick = () => fetch('/compare/progress/' + id).then((r) => r.json()).then((j) => {
+    if (over) return;
+    lost = 0;
+    if (j.status === 'running') {
+      // anything over 100,000 is bytes, except while reading cards (there are more than that many of them)
+      const bytes = j.stage !== 'processing' && j.total > 100000, of = (n) => bytes ? Math.round(n / 1048576) : n;
+      const said = DB_STAGES[j.stage] || ['Downloading card data', 'files'];
+      dbShow(jobBar('database-' + (j.stage || 'download'), said[0], of(j.done), of(j.total), bytes ? 'MB' : said[1])
+        + '<p class="ph-note">Updating the card database: prices change everywhere in Brewlist. You can leave this page.</p>');
+    } else {
+      end();
+      if (j.status === 'error') dbFailed(j.error);
+      else location.reload();  // done (or another page was told first): everything here is read again
+    }
+  }).catch(() => { if (!over && ++lost > 15) { end(); dbFailed('lost contact with the server.'); } });
+  tick(); histPoll = setInterval(tick, 1000);
+}
 function loadHistPanel() {
   const el = histPanelEl(); if (!el) return;
   fetch('/collection/history/status').then((r) => r.json()).then((st) => {
+    if (st.database) { dbWatch(st.database); return; }
     if (st.job.running) { histWatch(); return; }
     return fetch('/collection/history/total').then((r) => r.json()).then((h) => {
       if (h.error) { el.innerHTML = ''; return; }
@@ -961,7 +995,7 @@ function loadHistPanel() {
       el.innerHTML = '<div class="card ins-section"><h2>Value over time ' + HIST_INFO + '</h2>'
         + '<div class="ph-chips">' + chips + '</div><div class="ph-key"><span><i></i>Value (left)</span><span><i class="n"></i>Cards you had added (right)</span></div><div id="ph-total"></div>'
         + '<div class="ph-movers"><div><h3>Biggest risers, 30 days</h3>' + list(h.risers, 'rise') + '</div><div><h3>Biggest fallers, 30 days</h3>' + list(h.fallers, 'fall') + '</div></div>'
-        + '<p class="ph-note">Updated ' + esc(st.updated || '') + ' \u00b7 refreshing the card database also extends the history.' + cover + ' <a href="#" id="ph-update">Update now</a></p></div>';
+        + '<p class="ph-note">Updated ' + esc(st.updated || '') + ' \u00b7 Update now refreshes the card database, so prices change everywhere in Brewlist.' + cover + ' <a href="#" id="ph-update">Update now</a></p></div>';
       // a day stands for everything since the priced day before it; the last one for everything since
       const after = (d) => new Date(Date.parse(d + 'T12:00:00Z') + 86400000).toISOString().slice(0, 10);
       const said = (d) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -972,7 +1006,7 @@ function loadHistPanel() {
       // drawn narrower and taller on a phone, where the wide shape shrinks its two axes to nothing
       const tot = document.getElementById('ph-total'), narrow = (tot.clientWidth || brEl('insights').parentElement.clientWidth) < 500, W = narrow ? 400 : 640, H = narrow ? 240 : 180;
       tot.innerHTML = phChart(h.dates, h.values, W, H, marks); phWire(tot, h.dates, h.values, W, H, marks);
-      document.getElementById('ph-update').addEventListener('click', (e) => { e.preventDefault(); histStart(); });
+      document.getElementById('ph-update').addEventListener('click', (e) => { e.preventDefault(); dbStart(); });
       attachZoom(el.querySelector('.ph-movers'));
       el.querySelectorAll('.ph-movers a').forEach((a) => a.addEventListener('click', () => { hideZoom(); brShowCard(a.dataset.name, [...a.parentElement.querySelectorAll('a')].map((x) => x.dataset.name)); }));
     });

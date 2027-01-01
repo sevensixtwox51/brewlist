@@ -8136,7 +8136,10 @@ def collection_history_status():
     hist = price_history.load(DATA_DIR)
     with _HIST_LOCK:
         job = dict(_HIST_JOB)
-    return jsonify(has_history=bool(hist), printings=len(hist), updated=(_dt.date.fromtimestamp(price_history.mtime(DATA_DIR)).isoformat() if hist else None), job=job)
+    with _JOBS_LOCK:  # "Update now" refreshes the whole card database: a page opened during one shows how far it is
+        database = next((i for i, j in JOBS.items() if j.get("kind") == "database" and j.get("status") == "running"), None)
+    return jsonify(has_history=bool(hist), printings=len(hist), updated=(_dt.date.fromtimestamp(price_history.mtime(DATA_DIR)).isoformat() if hist else None),
+                   job=job, database=database)
 
 
 @app.route("/collection/history/build", methods=["POST"])
